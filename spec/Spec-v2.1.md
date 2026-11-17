@@ -1,0 +1,568 @@
+# Sei Private Pay — Foundation Spec v2.1 (security revision)
+
+Status: draft for Godwin's approval, 17 Nov 2026 (WAT). Supersedes v2 where they differ. Everything in v2 that this document doesn't touch still stands (no owner, no upgrade, immutable verifier, per-asset caps, testnet first, foundation-before-features).
+
+Testnet only: Sei Atlantic-2, chain id 1328. Nothing in this revision is deployed to mainnet (1329).
+
+**How to read this spec.** Every rule carries one of three labels:
+
+- **[Established]** means standard, published cryptography or a pattern used by existing systems. We use it and don't claim it.
+- **[Design]** means our choice for this product. It's reviewable and could have gone another way.
+- **[Open]** means unresolved. Each one must be closed before the gate named next to it.
+
+---
+
+## 0. What changed from v2 (review response)
+
+| # | Review issue | v2.1 resolution | Section |
+|---|---|---|---|
+| 1 | Cross-asset anonymity claimed while `tokenId` was public | The asset is now private in transfers. A public `publicAssetId` is non-zero only when value crosses the vault boundary (`extAmount ≠ 0` or `fee ≠ 0`). Private transfers have `fee = 0`, with gas self-submitted or sponsored. Asset ids are renumbered so that 0 means "none". | 2, 5, 6 |
+| 2 | Encryption correctness | A fixed ciphertext format (BabyJubJub ECDH, HKDF-SHA256, ChaCha20-Poly1305 with the commitment as associated data). The client must decrypt its own ciphertext and recompute the commitment before submitting. TypeScript test vectors are specified, including negative cases. Proving encryption in-circuit is a v3 item. | 8 |
+| 3 | Key derivation from signatures | A random 32-byte seed generated on the phone, wrapped with a key from the WebAuthn PRF extension, plus an encrypted backup file. Keys derived from signatures are forbidden. | 9 |
+| 4 | ASP and ragequit underspecified | Deposits enter a **pending** record of (commitments, depositor, asset, amount). A pending deposit is not in the note tree. It moves to **approved** (inserted into the tree, so it becomes spendable) or **refunded** (only the depositor can trigger this, and the funds go back to the depositor). Both states are terminal. | 7.2 |
+| 5 | 100-root window can expire honest proofs | Every root ever produced stays valid forever (`mapping(bytes32 => bool)`). That costs one new slot (72k gas on Sei) per insertion transaction. | 7.1 |
+| 6 | Claim-link races | Four adversarial cases with exact expected outcomes and required tests, plus link-exposure guidance for phones. | 10 |
+| — | Precision gaps | Pinned: the BN254 field, Poseidon parameters, domain tags, the zero leaf, Groth16 versions, the Phase-2 plan, the ciphertext format, public-input encoding and the privacy limits. | 3, 6, 11, 12 |
+
+---
+
+## 1. Notation
+
+- `r` is the BN254 scalar field modulus (section 3.1). "Field element" means an integer in `[0, r)`. Every encoding is **canonical**: an input ≥ `r` is rejected, never reduced. The only exception is a hash output that the spec explicitly says to reduce, using the form `keccak256(x) mod r`.
+- `H(a, b, …)` is Poseidon over BN254 with the arity shown (section 3.2).
+- Byte strings are big-endian unless a format says otherwise.
+- `‖` is byte concatenation.
+
+---
+
+## 2. Assets [Design]
+
+| assetId | Asset | Testnet (1328) | Mainnet (1329) | Decimals | Per-deposit cap (testnet) | Vault cap (testnet) |
+|---|---|---|---|---|---|---|
+| 0 | **none** (reserved: "no public asset") | — | — | — | — | — |
+| 1 | Native SEI | `msg.value` | `msg.value` | 18 | 100 SEI | 10,000 SEI |
+| 2 | Native USDC | `0x4fCF1784B31630811181f670Aea7A7bEF803eaED` | `0xe15fC38F6D8c56aF07bbCBe3BAf5708A2Bf42392` | 6 | 500 USDC | 25,000 USDC |
+
+**Change from v2:** SEI moves from 0 to 1 and USDC from 1 to 2. That frees 0 to mean "this transaction exposes no asset", which is what makes the private-asset rule in section 5 checkable. The token table and caps are immutable constructor arguments.
+
+---
+
+## 3. Cryptographic primitives
+
+### 3.1 Field [Established]
+
+```
+r = 21888242871839275222246405745257275088548364400416034343698204186575808495617
+  = 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001
+```
+
+This is the scalar field of BN254 (alt_bn128). It's the field of the EVM precompiles at `0x06`/`0x07`/`0x08` (EIP-196/197), which are live on Sei 1328 and 1329 according to the build plan's live checks.
+
+### 3.2 Poseidon [Established]
+
+We use the circomlib Poseidon instance (Grassi et al., "Poseidon", USENIX Security 2021):
+
+- **Field:** BN254 `r`.
+- **S-box:** x^5.
+- **Width:** `t = arity + 1`.
+- **Full rounds:** `R_F = 8`.
+- **Partial rounds:** `R_P = 56, 57, 56, 60, 60` for `t = 2, 3, 4, 5, 6`.
+- **Constants:** the round constants and MDS matrices are the ones circomlib ships (`poseidon_constants.json`), which are byte-identical in poseidon-lite and poseidon-solidity.
+- **State and output:** the initial capacity element is 0, and the output is state[0].
+
+Anchor value, checked in both test suites: `H(1, 2) = 7853200120776062878684798364095072458815029376092732009249414926327459813530`.
+
+Implementations [Design]:
+
+| Where | Implementation | Licence |
+|---|---|---|
+| TypeScript runtime | `poseidon-lite@0.3.0` | MIT |
+| Solidity (tree only) | `PoseidonT3` from `poseidon-solidity@0.0.5`, vendored unmodified at `packages/contracts/src/vendor/PoseidonT3.sol` (sha256 `08a7493be37838166954af6c77d583d797cc17d37673196498fc70cbf557831c`) | MIT |
+| Circuits (Gate 3) | circom templates; see section 14 for the licence decision | — |
+| Cross-check only (tests, never shipped) | `circomlibjs@0.1.7` | GPL-3.0 |
+
+Note that `PoseidonT3.hash` silently reduces inputs mod `r`. Every Solidity caller in this repo rejects non-canonical inputs before hashing (the `LeafNotInField` error), so two different `bytes32` values can never hash identically.
+
+### 3.3 Domain separation [Design]
+
+Every in-circuit hash takes a fixed **tag** as its first input. Each tag is `keccak256(utf8(label)) mod r`:
+
+| Name | Label | Value |
+|---|---|---|
+| `TAG_OWNER` | `sei-private-pay/v1/owner` | `0x2f21eef2e8f95ed293b8b4760b7acbb8fb8aedb25fbafa59ff451573e8542c54` |
+| `TAG_COMMITMENT` | `sei-private-pay/v1/commitment` | `0x0ce2b8f17ee23cc7d31b728e7e43788bfe85d0048216bfc1e2de473aad0b6c1c` |
+| `TAG_NULLIFIER` | `sei-private-pay/v1/nullifier` | `0x0e5e3819d74a56ef92f7cfd1b595e5d4e33044b98df82663a6ebed4a878c8ae7` |
+| `ZERO_LEAF` (not a tag) | `sei-private-pay/v1/zero-leaf` | `0x0beef61890a1891c1b2bee10cc24f967ca9fc65d26b5a9fcfc33216df6806e93` |
+
+| Hash | Arity | Definition |
+|---|---|---|
+| Merkle node | 2 | `H(left, right)`, **untagged** |
+| Owner public value | 2 | `ownerPub = H(TAG_OWNER, spendKey)` |
+| Nullifier | 4 | `nf = H(TAG_NULLIFIER, commitment, leafIndex, spendKey)` |
+| Commitment | 5 | `cm = H(TAG_COMMITMENT, tokenId, amount, ownerPub, blinding)` |
+
+Rationale:
+- Different arities use different Poseidon permutations, so they're already separated.
+- The tags separate same-arity uses and give a version prefix (`/v1/`).
+- Merkle nodes stay untagged because they're the only hash computed on-chain, at about 32k gas each (measured), and a tag would cost a wider permutation.
+- The one same-arity overlap is node versus `ownerPub`. A collision needs a Merkle left child equal to `TAG_OWNER`. Children are commitments or node hashes (Poseidon outputs) or zero-subtree values, so that requires finding a Poseidon preimage. In addition, `ownerPub` never appears where a node is checked, or the other way round.
+
+Changes from v2:
+- `ownerPub` was `H(spendKey)`.
+- The commitment order changed to put `tokenId` first.
+- The nullifier order changed to (commitment, leafIndex, spendKey).
+
+All of these are free to change before Gate 3, because no circuit exists yet.
+
+### 3.4 Merkle tree [Design on Established pattern]
+
+- Append-only binary tree. Depth is **20** (1,048,576 leaves, which is 524,288 two-output transactions). Leaves are commitments.
+- **Empty leaves:** `zeros[0] = ZERO_LEAF`, `zeros[i+1] = H(zeros[i], zeros[i])`, and `zeros[d]` is the empty root at depth `d`.
+  - Depth-20 empty root: `0x13c5576a29f3443513d5bc31baf9e74ac2947abaccf5e3199c4d3843d08468e1`.
+  - `ZERO_LEAF` is a nothing-up-my-sleeve value, not 0, so an empty slot can't be confused with a leaf whose value is 0.
+- **Storage:** only the frontier (`filledSubtrees[level]`), plus `currentRoot`, `nextIndex` and the all-roots mapping (section 7.1).
+  - Solidity uses a generated `zeros(i)` table (`MerkleZeros.sol`) instead of storage. This saves 21 slots, which is 1.5M gas on Sei.
+- **Paths:** `pathIndices[i]` is bit `i` of `leafIndex`. A 0 bit means the running node is the left child at level `i`.
+- **Insertion:** `insert(leaf)` adds one leaf and `insertPair(left, right)` adds two siblings with one root update.
+  - The vault only uses `insertPair`, because every transaction has exactly 2 outputs. That keeps `nextIndex` even and writes one root per transaction.
+  - `insertPair` at an odd index reverts.
+  - Both TypeScript and Solidity enforce that `insertPair(a, b)` equals `insert(a); insert(b)` (fuzzed in Foundry).
+- **Full tree:** reverts with `TreeFull`. The fix is a new pool. Migration means unshield then shield, which is public (section 12).
+
+Gate 2 implements this. Section 15 has the evidence.
+
+---
+
+## 4. Notes and keys [Design]
+
+```
+note        = (tokenId, amount, ownerPub, blinding)
+ownerPub    = H(TAG_OWNER, spendKey)
+commitment  = H(TAG_COMMITMENT, tokenId, amount, ownerPub, blinding)
+nullifier   = H(TAG_NULLIFIER, commitment, leafIndex, spendKey)
+```
+
+- `tokenId ∈ {1, 2}` for real notes.
+- `amount` is in `[0, 2^96)`, in base units (wei for SEI, 10^-6 USDC for USDC).
+- `blinding` is a uniform field element. It's sampled as 48 random bytes mod `r`, so the bias is below 2^-128.
+- `spendKey` is a field element. It never leaves the device, and it's the only secret needed to spend.
+- **Dummy inputs** have amount 0 and a fresh random `spendKey`. They skip membership but still publish a nullifier, so they're indistinguishable from real inputs.
+- **Dummy outputs** have amount 0, and their owner is the sender. They're encrypted like real outputs, so they're indistinguishable.
+
+**Account keys** (section 9): `seed` gives `spendKey` and `viewKey`.
+- `viewKey` is a BabyJubJub scalar used only for note encryption.
+- `viewPub = viewKey · B8`.
+- A user's receiving address is the pair `(ownerPub, viewPub)`.
+
+---
+
+## 5. The join-split statement (one circuit, Gate 3)
+
+There are two inputs and two outputs, always [Established: Zcash Sprout, Tornado Nova]. The circuit proves:
+
+1. **Ranges:**
+   - Every input and output `amount`, plus `fee`, is in `[0, 2^96)` (Num2Bits(96)).
+   - `|extAmount| < 2^96`. This is checked on the field encoding `extAmount + 2^96 ∈ [0, 2^97)`.
+   - The sum of two 96-bit inputs plus a 96-bit `extAmount` is far below `r`, so conservation can't wrap.
+2. **One private asset:**
+   - A private witness `tokenId` equals the `tokenId` of all four notes.
+   - `tokenId` is **not** a public input.
+3. **Public asset rule [Design; matches Aztec Connect's `public_asset_id` rule, see section 16]:**
+   ```
+   isNone = (publicAssetId == 0)
+   isNone * extAmount == 0          // no asset exposed ⇒ no value crosses the boundary
+   isNone * fee       == 0          // ... and no fee
+   (1 - isNone) * (tokenId - publicAssetId) == 0   // asset exposed ⇒ it is the real one
+   ```
+4. **Conservation:** `in0 + in1 + extAmount == out0 + out1 + fee` over the field.
+5. **Membership:**
+   - Each input with `amount ≠ 0` has a valid path to `root` and a valid path to `aspRoot`.
+   - Each input with `amount = 0` has both checks disabled. This is the standard "skip when zero" pattern, multiplying the root check by `amount != 0`.
+6. **Nullifiers:**
+   - `nf_i == H(TAG_NULLIFIER, cm_i, leafIndex_i, spendKey_i)`.
+   - `cm_i` is recomputed from the input note with `ownerPub = H(TAG_OWNER, spendKey_i)`.
+   - `nf_0 ≠ nf_1`, which is also checked on-chain.
+7. **Outputs:** `outCm_j == H(TAG_COMMITMENT, tokenId, outAmount_j, outOwnerPub_j, outBlinding_j)`.
+8. **Binding:** `chainId`, `pool` and `extDataHash` are public inputs, squared once in-circuit so they can't be optimised away [Established: the Tornado pattern].
+
+**Fee and gas decision (review issue 1) [Design]: option A, private transfers have `fee = 0`.**
+
+- **Rule.** A transaction with `publicAssetId = 0` (transfer or claim) must have `fee = 0`. The circuit enforces this (rule 3). Its gas is paid by:
+  - **self-submission:** the user's own public Sei account. This links that account to "made a private transaction", though not to amounts, assets or counterparties.
+  - **sponsored submission:** a relayer or ERC-4337 paymaster pays gas and is reimbursed **outside the pool**, for example from an operator budget. At the build plan's estimate of 1.0M gas × 55 gwei, about $0.002 per transfer, sponsoring is affordable.
+- **Unshield fees.** Only unshields carry a fee, paid in the already-public asset to the bound relayer.
+- **Shield fees.** Shields must have `fee = 0` and `relayer = 0`, because the depositor submits the shield themselves.
+- **Why not option B (fee from a separate SEI note).**
+  - It needs a second asset lane in the circuit: a third input and output, or a mixed-asset conservation check. That means a bigger circuit and slower phone proving.
+  - The public fee amount would still be a SEI value attached to every transfer, which is a fingerprint.
+  - Option B stays a v3 candidate if a sponsor can't be found.
+- **Why not keep a same-asset fee.** A public fee in the transfer's own asset leaks the asset by magnitude: 1e15 wei and 1e4 USDC base units are trivially told apart. That would make the "asset is private" claim false.
+- **Consequence for the privacy claim.**
+  - Within private transfers and claims, an observer can't tell SEI notes from USDC notes. The set of transfer outputs is one cross-asset pool.
+  - Shield outputs and unshield change outputs **are** asset-labelled, because they come from transactions with a public asset.
+  - So an unshield of USDC hides among every transfer output plus every USDC-labelled leaf. It does not hide among SEI-labelled leaves.
+  - That is the exact claim. Section 12 lists everything else that leaks.
+- **[Open, Gate 5]** Sponsor abuse. Valid zero-value transfers can be generated without funds, because both inputs can be dummies. The relayer needs off-chain rate limiting, or the circuit could require `in0 + in1 > 0` when `publicAssetId = 0`. We'll decide at Gate 3, after measuring the constraint cost.
+
+---
+
+## 6. Public inputs and encoding (frozen for Gate 3)
+
+The circuit declares its public inputs in exactly this order, so snarkjs emits them in this order (there are no circuit outputs). The Solidity `uint256[12]` uses the same order. A test in each gate asserts the order against `spec/public-inputs.json`, which is generated at Gate 3.
+
+| # | Name | Solidity source | Encoding |
+|---|---|---|---|
+| 0 | `root` | calldata `bytes32` | `uint256`. Must satisfy `isKnownRoot`. |
+| 1 | `aspRoot` | calldata `bytes32` | `uint256`. v2.1: must also satisfy `isKnownRoot` (section 7.2). |
+| 2 | `nullifier0` | calldata | `uint256 < r`, unspent, and different from `nullifier1` |
+| 3 | `nullifier1` | calldata | same rules |
+| 4 | `commitment0` | calldata | `uint256 < r` |
+| 5 | `commitment1` | calldata | `uint256 < r` |
+| 6 | `extAmount` | `int256` | Requires `-2^96 < x < 2^96`. Field-encoded as `x ≥ 0 ? x : r − |x|`. |
+| 7 | `fee` | `uint256` | `< 2^96` |
+| 8 | `publicAssetId` | `uint256` | `0`, or a listed asset id |
+| 9 | `chainId` | `block.chainid` | Never taken from calldata |
+| 10 | `pool` | `uint256(uint160(address(this)))` | Never taken from calldata |
+| 11 | `extDataHash` | computed | `uint256(keccak256(abi.encode(recipient, relayer, encryptedOutput0, encryptedOutput1))) mod r` |
+
+Every value is checked `< r` before verification, which defends against public-input aliasing (Groth16 malleability).
+
+`extData`:
+- `recipient` is an `address`: the unshield destination, or `0`.
+- `relayer` is an `address`.
+  - If it's non-zero, only that `msg.sender` may submit, and it receives `fee`.
+  - If it's zero, anyone may submit and `fee` must be 0.
+- `encryptedOutput0` and `encryptedOutput1` are `bytes`, each exactly 113 bytes (section 8).
+
+Contract-side validity by transaction kind:
+
+| Kind | publicAssetId | extAmount | fee | recipient | relayer | msg.value |
+|---|---|---|---|---|---|---|
+| Shield | 1 or 2 | > 0 | 0 | 0 | 0 | `extAmount` if SEI, else 0 |
+| Transfer or claim | 0 | 0 | 0 | 0 | any | 0 |
+| Unshield | 1 or 2 | < 0 | ≥ 0 | ≠ 0 | any (must be ≠ 0 if fee > 0) | 0 |
+
+---
+
+## 7. Vault rules (Gate 4)
+
+### 7.1 Roots: valid forever (review issue 5) [Design]
+
+- `mapping(bytes32 => bool) knownRoots`. Every root produced is stored and **never** removed. The empty root counts as known, and `bytes32(0)` never does.
+- **Safety.** The tree is append-only, so membership under an old root still means the leaf is in the tree. Double spends are stopped by nullifiers, not by root freshness. This is the same reasoning Railgun documents for accepting any historical root [Established].
+- **Cost.** One new slot per insertion transaction, which is 72,000 gas on Sei (governance proposal #109), about $0.00015 at the build plan's prices. A ring buffer would rewrite warm slots more cheaply, but it can invalidate honest proofs under load. Correctness wins.
+- **Privacy note.** Proving against an old root shows the spent note was inserted before that root. Clients must use the latest root they know, and only fall back to an older one when retrying.
+
+### 7.2 Pending deposits, approval and ragequit (review issue 4) [Design; ragequit concept from Privacy Pools, section 16]
+
+A shield doesn't touch the note tree. It creates a **pending deposit**:
+
+```
+DepositRecord {
+  commitment0, commitment1   // the two shield outputs (one may be a dummy)
+  depositor                  // msg.sender of the shield tx
+  assetId                    // publicAssetId (1 or 2)
+  amount                     // extAmount (> 0), exactly what the vault received
+  state                      // PENDING | APPROVED | REFUNDED
+}
+id = sequential uint256; event DepositPending(id, depositor, assetId, amount, commitment0, commitment1, encryptedOutput0, encryptedOutput1)
+```
+
+State machine. No other transitions exist, and `APPROVED` and `REFUNDED` are terminal:
+
+| From | To | Who | Effect |
+|---|---|---|---|
+| (none) | PENDING | anyone, via shield | Proof verified (dummy inputs, outputs well formed, sum = amount). Funds pulled with a balance-delta check for USDC, or `msg.value == amount` for SEI. Caps enforced. Shield nullifiers marked spent. |
+| PENDING | APPROVED | ASP poster only | `insertPair(commitment0, commitment1)`. The notes become spendable. A batch approve writes one root at the end. |
+| PENDING | REFUNDED | **depositor only** (`msg.sender == depositor`) | Sends `amount` of `assetId` to `depositor` after the state update. The call is non-reentrant. The commitments are never inserted, so they can never be spent. |
+
+Properties tests must assert:
+- A refunded deposit can never be approved, and an approved one can never be refunded.
+- The ASP poster can only move PENDING to APPROVED. It can't move funds or block a refund. Its worst case is refusing to approve, and then the depositor ragequits.
+- There's no time limit on a refund. A refund racing an approval is resolved by whichever transaction lands first, and the other reverts.
+- If USDC blacklists the depositor, the refund reverts and the record stays PENDING. Approval is still possible later.
+- **Accounting:** for each asset, `vault balance == Σ unspent approved notes + Σ PENDING amounts`. This is the fuzzed invariant from v2, extended.
+
+On testnet the ASP poster is the deployer burner key, and an approval script approves everything. On mainnet it's a multisig or timelock [Open, pre-mainnet].
+
+**`aspRoot` in v2.1.** Admission is now done by gating insertion, so for v2.1 the contract requires `aspRoot` to be a known root of the **same** tree, which in practice means the same value as `root`. The circuit keeps the second membership proof so the public-input interface doesn't change when retroactive exclusion, an association-set subset with lineage, arrives.
+- **[Open, pre-mainnet]** Retroactive exclusion must not break "never frozen". Approved notes would need a lineage-aware exit (as in Privacy Pools' label lineage) before any ASP can exclude them.
+- **[Open, Gate 3]** Alternatively, drop `aspRoot` to save about 10k constraints of phone proving time. That's Godwin's call. The cost is a new circuit later.
+
+### 7.3 Other vault rules (unchanged from v2, restated)
+
+- `require(chainId == block.chainid && pool == address(this))`. Both values are computed from chain state, never taken from calldata.
+- Nullifiers: `mapping(bytes32 => bool)`, two new slots per transaction (144k gas on Sei).
+- Unshield sends assets last, after all state changes, behind a reentrancy guard. It sends native SEI with a low-level call, and a failed send reverts the whole transaction.
+- No owner, no upgrade, no verifier swap, no sweep. The ASP poster role can only approve pending deposits.
+
+---
+
+## 8. Note encryption and the correctness check (review issue 2)
+
+### 8.1 Construction [Established primitives; Design composition, same shape as Zcash Sapling in-band note encryption]
+
+- **Curve:** BabyJubJub (EIP-2494) over `r`. Generator `B8`, prime subgroup order:
+  ```
+  l = 2736030358979909402780800718157159386076813972158567259200215660948447373041
+  ```
+- **Point packing:** the circomlib/EIP-2494 32-byte format (y little-endian, with the top bit carrying the sign of x). TypeScript uses `@zk-kit/baby-jubjub` (MIT).
+- **Unpacking** rejects any encoding that isn't on the curve, not in the prime-order subgroup (`l·P ≠ O`), or the identity.
+
+To encrypt `note` to recipient `(ownerPub, viewPub = V)` for vault `(chainId, pool)` with output commitment `cm`:
+
+```
+e        ← uniform in [1, l)                      (48 random bytes mod l, retry on 0)
+E        = e · B8
+S        = e · V
+okm      = HKDF-SHA256(ikm = pack(S), salt = "sei-private-pay/v1/note-enc",
+                       info = pack(E) ‖ pack(V), L = 44)
+key      = okm[0..32],  nonce = okm[32..44]
+pt (64B) = 0x01 ‖ tokenId (1B) ‖ amount (12B, uint96 BE) ‖ blinding (32B) ‖ 0x00 × 18
+ad       = "spp-note-v1" ‖ uint256(chainId) (32B) ‖ pool (20B) ‖ cm (32B)
+ct ‖ tag = ChaCha20-Poly1305(key, nonce, pt, ad)                   (RFC 8439)
+output   = 0x01 ‖ pack(E) ‖ ct (64B) ‖ tag (16B)                    = 113 bytes, fixed
+```
+
+- `e` is fresh for every output, so each (key, nonce) pair is used exactly once.
+- Putting `cm`, `chainId` and `pool` in the associated data means a ciphertext can't be replayed against another commitment, chain or pool without failing the tag.
+- Fixed length, with dummy outputs encrypted too, means ciphertext size reveals nothing.
+- **Scanning** (recovery after a lost phone):
+  - For every `encryptedOutput` event, try decrypting with `viewKey`.
+  - On tag success, parse the plaintext and recompute `cm` using your own `ownerPub`.
+  - Accept the note **only** if it equals the on-chain commitment.
+
+### 8.2 Mandatory sender self-check [Design]
+
+Before a proof is submitted, the client must do all of the following for **each** output. Any failure aborts before anything is signed or sent.
+
+1. Parse its own 113-byte output. Check the version, the length, and that `E` unpacks and equals `e · B8` for the `e` it kept in memory.
+2. Re-derive `S = e · V` and (key, nonce), then AEAD-decrypt using the exact `ad` the vault will emit (`block.chainid`, the pool and the proof's `commitment_j`).
+3. Recompute `cm' = H(TAG_COMMITMENT, tokenId, amount, ownerPub, blinding)` from the decrypted plaintext and the intended recipient's `ownerPub`. Require `cm' == commitment_j`.
+4. If the output is to self (change or dummy), also decrypt through the **recipient** path with its own `viewKey`, which exercises the scanner code end to end.
+
+What this catches:
+- Client bugs, serialisation mismatches, a wrong chain or pool, and a ciphertext and commitment that don't match. These are the failures that would strand funds "successfully inserted but unrecoverable".
+- It does **not** catch a sender who encrypts to a wrong `viewPub`. The address is the pair `(ownerPub, viewPub)`, so the app must treat it as one unit from one source: a name-registry record or a link. A malicious sender can always burn their own money, and the recipient never counts a payment until their scanner accepts it.
+- **[v3]** Proving the encryption relation in-circuit removes the trust in the sender's client.
+
+### 8.3 TypeScript test vectors [Design; files land with the SDK at Gate 5, format fixed now]
+
+`test-vectors/note-encryption.json` will hold:
+
+- **Positive vectors.** Fixed `viewKey`, `e`, `note`, `chainId = 1328`, `pool` and `cm`, giving the expected `E`, `key`, `nonce`, `ad` and the full 113-byte output. It covers SEI (18-decimal amount near 2^96), USDC, and a dummy (amount 0).
+- **Negative vectors.** Each must fail closed:
+  - one tag byte flipped
+  - one ciphertext byte flipped
+  - `ad` with another pool
+  - `ad` with another chain id
+  - `ad` with another commitment
+  - the wrong view key
+  - `E` not in the subgroup
+  - `E` as the identity
+  - a truncated output (112 bytes)
+  - version byte 0x02
+- The self-check must pass on every positive vector and fail on a ciphertext built for one commitment but submitted with another.
+
+---
+
+## 9. Keys, wrapping and backup (review issue 3) [Design]
+
+- **Seed.** 32 bytes from `crypto.getRandomValues` on the phone. It's the only long-term secret.
+- **Derivation:**
+  ```
+  ikm = seed, salt = "sei-private-pay/v1/keys"
+  spendKey = OS2IP(HKDF-SHA256(ikm, salt, info="spend", L=48)) mod r
+  viewKey  = OS2IP(HKDF-SHA256(ikm, salt, info="view",  L=48)) mod l    (reject 0)
+  ```
+- **Forbidden.** Keys must never be derived from a wallet signature or a WebAuthn assertion. WebAuthn signatures are randomised (ECDSA) and are not a stable secret. Wallet signatures depend on the wallet implementation and can be phished into existence.
+- **At-rest wrapping with the WebAuthn PRF extension (hmac-secret):**
+  - **At account creation:** create a passkey requesting `extensions: { prf: { eval: { first: SHA-256("sei-private-pay/v1/prf-wrap") } } }`.
+  - Then `wrapKey = HKDF-SHA256(prfOutput, info="seed-wrap", L=32)`, and `wrapped = AES-256-GCM(wrapKey, iv = 12 random bytes, seed, ad = "spp-seed-v1" ‖ credentialId)`. The wrapped seed is stored in IndexedDB.
+  - **To unlock:** `navigator.credentials.get` with the same PRF salt, then unwrap.
+  - **Support:** PRF is reported working for iCloud Keychain passkeys on iOS 18+ (stable from 18.4) and for Google Password Manager passkeys on Android Chrome. It is **not** available in Chrome's local profile authenticator or in Firefox on iOS. Browsers can't report PRF support in advance, so the app checks for a PRF result at creation and falls back if it's missing. These are third-party compatibility tables (Corbado and others, 2026); we'll measure on Godwin's phone at Gate 5.
+- **Backup file (always offered, required when PRF is missing):**
+  - JSON containing `{ version, credentialId?, prfWrapped?, passWrapped }`.
+  - `passWrapped = AES-256-GCM(scrypt(passphrase, salt 16B, N=2^17, r=8, p=1), seed)`.
+  - It's exported through the phone's share sheet or a download to Files or Drive. No QR codes and no laptop steps.
+  - **Restore on a new phone:** use the synced passkey, whose PRF output matches across devices because the passkey syncs, together with `prfWrapped`. Or use the passphrase with `passWrapped`.
+  - **Losing both** the passkey and the passphrase loses the funds. The app must say so at creation.
+- **What leaves the device.** Only `viewPub`, `ownerPub`, and (if the user chooses) a `viewKey` export for an auditor. That export reveals incoming notes, and amounts on outgoing change, but never spend authority. Per-payment view keys are a later feature.
+
+---
+
+## 10. Claim links and races (review issue 6)
+
+### 10.1 Format [Design]
+
+```
+https://<app>/c#v1.<chainId>.<poolAddress>.<base64url(payload)>
+payload = tokenId (1B) ‖ amount (12B) ‖ linkSecret (32B)               (45 bytes → 60 chars)
+paymentSpendKey = OS2IP(HKDF-SHA256(linkSecret, salt="sei-private-pay/v1/link", info="spend", L=48)) mod r
+blinding        = OS2IP(HKDF-SHA256(linkSecret, salt="sei-private-pay/v1/link", info="blind", L=48)) mod r
+```
+
+- `linkSecret` is fresh and random for every link. It's never derived from the user's seed, so a leaked link exposes only that one payment.
+- The recipient recomputes `commitment` and finds its leaf by scanning commitment events.
+- The secret is in the **fragment**, which browsers never send to a server.
+
+### 10.2 Race cases: required adversarial tests with expected outcomes
+
+| # | Case | Expected on-chain outcome | Test (gate) |
+|---|---|---|---|
+| R1 | Sender reclaims while the recipient claims | Both proofs spend the same note, so both publish the same `nullifier`. The first one included wins. The second reverts with `NullifierSpent`. No value is created or lost, and the invariant holds. | Forge (4) + SDK script (5) |
+| R2 | Double claim: two people with the link, or one person on two devices | Same as R1. Exactly one claim succeeds. The loser's app shows "already claimed" and never shows a balance. | Forge (4) + SDK (5) |
+| R3 | A relayer or observer copies a proof | If `relayer ≠ 0`, any other `msg.sender` reverts with `RelayerMismatch`. If `relayer = 0`, then `fee = 0`, so the copier can only submit the same transaction with identical effects (the outputs still go to the claimant) and pays the gas. Changing `recipient`, `relayer` or a ciphertext changes `extDataHash`, and the proof fails. Changing any public input fails verification. | Forge (4) |
+| R4 | Two different valid transactions spend the same note in the same block (front-run) | Same as R1. Sei finality is instant, so the loser sees a revert, never a reorg. | Forge (4) |
+| R5 | A claim against an old root after many new insertions | It succeeds, because roots stay valid forever (section 7.1). | Forge (4) |
+
+### 10.3 Link exposure guidance (in-app copy and threats doc) [Design]
+
+- **A link is cash, not escrow.** Anyone who reads it can take the money until the claim proof lands. That includes the sender.
+- **Claim on open.** The app starts proving as soon as the link opens, then strips the fragment with `history.replaceState`, so browser history and the tab-restore list don't keep the secret.
+- **Treat messaging apps as storage.** WhatsApp and Telegram keep messages in cloud backups and on every linked device. A link sitting unclaimed in a chat is exposed for as long as that chat exists.
+- **Avoid the clipboard.** Share through the OS share sheet rather than copy and paste. Clipboard history (Gboard, iOS Universal Clipboard) keeps copies.
+- **Screenshots.** Don't screenshot links. Gallery and cloud photo backups keep them.
+- **Expiry nudge.** After 72 hours unclaimed (configurable), the sender's app suggests a reclaim, which spends the payment note back to their own key.
+- **Unfurl bots.** Link-preview bots fetch the URL without the fragment, so a preview never leaks the secret. The app page must not echo the fragment into any request.
+- **[Open, Gate 5]** Optional passphrase-protected links, where the payload is encrypted under a passphrase shared through another channel. Short PINs can be brute-forced offline, so this would need a long passphrase.
+
+---
+
+## 11. Proof system and setup [Established tools; Design plan]
+
+- **Proof system:** Groth16 over BN254.
+- **Circuit language:** circom **2.1.9** (installed on the build box).
+- **Prover and verifier export:** snarkjs **0.7.4**.
+- **Verifier contract:** generated by `snarkjs zkey export solidityverifier`, verified through the precompiles. Pairing costs about 34k gas per pair plus a 45k base on Sei (measured in the build plan).
+- **Size estimate:**
+  - About 23k constraints: 80 Merkle hashes across two trees and two inputs, plus about 8 note hashes and the range checks.
+  - That's under 2^15, so a 2^15 or 2^16 ptau file is enough.
+  - This is an estimate. It'll be measured at Gate 3.
+- **Phase 1:** Perpetual Powers of Tau (the Hermez final ptau files). Check the file's blake2b hash against the published list before use.
+- **Phase 2, testnet [Design]:**
+  - Local, with at least 2 contributions plus a random beacon.
+  - The transcript (`*.zkey` hashes and `snarkjs zkey verify` output) is committed under `setup/testnet/`.
+  - Everything is labelled **NOT FOR PRODUCTION**: anyone holding the contributions' toxic waste could forge proofs.
+- **Phase 2, mainnet [Open, pre-mainnet]:**
+  - A public ceremony with independent contributors (target at least 10). Each contribution is verified with `snarkjs zkey verify`.
+  - The final beacon is a drand round number committed publicly in advance.
+  - The transcript is published, and the verifier is generated from the final zkey.
+  - The verifier is immutable, so a new ceremony means a new pool.
+
+---
+
+## 12. Privacy limits (what is NOT hidden)
+
+| Event | What anyone sees |
+|---|---|
+| Shield | Depositor address, asset, exact amount, time. The pending record links the depositor to both output commitments, and so to their asset. |
+| Unshield | Recipient address, asset, exact amount, fee, relayer, time. Its change commitment is asset-labelled. |
+| Transfer or claim | Two nullifiers, two commitments, two 113-byte ciphertexts, the root used, and the submitter (self or sponsor). **No** amount and **no** asset. |
+| Ragequit | Depositor, asset and amount, as public as the shield it undoes. |
+
+- **Timing and amount correlation.** A shield of 37.12 USDC followed by an unshield of 37.12 USDC is linkable by an observer, whatever the cryptography does. The app adds round-amount presets, split and delay suggestions, and an honest anonymity-set meter.
+- **Anonymity set.** It's only as large as the pool's real usage. Sei DeFi TVL is about $20M (from the build plan), so expect a small set early on.
+- **Self-submission** links your public account to "made a private transaction".
+- **Old roots** reveal an upper bound on when a note was inserted (section 7.1).
+- **USDC issuer risk.** Circle can blacklist the vault and freeze every USDC note. This can't be fixed, and native SEI isn't affected.
+
+---
+
+## 13. Threat model summary (expanded in `threats.md` at Gate 4)
+
+1. **The sender:** can reclaim a link until the claim lands.
+2. **Anyone who reads a link:** can claim it until the claim lands.
+3. **The relayer or sponsor:** can censor or delay, and sees IP and timing. It can't redirect funds or change outputs (R3). It can't take a fee on a private transfer.
+4. **The ASP poster:** can refuse approvals. It can't move funds or block a refund.
+5. **Circle:** can freeze USDC held by the vault.
+6. **There is no owner.** An upgrade key would be a drain key, so none exists.
+7. **The trusted setup:** testnet keys are single-operator and forgeable by that operator. Mainnet needs section 11's ceremony.
+8. **Client compromise:** a malware-infected phone with an unlocked seed can spend. Passkey-gated unwrapping narrows the window but doesn't remove it.
+
+---
+
+## 14. Licences
+
+| Component | Licence | How we use it |
+|---|---|---|
+| poseidon-lite 0.3.0 | MIT | TypeScript runtime hashing |
+| poseidon-solidity 0.0.5 (`PoseidonT3.sol`) | MIT | Vendored unmodified, with its SPDX header kept |
+| @noble/hashes 2.4.0 | MIT | keccak, HKDF, SHA-256 |
+| circomlibjs 0.1.7 | **GPL-3.0** | Dev dependency, used only in tests as an independent cross-check. Never imported by shipped code. |
+| circomlib 2.0.5 | **GPL-3.0** | Not used yet. **Correction:** the build plan lists it as LGPL-3.0, but npm and the repository say GPL-3.0. |
+| circom 2.1.9 / snarkjs 0.7.4 | GPL-3.0 | Build tools only |
+| snarkjs-exported Solidity verifier | Template carries a GPL-3.0 header | **[Open, Gate 3]** Check the generated header. If it's GPL, the deployed verifier file is GPL-3.0. |
+| forge-std v1.17.0 | MIT/Apache-2.0 | Tests only |
+
+- **[Open, Gate 3]** Circuits that `include` circomlib templates are derivative works of GPL-3.0 code. Either license the circuits GPL-3.0, or write our own Poseidon, Merkle and comparator templates from the MIT constants. Godwin's call.
+- **[Open]** The repository licence is a placeholder (`UNLICENSED`, all rights reserved) until Godwin chooses. The repo is private.
+
+---
+
+## 15. Gate status
+
+| Gate | Status | Evidence |
+|---|---|---|
+| 1 (this spec) | Draft v2.1 written; needs Godwin's approval | This file |
+| 2 (hasher and tree) | **Passed** | Below |
+| 3 (circuit) | Not started | — |
+| 4 (vault on 1328) | Not started | — |
+| 5 (SDK, links, recovery) | Not started | — |
+
+**Gate 2 evidence:**
+- **Shared vectors:** `test-vectors/poseidon-t3.json` (16 vectors) and `test-vectors/merkle.json` (33 leaves, zeros 0..32, per-insert roots, pair roots, 3 paths, and a full depth-3 tree).
+  - Generated by `packages/sdk/scripts/gen-vectors.ts`.
+  - Consumed unchanged by the Foundry test suite (`vm.readFile`).
+- **Matching roots**, identical in TypeScript and Solidity:
+  - Empty, depth 20: `0x13c5576a29f3443513d5bc31baf9e74ac2947abaccf5e3199c4d3843d08468e1`
+  - After 32 leaves (single inserts, and also after 16 pair inserts): `0x139a3b133a85ee4767e4f96e245991fef6156104b897efed7fb429c4ba1511d1`
+  - After 33 leaves: `0x2c04edf4390bbda45f040ef289613605a3d10a8d02ab2107e843fbb094ef058e`
+- **Gas, measured in Foundry on the Ethereum schedule:**
+  - `insertPair` at depth 20 costs about **761k gas**.
+  - One `PoseidonT3.hash` call costs about 32.5k gas (the build plan assumed 21k).
+  - On Sei, add about 50k for the root slot (72k there versus 22k on Ethereum).
+  - **[Open, Gate 4]** Optimisation: an inlined Poseidon to avoid the library-call overhead.
+
+---
+
+## 16. Prior art (neutral; we claim no new primitive)
+
+- **Tornado Cash Nova:**
+  - 2-in-2-out join-split with a signed `extAmount`.
+  - `extDataHash` binding recipient, relayer, fee and encrypted outputs.
+  - On-chain encrypted outputs for recovery.
+  - A Poseidon incremental tree with a bounded root history (100 roots in its `MerkleTreeWithHistory`).
+  - Our note and transaction shape follows this lineage.
+- **Privacy Pools (0xbow):**
+  - An association-set provider (ASP) and ragequit for unapproved deposits.
+  - v1 core is Apache-2.0. v2 (Oct 2026: transfers, payment requests) is BUSL-1.1, so we don't fork it.
+  - Our pending, approved and refunded design is a simplified variant: insertion is gated instead of using an association subset.
+- **Railgun:**
+  - A multi-token shielded pool where the token is committed inside the note and isn't revealed in private transfers.
+  - Any historical Merkle root is accepted.
+  - Contracts are UNLICENSED, so we read them and don't reuse them.
+- **Aztec Connect:**
+  - A join-split where `public_asset_id` equals the note asset when value is deposited or withdrawn, and is 0 for private sends.
+  - The asset type stays private in sends.
+  - Section 5 rule 3 is the same rule.
+- **Zcash Sapling/Orchard:** in-band note encryption with an ephemeral DH key, a KDF and ChaCha20-Poly1305. Section 8's construction has the same shape on BabyJubJub.
+- **Bearer claim links:** these exist in prior work too, for example Tornado deposit notes as bearer secrets and Privacy Pools v2 payment requests.
+
+**What we add** is an engineering and product combination rather than a cryptographic novelty:
+- To the build plan's knowledge (not re-verified in this revision), no shielded pool is deployed on Sei.
+- Phone-first PRF-wrapped keys.
+- Chain-and-pool-bound claim links with defined race semantics.
+- Gated-insertion ragequit.
+- Asset-private transfers across SEI and USDC.
+
+---
+
+## 17. Open questions (owner and deadline)
+
+1. Keep or drop `aspRoot` (section 7.2). Godwin, before Gate 3.
+2. Licence for circuits and contracts (section 14). Godwin, before Gate 3.
+3. Sponsor abuse: rate limiting versus a non-zero-input constraint (section 5). Gate 3.
+4. The Poseidon gas optimisation (section 15). Gate 4.
+5. The mainnet ASP poster (multisig or timelock), lineage-aware exclusion, and the public Phase-2 ceremony. Before mainnet.
+6. Measure PRF behaviour and proving time on Godwin's actual phone. Gate 5.

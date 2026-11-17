@@ -1,0 +1,11 @@
+node_modules/
+packages/contracts/out/
+packages/contracts/cache/
+packages/contracts/broadcast/
+.env
+.env.*
+*.key
+*.pem
+keys/
+*secret*
+.DS_Store
