@@ -13,4 +13,4 @@ fs_permissions = [{ access = "read", path = "../../test-vectors" }]
 runs = 512
 
 [fmt]
-ignore = ["src/vendor/**", "src/MerkleZeros.sol"]
+ignore = ["src/vendor/**", "src/MerkleZeros.sol", "src/JoinSplitVerifier.sol"]
