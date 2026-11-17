@@ -1,6 +1,6 @@
 # Sei Private Pay — Foundation Spec v2.1 (security revision)
 
-Status: draft for Godwin's approval, 17 Nov 2026 (WAT). Supersedes v2 where they differ. Everything in v2 that this document doesn't touch still stands (no owner, no upgrade, immutable verifier, per-asset caps, testnet first, foundation-before-features).
+Status: draft for Godwin's approval, 17 Nov 2026 (WAT). Gate 3 notes added the same day. Supersedes v2 where they differ. Everything in v2 that this document doesn't touch still stands (no owner, no upgrade, immutable verifier, per-asset caps, testnet first, foundation-before-features).
 
 Testnet only: Sei Atlantic-2, chain id 1328. Nothing in this revision is deployed to mainnet (1329).
 
@@ -78,7 +78,7 @@ Implementations [Design]:
 |---|---|---|
 | TypeScript runtime | `poseidon-lite@0.3.0` | MIT |
 | Solidity (tree only) | `PoseidonT3` from `poseidon-solidity@0.0.5`, vendored unmodified at `packages/contracts/src/vendor/PoseidonT3.sol` (sha256 `08a7493be37838166954af6c77d583d797cc17d37673196498fc70cbf557831c`) | MIT |
-| Circuits (Gate 3) | circom templates; see section 14 for the licence decision | — |
+| Circuits (Gate 3) | circomlib 2.0.5 `Poseidon(n)` templates via the single seam `packages/circuits/circuits/lib.circom` (**provisional**, section 14) | GPL-3.0 |
 | Cross-check only (tests, never shipped) | `circomlibjs@0.1.7` | GPL-3.0 |
 
 Note that `PoseidonT3.hash` silently reduces inputs mod `r`. Every Solidity caller in this repo rejects non-canonical inputs before hashing (the `LeafNotInField` error), so two different `bytes32` values can never hash identically.
@@ -202,9 +202,25 @@ There are two inputs and two outputs, always [Established: Zcash Sprout, Tornado
   - Shield outputs and unshield change outputs **are** asset-labelled, because they come from transactions with a public asset.
   - So an unshield of USDC hides among every transfer output plus every USDC-labelled leaf. It does not hide among SEI-labelled leaves.
   - That is the exact claim. Section 12 lists everything else that leaks.
-- **[Open, Gate 5]** Sponsor abuse. Valid zero-value transfers can be generated without funds, because both inputs can be dummies. The relayer needs off-chain rate limiting, or the circuit could require `in0 + in1 > 0` when `publicAssetId = 0`. We'll decide at Gate 3, after measuring the constraint cost.
+- **[Open, moved to Gate 5]** Sponsor abuse. Valid zero-value transfers can be generated without funds, because both inputs can be dummies. The relayer needs off-chain rate limiting, or the circuit could require `in0 + in1 > 0` when `publicAssetId = 0`. Gate 3 did **not** add the `in0 + in1 > 0` constraint, so the circuit stays minimal. The relayer's rate limit is the planned answer, and the constraint can be added later at the cost of a new setup and verifier.
 
 ---
+
+### 5.1 As built at Gate 3 [Design]
+
+`packages/circuits/circuits/joinsplit.circom`, `JoinSplit(20)`:
+- **Size:** 22,292 non-linear constraints and 12 public inputs.
+- **Private inputs:**
+  - `tokenId`.
+  - Per input: `amount`, `spendKey`, `blinding`, `leafIndex`, and the path for each tree. The ASP path is a separate witness, so a different ASP tree later doesn't change the interface.
+  - Per output: `amount`, `ownerPub`, `blinding`.
+- **Membership:** the path bits are `Num2Bits(20)(leafIndex)`, which also forces `leafIndex < 2^20`. Membership uses circomlib `ForceEqualIfEnabled` with `enabled = amount`.
+- **Nullifier uniqueness:** enforced in-circuit with `IsEqual(nf0, nf1) === 0`. The vault re-checks it.
+- **Range checks:**
+  - `Num2Bits(96)` on all four amounts and on `fee`.
+  - `Num2Bits(97)(extAmount + 2^96)`.
+
+Every rule in section 5 has a negative test that asserts the **specific constraint line** rejecting the witness.
 
 ## 6. Public inputs and encoding (frozen for Gate 3)
 
@@ -287,7 +303,7 @@ On testnet the ASP poster is the deployer burner key, and an approval script app
 
 **`aspRoot` in v2.1.** Admission is now done by gating insertion, so for v2.1 the contract requires `aspRoot` to be a known root of the **same** tree, which in practice means the same value as `root`. The circuit keeps the second membership proof so the public-input interface doesn't change when retroactive exclusion, an association-set subset with lineage, arrives.
 - **[Open, pre-mainnet]** Retroactive exclusion must not break "never frozen". Approved notes would need a lineage-aware exit (as in Privacy Pools' label lineage) before any ASP can exclude them.
-- **[Open, Gate 3]** Alternatively, drop `aspRoot` to save about 10k constraints of phone proving time. That's Godwin's call. The cost is a new circuit later.
+- **[Open, Godwin]** Gate 3 kept `aspRoot`, which was the default. Dropping it would remove about 10k of the 22,292 constraints (two depth-20 paths) and cut phone proving time. That's Godwin's call. Changing it now means recompiling, rerunning the setup and regenerating the verifier, but no contract has been deployed yet.
 
 ### 7.3 Other vault rules (unchanged from v2, restated)
 
@@ -435,15 +451,14 @@ blinding        = OS2IP(HKDF-SHA256(linkSecret, salt="sei-private-pay/v1/link", 
 - **Circuit language:** circom **2.1.9** (installed on the build box).
 - **Prover and verifier export:** snarkjs **0.7.4**.
 - **Verifier contract:** generated by `snarkjs zkey export solidityverifier`, verified through the precompiles. Pairing costs about 34k gas per pair plus a 45k base on Sei (measured in the build plan).
-- **Size estimate:**
-  - About 23k constraints: 80 Merkle hashes across two trees and two inputs, plus about 8 note hashes and the range checks.
-  - That's under 2^15, so a 2^15 or 2^16 ptau file is enough.
-  - This is an estimate. It'll be measured at Gate 3.
+- **Size, measured at Gate 3:** 22,292 constraints, which fits a 2^15 ptau.
 - **Phase 1:** Perpetual Powers of Tau (the Hermez final ptau files). Check the file's blake2b hash against the published list before use.
-- **Phase 2, testnet [Design]:**
-  - Local, with at least 2 contributions plus a random beacon.
-  - The transcript (`*.zkey` hashes and `snarkjs zkey verify` output) is committed under `setup/testnet/`.
-  - Everything is labelled **NOT FOR PRODUCTION**: anyone holding the contributions' toxic waste could forge proofs.
+- **Testnet setup as actually run at Gate 3 [Design]: HACKATHON/TESTNET-ONLY.**
+  - Phase 1 was a **local** 2^15 Powers of Tau: one contribution plus a fixed public beacon. The Perpetual Powers of Tau was not used.
+  - Phase 2 was a single contribution plus a fixed public beacon. Entropy came from `/dev/urandom` and was never stored or printed.
+  - It's reproducible with `packages/circuits/setup/run-setup.sh`. The transcript logs and artifact hashes are in `packages/circuits/setup/TRANSCRIPT.md`.
+  - `snarkjs powersoftau verify` and `zkey verify` both pass.
+  - **The operator of this setup could forge proofs.** It's fine for testnet only.
 - **Phase 2, mainnet [Open, pre-mainnet]:**
   - A public ceremony with independent contributors (target at least 10). Each contribution is verified with `snarkjs zkey verify`.
   - The final beacon is a drand round number committed publicly in advance.
@@ -490,12 +505,14 @@ blinding        = OS2IP(HKDF-SHA256(linkSecret, salt="sei-private-pay/v1/link", 
 | poseidon-solidity 0.0.5 (`PoseidonT3.sol`) | MIT | Vendored unmodified, with its SPDX header kept |
 | @noble/hashes 2.4.0 | MIT | keccak, HKDF, SHA-256 |
 | circomlibjs 0.1.7 | **GPL-3.0** | Dev dependency, used only in tests as an independent cross-check. Never imported by shipped code. |
-| circomlib 2.0.5 | **GPL-3.0** | Not used yet. **Correction:** the build plan lists it as LGPL-3.0, but npm and the repository say GPL-3.0. |
+| circomlib 2.0.5 (licence note) | **GPL-3.0** | **Correction:** the build plan lists it as LGPL-3.0, but npm and the repository say GPL-3.0. |
 | circom 2.1.9 / snarkjs 0.7.4 | GPL-3.0 | Build tools only |
-| snarkjs-exported Solidity verifier | Template carries a GPL-3.0 header | **[Open, Gate 3]** Check the generated header. If it's GPL, the deployed verifier file is GPL-3.0. |
+| circomlib 2.0.5 (circuits) | **GPL-3.0** | **Provisional (Gate 3):** included in the circuits through one seam file, `lib.circom`, so `packages/circuits` is GPL-3.0-only for now. |
+| snarkjs-exported Solidity verifier (`packages/contracts/src/JoinSplitVerifier.sol`) | **GPL-3.0** (checked: generated header `SPDX-License-Identifier: GPL-3.0`, "Copyright 2021 0KIMS association") | Generated and committed unmodified. A deployed vault that includes it ships GPL-3.0 code. |
 | forge-std v1.17.0 | MIT/Apache-2.0 | Tests only |
 
-- **[Open, Gate 3]** Circuits that `include` circomlib templates are derivative works of GPL-3.0 code. Either license the circuits GPL-3.0, or write our own Poseidon, Merkle and comparator templates from the MIT constants. Godwin's call.
+- **[Provisional, pending Godwin]** The circuits use circomlib (GPL-3.0). To swap, replace the three includes in `lib.circom` with our own Poseidon, Num2Bits, IsZero, IsEqual and ForceEqualIfEnabled templates written from the MIT constants. Then recompile, rerun the setup and regenerate the verifier. The tests are template-agnostic.
+- Because the verifier is GPL-3.0 whatever we do with circomlib, the contracts that embed it will likely need a GPL-compatible licence when published. Godwin's call.
 - **[Open]** The repository licence is a placeholder (`UNLICENSED`, all rights reserved) until Godwin chooses. The repo is private.
 
 ---
@@ -506,9 +523,36 @@ blinding        = OS2IP(HKDF-SHA256(linkSecret, salt="sei-private-pay/v1/link", 
 |---|---|---|
 | 1 (this spec) | Draft v2.1 written; needs Godwin's approval | This file |
 | 2 (hasher and tree) | **Passed** | Below |
-| 3 (circuit) | Not started | — |
+| 3 (circuit) | **Passed** | Below |
 | 4 (vault on 1328) | Not started | — |
 | 5 (SDK, links, recovery) | Not started | — |
+
+**Gate 3 evidence:**
+- **Circuit:** 22,292 constraints and 12 public inputs.
+- **Proving time:** `snarkjs groth16.fullProve` takes 1.04 to 1.32 s in Node on the 8-core build box. This is not a phone; phone timing is Gate 5.
+- **Verifier gas:** `verifyProof` costs 269,409 gas in Foundry (Ethereum schedule, which has the same precompile prices as Sei).
+- **Valid proofs:** shield, transfer (to a claim-link note), claim and unshield (negative `extAmount` plus a relayer fee) all prove and verify. Their 12 public signals equal the TypeScript-computed root, nullifiers, commitments and extDataHash, in spec order.
+- **Rejected tampering:** changing any one of the 12 signals fails verification, both in snarkjs and on-chain. A non-canonical (`+r`) signal is also rejected on-chain.
+- **Constraint violations caught at the intended line:**
+  - inflated output (conservation)
+  - USDC note spent as SEI
+  - USDC and SEI inputs under one tokenId
+  - field wraparound
+  - amount = 2^96
+  - wrong root
+  - wrong ASP root
+  - bad path
+  - duplicate nullifier
+  - nullifier for the wrong leafIndex
+  - commitment mismatch
+  - `fee > 0` with `publicAssetId = 0`
+  - `extAmount ≠ 0` (both signs) with `publicAssetId = 0`
+  - `publicAssetId ≠ tokenId`
+  - `leafIndex ≥ 2^20`
+- **Accepted edge cases:** a zero-amount dummy input with a garbage path is accepted, and so is a SEI shield of 2^96 − 1 wei.
+- **extDataHash:** the TypeScript value equals Solidity's `keccak256(abi.encode(...)) mod r` on all four vectors.
+- **Static analysis:** circomspect v0.9.0 reports 5 warnings, all triaged as non-issues in `packages/circuits/CIRCOMSPECT.md`: three intentional binding squares, and two `Num2Bits(20)` aliasing notes that don't apply below 254 bits.
+- **Limitation:** negative tests run through the witness calculator, which asserts every `===`. That catches violations of the intended constraints. It does **not** prove the R1CS is free of under-constrained signals. circomspect lowers that risk, but the Gate 6 independent review is still required.
 
 **Gate 2 evidence:**
 - **Shared vectors:** `test-vectors/poseidon-t3.json` (16 vectors) and `test-vectors/merkle.json` (33 leaves, zeros 0..32, per-insert roots, pair roots, 3 paths, and a full depth-3 tree).
@@ -560,9 +604,10 @@ blinding        = OS2IP(HKDF-SHA256(linkSecret, salt="sei-private-pay/v1/link", 
 
 ## 17. Open questions (owner and deadline)
 
-1. Keep or drop `aspRoot` (section 7.2). Godwin, before Gate 3.
-2. Licence for circuits and contracts (section 14). Godwin, before Gate 3.
-3. Sponsor abuse: rate limiting versus a non-zero-input constraint (section 5). Gate 3.
+1. Keep or drop `aspRoot` (section 7.2). Godwin, ideally before the Gate 4 deploy.
+2. Licence for circuits and contracts (section 14). Godwin. circomlib is in use provisionally.
+3. Sponsor abuse: rate limiting versus a non-zero-input constraint (section 5). Gate 5.
 4. The Poseidon gas optimisation (section 15). Gate 4.
 5. The mainnet ASP poster (multisig or timelock), lineage-aware exclusion, and the public Phase-2 ceremony. Before mainnet.
 6. Measure PRF behaviour and proving time on Godwin's actual phone. Gate 5.
+7. An independent circuit review (circomspect is done, see section 15). Gate 6.
