@@ -19,6 +19,6 @@
     "@types/node": "^24.0.0",
     "circomlibjs": "0.1.7",
     "poseidon-solidity": "0.0.5",
-    "typescript": "^5.6.0"
+    "typescript": "7.0.2"
   }
 }
