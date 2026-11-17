@@ -1,0 +1,45 @@
+[INFO]  snarkJS: Powers Of tau file OK!
+[INFO]  snarkJS: Next challenge hash: 
+		df6f7d94 f76fc3ec e5be4607 8aeb7657
+		04dfbae7 981659a8 8f9d4503 cf309470
+		60736885 a206682d a1ff0332 ef932281
+		710fb2e5 18b01cd0 618d9488 d74c799a
+[INFO]  snarkJS: -----------------------------------------------------
+[INFO]  snarkJS: Contribution #2: spp ptau beacon (fixed public value, testnet only)
+[INFO]  snarkJS: Next Challenge: 
+		df6f7d94 f76fc3ec e5be4607 8aeb7657
+		04dfbae7 981659a8 8f9d4503 cf309470
+		60736885 a206682d a1ff0332 ef932281
+		710fb2e5 18b01cd0 618d9488 d74c799a
+[INFO]  snarkJS: Response Hash:
+		35760362 5fba4bff 4f66ffd0 65fae9ea
+		cfe18c45 8ffe67fe 97abb093 d99920d8
+		12fe948c 6abf913a d1d5e70b f740d952
+		4bc94e36 eb42270d c5549edc 7e4bf0fe
+[INFO]  snarkJS: Response Hash:
+		990f1164 40c2404a cf27fa10 f52f98dd
+		346adf8c 573e2ec6 c0a28115 f150938c
+		7523ba6a e8791d24 e1e55534 5ac6921b
+		fb176933 8a2c6a01 a3c012e1 c1e84c22
+[INFO]  snarkJS: Beacon generator: 0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
+[INFO]  snarkJS: Beacon iterations Exp: 10
+[INFO]  snarkJS: Powers Of tau file OK!
+[INFO]  snarkJS: -----------------------------------------------------
+[INFO]  snarkJS: Contribution #1: spp hackathon-testnet ptau #1 (single party, NOT FOR PRODUCTION)
+[INFO]  snarkJS: Next Challenge: 
+		990f1164 40c2404a cf27fa10 f52f98dd
+		346adf8c 573e2ec6 c0a28115 f150938c
+		7523ba6a e8791d24 e1e55534 5ac6921b
+		fb176933 8a2c6a01 a3c012e1 c1e84c22
+[INFO]  snarkJS: Response Hash:
+		26fd5e9c e516a5e2 7fbde2db 6b92b2a6
+		75007d6a 6b9383a7 68f3e098 12c2ad19
+		745cf254 a9c3cc84 544fdd2a bd449e7f
+		bec4a78d 4c02bda3 bd408420 d7f6aca6
+[INFO]  snarkJS: Response Hash:
+		eca6f514 b89180fc fc6bf9f8 81a5670c
+		45419054 f1f6fec9 3628d6d1 bf995fbf
+		677d427c d40a7c05 ebb14fe5 ee96aff2
+		b4994dc0 e2904852 b408a9e7 fe36a02e
+[INFO]  snarkJS: -----------------------------------------------------
+[INFO]  snarkJS: Powers of Tau Ok!

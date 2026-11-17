@@ -1,0 +1,31 @@
+[INFO]  snarkJS: Reading r1cs
+[INFO]  snarkJS: Reading tauG1
+[INFO]  snarkJS: Reading tauG2
+[INFO]  snarkJS: Reading alphatauG1
+[INFO]  snarkJS: Reading betatauG1
+[INFO]  snarkJS: Circuit hash: 
+		fb252ed8 98fd3290 509f99b1 d84238d2
+		0e47a64a 510da9a1 3f9f7340 df3cd290
+		e83bb165 e4bd1d0c a8354324 71f59330
+		0bc521e7 a2883ffc fad89f49 17b7a9b1
+[INFO]  snarkJS: Circuit Hash: 
+		fb252ed8 98fd3290 509f99b1 d84238d2
+		0e47a64a 510da9a1 3f9f7340 df3cd290
+		e83bb165 e4bd1d0c a8354324 71f59330
+		0bc521e7 a2883ffc fad89f49 17b7a9b1
+[INFO]  snarkJS: -------------------------
+[INFO]  snarkJS: contribution #2 spp phase2 beacon (testnet only):
+		bec7112d f7f57a9c 8cab7193 1d25b0bd
+		e6e78fdb f3aed710 c17771f9 5fea8a57
+		d5dfbdec 15ecba5b 7fee7388 fd1b8481
+		70231990 051127b2 2d0e86bf cca21aa6
+[INFO]  snarkJS: Beacon generator: 0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
+[INFO]  snarkJS: Beacon iterations Exp: 10
+[INFO]  snarkJS: -------------------------
+[INFO]  snarkJS: contribution #1 spp hackathon-testnet phase2 #1 (single party, NOT FOR PRODUCTIO:
+		17c3c1db 08ae96d5 d3e73a9c c913745e
+		ccd663fb f79387d3 7e2df41c 651a43b4
+		0666d914 43a4f4fe a69c1d6d 91fc6fbe
+		13a6ff72 0c523851 5819d14a adef5a77
+[INFO]  snarkJS: -------------------------
+[INFO]  snarkJS: ZKey Ok!
