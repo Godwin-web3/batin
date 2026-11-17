@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: GPL-3.0-only  (provisional: includes circomlib, see Spec v2.1 section 14)
+pragma circom 2.1.9;
+include "lib.circom";
+include "merkle.circom";
+
+// Sei Private Pay join-split, Spec v2.1 sections 4-6. Two inputs, two outputs, one PRIVATE asset.
+//
+// Public inputs, in this exact declaration order (= snarkjs publicSignals order, = Solidity uint[12]):
+//   0 root, 1 aspRoot, 2-3 inputNullifier[2], 4-5 outputCommitment[2], 6 extAmount (field-encoded),
+//   7 fee, 8 publicAssetId, 9 chainId, 10 pool, 11 extDataHash
+template JoinSplit(levels) {
+    // Domain tags = keccak256(label) mod r (Spec v2.1 section 3.3); checked against the SDK in tests.
+    var TAG_OWNER      = 21318659001023873240846882023460882554361702498788135311902177173775272127572;
+    var TAG_COMMITMENT = 5828338051676485194335882106871177805107109072375542993668939730901418077212;
+    var TAG_NULLIFIER  = 6498850698721708758098463140908872372940835843418945870230325974474374810343;
+    var AMOUNT_BITS = 96;
+
+    // ---- public ----
+    signal input root;
+    signal input aspRoot;
+    signal input inputNullifier[2];
+    signal input outputCommitment[2];
+    signal input extAmount;
+    signal input fee;
+    signal input publicAssetId;
+    signal input chainId;
+    signal input pool;
+    signal input extDataHash;
+
+    // ---- private ----
+    signal input tokenId;
+    signal input inAmount[2];
+    signal input inSpendKey[2];
+    signal input inBlinding[2];
+    signal input inLeafIndex[2];
+    signal input inPathElements[2][levels];
+    signal input inAspLeafIndex[2];
+    signal input inAspPathElements[2][levels];
+    signal input outAmount[2];
+    signal input outOwnerPub[2];
+    signal input outBlinding[2];
+
+    component inOwner[2];
+    component inCm[2];
+    component inNf[2];
+    component inRange[2];
+    component inIdxBits[2];
+    component inAspIdxBits[2];
+    component inTree[2];
+    component inAspTree[2];
+    component inRootOk[2];
+    component inAspRootOk[2];
+    var sumIns = 0;
+
+    for (var i = 0; i < 2; i++) {
+        inRange[i] = Num2Bits(AMOUNT_BITS);
+        inRange[i].in <== inAmount[i];
+
+        inOwner[i] = Poseidon(2);
+        inOwner[i].inputs[0] <== TAG_OWNER;
+        inOwner[i].inputs[1] <== inSpendKey[i];
+
+        inCm[i] = Poseidon(5);
+        inCm[i].inputs[0] <== TAG_COMMITMENT;
+        inCm[i].inputs[1] <== tokenId;
+        inCm[i].inputs[2] <== inAmount[i];
+        inCm[i].inputs[3] <== inOwner[i].out;
+        inCm[i].inputs[4] <== inBlinding[i];
+
+        inNf[i] = Poseidon(4);
+        inNf[i].inputs[0] <== TAG_NULLIFIER;
+        inNf[i].inputs[1] <== inCm[i].out;
+        inNf[i].inputs[2] <== inLeafIndex[i];
+        inNf[i].inputs[3] <== inSpendKey[i];
+        inNf[i].out === inputNullifier[i];
+
+        // Main tree membership; leafIndex < 2^levels and its bits drive the path.
+        inIdxBits[i] = Num2Bits(levels);
+        inIdxBits[i].in <== inLeafIndex[i];
+        inTree[i] = MerkleRoot(levels);
+        inTree[i].leaf <== inCm[i].out;
+        for (var j = 0; j < levels; j++) {
+            inTree[i].pathElements[j] <== inPathElements[i][j];
+            inTree[i].pathBits[j] <== inIdxBits[i].out[j];
+        }
+        // Enforced only for non-zero inputs: dummy (amount 0) inputs need not exist in the tree.
+        inRootOk[i] = ForceEqualIfEnabled();
+        inRootOk[i].in[0] <== root;
+        inRootOk[i].in[1] <== inTree[i].root;
+        inRootOk[i].enabled <== inAmount[i];
+
+        // Approved-set membership (v2.1: same tree as main, see spec 7.2). Same skip rule.
+        inAspIdxBits[i] = Num2Bits(levels);
+        inAspIdxBits[i].in <== inAspLeafIndex[i];
+        inAspTree[i] = MerkleRoot(levels);
+        inAspTree[i].leaf <== inCm[i].out;
+        for (var j = 0; j < levels; j++) {
+            inAspTree[i].pathElements[j] <== inAspPathElements[i][j];
+            inAspTree[i].pathBits[j] <== inAspIdxBits[i].out[j];
+        }
+        inAspRootOk[i] = ForceEqualIfEnabled();
+        inAspRootOk[i].in[0] <== aspRoot;
+        inAspRootOk[i].in[1] <== inAspTree[i].root;
+        inAspRootOk[i].enabled <== inAmount[i];
+
+        sumIns += inAmount[i];
+    }
+
+    // Nullifiers must differ (no spending one note twice in one proof).
+    component sameNf = IsEqual();
+    sameNf.in[0] <== inputNullifier[0];
+    sameNf.in[1] <== inputNullifier[1];
+    sameNf.out === 0;
+
+    component outCm[2];
+    component outRange[2];
+    var sumOuts = 0;
+    for (var i = 0; i < 2; i++) {
+        outRange[i] = Num2Bits(AMOUNT_BITS);
+        outRange[i].in <== outAmount[i];
+
+        outCm[i] = Poseidon(5);
+        outCm[i].inputs[0] <== TAG_COMMITMENT;
+        outCm[i].inputs[1] <== tokenId;
+        outCm[i].inputs[2] <== outAmount[i];
+        outCm[i].inputs[3] <== outOwnerPub[i];
+        outCm[i].inputs[4] <== outBlinding[i];
+        outCm[i].out === outputCommitment[i];
+
+        sumOuts += outAmount[i];
+    }
+
+    // fee in [0, 2^96)
+    component feeRange = Num2Bits(AMOUNT_BITS);
+    feeRange.in <== fee;
+    // extAmount in [-2^96, 2^96): extAmount + 2^96 in [0, 2^97)
+    component extRange = Num2Bits(AMOUNT_BITS + 1);
+    extRange.in <== extAmount + (1 << AMOUNT_BITS);
+
+    // Conservation (single private asset): ins + extAmount = outs + fee
+    sumIns + extAmount === sumOuts + fee;
+
+    // Public asset rule (Spec v2.1 section 5, rule 3)
+    component isNone = IsZero();
+    isNone.in <== publicAssetId;
+    isNone.out * extAmount === 0;
+    isNone.out * fee === 0;
+    (1 - isNone.out) * (tokenId - publicAssetId) === 0;
+
+    // Bind context public inputs so they cannot be dropped by the optimiser.
+    signal chainIdSq <== chainId * chainId;
+    signal poolSq <== pool * pool;
+    signal extDataHashSq <== extDataHash * extDataHash;
+}
