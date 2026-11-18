@@ -1,0 +1,37 @@
+// Daily backstop for the testnet ASP poster (Vercel cron). Approves deposits left pending in roughly the
+// last three days, e.g. if a phone lost its connection before asking. Protected by CRON_SECRET.
+import { NextResponse } from "next/server";
+import { parseAbiItem, type Hex } from "viem";
+import { client, approveDeposits, aspAccount, POOL } from "@/lib/server/chain";
+import { CONTRACTS } from "@/lib/config";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+const EV = [
+  parseAbiItem("event DepositPending(uint256 indexed id, address indexed depositor, uint256 assetId, uint256 amount, bytes32 commitment0, bytes32 commitment1, bytes encryptedOutput0, bytes encryptedOutput1)"),
+  parseAbiItem("event DepositApproved(uint256 indexed id, uint256 firstLeafIndex)"),
+  parseAbiItem("event DepositRefunded(uint256 indexed id, address indexed depositor, uint256 assetId, uint256 amount)"),
+];
+
+export async function GET(req: Request) {
+  const secret = process.env.CRON_SECRET;
+  if (!secret || req.headers.get("authorization") !== `Bearer ${secret}`) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!aspAccount()) return NextResponse.json({ error: "not configured" }, { status: 503 });
+  const c = client();
+  const latest = await c.getBlockNumber();
+  let from = latest - 3n * 86_400n * 2n; // ~2.5 blocks/s upper bound, 3 days
+  if (from < BigInt(CONTRACTS.deployBlock)) from = BigInt(CONTRACTS.deployBlock);
+  const ranges: [bigint, bigint][] = [];
+  for (let a = from; a <= latest; a += 2000n) ranges.push([a, a + 1999n > latest ? latest : a + 1999n]);
+  const logs: any[] = [];
+  for (let i = 0; i < ranges.length; i += 8) {
+    const part = await Promise.all(ranges.slice(i, i + 8).map(([a, b]) => c.getLogs({ address: POOL, events: EV as any, fromBlock: a, toBlock: b, strict: true })));
+    for (const p of part) logs.push(...p);
+  }
+  const done = new Set(logs.filter((l) => l.eventName !== "DepositPending").map((l) => String(l.args.id)));
+  const pending = logs.filter((l) => l.eventName === "DepositPending" && !done.has(String(l.args.id))).slice(0, 10)
+    .map((l) => ({ id: l.args.id as bigint, c0: l.args.commitment0 as Hex, c1: l.args.commitment1 as Hex }));
+  if (!pending.length) return NextResponse.json({ approved: [], scannedRanges: ranges.length });
+  const hash = await approveDeposits(pending);
+  return NextResponse.json({ approved: pending.map((p) => p.id.toString()), hash, scannedRanges: ranges.length });
+}
