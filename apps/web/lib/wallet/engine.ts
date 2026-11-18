@@ -39,6 +39,7 @@ export function explain(e: any): OpError {
   const m = String(e?.shortMessage ?? e?.message ?? e);
   const code = e?.code;
   if (code === 4001 || /User rejected|denied|rejected the request/i.test(m)) return new OpError("You cancelled the request in your wallet.");
+  if (code === "RelayerEmpty" || /RelayerEmpty/.test(m)) return new OpError("The testnet sponsor is out of SEI, so it couldn't send this.", "Nothing left your balance. This is not your gas.");
   if (/insufficient funds|exceeds the balance/i.test(m)) return new OpError("Not enough testnet SEI to pay for gas.", "Top up the funding account from the Sei faucet and try again.");
   if (/NullifierSpent/.test(m) || code === "NullifierSpent") return new OpError("This money was already spent or claimed.", "Pull to sync. If it was a link, someone opened it first.");
   if (/UnknownRoot/.test(m)) return new OpError("Your view of the pool is out of date.", "Sync and try again.");
@@ -53,7 +54,18 @@ export function explain(e: any): OpError {
   return new OpError(m.length > 220 ? m.slice(0, 220) + "…" : m);
 }
 
-export interface RelayerInfo { relayer: Hex; minUnshieldFee: Record<string, string>; limits: any; testnetOnly: boolean }
+export interface RelayerInfo { relayer: Hex; minUnshieldFee: Record<string, string>; limits: any; testnetOnly: boolean; balanceWei?: string }
+
+/** One sponsored proof costs about 0.07 SEI at 55 gwei. Below this, don't make the phone prove. */
+const SPONSOR_RESERVE = 100_000_000_000_000_000n;
+
+async function assertSponsorFunded() {
+  const info = await relayerInfo();
+  if (info.balanceWei !== undefined && BigInt(info.balanceWei) < SPONSOR_RESERVE) {
+    throw new OpError("The testnet sponsor is out of SEI, so it can't send this.", "Nothing was sent. This is not your gas.");
+  }
+  return info;
+}
 export async function relayerInfo(): Promise<RelayerInfo> {
   const r = await fetch("/api/relay/v1/info", { cache: "no-store" });
   if (!r.ok) throw new OpError("The testnet relayer is unavailable.", "Private payments need it on testnet. Try again shortly.");
@@ -241,6 +253,7 @@ async function submitAndSync(w: AppWallet, tx: ProvedTx, report: Reporter): Prom
 export async function payAddress(w: AppWallet, relayer: Hex, asset: AssetId, amount: bigint, to: string, report: Reporter) {
   let dest;
   try { dest = decodeAddress(to.trim()); } catch (e: any) { throw new OpError("That isn't a valid batin1 address.", String(e?.message ?? "")); }
+  await assertSponsorFunded();
   report("sync", "active"); await w.sync(); report("sync", "done");
   report("prove", "active");
   const tx = await w.payAddress(BigInt(asset), amount, dest, relayer);
@@ -249,6 +262,7 @@ export async function payAddress(w: AppWallet, relayer: Hex, asset: AssetId, amo
 }
 
 export async function createLink(w: AppWallet, relayer: Hex, asset: AssetId, amount: bigint, report: Reporter) {
+  await assertSponsorFunded();
   report("sync", "active"); await w.sync(); report("sync", "done");
   report("prove", "active");
   const { url, tx } = await w.createPaymentLink(BigInt(asset), amount, relayer, location.origin);
@@ -264,6 +278,7 @@ export function linkUrlFor(n: OwnedNote): string | null {
 }
 
 export async function claimLink(w: AppWallet, relayer: Hex, link: Link, report: Reporter) {
+  await assertSponsorFunded();
   report("find", "active");
   report("prove", "todo");
   const res = await w.claim(link, async (tx) => {
@@ -278,6 +293,7 @@ export async function claimLink(w: AppWallet, relayer: Hex, link: Link, report: 
 
 export async function withdraw(w: AppWallet, relayer: Hex, asset: AssetId, amount: bigint, recipient: Hex, report: Reporter) {
   if (!/^0x[0-9a-fA-F]{40}$/.test(recipient)) throw new OpError("Enter a Sei EVM address that starts with 0x.");
+  await assertSponsorFunded();
   const fee = ASSETS[asset].minUnshieldFee;
   report("sync", "active"); await w.sync(); report("sync", "done");
   report("prove", "active");
@@ -287,6 +303,7 @@ export async function withdraw(w: AppWallet, relayer: Hex, asset: AssetId, amoun
 }
 
 export async function combine(w: AppWallet, relayer: Hex, asset: AssetId, report: Reporter) {
+  await assertSponsorFunded();
   report("sync", "active"); await w.sync(); report("sync", "done");
   const total = maxSpendable(w.state, asset);
   if (noteCount(w.state, asset) < 3) throw new OpError("Nothing to combine: you have two notes or fewer.");

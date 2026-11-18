@@ -27,15 +27,19 @@ export async function POST(req: Request) {
   };
   const pol = checkPolicy(tx, cfg);
   if (!pol.ok) return fail(400, pol.code, pol.error);
+  let charged = false;
   if (pol.mode === "sponsored") {
     if (!limits.budget.canSpend(cfg.sponsoredPerDay, cfg.gasBudgetWeiPerDay)) return fail(429, "DailyBudget", "sponsor budget exhausted for today");
     if (!limits.sponsored.take(who)) return fail(429, "RateLimited", "too many sponsored transfers; try later");
+    charged = true;
   } else if (!limits.paid.take(who)) return fail(429, "RateLimited", "too many requests; try later");
-  if (tx.nullifiers.some((n) => limits.inFlight.has(n))) return fail(409, "NullifierSpent", "nullifier already in flight");
+  const release = () => { if (charged) { limits.sponsored.putBack(who); charged = false; } };
+  if (tx.nullifiers.some((n) => limits.inFlight.has(n))) { release(); return fail(409, "NullifierSpent", "nullifier already in flight"); }
   try {
-    for (const n of tx.nullifiers) if (await relayChain.isSpent(n)) return fail(409, "NullifierSpent", "nullifier already spent (already claimed?)");
-    if (!(await relayChain.isKnownRoot(tx.publicSignals[0]))) return fail(400, "UnknownRoot", "root not known on-chain");
+    for (const n of tx.nullifiers) if (await relayChain.isSpent(n)) { release(); return fail(409, "NullifierSpent", "nullifier already spent (already claimed?)"); }
+    if (!(await relayChain.isKnownRoot(tx.publicSignals[0]))) { release(); return fail(400, "UnknownRoot", "root not known on-chain"); }
   } catch (e: any) {
+    release();
     return fail(502, "ChainUnavailable", String(e?.shortMessage ?? e?.message ?? e).slice(0, 200));
   }
   tx.nullifiers.forEach((n) => limits.inFlight.add(n));
@@ -45,14 +49,17 @@ export async function POST(req: Request) {
     } catch (e: any) {
       const m = String(e?.shortMessage ?? e?.message ?? e);
       const code = /NullifierSpent/.test(m) ? "NullifierSpent" : "SimulationFailed";
+      release();
       return fail(code === "NullifierSpent" ? 409 : 400, code, m.slice(0, 300));
     }
     const { hash, costWei } = await relayChain.send(tx);
     if (pol.mode === "sponsored") limits.budget.record(costWei);
+    charged = false;
     limits.stats.submitted++;
     console.log(`sent ${pol.mode} ${tx.kind} ${hash}`);
     return j(200, { hash, mode: pol.mode });
   } catch (e: any) {
+    release();
     const m = String(e?.shortMessage ?? e?.message ?? e);
     return fail(/insufficient funds/i.test(m) ? 503 : 500, /insufficient funds/i.test(m) ? "RelayerEmpty" : "Internal", m.slice(0, 300));
   } finally {

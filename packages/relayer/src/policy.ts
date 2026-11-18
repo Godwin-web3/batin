@@ -80,6 +80,13 @@ export class RateLimiter {
     this.buckets.set(key, b);
     return true;
   }
+  /** Give back a token taken for a send that never landed. */
+  putBack(key: string): void {
+    const b = this.buckets.get(key);
+    if (!b) return;
+    b.tokens = Math.min(this.capacity, b.tokens + 1);
+    this.buckets.set(key, b);
+  }
 }
 
 /** Fixed daily window counter (count and wei). */

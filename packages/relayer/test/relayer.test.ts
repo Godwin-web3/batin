@@ -51,6 +51,9 @@ test("token bucket and daily budget", () => {
   const rl = new RateLimiter(5, 3_600_000, () => t);
   for (let i = 0; i < 5; i++) assert.ok(rl.take("a"));
   assert.equal(rl.take("a"), false);
+  rl.putBack("a");
+  assert.ok(rl.take("a"));
+  assert.equal(rl.take("a"), false);
   assert.ok(rl.take("b"), "per-client");
   t += 720_000; // 12 min = 1 token
   assert.ok(rl.take("a"));
