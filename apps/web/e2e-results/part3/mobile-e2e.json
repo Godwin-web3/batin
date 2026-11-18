@@ -1,0 +1,30 @@
+{
+  "base": "https://batin.vercel.app",
+  "startedAt": "2026-11-18T09:44:22.530Z",
+  "viewport": "390x844",
+  "steps": [
+    {
+      "name": "alice: restored existing test wallet from its backup file (reuses its funded funding account)",
+      "at": "2026-11-18T09:44:24.107Z"
+    },
+    {
+      "name": "alice: lock + unlock",
+      "at": "2026-11-18T09:44:42.063Z",
+      "via": "passphrase (passkey from the backup isn't on this device)"
+    },
+    {
+      "name": "alice: unshield 0.05 SEI + 0.01 fee via relayer",
+      "at": "2026-11-18T09:44:53.558Z",
+      "hash": "0x560011bf32a35afb870d34d1c33a5716bc5995e91312f69c471e178fdf69c9e5",
+      "seconds": 11
+    }
+  ],
+  "txs": {
+    "unshield-0.05-sei": "0x560011bf32a35afb870d34d1c33a5716bc5995e91312f69c471e178fdf69c9e5"
+  },
+  "notes": [
+    "restored wallet: its passkey isn't on this (new) device, app showed 'cancelled or timed out' and offered the passphrase, as designed"
+  ],
+  "ok": true,
+  "finishedAt": "2026-11-18T09:44:53.916Z"
+}

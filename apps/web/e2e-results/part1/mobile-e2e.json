@@ -1,0 +1,83 @@
+{
+  "base": "https://batin.vercel.app",
+  "startedAt": "2026-11-18T09:32:55.979Z",
+  "viewport": "390x844",
+  "steps": [
+    {
+      "name": "passkey phone: create with PRF passkey → lock → unlock with passkey",
+      "at": "2026-11-18T09:33:01.692Z",
+      "prfSealed": true,
+      "unlockedViaPasskey": true
+    },
+    {
+      "name": "alice: restored existing test wallet from its backup file (reuses its funded funding account)",
+      "at": "2026-11-18T09:33:03.158Z"
+    },
+    {
+      "name": "alice: funding account (funded earlier from the deployer)",
+      "at": "2026-11-18T09:33:03.856Z",
+      "entry": "0xCE4301f02a38Fa3e12a769a591083c208cFd0065"
+    },
+    {
+      "name": "alice: shield 0.1 SEI → approved",
+      "at": "2026-11-18T09:33:15.376Z",
+      "hash": "0x358f1e1bad07948bf1d28f2bcf935beac0011929e59747b6c01cda5d2e008a7c",
+      "seconds": 11
+    },
+    {
+      "name": "alice: shield 1 USDC (approve + shield) → approved",
+      "at": "2026-11-18T09:33:27.172Z",
+      "hash": "0xb64a2f15c9bd2eeb1b8833e970961bd5aebe923585bde6ee8c0de87433053e54",
+      "seconds": 11
+    },
+    {
+      "name": "alice: hidden balance",
+      "at": "2026-11-18T09:33:27.477Z",
+      "balances": [
+        "0.1 SEI",
+        "1 USDC"
+      ]
+    },
+    {
+      "name": "alice: shield 0.05 SEI held pending",
+      "at": "2026-11-18T09:33:34.071Z",
+      "hash": "0x5202779bc23b4f491cd85de8cf2a6e9afb32bb76a8b7f1515f6cd5c022c53767",
+      "seconds": 6
+    },
+    {
+      "name": "alice: ragequit refund of pending deposit",
+      "at": "2026-11-18T09:33:41.787Z",
+      "hash": "0x1ab719373e2198f6969b81b0f20726dd53f160c08720fbf247db25d65e7da3db"
+    },
+    {
+      "name": "alice: payment link 0.5 USDC (sponsored)",
+      "at": "2026-11-18T09:33:49.180Z",
+      "hash": "0x7b48763e7abb5eded271f18f7f042c444d04a11414fbe1fdc4a43732ff730543",
+      "seconds": 7,
+      "linkOrigin": "https://batin.vercel.app"
+    },
+    {
+      "name": "bob: opened link on fresh phone, created wallet, gasless claim",
+      "at": "2026-11-18T09:34:07.445Z",
+      "hash": "0xf9125cd49a17c12602b1ccae75ad1224b9cf7d1771f4a8c860e2bdb6261f7cef",
+      "seconds": 13,
+      "fragmentStripped": true
+    },
+    {
+      "name": "carol: same link again → already claimed, nothing spent",
+      "at": "2026-11-18T09:34:12.727Z"
+    }
+  ],
+  "txs": {
+    "shield-sei-0.1": "0x358f1e1bad07948bf1d28f2bcf935beac0011929e59747b6c01cda5d2e008a7c",
+    "shield-usdc-1": "0xb64a2f15c9bd2eeb1b8833e970961bd5aebe923585bde6ee8c0de87433053e54",
+    "shield-sei-0.05-held": "0x5202779bc23b4f491cd85de8cf2a6e9afb32bb76a8b7f1515f6cd5c022c53767",
+    "refund-0.05-sei": "0x1ab719373e2198f6969b81b0f20726dd53f160c08720fbf247db25d65e7da3db",
+    "link-0.5-usdc": "0x7b48763e7abb5eded271f18f7f042c444d04a11414fbe1fdc4a43732ff730543",
+    "claim-0.5-usdc": "0xf9125cd49a17c12602b1ccae75ad1224b9cf7d1771f4a8c860e2bdb6261f7cef"
+  },
+  "notes": [],
+  "ok": false,
+  "error": "locator.waitFor: Timeout 60000ms exceeded.\nCall log:\n  - waiting for getByText('Hidden balance').first() to be visible\n",
+  "finishedAt": "2026-11-18T09:35:13.072Z"
+}

@@ -1,0 +1,58 @@
+{
+  "base": "https://batin.vercel.app",
+  "startedAt": "2026-11-18T09:40:59.277Z",
+  "viewport": "390x844",
+  "steps": [
+    {
+      "name": "alice: restored existing test wallet from its backup file (reuses its funded funding account)",
+      "at": "2026-11-18T09:41:00.938Z"
+    },
+    {
+      "name": "resume: restored alice and bob from the interrupted run's backup files",
+      "at": "2026-11-18T09:41:02.215Z",
+      "resumeOf": "e2e-web-run5"
+    },
+    {
+      "name": "bob: batin1 address",
+      "at": "2026-11-18T09:41:02.585Z",
+      "address": "batin1DMlPibukP0…"
+    },
+    {
+      "name": "alice: private payment 0.2 USDC to batin1 (sponsored)",
+      "at": "2026-11-18T09:41:12.204Z",
+      "hash": "0x1e927629821bedc01f6e7e80ed34b33e366ee7bfdc80a552df93843c32f14954",
+      "seconds": 9
+    },
+    {
+      "name": "bob: balance after claim + payment",
+      "at": "2026-11-18T09:41:16.583Z",
+      "balances": [
+        "0 SEI",
+        "0.7 USDC"
+      ]
+    },
+    {
+      "name": "bob: unshield 0.6 USDC + 0.05 fee via relayer",
+      "at": "2026-11-18T09:41:25.035Z",
+      "hash": "0x663a207e279dcce49c48cb2c522c1ca7ba143d79b35606ed415a17e0d4437547",
+      "seconds": 8
+    },
+    {
+      "name": "bob (new phone): restored from backup + scan",
+      "at": "2026-11-18T09:41:30.964Z",
+      "balances": [
+        "0 SEI",
+        "0.05 USDC"
+      ],
+      "seconds": 5
+    }
+  ],
+  "txs": {
+    "pay-address-0.2-usdc": "0x1e927629821bedc01f6e7e80ed34b33e366ee7bfdc80a552df93843c32f14954",
+    "unshield-0.6-usdc": "0x663a207e279dcce49c48cb2c522c1ca7ba143d79b35606ed415a17e0d4437547"
+  },
+  "notes": [],
+  "ok": false,
+  "error": "locator.waitFor: Timeout 60000ms exceeded.\nCall log:\n  - waiting for getByRole('button', { name: 'Lock now' }) to be visible\n",
+  "finishedAt": "2026-11-18T09:42:31.530Z"
+}
