@@ -3,7 +3,7 @@ pragma circom 2.1.9;
 include "lib.circom";
 include "merkle.circom";
 
-// Sei Private Pay join-split, Spec v2.1 sections 4-6. Two inputs, two outputs, one PRIVATE asset.
+// Batin join-split, Spec v2.1 sections 4-6. Two inputs, two outputs, one PRIVATE asset.
 //
 // Public inputs, in this exact declaration order (= snarkjs publicSignals order, = Solidity uint[12]):
 //   0 root, 1 aspRoot, 2-3 inputNullifier[2], 4-5 outputCommitment[2], 6 extAmount (field-encoded),

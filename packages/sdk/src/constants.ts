@@ -1,4 +1,7 @@
-// Sei Private Pay protocol constants (Spec v2.1, section 3).
+// Batin protocol constants (Spec v2.1, section 3).
+// The "sei-private-pay/v1/..." labels below are FROZEN protocol identifiers from before the
+// rename to Batin. Changing them would change every tag, the zero leaf, the circuit constants,
+// the trusted setup and the verifier, so they stay as-is (Spec v2.1 section 3.3).
 // Every constant here is derived, not chosen: see deriveTag() and the spec.
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { utf8ToBytes, bytesToHex } from "@noble/hashes/utils.js";

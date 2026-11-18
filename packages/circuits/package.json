@@ -1,8 +1,8 @@
 {
-  "name": "@sei-private-pay/circuits",
+  "name": "@batin/circuits",
   "version": "0.1.0",
   "private": true,
-  "description": "Sei Private Pay join-split circuit (Gate 3). Includes circomlib (GPL-3.0): provisional, see Spec v2.1 section 14.",
+  "description": "Batin join-split circuit (Gate 3). Includes circomlib (GPL-3.0): provisional, see Spec v2.1 section 14.",
   "type": "module",
   "license": "GPL-3.0-only",
   "scripts": {

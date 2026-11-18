@@ -1,6 +1,6 @@
-# Sei Private Pay
+# Batin
 
-Phone-first private payments vault on Sei EVM: SEI and USDC in one shielded pool, private transfers, claim links, self-custody. **Testnet only (Atlantic-2, chain 1328). Not audited. Not for real funds.**
+Batin (Arabic *bātin*, "the hidden, inner side") is a phone-first private payments vault on Sei EVM: SEI and USDC in one shielded pool, private transfers, claim links, self-custody. **Testnet only (Atlantic-2, chain 1328). Not audited. Not for real funds.**
 
 Spec: [`spec/Spec-v2.1.md`](spec/Spec-v2.1.md). It separates established cryptography, our design choices, and open questions.
 
@@ -37,3 +37,7 @@ Requires Node ≥ 22.18 (native TypeScript) and Foundry. Clone with `--recurse-s
 ## Licence
 
 Not yet chosen (all rights reserved). Third-party code keeps its own licence. See spec section 14.
+
+## Name
+
+The project was called "Sei Private Pay" until 18 Nov 2026, and the repo was renamed from `sei-private-pay`. Protocol domain-separation labels keep their original `sei-private-pay/v1/…` strings on purpose (Spec v2.1 §3.3).

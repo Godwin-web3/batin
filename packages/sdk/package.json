@@ -1,8 +1,8 @@
 {
-  "name": "@sei-private-pay/sdk",
+  "name": "@batin/sdk",
   "version": "0.1.0",
   "private": true,
-  "description": "Sei Private Pay SDK: Poseidon hashing and the incremental Merkle tree (Gate 2).",
+  "description": "Batin SDK: Poseidon hashing and the incremental Merkle tree (Gate 2).",
   "type": "module",
   "license": "UNLICENSED",
   "engines": { "node": ">=22.18" },
