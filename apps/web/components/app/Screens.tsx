@@ -17,7 +17,7 @@ import {
 import { txIndex, depositCommitments } from "@/lib/wallet/events";
 import { ASSETS, NETWORK, CONTRACTS, txUrl, addr, type AssetId } from "@/lib/config";
 import type { Activity } from "@/lib/wallet/activity";
-import { parseLink, linkCommitment } from "@batin/sdk";
+import { parseLink, linkCommitment, formatRequest, requestFor } from "@batin/sdk";
 
 export type View = "home" | "receive" | "add" | "send" | "withdraw" | "activity" | "settings";
 type Go = (v: View) => void;
@@ -124,6 +124,31 @@ function ActivityList({ items }: { items: Activity[] }) {
 export function Receive({ back }: { back: () => void }) {
   const w = useWallet();
   const [toast, say] = useToast();
+  const [asset, setAsset] = useState<AssetId | 0>(0);
+  const [amount, setAmount] = useState("");
+  const [label, setLabel] = useState("");
+  const [url, setUrl] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  const make = () => {
+    setErr(null);
+    if (!w.address) return;
+    let token = 0n;
+    let amt = 0n;
+    if (asset !== 0) {
+      token = BigInt(asset);
+      if (amount.trim()) {
+        try { amt = parseAmount(amount, asset); } catch (e) { return setErr(explain(e).message); }
+      }
+    } else if (amount.trim()) {
+      return setErr("Choose SEI or USDC if you want to ask for an amount.");
+    }
+    try {
+      const req = requestFor(w.address, BigInt(NETWORK.chainId), CONTRACTS.pool, { tokenId: token, amount: amt, label });
+      setUrl(formatRequest(req, location.origin));
+    } catch (e) { setErr(explain(e).message); }
+  };
+
   return (
     <>
       <Top title="Receive" onBack={back} />
@@ -132,8 +157,35 @@ export function Receive({ back }: { back: () => void }) {
         <p className="intro">Safe to share. Someone with a Batin wallet can pay it privately: neither the amount nor the asset appears on-chain, and they learn nothing about your balance.</p>
         {w.address ? <Address value={w.address} /> : null}
         {w.address ? <ShareCopy value={w.address} label="Share address" shareTitle="My Batin address" toast={say} /> : null}
-        <div className="notice"><p>Paying someone who doesn&apos;t have a wallet yet? Send them a <strong>link</strong> instead (Send, then &ldquo;As a link&rdquo;).</p></div>
-        <p className="tiny">A batin1 address is not a Sei 0x address. Sending SEI or USDC to it from an exchange won&apos;t work. To bring funds in, use Add.</p>
+
+        <div className="h-sec"><h3>Ask to be paid</h3></div>
+        <p className="intro">A request link holds no money and no secret. Whoever opens it can pay you, and only you can spend what arrives. Nothing moves until they do.</p>
+        <div className="seg" role="group" aria-label="What to ask for">
+          <button type="button" aria-pressed={asset === 0} onClick={() => { setAsset(0); setAmount(""); setUrl(null); }}>Any</button>
+          <button type="button" aria-pressed={asset === 1} onClick={() => { setAsset(1); setUrl(null); }}>SEI</button>
+          <button type="button" aria-pressed={asset === 2} onClick={() => { setAsset(2); setUrl(null); }}>USDC</button>
+        </div>
+        {asset !== 0 ? (
+          <AmountField asset={asset} value={amount} onChange={(v) => { setAmount(v); setUrl(null); }} label="Amount, if you want one" help="Leave this empty and they choose the amount." />
+        ) : <p className="help">They choose the asset and the amount.</p>}
+        <div className="field">
+          <label htmlFor="req-note">Note, optional</label>
+          <input id="req-note" className="input" maxLength={48} placeholder="Dinner, invoice 14…" value={label} onChange={(e) => { setLabel(e.target.value); setUrl(null); }} />
+          <p className="help">Stays in the link, for the person paying. It is not written on Sei, and it is not proof that you wrote it.</p>
+        </div>
+        {err ? <p className="field err" role="alert">{err}</p> : null}
+        {url ? (
+          <>
+            <ShareCopy value={url} label="Share request" shareTitle="Pay me privately on Batin" toast={say} copyWarning="Copied. Anyone with the link can pay you. They cannot spend your money." />
+            <ul className="ticks" style={{ fontSize: "0.9375rem" }}>
+              <li>Every request from this wallet uses the same address. People who see two of them can tell they are both you. The chain still can't.</li>
+              <li>You see the payment the next time the app syncs. There is no separate &ldquo;invoice paid&rdquo; mark on-chain.</li>
+            </ul>
+          </>
+        ) : <button className="btn block" type="button" onClick={make} disabled={!w.address}>Make a request link</button>}
+
+        <div className="notice"><p>Paying someone who doesn't have a wallet yet? Send them a <strong>link</strong> instead (Send, then &ldquo;As a link&rdquo;). That one holds the money.</p></div>
+        <p className="tiny">A batin1 address is not a Sei 0x address. Sending SEI or USDC to it from an exchange won't work. To bring funds in, use Add.</p>
       </div></div>
       {toast}
     </>

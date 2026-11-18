@@ -39,6 +39,7 @@ In **Send**:
 
 - **As a link** makes a link that holds the money. Share it through the share sheet. The recipient opens it, makes a wallet if they don't have one, and the claim happens automatically.
 - **To an address** pays a `batin1…` address privately. The recipient sees it next time their app syncs.
+- **A request**, from **Receive**, asks someone to pay you. Share the link. Nothing moves until they confirm, and holding the link does not let them spend your money.
 
 Both are submitted by the testnet sponsor, so they cost you nothing.
 

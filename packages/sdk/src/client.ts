@@ -5,6 +5,7 @@ import { BATIN_POOL_ABI } from "./abi.ts";
 import { scanEvents, findLeaf, type ScanResult, type OwnedNote } from "./scan.ts";
 import { buildTx, proveTx, planShield, planPay, planClaim, planUnshield, ZERO_ADDRESS, type Prover, type ProvedTx, type TxPlan } from "./tx.ts";
 import { newLink, formatLink, parseLink, linkCommitment, linkKeys, type Link } from "./link.ts";
+import { formatRequest, requestFor, type PaymentRequest } from "./request.ts";
 import { nullifier } from "./poseidon.ts";
 import type { AccountKeys, Address } from "./keys.ts";
 
@@ -117,6 +118,12 @@ export class BatinWallet {
     const link = newLink(this.chainId, this.pool, tokenId, amount);
     const tx = await this.prove(planPay(this.keys, st.notes, tokenId, amount, { kind: "link", link }, relayer));
     return { url: formatLink(link, origin), link, tx };
+  }
+
+  /** A request link. Nothing is proved and nothing moves; the payer does that later. */
+  paymentRequest(opts: { tokenId?: bigint; amount?: bigint; label?: string } = {}, origin?: string): { url: string; request: PaymentRequest } {
+    const request = requestFor(this.address, this.chainId, this.pool, opts);
+    return { url: formatRequest(request, origin), request };
   }
 
   async payAddress(tokenId: bigint, amount: bigint, to: Address, relayer = ZERO_ADDRESS): Promise<ProvedTx> {

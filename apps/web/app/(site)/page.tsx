@@ -17,7 +17,7 @@ const steps = [
   },
   {
     t: "Pay",
-    p: "Your phone proves the payment balances without revealing it, and a relayer submits the proof. Pay a batin1 address, or pay into a link.",
+    p: "Your phone proves the payment balances without revealing it, and a relayer submits the proof. Pay a batin1 address, pay a request someone sent you, or pay into a link.",
     pub: "Two spent-note tags, two new hashes, two ciphertexts, the time.",
     hid: "Sender, recipient, amount and whether it was SEI or USDC.",
   },
@@ -196,7 +196,7 @@ export default function Home() {
               </div>
               <div>
                 <h3>Links that act like cash</h3>
-                <p>A payment link carries its secret after the <code>#</code>, which browsers never send to a server. The app wipes it from history the moment it opens.</p>
+                <p>A payment link carries its secret after the <code>#</code>, which browsers never send to a server. The app wipes it from history the moment it opens. A request link is the opposite: it holds no money, only the address to pay.</p>
               </div>
               <div>
                 <h3>Recovery from the chain</h3>

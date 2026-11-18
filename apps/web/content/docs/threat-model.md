@@ -14,6 +14,7 @@ Batin's guarantees hold only if three things hold: the proof system is sound, th
 | Anyone watching Sei | See every deposit and withdrawal in full; see that private transactions happen and when; see which root a proof used | See the amount, asset, sender or recipient of a private transfer or claim |
 | The sender of a link | Take the money back until the claim lands | Take it back after it lands |
 | Anyone who reads a link | Claim it before the intended recipient does | Learn anything about the sender's other notes |
+| Anyone who reads a payment request | Pay that address, and see the address, amount and note written into the link | Spend the recipient's notes, or see their balance |
 | The relayer / sponsor | Refuse or delay; see your IP address, timing, and withdrawal recipients | Redirect funds, change outputs, take a fee from a private transfer |
 | The ASP poster | Refuse to approve a deposit | Move funds, change outputs, block a refund |
 | The setup operator (testnet) | **Forge proofs and drain the pool** | Read anyone's notes |

@@ -7,6 +7,7 @@ export * from "./babyjub.ts";
 export * from "./noteenc.ts";
 export * from "./keys.ts";
 export * from "./link.ts";
+export * from "./request.ts";
 export * from "./scan.ts";
 export * from "./tx.ts";
 export * from "./chain.ts";

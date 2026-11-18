@@ -25,6 +25,10 @@ Deposits join the pool only after an approval service admits them, which keeps t
 
 On testnet, a sponsor run by this site. If you paid gas from your own account, that account would be linked to the payment. Withdrawals pay a small fee from the withdrawn amount.
 
+## How do I ask someone to pay me?
+
+In **Receive**, make a request link and share it. It carries your address and, if you want, an amount and a short note. It does not carry money. Whoever opens it pays you from their hidden balance, privately. They cannot spend yours. You see the payment the next time the app syncs.
+
 ## What if two people open the same link?
 
 The first claim to land wins. The second sees "already claimed" and nothing is lost from their balance.

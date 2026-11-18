@@ -10,6 +10,7 @@ import {
   packPoint, unpackPoint, B8, mul, add, IDENTITY, SUBORDER, randomScalar,
   deriveKeys, generateSeed, encodeAddress, decodeAddress, passWrap, passUnwrap, prfWrap, prfUnwrap, makeBackup, restoreBackup, PRF_SALT,
   linkKeys, linkNote, linkCommitment, newLink, formatLink, parseLink,
+  formatRequest, parseRequest, requestFor, REQUEST_LABEL_MAX,
   scanEvents, buildTx, planShield, planPay, planClaim, planUnshield, selectNotes, provedTxToJSON, provedTxFromJSON,
   from0x, hex0x, toBE, toLE, b64url, fromB64url, bytesToHex,
   type PoolEvents, type Point,
@@ -180,6 +181,41 @@ test("link vector: format, parse, derived keys and commitment", () => {
   assert.throws(() => parseLink(linksV.url.slice(0, -1)));
   const fresh = newLink(1328n, "0x" + "11".repeat(20), ASSET_SEI, 5n);
   assert.deepEqual(parseLink(formatLink(fresh)), fresh);
+});
+
+test("payment request: round trip, open amount, label, and it is not a claim link", () => {
+  const who = deriveKeys(from0x(keysV.seed));
+  const pool = "0x" + "ab".repeat(20);
+  const asked = requestFor(encodeAddress(who), 1328n, pool, { tokenId: ASSET_USDC, amount: 1_500_000n, label: "  dinner\u0000  " });
+  assert.equal(asked.label, "dinner");
+  const url = formatRequest(asked, "https://pay.example");
+  assert.ok(url.startsWith("https://pay.example/r#v1.1328."));
+  assert.equal(url.includes("?"), false);
+  const back = parseRequest(url);
+  assert.equal(back.amount, 1_500_000n);
+  assert.equal(back.tokenId, ASSET_USDC);
+  assert.equal(back.label, "dinner");
+  assert.equal(back.pool, pool);
+  assert.equal(encodeAddress(back.address), encodeAddress(who));
+  assert.deepEqual(parseRequest(formatRequest(back)), back);
+
+  const open = parseRequest(formatRequest(requestFor(who, 1328n, pool)));
+  assert.equal(open.amount, 0n);
+  assert.equal(open.tokenId, 0n);
+  assert.equal(open.label, "");
+
+  const noted = requestFor(who, 1328n, pool, { label: "باطن" });
+  assert.equal(parseRequest(formatRequest(noted)).label, "باطن");
+
+  assert.throws(() => requestFor(who, 1328n, pool, { amount: 1n }));
+  assert.throws(() => requestFor(who, 1328n, pool, { tokenId: 9n, amount: 1n }));
+  assert.throws(() => requestFor(who, 1328n, pool, { label: "x".repeat(REQUEST_LABEL_MAX + 1) }));
+  assert.throws(() => parseLink(url));
+  assert.throws(() => parseRequest(linksV.url));
+  const payload = fromB64url(url.slice(url.lastIndexOf(".") + 1));
+  payload[50] ^= 0xff;
+  const tampered = url.slice(0, url.lastIndexOf(".") + 1) + b64url(payload);
+  assert.throws(() => parseRequest(tampered));
 });
 
 test("base64url round trips", () => {

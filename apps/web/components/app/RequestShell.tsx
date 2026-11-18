@@ -1,0 +1,195 @@
+"use client";
+// Paying a request. The fragment is read once and removed from the address bar.
+// It is not a secret (it cannot spend anything) but it does name who gets paid,
+// so it should not sit in a server log. Nothing is sent until the payer confirms.
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import type { Hex } from "viem";
+import { encodeAddress, parseRequest, type PaymentRequest } from "@batin/sdk";
+import { useWallet } from "./WalletProvider";
+import { RestoreFlow, Unlock } from "./Onboarding";
+import { StartFlow } from "./Start";
+import { useOp } from "./op";
+import { Top, AssetSeg, AmountField, short } from "./ui";
+import { explain, fmt, maxSpendable, parseAmount, payAddress } from "@/lib/wallet/engine";
+import { ASSETS, NETWORK, CONTRACTS, txUrl, type AssetId } from "@/lib/config";
+
+const STASH = "batin.v1.pay-request";
+
+function asInput(v: bigint, asset: AssetId): string {
+  return fmt(v, asset, ASSETS[asset].decimals).replace(/,/g, "");
+}
+
+export function RequestShell() {
+  const w = useWallet();
+  const op = useOp();
+  const [req, setReq] = useState<PaymentRequest | null>(null);
+  const [bad, setBad] = useState<string | null>(null);
+  const [gone, setGone] = useState(false);
+  const [ob, setOb] = useState<"welcome" | "restore">("welcome");
+  const [asset, setAsset] = useState<AssetId>(2);
+  const [amount, setAmount] = useState("");
+  const [unlockAmount, setUnlockAmount] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [done, setDone] = useState<{ hash: string; amount: string; asset: AssetId } | null>(null);
+  const read = useRef(false);
+
+  const take = (raw: string) => {
+    try {
+      const r = parseRequest(raw);
+      if (r.chainId !== BigInt(NETWORK.chainId) || r.pool.toLowerCase() !== CONTRACTS.pool.toLowerCase()) {
+        setBad("This request is for a different network or pool than this app.");
+      } else if (r.tokenId !== 0n && r.tokenId !== 1n && r.tokenId !== 2n) {
+        setBad("This request names an asset Batin doesn't know.");
+      }
+      setReq(r);
+      const a: AssetId = r.tokenId === 1n ? 1 : 2;
+      if (r.tokenId === 1n || r.tokenId === 2n) setAsset(a);
+      if (r.amount > 0n && (r.tokenId === 1n || r.tokenId === 2n)) setAmount(asInput(r.amount, a));
+    } catch {
+      setBad("This isn't a complete Batin payment request. Ask them to share it again.");
+    }
+  };
+
+  useEffect(() => {
+    if (read.current) return;
+    read.current = true;
+    const h = location.hash;
+    if (h && h.length > 1) {
+      history.replaceState(history.state, "", location.pathname);
+      try { sessionStorage.setItem(STASH, h); } catch { /* private mode */ }
+      take(h);
+    } else {
+      let saved = "";
+      try { saved = sessionStorage.getItem(STASH) ?? ""; } catch { /* ignore */ }
+      if (saved) take(saved);
+      else setGone(true);
+    }
+  }, []);
+
+  const fixedAsset = req?.tokenId === 1n || req?.tokenId === 2n;
+  const fixedAmount = !!req && req.amount > 0n && !unlockAmount;
+  const payee = req ? encodeAddress(req.address) : "";
+  const self = !!(w.address && payee && w.address === payee);
+  const max = maxSpendable(w.state ?? undefined, asset);
+
+  const start = async () => {
+    if (!req || !w.wallet) return;
+    setErr(null);
+    let v: bigint;
+    try { v = parseAmount(amount, asset); } catch (e) { return setErr(explain(e).message); }
+    if (fixedAsset && BigInt(asset) !== req.tokenId) return setErr(`They asked for ${ASSETS[Number(req.tokenId) as AssetId].symbol}.`);
+    if (v > max) {
+      return setErr(max === 0n
+        ? `You have no ${ASSETS[asset].symbol} in your hidden balance yet. Add some, then come back to this page.`
+        : `You can pay up to ${fmt(max, asset)} ${ASSETS[asset].symbol} in one payment.`);
+    }
+    let relayer: Hex;
+    try { relayer = (w.relayer ?? (await w.getRelayer())).relayer; } catch (e) { return setErr(explain(e).message); }
+    const r = await op.run(
+      [
+        { id: "sync", label: "Read the pool" },
+        { id: "prove", label: "Prove the payment on this phone" },
+        { id: "submit", label: "Submit through the testnet sponsor" },
+        { id: "final", label: "Update your balance" },
+      ],
+      (rep) => payAddress(w.wallet!, relayer, asset, v, payee, rep),
+    );
+    if (r) {
+      await w.log({ kind: "payment", asset, amount: v.toString(), hash: r.hash, to: short(payee, 8), note: req.label ? `request: ${req.label}` : "payment request" });
+      w.refresh();
+      try { sessionStorage.removeItem(STASH); } catch { /* ignore */ }
+      setDone({ hash: r.hash, amount: `${fmt(v, asset)} ${ASSETS[asset].symbol}`, asset });
+    }
+  };
+
+  if (ob === "restore" && w.phase === "none") {
+    return <div className="app"><RestoreFlow onDone={() => setOb("welcome")} onBack={() => setOb("welcome")} /></div>;
+  }
+
+  let body: React.ReactNode;
+  if (gone) body = (
+    <div className="screen">
+      <h2>Open the request again</h2>
+      <p className="intro">The app takes the request out of the address bar as soon as it opens, so reloading this page loses it. Open the original link from your message.</p>
+      <Link href="/app" className="btn ghost block">Go to the wallet</Link>
+    </div>
+  );
+  else if (bad) body = (
+    <div className="screen">
+      <h2>Can't use this request</h2>
+      <div className="notice rubric"><p>{bad}</p></div>
+      <Link href="/app" className="btn ghost block">Go to the wallet</Link>
+    </div>
+  );
+  else if (!req || w.phase === "loading") body = <div className="screen"><p className="tiny">Reading the request…</p></div>;
+  else if (w.phase === "none") {
+    return (
+      <div className="app">
+        <Top title="Payment request" />
+        <div className="app-col">
+          <RequestSummary req={req} />
+          <StartFlow context="request" onWallet={(how) => w.create(how)} onRestore={() => setOb("restore")} />
+        </div>
+      </div>
+    );
+  } else if (w.phase === "locked") return <div className="app"><Unlock /></div>;
+  else if (op.steps) body = (
+    <div className="screen">
+      <h2>{done ? "Paid privately" : op.error ? "Payment stopped" : "Paying"}</h2>
+      {op.view}
+      {done ? (
+        <div className="result">
+          <p className="big">{done.amount} is on its way into their hidden balance.</p>
+          <p className="muted">On Sei this is two tags and two hashes. No amount, no asset, no recipient. They see it the next time their app syncs. <a href={txUrl(done.hash)}>View the transaction</a>.</p>
+          <Link href="/app" className="btn block">Open your wallet</Link>
+        </div>
+      ) : op.error && !op.running ? <button className="btn block" onClick={() => op.reset()}>Back</button> : null}
+    </div>
+  );
+  else body = (
+    <div className="screen">
+      <RequestSummary req={req} />
+      {self ? <div className="notice"><p>This request pays your own address. The money stays yours, in a new note.</p></div> : null}
+      {fixedAsset ? <p className="label">They asked for {ASSETS[asset].symbol}</p> : <AssetSeg value={asset} onChange={(a) => { setAsset(a); setAmount(""); }} />}
+      <AmountField
+        asset={asset}
+        value={amount}
+        onChange={setAmount}
+        locked={fixedAmount}
+        max={fixedAmount ? undefined : max}
+        help={fixedAmount
+          ? <>They asked for {fmt(req.amount, asset)} {ASSETS[asset].symbol}. You have {fmt(w.state?.balances[String(asset)] ?? 0n, asset)} hidden.</>
+          : <>You have {fmt(w.state?.balances[String(asset)] ?? 0n, asset)} {ASSETS[asset].symbol} hidden. Gas is paid by the testnet sponsor.</>}
+      />
+      {fixedAmount ? <button className="chip" type="button" style={{ justifySelf: "start" }} onClick={() => setUnlockAmount(true)}>Pay a different amount</button> : null}
+      {max === 0n && w.state ? (
+        <div className="notice">
+          <p>Your hidden {ASSETS[asset].symbol} balance is empty. Add funds in the wallet, then open this request again. It stays in this tab.</p>
+          <div className="row"><Link href="/app" className="btn ghost">Add funds</Link></div>
+        </div>
+      ) : null}
+      {err ? <p className="field err" role="alert">{err}</p> : null}
+      <button className="btn block" onClick={start} disabled={!w.state}>Pay {amount || ""} {ASSETS[asset].symbol} privately</button>
+      <p className="tiny">Testnet funds only. Paying does not reveal you or the amount on-chain. The person who sent the request already knows their own address.</p>
+    </div>
+  );
+
+  return <div className="app"><Top title="Payment request" /><div className="app-col"><main id="main">{body}</main></div></div>;
+}
+
+function RequestSummary({ req }: { req: PaymentRequest }) {
+  const named = req.tokenId === 1n || req.tokenId === 2n;
+  const a = (named ? Number(req.tokenId) : 2) as AssetId;
+  return (
+    <>
+      <p className="label">Payment request</p>
+      <h2 style={{ fontSize: "var(--step-4)" }}>
+        {req.label ? req.label : named && req.amount > 0n ? `${fmt(req.amount, a)} ${ASSETS[a].symbol}` : "Pay them privately"}
+      </h2>
+      {req.label && named && req.amount > 0n ? <p className="intro" style={{ marginTop: 0 }}>They asked for {fmt(req.amount, a)} {ASSETS[a].symbol}.</p> : null}
+      {req.label ? <p className="tiny">That note is theirs, written into the link. Sei never sees it, and the app doesn't check that they really wrote it.</p> : null}
+      <p className="tiny">Paying <span className="mono">{short(encodeAddress(req.address), 8)}</span>. A request holds no money. Only they can spend what you send.</p>
+    </>
+  );
+}
