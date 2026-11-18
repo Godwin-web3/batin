@@ -28,12 +28,15 @@ export async function POST(req: Request) {
   const pol = checkPolicy(tx, cfg);
   if (!pol.ok) return fail(400, pol.code, pol.error);
   let charged = false;
+  // A failure after broadcast still burns the sponsor's SEI. The slot stays spent.
+  // Only a refusal before send gives it back.
+  let sent = false;
   if (pol.mode === "sponsored") {
     if (!limits.budget.canSpend(cfg.sponsoredPerDay, cfg.gasBudgetWeiPerDay)) return fail(429, "DailyBudget", "sponsor budget exhausted for today");
     if (!limits.sponsored.take(who)) return fail(429, "RateLimited", "too many sponsored transfers; try later");
     charged = true;
   } else if (!limits.paid.take(who)) return fail(429, "RateLimited", "too many requests; try later");
-  const release = () => { if (charged) { limits.sponsored.putBack(who); charged = false; } };
+  const release = () => { if (charged && !sent) { limits.sponsored.putBack(who); charged = false; } };
   if (tx.nullifiers.some((n) => limits.inFlight.has(n))) { release(); return fail(409, "NullifierSpent", "nullifier already in flight"); }
   try {
     for (const n of tx.nullifiers) if (await relayChain.isSpent(n)) { release(); return fail(409, "NullifierSpent", "nullifier already spent (already claimed?)"); }
@@ -52,6 +55,7 @@ export async function POST(req: Request) {
       release();
       return fail(code === "NullifierSpent" ? 409 : 400, code, m.slice(0, 300));
     }
+    sent = true;
     const { hash, costWei } = await relayChain.send(tx);
     if (pol.mode === "sponsored") limits.budget.record(costWei);
     charged = false;

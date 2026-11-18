@@ -48,8 +48,15 @@ export function ownNotes(pool: string, depositor: string | undefined, activity: 
   return selfCommitments(pool, depositor, hashes);
 }
 
-export function applyMatch(asks: PaymentAsk[], state: ScanResult | null, own: ReadonlySet<string>) {
-  return matchAsks(asks, notesForMatch(state), own);
+export function leafHigh(state: ScanResult | null): number | null {
+  if (!state) return null;
+  let hi = -1;
+  for (const n of state.notes) if (n.leafIndex > hi) hi = n.leafIndex;
+  return hi;
+}
+
+export function applyMatch(asks: PaymentAsk[], state: ScanResult | null, own: ReadonlySet<string>, anchorAt?: number | null) {
+  return matchAsks(asks, notesForMatch(state), own, anchorAt);
 }
 
 export type { PaymentAsk, AmbiguousPayment };

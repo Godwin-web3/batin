@@ -30,7 +30,8 @@ jobs:
         run: npm ci && npm test && npx tsc --noEmit
       - name: Web
         working-directory: apps/web
-        run: npm ci && node scripts/prepare-assets.mjs && npx tsc --noEmit
+        # next build, not only tsc: a typecheck can pass while the production bundle is broken
+        run: npm ci && npm run build && npx tsc --noEmit
       - uses: foundry-rs/foundry-toolchain@v1
       - name: Contracts
         working-directory: packages/contracts

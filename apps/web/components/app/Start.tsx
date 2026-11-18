@@ -1,22 +1,50 @@
 "use client";
 // The first screen, and the one-tap start. Light on purpose: it imports nothing from the SDK, so /app
 // paints before the wallet code arrives. The passkey prompt runs straight from the tap.
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Mark } from "@/components/Brand";
 import { createPasskey, passkeySecret, suggestPassphrase, webauthnAvailable, type PasskeyResult, type NewWalletHow } from "@/lib/wallet/quick";
+import { ASSETS, type AssetId } from "@/lib/config";
 import { IconLock } from "./icons";
 
 export type { NewWalletHow };
 
+/** Whole units plus up to 4 decimal places. No SDK import: this screen stays light. */
+function formatPlain(amount: bigint, decimals: number): string {
+  const base = 10n ** BigInt(decimals);
+  const whole = amount / base;
+  const frac = (amount % base).toString().padStart(decimals, "0").slice(0, 4).replace(/0+$/, "");
+  const grouped = whole.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return frac ? `${grouped}.${frac}` : grouped;
+}
+
+/** First screen of a payment request. The amount is the only headline. The note is not. */
+export function RequestLead({ tokenId, amount, label }: { tokenId: bigint; amount: bigint; label: string }) {
+  const named = tokenId === 1n || tokenId === 2n;
+  const asset = (named ? Number(tokenId) : 2) as AssetId;
+  const amountText = named && amount > 0n ? `${formatPlain(amount, ASSETS[asset].decimals)} ${ASSETS[asset].symbol}` : null;
+  return (
+    <>
+      <h2>{amountText ?? "Someone asked you to pay them."}</h2>
+      <p className="intro" style={{ maxWidth: "26rem" }}>
+        {label ? label : "Tap Start and confirm with Face ID or your fingerprint. That makes your wallet on this phone. Nothing moves until you pay."}
+      </p>
+      {label ? <p className="tiny">That note is theirs. Anyone can write it into the link. The app does not check it.</p> : null}
+    </>
+  );
+}
+
 type Phase = "welcome" | "asking" | "tap" | "pass" | "making";
 
-export function StartFlow({ context, onWallet, onRestore, onWarm, notice }: {
+export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }: {
   context?: "claim" | "request";
   notice?: string | null;
   onWallet: (how: NewWalletHow) => Promise<void>;
   onRestore: () => void;
   onWarm?: () => void;
+  /** Replaces the headline and intro. Used so a request amount stays on the first screen. */
+  lead?: ReactNode;
 }) {
   const [phase, setPhase] = useState<Phase>("welcome");
   const [msg, setMsg] = useState<string | null>(notice ?? null);
@@ -72,14 +100,18 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice }: {
     <div className="welcome start-ssr">
       <div style={{ display: "grid", gap: 24 }}>
         <Mark className="mark" />
-        <h2>{context === "claim" ? "Someone sent you money, privately." : context === "request" ? "Someone asked you to pay them." : "A private balance on Sei."}</h2>
-        <p className="intro" style={{ maxWidth: "26rem" }}>
-          {context === "claim"
-            ? "Tap Start and confirm with Face ID or your fingerprint. That makes your wallet on this phone, then the payment moves into it."
-            : context === "request"
-              ? "Tap Start and confirm with Face ID or your fingerprint. That makes your wallet on this phone. The request moves nothing by itself: you pay from a hidden balance, after you add funds."
-              : "Hold SEI and USDC where only you can see the amounts. Pay anyone with an address or a link. One tap and Face ID or your fingerprint, and the wallet is yours."}
-        </p>
+        {lead ?? (
+          <>
+            <h2>{context === "claim" ? "Someone sent you money, privately." : context === "request" ? "Someone asked you to pay them." : "A private balance on Sei."}</h2>
+            <p className="intro" style={{ maxWidth: "26rem" }}>
+              {context === "claim"
+                ? "Tap Start and confirm with Face ID or your fingerprint. That makes your wallet on this phone, then the payment moves into it."
+                : context === "request"
+                  ? "Tap Start and confirm with Face ID or your fingerprint. That makes your wallet on this phone. The request moves nothing by itself: you pay from a hidden balance, after you add funds."
+                  : "Hold SEI and USDC where only you can see the amounts. Pay anyone with an address or a link. One tap and Face ID or your fingerprint, and the wallet is yours."}
+            </p>
+          </>
+        )}
       </div>
       <div className="bottom-actions">
         <button className="btn block" onPointerDown={onWarm} onFocus={onWarm} onClick={start} disabled={busy} aria-busy={busy}>

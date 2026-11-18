@@ -132,22 +132,24 @@ export interface AmbiguousPayment {
  * Tie new notes to asks by asset and amount.
  * Notes in `own` were created by this wallet (deposits, change, claims) and never count.
  * Two open asks for the same asset and amount are never assigned, even if a note fits both.
- * An ask is anchored, not paid, on the sync that first sees it.
+ * An ask is anchored, not paid, against notes already in the tree.
+ * Pass `anchorAt` (the highest leaf known when the ask was created) so a note
+ * that landed in this same sync, above that leaf, still counts. Omit it and the
+ * first sight of the ask treats every note already loaded as history.
  */
 export function matchAsks(
   asks: readonly PaymentAsk[],
   notes: readonly IncomingNoteRef[],
   own: ReadonlySet<string>,
+  anchorAt?: number | null,
 ): { asks: PaymentAsk[]; ambiguous: AmbiguousPayment[]; newlyPaid: PaymentAsk[] } {
   const next = asks.map((a) => ({ ...a }));
   let hi = -1;
   for (const n of notes) if (n.leafIndex > hi) hi = n.leafIndex;
-  const justAnchored = new Set<string>();
   for (const a of next) {
     if (a.anchored) continue;
     a.anchored = true;
-    a.afterLeaf = hi;
-    justAnchored.add(a.id);
+    a.afterLeaf = anchorAt == null ? hi : anchorAt;
   }
 
   const used = new Set<string>();
@@ -156,7 +158,7 @@ export function matchAsks(
 
   const groups = new Map<string, PaymentAsk[]>();
   for (const a of next) {
-    if (a.paidCommitment || justAnchored.has(a.id) || (a.asset !== 1 && a.asset !== 2) || a.amount === "0") continue;
+    if (a.paidCommitment || (a.asset !== 1 && a.asset !== 2) || a.amount === "0") continue;
     const k = `${a.asset}:${a.amount}`;
     const g = groups.get(k);
     if (g) g.push(a);

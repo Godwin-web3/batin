@@ -246,6 +246,18 @@ test("payment request: a new note pays one ask, and a shared amount is not guess
   assert.equal(fresh.newlyPaid.length, 0);
   assert.equal(fresh.asks[0].anchored, true);
   assert.equal(fresh.asks[0].afterLeaf, 4);
+
+  // Created while a sync is already reading: history stays at the old floor, a note above it pays.
+  const raced = matchAsks(
+    [{ ...ask("dinner", "5000000"), anchored: false, afterLeaf: -1 }],
+    [note("a", 4, "5000000"), note("b", 12, "5000000")],
+    new Set(),
+    4,
+  );
+  assert.equal(raced.newlyPaid.length, 1);
+  assert.equal(raced.newlyPaid[0].paidCommitment, "b");
+  assert.equal(raced.asks[0].anchored, true);
+  assert.equal(raced.asks[0].afterLeaf, 4);
 });
 
 test("base64url round trips", () => {

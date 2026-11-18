@@ -5,7 +5,7 @@ import type { ScanResult } from "@batin/sdk";
 import { loadVault, saveVault, createVault, unlockWithPasskey, unlockWithPassphrase, importBackup, entryAccount, localKey, forgetDevice, setPassphrase as sealWithPassphrase, addPasskey as sealWithPasskey, type StoredVault, type NewWallet } from "@/lib/wallet/vault";
 import { makeClient, openWallet, relayerInfo, explain, type AppWallet, type RelayerInfo } from "@/lib/wallet/engine";
 import { readActivity, appendActivity, type Activity } from "@/lib/wallet/activity";
-import { readAsks, writeAsks, applyMatch, ownNotes, type PaymentAsk, type AmbiguousPayment } from "@/lib/wallet/asks";
+import { readAsks, writeAsks, applyMatch, ownNotes, leafHigh, type PaymentAsk, type AmbiguousPayment } from "@/lib/wallet/asks";
 import { txIndex } from "@/lib/wallet/events";
 import { CONTRACTS } from "@/lib/config";
 import type { ProveProgress } from "@/lib/wallet/prover";
@@ -79,6 +79,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const seedRef = useRef<Uint8Array | null>(null);
   const walletRef = useRef<AppWallet | null>(null);
   const askQ = useRef(Promise.resolve());
+  /** Highest leaf already scanned when the current sync started. Undefined when no sync is running. */
+  const syncFloor = useRef<number | null | undefined>(undefined);
   const [isNew, setIsNew] = useState(false);
   const hiddenAt = useRef<number | null>(null);
 
@@ -106,25 +108,26 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
   const doSync = useCallback(async (w: AppWallet) => {
     setSyncing(true); setSyncError(null);
+    syncFloor.current = leafHigh(w.state ?? null);
     try {
       w.onSyncProgress = (done, total) => setSyncProgress(total > 1 ? { done, total } : null);
       await w.sync();
       setState(w.state ?? null); setInfo(w.info ?? null);
-      await settleAsks(w);
+      await settleAsks(w, syncFloor.current);
     } catch (e) {
       setSyncError(explain(e).message);
-    } finally { setSyncing(false); setSyncProgress(null); }
+    } finally { syncFloor.current = undefined; setSyncing(false); setSyncProgress(null); }
   }, []);
 
   /** Match saved requests against the latest scan. Serialized so two syncs can't clobber the book. */
-  function settleAsks(w: AppWallet): Promise<void> {
+  function settleAsks(w: AppWallet, anchorAt?: number | null): Promise<void> {
     const run = askQ.current.then(async () => {
       const key = lk.current;
       if (!key || !w.state) return;
       const activityNow = await readActivity(key);
       const before = await readAsks(key);
       const depositor = seedRef.current ? entryAccount(seedRef.current).address : undefined;
-      const { asks: next, ambiguous: amb, newlyPaid } = applyMatch(before, w.state, ownNotes(CONTRACTS.pool, depositor, activityNow));
+      const { asks: next, ambiguous: amb, newlyPaid } = applyMatch(before, w.state, ownNotes(CONTRACTS.pool, depositor, activityNow), anchorAt);
       if (JSON.stringify(next) !== JSON.stringify(before)) await writeAsks(key, next);
       setAsks(next);
       setAmbiguous(amb);
@@ -187,16 +190,20 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     saveAsk: async ({ asset, amount, label }) => {
       const key = lk.current;
       if (!key) return;
+      let pinned: number | null = null;
       const run = askQ.current.then(async () => {
         const cur = await readAsks(key);
-        const ask: PaymentAsk = { id: crypto.randomUUID(), at: new Date().toISOString(), asset, amount, label, afterLeaf: -1, anchored: false };
+        // Pin the floor now. A sync that finishes after this must not hide a payment that lands above it.
+        const during = syncFloor.current;
+        pinned = during !== undefined ? during : leafHigh(walletRef.current?.state ?? null);
+        const ask: PaymentAsk = { id: crypto.randomUUID(), at: new Date().toISOString(), asset, amount, label, afterLeaf: pinned ?? -1, anchored: pinned !== null };
         const next = [ask, ...cur].slice(0, 100);
         await writeAsks(key, next);
         setAsks(next);
       });
       askQ.current = run.then(() => {}, () => {});
       await run;
-      if (walletRef.current?.state) await settleAsks(walletRef.current);
+      if (walletRef.current?.state) await settleAsks(walletRef.current, pinned);
     },
     cancelAsk: async (id) => {
       const key = lk.current;

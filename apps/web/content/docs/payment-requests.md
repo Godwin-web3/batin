@@ -24,7 +24,7 @@ Making a request does not touch the chain. There is no proof and no gas.
 
 Opening the link shows the note and the amount they asked for. The payer confirms, and can pay a different amount. The wallet then does a normal private transfer to that address: two nullifiers, two commitments, sponsored on testnet. Sei does not learn the amount, the asset, the sender or the recipient.
 
-The recipient sees the note the next time their app syncs. There is no on-chain "this invoice was paid" flag. If the request named an asset and an amount, the app on the phone that created it marks that request paid when a new note of that size arrives, ignoring notes the phone itself created. Two open requests for the same amount are left unmarked, because the app will not guess. A payer who sends a different amount is not matched.
+The recipient sees the note the next time their app syncs. There is no on-chain "this invoice was paid" flag. If the request named an asset and an amount, the app on the phone that created it marks that request paid when a new note of that size arrives, ignoring notes the phone itself created (including a deposit it submitted from a connected wallet). A note above the last leaf this phone had already seen still counts, including one that arrives in the same sync. Two open requests for the same amount are left unmarked, because the app will not guess. A payer who sends a different amount is not matched.
 
 ## What a request does not hide
 

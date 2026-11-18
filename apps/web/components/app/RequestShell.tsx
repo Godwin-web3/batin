@@ -8,11 +8,12 @@ import type { Hex } from "viem";
 import { encodeAddress, parseRequest, type PaymentRequest } from "@batin/sdk";
 import { useWallet } from "./WalletProvider";
 import { RestoreFlow, Unlock } from "./Onboarding";
-import { StartFlow } from "./Start";
+import { StartFlow, RequestLead } from "./Start";
 import { useOp } from "./op";
 import { Top, AssetSeg, AmountField, short } from "./ui";
 import { explain, fmt, maxSpendable, noteCount, splitBlocks, hiddenBalance, parseAmount, payAddress, combine } from "@/lib/wallet/engine";
 import { ASSETS, NETWORK, CONTRACTS, txUrl, type AssetId } from "@/lib/config";
+import type { Intent } from "./AppShell";
 
 const STASH = "batin.v1.pay-request";
 
@@ -20,19 +21,26 @@ function asInput(v: bigint, asset: AssetId): string {
   return fmt(v, asset, ASSETS[asset].decimals).replace(/,/g, "");
 }
 
-export function RequestShell() {
+export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => void }) {
   const w = useWallet();
   const op = useOp();
   const [req, setReq] = useState<PaymentRequest | null>(null);
   const [bad, setBad] = useState<string | null>(null);
   const [gone, setGone] = useState(false);
-  const [ob, setOb] = useState<"welcome" | "restore">("welcome");
+  const [ob, setOb] = useState<"welcome" | "restore">(boot.kind === "restore" ? "restore" : "welcome");
   const [asset, setAsset] = useState<AssetId>(2);
   const [amount, setAmount] = useState("");
   const [unlockAmount, setUnlockAmount] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState<{ hash: string; amount: string; asset: AssetId } | null>(null);
   const read = useRef(false);
+  const ran = useRef(false);
+
+  useEffect(() => {
+    if (boot.kind !== "new" || ran.current || w.phase === "loading") return;
+    ran.current = true;
+    w.create(boot.how).then(boot.done, boot.fail);
+  }, [boot, w.phase, w]);
 
   const take = (raw: string) => {
     try {
@@ -120,37 +128,35 @@ export function RequestShell() {
     }
   };
 
-  if (ob === "restore" && w.phase === "none") {
-    return <div className="app"><RestoreFlow onDone={() => setOb("welcome")} onBack={() => setOb("welcome")} /></div>;
+  const problem = gone || bad ? (
+    <div className="app"><Top title="Payment request" /><div className="app-col"><main id="main"><div className="screen">
+      <h2>{gone ? "Open the request again" : "Can't use this request"}</h2>
+      {gone
+        ? <p className="intro">The app takes the request out of the address bar as soon as it opens, so reloading this page loses it. Open the original link from your message.</p>
+        : <div className="notice rubric"><p>{bad}</p></div>}
+      <Link href="/app" className="btn ghost block">Go to the wallet</Link>
+    </div></main></div></div>
+  ) : null;
+  if (problem) return problem;
+
+  if (ob === "restore" && w.phase !== "ready") {
+    return <div className="app"><RestoreFlow onDone={() => setOb("welcome")} onBack={() => (w.phase === "none" ? onExit() : setOb("welcome"))} /></div>;
+  }
+  if (w.phase === "loading" || (boot.kind === "new" && w.phase !== "ready")) {
+    return <div className="app"><Top title="Payment request" /><div className="app-col"><main id="main"><div className="screen"><p className="tiny" aria-live="polite">{boot.kind === "new" ? "Making your wallet…" : "Opening…"}</p></div></main></div></div>;
+  }
+  if (w.phase === "locked") return <div className="app"><Unlock /></div>;
+  if (w.phase === "none") {
+    if (!req) return <div className="app"><Top title="Payment request" /><div className="app-col"><main id="main"><div className="screen"><p className="tiny">Reading the request…</p></div></main></div></div>;
+    return (
+      <div className="app"><main id="main"><Top title="Payment request" /><div className="app-col">
+        <StartFlow context="request" lead={<RequestLead tokenId={req.tokenId} amount={req.amount} label={req.label} />} onWallet={(how) => w.create(how)} onRestore={() => setOb("restore")} />
+      </div></main></div>
+    );
   }
 
   let body: React.ReactNode;
-  if (gone) body = (
-    <div className="screen">
-      <h2>Open the request again</h2>
-      <p className="intro">The app takes the request out of the address bar as soon as it opens, so reloading this page loses it. Open the original link from your message.</p>
-      <Link href="/app" className="btn ghost block">Go to the wallet</Link>
-    </div>
-  );
-  else if (bad) body = (
-    <div className="screen">
-      <h2>Can't use this request</h2>
-      <div className="notice rubric"><p>{bad}</p></div>
-      <Link href="/app" className="btn ghost block">Go to the wallet</Link>
-    </div>
-  );
-  else if (!req || w.phase === "loading") body = <div className="screen"><p className="tiny">Reading the request…</p></div>;
-  else if (w.phase === "none") {
-    return (
-      <div className="app">
-        <Top title="Payment request" />
-        <div className="app-col">
-          <RequestSummary req={req} />
-          <StartFlow context="request" onWallet={(how) => w.create(how)} onRestore={() => setOb("restore")} />
-        </div>
-      </div>
-    );
-  } else if (w.phase === "locked") return <div className="app"><Unlock /></div>;
+  if (!req) body = <div className="screen"><p className="tiny">Reading the request…</p></div>;
   else if (op.steps) body = (
     <div className="screen">
       <h2>{done ? "Paid privately" : op.error ? "Payment stopped" : "Paying"}</h2>
@@ -205,13 +211,12 @@ export function RequestShell() {
 function RequestSummary({ req }: { req: PaymentRequest }) {
   const named = req.tokenId === 1n || req.tokenId === 2n;
   const a = (named ? Number(req.tokenId) : 2) as AssetId;
+  const amountText = named && req.amount > 0n ? `${fmt(req.amount, a)} ${ASSETS[a].symbol}` : null;
   return (
     <>
       <p className="label">Payment request</p>
-      <h2 style={{ fontSize: "var(--step-4)" }}>
-        {req.label ? req.label : named && req.amount > 0n ? `${fmt(req.amount, a)} ${ASSETS[a].symbol}` : "Pay them privately"}
-      </h2>
-      {req.label && named && req.amount > 0n ? <p className="intro" style={{ marginTop: 0 }}>They asked for {fmt(req.amount, a)} {ASSETS[a].symbol}.</p> : null}
+      <h2>{amountText ?? "Pay them privately"}</h2>
+      {req.label ? <p className="intro" style={{ marginTop: 0 }}>{req.label}</p> : null}
       {req.label ? <p className="tiny">That note is theirs, written into the link. Sei never sees it, and the app doesn't check that they really wrote it.</p> : null}
       <p className="tiny">Paying <span className="mono">{short(encodeAddress(req.address), 8)}</span>. A request holds no money. Only they can spend what you send.</p>
     </>

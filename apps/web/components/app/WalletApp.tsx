@@ -13,6 +13,6 @@ export default function WalletApp({ intent, onExit }: { intent: Intent; onExit: 
 export function ClaimApp() {
   return <WalletProvider><AutoShieldProvider><ClaimShell /></AutoShieldProvider></WalletProvider>;
 }
-export function RequestApp() {
-  return <WalletProvider><AutoShieldProvider><RequestShell /></AutoShieldProvider></WalletProvider>;
+export function RequestApp({ boot, onExit }: { boot: Intent; onExit: () => void }) {
+  return <WalletProvider><AutoShieldProvider><RequestShell boot={boot} onExit={onExit} /></AutoShieldProvider></WalletProvider>;
 }

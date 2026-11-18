@@ -126,9 +126,14 @@ export function selfCommitments(pool: string, depositor: string | undefined, txH
   const dep = depositor?.toLowerCase();
   const txs = new Set(Array.from(txHashes, (h) => h.toLowerCase()));
   for (const l of c.logs) {
-    if (l.e === "DepositPending" && dep && l.a.depositor.toLowerCase() === dep) {
-      own.add(BigInt(l.a.commitment0).toString());
-      own.add(BigInt(l.a.commitment1).toString());
+    if (l.e === "DepositPending") {
+      // The entry account, or any deposit this phone submitted (a connected wallet's
+      // shield tx is in the activity log; the approve tx that inserts the notes may not be).
+      const mine = (!!dep && l.a.depositor.toLowerCase() === dep) || txs.has(l.tx.toLowerCase());
+      if (mine) {
+        own.add(BigInt(l.a.commitment0).toString());
+        own.add(BigInt(l.a.commitment1).toString());
+      }
     }
     if (l.e === "NewCommitment" && txs.has(l.tx.toLowerCase())) own.add(BigInt(l.a.commitment).toString());
   }
