@@ -1,0 +1,33 @@
+---
+title: Status
+group: Reference
+order: 53
+description: What is built, what has been tested, and what has not started.
+---
+
+| Part | State |
+|---|---|
+| Protocol spec | v2.1, draft ([read it](/docs/spec)) |
+| Circuit | Built: 22,292 constraints, negative test per rule, circomspect run |
+| Contracts | Deployed on Atlantic-2, source-verified on Sourcify |
+| SDK | Built, with test vectors for every module |
+| Relayer and testnet approval | Running as Vercel functions on this site |
+| Web app | Testnet beta |
+| Independent audit | Not started |
+| Public setup ceremony | Not started |
+| Mainnet | Not planned until the two above are done |
+
+## Tested
+
+- End-to-end on Atlantic-2 from Node: deposit, approval, link, claim, both claim races, address payment, restore by scan, withdrawal, refund.
+- End-to-end in a headless mobile browser against this site (390 × 844 viewport): see the repository's `apps/web/e2e-results/`.
+
+## Not yet tested
+
+- Passkey PRF on a physical phone (iOS Safari, Android Chrome). The headless run uses a virtual authenticator.
+- Proving time on a mid-range phone. On a desktop it is about 1 second; expect several times that on a phone.
+- WalletConnect. Not built; deposits use the funding account or an in-app browser wallet.
+
+## Open before any real value
+
+Audit, public ceremony, a governed approval service (multisig or timelock), a shared-state relayer, an event indexer, Poseidon gas optimisation, reproducible app builds, and a licence decision.
