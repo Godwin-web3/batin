@@ -14,3 +14,8 @@ runs = 512
 
 [fmt]
 ignore = ["src/vendor/**", "src/MerkleZeros.sol", "src/JoinSplitVerifier.sol"]
+
+[invariant]
+runs = 256
+depth = 64
+fail_on_revert = true

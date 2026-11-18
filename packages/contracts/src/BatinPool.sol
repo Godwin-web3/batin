@@ -1,0 +1,336 @@
+// SPDX-License-Identifier: UNLICENSED
+pragma solidity ^0.8.24;
+
+import {IncrementalMerkleTree} from "./IncrementalMerkleTree.sol";
+
+interface IJoinSplitVerifier {
+    function verifyProof(
+        uint256[2] calldata a,
+        uint256[2][2] calldata b,
+        uint256[2] calldata c,
+        uint256[12] calldata pubSignals
+    ) external view returns (bool);
+}
+
+interface IERC20Min {
+    function balanceOf(address) external view returns (uint256);
+}
+
+/// @title BatinPool: shielded SEI + USDC pool (Spec v2.1 sections 5-7). TESTNET ONLY.
+/// @notice NOT FOR PRODUCTION. The Groth16 verifier comes from a single-party hackathon/testnet
+///         trusted setup: whoever ran it could forge proofs and drain this pool. Not audited.
+/// @dev No owner, no upgrade, no sweep, no verifier swap. The only privileged role is the ASP
+///      poster, which can only move a PENDING deposit to APPROVED (insert it into the tree).
+contract BatinPool is IncrementalMerkleTree {
+    // ---------------------------------------------------------------- constants & immutables
+    /// @notice Readable on-chain warning (explorers show it on the Read tab).
+    string public constant SECURITY_NOTICE =
+        "TESTNET ONLY - NOT FOR PRODUCTION: single-party trusted setup (forgeable by its operator), unaudited";
+
+    uint256 public constant ASSET_NONE = 0;
+    uint256 public constant ASSET_SEI = 1;
+    uint256 public constant ASSET_USDC = 2;
+    uint256 public constant CIPHERTEXT_LENGTH = 113;
+    uint256 internal constant AMOUNT_LIMIT = 1 << 96;
+
+    IJoinSplitVerifier public immutable verifier;
+    address public immutable usdc;
+    address public immutable aspPoster;
+    uint256 public immutable maxDepositSei;
+    uint256 public immutable maxDepositUsdc;
+    uint256 public immutable poolCapSei;
+    uint256 public immutable poolCapUsdc;
+
+    // ---------------------------------------------------------------- state
+    enum DepositState {
+        None,
+        Pending,
+        Approved,
+        Refunded
+    }
+
+    /// @dev Two slots per deposit: the two commitments are hashed (they're re-supplied on approval
+    ///      from the DepositPending event) and the rest is packed. Amount fits: caps << 2^80.
+    struct DepositRecord {
+        bytes32 commitmentsHash; // keccak256(abi.encode(c0, c1))
+        address depositor;
+        uint8 assetId;
+        DepositState state;
+        uint80 amount;
+    }
+
+    mapping(uint256 id => DepositRecord) public deposits;
+    uint256 public nextDepositId;
+    /// @notice Sum of PENDING deposit amounts per asset (accounting/invariant aid).
+    mapping(uint256 assetId => uint256) public pendingTotal;
+    mapping(bytes32 nullifier => bool) public nullifierSpent;
+
+    uint256 private _lock = 1;
+
+    // ---------------------------------------------------------------- types
+    struct Proof {
+        uint256[2] a;
+        uint256[2][2] b;
+        uint256[2] c;
+    }
+
+    /// @dev Public inputs supplied by the caller. chainId and pool are NEVER taken from calldata.
+    struct TxArgs {
+        bytes32 root;
+        bytes32 aspRoot;
+        bytes32[2] nullifiers;
+        bytes32[2] commitments;
+        int256 extAmount;
+        uint256 fee;
+        uint256 publicAssetId;
+    }
+
+    struct ExtData {
+        address recipient;
+        address relayer;
+        bytes encryptedOutput0;
+        bytes encryptedOutput1;
+    }
+
+    // ---------------------------------------------------------------- events
+    event DepositPending(
+        uint256 indexed id,
+        address indexed depositor,
+        uint256 assetId,
+        uint256 amount,
+        bytes32 commitment0,
+        bytes32 commitment1,
+        bytes encryptedOutput0,
+        bytes encryptedOutput1
+    );
+    event DepositApproved(uint256 indexed id, uint256 firstLeafIndex);
+    event DepositRefunded(uint256 indexed id, address indexed depositor, uint256 assetId, uint256 amount);
+    event NewCommitment(bytes32 indexed commitment, uint256 indexed leafIndex, bytes encryptedOutput);
+    event NewNullifier(bytes32 indexed nullifier);
+    event Unshield(address indexed recipient, uint256 assetId, uint256 amount, address relayer, uint256 fee);
+
+    // ---------------------------------------------------------------- errors
+    error Reentrancy();
+    error NotAspPoster();
+    error NotDepositor();
+    error BadAsset();
+    error BadKind();
+    error BadAmount();
+    error CapExceeded();
+    error BadMsgValue();
+    error UnknownRoot();
+    error NullifierSpent();
+    error DuplicateNullifier();
+    error NotCanonical();
+    error BadCiphertext();
+    error RelayerMismatch();
+    error InvalidProof();
+    error NotPending();
+    error CommitmentsMismatch();
+    error TransferFailed();
+    error LengthMismatch();
+
+    modifier nonReentrant() {
+        if (_lock != 1) revert Reentrancy();
+        _lock = 2;
+        _;
+        _lock = 1;
+    }
+
+    constructor(
+        IJoinSplitVerifier _verifier,
+        address _usdc,
+        address _aspPoster,
+        uint256 _levels,
+        uint256[4] memory caps // [maxDepositSei, maxDepositUsdc, poolCapSei, poolCapUsdc]
+    ) IncrementalMerkleTree(_levels) {
+        verifier = _verifier;
+        usdc = _usdc;
+        aspPoster = _aspPoster;
+        maxDepositSei = caps[0];
+        maxDepositUsdc = caps[1];
+        poolCapSei = caps[2];
+        poolCapUsdc = caps[3];
+        require(caps[0] < 2 ** 80 && caps[1] < 2 ** 80, "cap too large");
+    }
+
+    // ================================================================ shield (-> PENDING)
+
+    /// @notice Shield SEI (msg.value == extAmount) or USDC (pulled with transferFrom).
+    ///         Creates a PENDING deposit; nothing enters the tree until the ASP poster approves.
+    function shield(Proof calldata proof, TxArgs calldata args, ExtData calldata ext)
+        external
+        payable
+        nonReentrant
+        returns (uint256 id)
+    {
+        uint256 asset = args.publicAssetId;
+        if (asset != ASSET_SEI && asset != ASSET_USDC) revert BadAsset();
+        if (args.extAmount <= 0) revert BadKind();
+        if (args.fee != 0 || ext.relayer != address(0) || ext.recipient != address(0)) revert BadKind();
+        uint256 amount = uint256(args.extAmount);
+        if (amount > (asset == ASSET_SEI ? maxDepositSei : maxDepositUsdc)) revert CapExceeded();
+        if (asset == ASSET_SEI) {
+            if (msg.value != amount) revert BadMsgValue();
+        } else if (msg.value != 0) {
+            revert BadMsgValue();
+        }
+
+        _verifyAndNullify(proof, args, ext);
+
+        id = nextDepositId++;
+        deposits[id] = DepositRecord({
+            commitmentsHash: keccak256(abi.encode(args.commitments[0], args.commitments[1])),
+            depositor: msg.sender,
+            assetId: uint8(asset),
+            state: DepositState.Pending,
+            amount: uint80(amount)
+        });
+        pendingTotal[asset] += amount;
+        emit DepositPending(
+            id,
+            msg.sender,
+            asset,
+            amount,
+            args.commitments[0],
+            args.commitments[1],
+            ext.encryptedOutput0,
+            ext.encryptedOutput1
+        );
+
+        // Interactions last. USDC: balance-delta check.
+        if (asset == ASSET_USDC) {
+            uint256 before = IERC20Min(usdc).balanceOf(address(this));
+            _callToken(abi.encodeWithSelector(0x23b872dd, msg.sender, address(this), amount)); // transferFrom
+            if (IERC20Min(usdc).balanceOf(address(this)) - before != amount) revert TransferFailed();
+        }
+        if (_assetBalance(asset) > (asset == ASSET_SEI ? poolCapSei : poolCapUsdc)) revert CapExceeded();
+    }
+
+    // ================================================================ ASP approval / ragequit
+
+    /// @notice ASP poster approves pending deposits: inserts their commitments, one root per call.
+    function approve(uint256[] calldata ids, bytes32[2][] calldata commitments) external nonReentrant {
+        if (msg.sender != aspPoster) revert NotAspPoster();
+        if (ids.length != commitments.length) revert LengthMismatch();
+        uint256 first = nextIndex;
+        for (uint256 i; i < ids.length; ++i) {
+            DepositRecord storage d = deposits[ids[i]];
+            if (d.state != DepositState.Pending) revert NotPending();
+            if (keccak256(abi.encode(commitments[i][0], commitments[i][1])) != d.commitmentsHash) {
+                revert CommitmentsMismatch();
+            }
+            d.state = DepositState.Approved;
+            pendingTotal[d.assetId] -= d.amount;
+            uint256 idx = first + 2 * i;
+            emit DepositApproved(ids[i], idx);
+            emit NewCommitment(commitments[i][0], idx, "");
+            emit NewCommitment(commitments[i][1], idx + 1, "");
+        }
+        _insertPairs(commitments);
+    }
+
+    /// @notice Ragequit: the original depositor takes back a deposit that was never approved.
+    function refund(uint256 id) external nonReentrant {
+        DepositRecord storage d = deposits[id];
+        if (d.state != DepositState.Pending) revert NotPending();
+        if (msg.sender != d.depositor) revert NotDepositor();
+        d.state = DepositState.Refunded;
+        uint256 asset = d.assetId;
+        uint256 amount = d.amount;
+        pendingTotal[asset] -= amount;
+        emit DepositRefunded(id, msg.sender, asset, amount);
+        _send(asset, msg.sender, amount);
+    }
+
+    // ================================================================ transfer / claim / unshield
+
+    /// @notice Private transfer or claim (publicAssetId = 0) or unshield (publicAssetId != 0, extAmount < 0).
+    function transact(Proof calldata proof, TxArgs calldata args, ExtData calldata ext) external nonReentrant {
+        uint256 asset = args.publicAssetId;
+        if (asset == ASSET_NONE) {
+            if (args.extAmount != 0 || args.fee != 0 || ext.recipient != address(0)) revert BadKind();
+        } else {
+            if (asset != ASSET_SEI && asset != ASSET_USDC) revert BadAsset();
+            if (args.extAmount >= 0 || ext.recipient == address(0)) revert BadKind();
+            if (args.fee != 0 && ext.relayer == address(0)) revert RelayerMismatch();
+        }
+        if (ext.relayer != address(0) && msg.sender != ext.relayer) revert RelayerMismatch();
+
+        _verifyAndNullify(proof, args, ext);
+
+        uint256 first = _insertPair(args.commitments[0], args.commitments[1]);
+        emit NewCommitment(args.commitments[0], first, ext.encryptedOutput0);
+        emit NewCommitment(args.commitments[1], first + 1, ext.encryptedOutput1);
+
+        if (asset != ASSET_NONE) {
+            uint256 out = uint256(-args.extAmount);
+            emit Unshield(ext.recipient, asset, out, ext.relayer, args.fee);
+            _send(asset, ext.recipient, out);
+            if (args.fee != 0) _send(asset, ext.relayer, args.fee);
+        }
+    }
+
+    // ================================================================ internals
+
+    function _verifyAndNullify(Proof calldata proof, TxArgs calldata args, ExtData calldata ext) internal {
+        if (ext.encryptedOutput0.length != CIPHERTEXT_LENGTH || ext.encryptedOutput1.length != CIPHERTEXT_LENGTH) {
+            revert BadCiphertext();
+        }
+        if (!isKnownRoot(args.root) || !isKnownRoot(args.aspRoot)) revert UnknownRoot();
+        if (args.extAmount <= -int256(AMOUNT_LIMIT) || args.extAmount >= int256(AMOUNT_LIMIT)) revert BadAmount();
+        if (args.fee >= AMOUNT_LIMIT) revert BadAmount();
+        bytes32 n0 = args.nullifiers[0];
+        bytes32 n1 = args.nullifiers[1];
+        if (n0 == n1) revert DuplicateNullifier();
+        if (nullifierSpent[n0] || nullifierSpent[n1]) revert NullifierSpent();
+        if (
+            uint256(n0) >= FIELD_SIZE || uint256(n1) >= FIELD_SIZE || uint256(args.commitments[0]) >= FIELD_SIZE
+                || uint256(args.commitments[1]) >= FIELD_SIZE
+        ) revert NotCanonical();
+
+        uint256[12] memory pub;
+        pub[0] = uint256(args.root);
+        pub[1] = uint256(args.aspRoot);
+        pub[2] = uint256(n0);
+        pub[3] = uint256(n1);
+        pub[4] = uint256(args.commitments[0]);
+        pub[5] = uint256(args.commitments[1]);
+        pub[6] = args.extAmount >= 0 ? uint256(args.extAmount) : FIELD_SIZE - uint256(-args.extAmount);
+        pub[7] = args.fee;
+        pub[8] = args.publicAssetId;
+        pub[9] = block.chainid;
+        pub[10] = uint256(uint160(address(this)));
+        pub[11] = extDataHash(ext);
+        if (!verifier.verifyProof(proof.a, proof.b, proof.c, pub)) revert InvalidProof();
+
+        nullifierSpent[n0] = true;
+        nullifierSpent[n1] = true;
+        emit NewNullifier(n0);
+        emit NewNullifier(n1);
+    }
+
+    function extDataHash(ExtData calldata ext) public pure returns (uint256) {
+        return uint256(keccak256(abi.encode(ext.recipient, ext.relayer, ext.encryptedOutput0, ext.encryptedOutput1)))
+            % FIELD_SIZE;
+    }
+
+    function _assetBalance(uint256 asset) internal view returns (uint256) {
+        return asset == ASSET_SEI ? address(this).balance : IERC20Min(usdc).balanceOf(address(this));
+    }
+
+    function _send(uint256 asset, address to, uint256 amount) internal {
+        if (asset == ASSET_SEI) {
+            (bool ok,) = to.call{value: amount}("");
+            if (!ok) revert TransferFailed();
+        } else {
+            _callToken(abi.encodeWithSelector(0xa9059cbb, to, amount)); // transfer
+        }
+    }
+
+    /// @dev SafeERC20-style call: success and (no return data or true).
+    function _callToken(bytes memory data) internal {
+        (bool ok, bytes memory ret) = usdc.call(data);
+        if (!ok || (ret.length != 0 && !abi.decode(ret, (bool)))) revert TransferFailed();
+    }
+}

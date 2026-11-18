@@ -25,3 +25,14 @@ $S zkey beacon $W/js_0001.zkey build/joinsplit_final.zkey \
 $S zkey verify build/main_joinsplit.r1cs $W/pot15_final.ptau build/joinsplit_final.zkey
 $S zkey export verificationkey build/joinsplit_final.zkey build/verification_key.json
 $S zkey export solidityverifier build/joinsplit_final.zkey ../contracts/src/JoinSplitVerifier.sol
+# Mark the generated verifier NOT FOR PRODUCTION (comment only; keeps the 0KIMS GPL-3.0 header first).
+python3 - <<'PY'
+p = "../contracts/src/JoinSplitVerifier.sol"
+s = open(p).read()
+m = ("// NOT FOR PRODUCTION. Batin join-split verifier from a SINGLE-PARTY hackathon/testnet trusted\n"
+     "// setup (packages/circuits/setup/TRANSCRIPT.md). The operator of that setup could forge proofs.\n"
+     "// Mainnet requires the public multi-party ceremony in Spec v2.1 section 11.\n")
+first, rest = s.split("\n", 1)
+if "NOT FOR PRODUCTION" not in s:
+    open(p, "w").write(first + "\n" + m + rest)
+PY

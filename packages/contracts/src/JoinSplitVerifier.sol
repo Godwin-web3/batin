@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0
+// NOT FOR PRODUCTION. Batin join-split verifier from a SINGLE-PARTY hackathon/testnet trusted
+// setup (packages/circuits/setup/TRANSCRIPT.md). The operator of that setup could forge proofs.
+// Mainnet requires the public multi-party ceremony in Spec v2.1 section 11.
 /*
     Copyright 2021 0KIMS association.
 

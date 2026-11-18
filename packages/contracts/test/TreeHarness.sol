@@ -14,3 +14,15 @@ contract TreeHarness is IncrementalMerkleTree {
         return _insertPair(l, r);
     }
 }
+
+contract TreeBatchHarness is IncrementalMerkleTree {
+    constructor(uint256 levels_) IncrementalMerkleTree(levels_) {}
+
+    function insertPair(bytes32 l, bytes32 r) external returns (uint256) {
+        return _insertPair(l, r);
+    }
+
+    function insertPairs(bytes32[2][] calldata pairs) external returns (uint256) {
+        return _insertPairs(pairs);
+    }
+}

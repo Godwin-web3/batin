@@ -68,6 +68,22 @@ abstract contract IncrementalMerkleTree {
         _setRoot(_climb(hashLeftRight(left, right), 1, index >> 1), index + 2);
     }
 
+    /// @notice Inserts several sibling pairs and records ONE new root at the end (batch approval).
+    ///         Intermediate roots are not recorded: no proof can have been built against them.
+    function _insertPairs(bytes32[2][] memory pairs) internal returns (uint256 firstIndex) {
+        firstIndex = nextIndex;
+        if (firstIndex & 1 != 0) revert PairMustStartAtEvenIndex();
+        uint256 n = pairs.length;
+        if (firstIndex + 2 * n > (uint256(1) << levels)) revert TreeFull();
+        bytes32 root = currentRoot;
+        uint256 idx = firstIndex;
+        for (uint256 i; i < n; ++i) {
+            root = _climb(hashLeftRight(pairs[i][0], pairs[i][1]), 1, idx >> 1);
+            idx += 2;
+        }
+        if (n != 0) _setRoot(root, idx);
+    }
+
     function _climb(bytes32 node, uint256 fromLevel, uint256 idx) private returns (bytes32 cur) {
         cur = node;
         uint256 n = levels;
