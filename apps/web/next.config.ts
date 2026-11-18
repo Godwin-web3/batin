@@ -2,7 +2,7 @@ import type { NextConfig } from "next";
 import path from "node:path";
 
 const repoRoot = path.join(import.meta.dirname, "../..");
-const nm = (p: string) => path.join(import.meta.dirname, "node_modules", p);
+const nm = (p: string) => `./node_modules/${p}`;
 
 const security = [
   { key: "X-Content-Type-Options", value: "nosniff" },
