@@ -1,0 +1,65 @@
+{
+  "WARNING": "TESTNET ONLY. NOT FOR PRODUCTION: the verifier comes from a single-party hackathon/testnet trusted setup that its operator could use to forge proofs; contracts are unaudited.",
+  "network": "Sei Atlantic-2 testnet",
+  "chainId": 1328,
+  "rpc": "https://evm-rpc-testnet.sei-apis.com",
+  "deployer": "0x0D95C73Fb35C8a42b4A812F7E9cc142cB9436D6c",
+  "aspPoster": "0x0D95C73Fb35C8a42b4A812F7E9cc142cB9436D6c",
+  "usdc": "0x4fCF1784B31630811181f670Aea7A7bEF803eaED",
+  "current": {
+    "BatinPool": "0x5cCd205EED235d74f31A3c350Ece94AF11E07E72",
+    "Groth16Verifier": "0x7dd09F80AF704A475caaDB45cB723C1F944B44F1",
+    "PoseidonT3": "0x7E2364aF14A317EdCc107ECbC64C6BeD10A62614",
+    "levels": 20,
+    "caps": {
+      "maxDepositSei": "100 SEI",
+      "maxDepositUsdc": "500 USDC",
+      "poolCapSei": "10000 SEI",
+      "poolCapUsdc": "25000 USDC"
+    },
+    "txs": [
+      {
+        "contract": "PoseidonT3",
+        "address": "0x7e2364af14a317edcc107ecbc64c6bed10a62614",
+        "tx": "0xb64d0407a884c71eb83fee89ff837e5f97ad73469a49e4046b911b10f5e30056",
+        "gasUsed": 3621503,
+        "block": 284163091
+      },
+      {
+        "contract": "Groth16Verifier",
+        "address": "0x7dd09f80af704a475caadb45cb723c1f944b44f1",
+        "tx": "0xd492398a67e0adb06460a3822e16d81730b2574f2fb42c8a508a229ccac7a05a",
+        "gasUsed": 570925,
+        "block": 284163523
+      },
+      {
+        "contract": "BatinPool",
+        "address": "0x5ccd205eed235d74f31a3c350ece94af11e07e72",
+        "tx": "0x26c382f196fcad1ece0ce6559b18a75334ce5bd800326b97ca7446f6ba6df916",
+        "gasUsed": 2666235,
+        "block": 284163530
+      }
+    ]
+  },
+  "superseded": {
+    "note": "First deploy, same contracts minus the NOT-FOR-PRODUCTION comment in the verifier source and the SECURITY_NOTICE constant. Smoke-tested successfully, then replaced so the committed source matches deployed bytecode. Holds 0.15 SEI + 1 USDC of unspendable smoke-test change.",
+    "BatinPool": "0x4C102fB668051462779F68E509841a0b67d1c24A",
+    "Groth16Verifier": "0xAfBf74D1C9AD381E87d629CE99128Ca63cD6e2B3",
+    "txs": [
+      {
+        "contract": "Groth16Verifier",
+        "address": "0xafbf74d1c9ad381e87d629ce99128ca63cd6e2b3",
+        "tx": "0x261259a61924ed9624a6217167668e2733a1ce54dd49f77e4659a9d4d8538fa9",
+        "gasUsed": 570937,
+        "block": 284163097
+      },
+      {
+        "contract": "BatinPool",
+        "address": "0x4c102fb668051462779f68e509841a0b67d1c24a",
+        "tx": "0xaf95e9277dd5add182187826385c0069a62dc72c39e2e17dd2b2f8a36a04f7ea",
+        "gasUsed": 2614339,
+        "block": 284163103
+      }
+    ]
+  }
+}

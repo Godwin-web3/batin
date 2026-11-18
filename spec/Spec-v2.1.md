@@ -309,6 +309,17 @@ On testnet the ASP poster is the deployer burner key, and an approval script app
 - **[Open, pre-mainnet]** Retroactive exclusion must not break "never frozen". Approved notes would need a lineage-aware exit (as in Privacy Pools' label lineage) before any ASP can exclude them.
 - **[Open, Godwin]** Gate 3 kept `aspRoot`, which was the default. Dropping it would remove about 10k of the 22,292 constraints (two depth-20 paths) and cut phone proving time. That's Godwin's call. Changing it now means recompiling, rerunning the setup and regenerating the verifier, but no contract has been deployed yet.
 
+### 7.2.1 As built at Gate 4 [Design]
+
+`packages/contracts/src/BatinPool.sol`, extending `IncrementalMerkleTree` (depth 20) and calling the Gate 3 `Groth16Verifier`.
+- **Storage per deposit: two slots.** The record stores `keccak256(abi.encode(c0, c1))` plus a packed slot `{depositor, assetId, state, uint80 amount}`. The ASP poster re-supplies `(c0, c1)` from the `DepositPending` event and the contract checks the hash. This saves two 72k-gas slots per shield on Sei. `uint80` is far above the per-deposit caps, and the constructor enforces it.
+- **Entry points:** `shield` (payable; creates PENDING), `approve(ids[], pairs[])` (ASP poster; one root per batch via `_insertPairs`), `refund(id)` (depositor only), and `transact` (transfer, claim or unshield).
+- **Shield checks:** `publicAssetId` ∈ {1, 2}, `extAmount > 0`, `fee = 0`, `recipient = relayer = 0`, `msg.value == extAmount` for SEI and 0 for USDC, the per-deposit cap, then the proof. Both `root` and `aspRoot` must be known roots (the shield's dummy inputs make the value irrelevant to the circuit). The pool cap is checked against the actual balance after funds arrive.
+- **Common checks:** 113-byte ciphertexts, known `root`/`aspRoot`, `−2^96 < extAmount < 2^96`, `fee < 2^96`, distinct and unspent nullifiers, and nullifiers and commitments `< r`. `chainId = block.chainid` and `pool = address(this)` are never taken from calldata.
+- **Transfers out:** a reentrancy lock; state is written before any transfer; SEI goes by low-level call and a failure reverts the whole transaction; USDC uses a SafeERC20-style call (accepts no return data or `true`); shields check the USDC balance delta.
+- **`pendingTotal[asset]`** is tracked on-chain, so the accounting invariant is checkable from outside.
+- **No owner, no upgrade, no sweep, no verifier swap.** Tokens, verifier, ASP poster and caps are immutable. `SECURITY_NOTICE()` returns a TESTNET ONLY / NOT FOR PRODUCTION string.
+
 ### 7.3 Other vault rules (unchanged from v2, restated)
 
 - `require(chainId == block.chainid && pool == address(this))`. Both values are computed from chain state, never taken from calldata.
@@ -528,8 +539,16 @@ blinding        = OS2IP(HKDF-SHA256(linkSecret, salt="sei-private-pay/v1/link", 
 | 1 (this spec) | Draft v2.1 written; needs Godwin's approval | This file |
 | 2 (hasher and tree) | **Passed** | Below |
 | 3 (circuit) | **Passed** | Below |
-| 4 (vault on 1328) | Not started | — |
+| 4 (vault on 1328) | **Passed (testnet)** | Below; `deployments/atlantic-2.json` |
 | 5 (SDK, links, recovery) | Not started | — |
+
+**Gate 4 evidence (18 Nov 2026, WAT):**
+- **Deployed on Atlantic-2 (1328)**, NOT FOR PRODUCTION: `BatinPool` `0x5cCd205EED235d74f31A3c350Ece94AF11E07E72`, `Groth16Verifier` `0x7dd09F80AF704A475caaDB45cB723C1F944B44F1`, `PoseidonT3` `0x7E2364aF14A317EdCc107ECbC64C6BeD10A62614`. ASP poster = deployer. The deployed verifier runtime bytecode equals the local build byte for byte.
+- **Foundry:** 48 tests pass. `BatinPool.t.sol` (23) uses the real verifier and real proofs from `test-vectors/pool-flow.json`: the full flow, batch approval writing one root, approval and refund state machine, R1–R5, binding checks (unknown root, duplicate or non-canonical nullifier, tampered amount, ciphertext length, wrong chain), caps, fee without relayer, failed native send, reentrancy, and the USDC balance-delta check.
+- **Invariant** (`BatinPoolInvariant.t.sol`, accept-all verifier and a ghost note ledger; circuit soundness is Gate 3's job): per asset, `vault balance == Σ unspent approved notes + Σ PENDING`, ghost ledger = pool, current root always known. 256 runs × depth 64 = 16,384 calls, 0 reverts. Fuzz: 3 × 512 runs (batch insert = sequential insert, shield caps and kinds, extAmount range).
+- **On-chain smoke test** (`packages/e2e/scripts/smoke-testnet.ts`, results in `packages/e2e/smoke-results/atlantic-2.json`): shield 0.2 SEI and 2 USDC, a third 0.5 USDC deposit, batch ASP approval, private USDC transfer to a claim-link note, private SEI transfer, claim against an old root (R5), reclaim then fails with `NullifierSpent` (eth_call), unshield USDC with a relayer fee, unshield SEI, ragequit of the third deposit. The on-chain root equalled the SDK model root. Final pool: 0.15 SEI + 1 USDC (the change notes), 0 pending.
+- **Gas on Sei** (receipts): shield SEI 764k, shield USDC 802k, batch approve of 2 deposits 2.85M, private transfer about 1.26M, unshield USDC with fee 1.29M, unshield SEI 1.27M, refund 59k. At 51 gwei a private transfer costs about 0.064 SEI. Foundry's Ethereum-schedule numbers are about 150k lower per tx (Sei's 72k new-slot price).
+- **Main cost is Poseidon:** each `insertPair` climbs 19 levels with library calls. The section 17 optimisation is still open.
 
 **Gate 3 evidence:**
 - **Circuit:** 22,292 constraints and 12 public inputs.
@@ -633,10 +652,10 @@ Each entry is one line on what it is, then one line on how Batin differs. These 
 
 ## 17. Open questions (owner and deadline)
 
-1. Keep or drop `aspRoot` (section 7.2). Godwin, ideally before the Gate 4 deploy.
+1. Keep or drop `aspRoot` (section 7.2). Godwin. The Gate 4 testnet pool is deployed with it; dropping it now means a new circuit, setup, verifier and pool.
 2. Licence for circuits and contracts (section 14). Godwin. circomlib is in use provisionally.
 3. Sponsor abuse: rate limiting versus a non-zero-input constraint (section 5). Gate 5.
-4. The Poseidon gas optimisation (section 15). Gate 4.
+4. The Poseidon gas optimisation (section 15): about 1.26M gas per private transfer on Sei, mostly tree hashing. Before mainnet (moved from Gate 4).
 5. The mainnet ASP poster (multisig or timelock), lineage-aware exclusion, and the public Phase-2 ceremony. Before mainnet.
 6. Measure PRF behaviour and proving time on Godwin's actual phone. Gate 5.
 7. An independent circuit review (circomspect is done, see section 15). Gate 6.
