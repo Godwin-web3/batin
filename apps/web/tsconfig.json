@@ -42,6 +42,12 @@
       ],
       "@noble/ciphers/*": [
         "./node_modules/@noble/ciphers/*"
+      ],
+      "poseidon-lite": [
+        "./node_modules/poseidon-lite"
+      ],
+      "@zk-kit/baby-jubjub": [
+        "./node_modules/@zk-kit/baby-jubjub"
       ]
     }
   },
