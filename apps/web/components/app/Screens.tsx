@@ -62,6 +62,7 @@ export function Home({ go }: { go: Go }) {
         </div>
       </header>
       <div className="app-col"><div className="screen">
+        <h1 className="visually-hidden">Your Batin wallet</h1>
         <section className="balance" aria-label="Hidden balance">
           <p className="label">Hidden balance</p>
           {([1, 2] as AssetId[]).map((a) => (
