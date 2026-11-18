@@ -17,18 +17,20 @@ export function AssetSeg({ value, onChange }: { value: AssetId; onChange: (a: As
   );
 }
 
-export function AmountField({ asset, value, onChange, max, label = "Amount", help }: { asset: AssetId; value: string; onChange: (v: string) => void; max?: bigint; label?: string; help?: React.ReactNode }) {
+export function AmountField({ asset, value, onChange, max, label = "Amount", help, locked = false }: { asset: AssetId; value: string; onChange: (v: string) => void; max?: bigint; label?: string; help?: React.ReactNode; locked?: boolean }) {
   return (
     <div className="field">
       <label htmlFor="amt">{label}</label>
       <div className="inline">
-        <input id="amt" className="input amount" inputMode="decimal" autoComplete="off" placeholder="0" value={value}
-          onChange={(e) => onChange(e.target.value.replace(/[^0-9.]/g, ""))} aria-describedby="amt-help" />
+        <input id="amt" className="input amount" inputMode="decimal" autoComplete="off" placeholder="0" value={value} readOnly={locked}
+          onChange={(e) => { if (!locked) onChange(e.target.value.replace(/[^0-9.]/g, "")); }} aria-describedby="amt-help" />
       </div>
-      <div className="chips">
-        {ASSETS[asset].presets.map((p) => <button type="button" className="chip" key={p} onClick={() => onChange(p)}>{p}</button>)}
-        {max !== undefined && max > 0n ? <button type="button" className="chip" onClick={() => onChange(fmt(max, asset, ASSETS[asset].decimals).replace(/,/g, ""))}>Max {fmt(max, asset)}</button> : null}
-      </div>
+      {locked ? null : (
+        <div className="chips">
+          {ASSETS[asset].presets.map((p) => <button type="button" className="chip" key={p} onClick={() => onChange(p)}>{p}</button>)}
+          {max !== undefined && max > 0n ? <button type="button" className="chip" onClick={() => onChange(fmt(max, asset, ASSETS[asset].decimals).replace(/,/g, ""))}>Max {fmt(max, asset)}</button> : null}
+        </div>
+      )}
       {help ? <p className="help" id="amt-help">{help}</p> : null}
     </div>
   );

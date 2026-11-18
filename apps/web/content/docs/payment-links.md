@@ -7,6 +7,8 @@ description: Bearer links that carry a private payment, and what happens when tw
 
 A payment link holds money the way cash does. The sender pays into a note whose key is derived from a fresh random `linkSecret`; the link carries that secret. Whoever opens the link can spend the note into their own wallet.
 
+This is not how you ask to be paid. A link already contains the money. To ask someone else to pay you, make a [payment request](/docs/payment-requests). That link holds no secret and no funds.
+
 ## Format
 
 ```

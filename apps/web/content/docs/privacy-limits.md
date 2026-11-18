@@ -11,6 +11,7 @@ description: Everything Batin does not hide.
 | Withdrawal | Recipient, asset, exact amount, fee, relayer, time. Its change commitment is asset-labelled. |
 | Transfer or claim | Two nullifiers, two commitments, two 113-byte ciphertexts, the root used, and the submitter (the sponsor). **No** amount, **no** asset. |
 | Refund | Depositor, asset and amount, as public as the deposit it undoes. |
+| Payment request | Nothing on Sei. Whoever you send the link to sees your address, and the amount and note if you set them. Paying it is an ordinary private transfer. |
 
 ## How the asset claim actually reads
 

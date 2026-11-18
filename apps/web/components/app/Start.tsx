@@ -12,7 +12,7 @@ export type { NewWalletHow };
 type Phase = "welcome" | "asking" | "tap" | "pass" | "making";
 
 export function StartFlow({ context, onWallet, onRestore, onWarm, notice }: {
-  context?: "claim";
+  context?: "claim" | "request";
   notice?: string | null;
   onWallet: (how: NewWalletHow) => Promise<void>;
   onRestore: () => void;
@@ -72,11 +72,13 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice }: {
     <div className="welcome start-ssr">
       <div style={{ display: "grid", gap: 24 }}>
         <Mark className="mark" />
-        <h2>{context === "claim" ? "Someone sent you money, privately." : "A private balance on Sei."}</h2>
+        <h2>{context === "claim" ? "Someone sent you money, privately." : context === "request" ? "Someone asked you to pay them." : "A private balance on Sei."}</h2>
         <p className="intro" style={{ maxWidth: "26rem" }}>
           {context === "claim"
             ? "Tap Start and confirm with Face ID or your fingerprint. That makes your wallet on this phone, then the payment moves into it."
-            : "Hold SEI and USDC where only you can see the amounts. Pay anyone with an address or a link. One tap and Face ID or your fingerprint, and the wallet is yours."}
+            : context === "request"
+              ? "Tap Start and confirm with Face ID or your fingerprint. That makes your wallet on this phone. The request moves nothing by itself: you pay from a hidden balance, after you add funds."
+              : "Hold SEI and USDC where only you can see the amounts. Pay anyone with an address or a link. One tap and Face ID or your fingerprint, and the wallet is yours."}
         </p>
       </div>
       <div className="bottom-actions">

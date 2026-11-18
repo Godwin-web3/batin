@@ -20,7 +20,8 @@ new BatinWallet(keys: AccountKeys, opts: { client: PublicClient; prover: Prover;
 | `balance(tokenId)` | `bigint` | From the last sync |
 | `shield(tokenId, amount)` | `ProvedTx` | Submit yourself with `shield(...callArgs(tx))` |
 | `createPaymentLink(tokenId, amount, relayer, origin?)` | `{ url, link, tx }` | `url` carries the secret in its fragment |
-| `payAddress(tokenId, amount, to, relayer)` | `ProvedTx` | Private transfer to a `batin1` address |
+| `paymentRequest(opts?, origin?)` | `{ url, request }` | No proof and no transaction. `opts` is `{ tokenId?, amount?, label? }`; token or amount `0n` means the payer chooses |
+| `payAddress(tokenId, amount, to, relayer)` | `ProvedTx` | Private transfer to a `batin1` address. This is how a request is paid |
 | `unshield(tokenId, amount, recipient, fee, relayer)` | `ProvedTx` | `fee` must meet the relayer minimum |
 | `claim(urlOrLink, submit, relayer)` | `ClaimResult` | Handles races; `claimed` only after a scan accepts the note |
 
@@ -41,6 +42,8 @@ new BatinWallet(keys: AccountKeys, opts: { client: PublicClient; prover: Prover;
 |---|---|
 | `newLink(chainId, pool, tokenId, amount)` | Fresh random link |
 | `formatLink(link, origin)` / `parseLink(url)` | `/c#v1.<chain>.<pool>.<payload>` |
+| `requestFor(address, chainId, pool, opts?)` | Build a request. Amount without an asset throws |
+| `formatRequest(request, origin)` / `parseRequest(url)` | `/r#v1.<chain>.<pool>.<payload>` |
 | `linkCommitment(link)` | The commitment the sender paid into |
 
 ## Chain and relay
