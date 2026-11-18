@@ -13,7 +13,7 @@ export function TestnetStrip() {
   );
 }
 
-export function SiteHeader({ current }: { current?: "home" | "docs" | "brand" }) {
+export function SiteHeader({ current }: { current?: "home" | "docs" | "brand" | "metrics" }) {
   return (
     <header className="site-head">
       <div className="wrap">
@@ -24,6 +24,7 @@ export function SiteHeader({ current }: { current?: "home" | "docs" | "brand" })
           <Link href="/#how" className="hide-sm">How it works</Link>
           <Link href="/#trust" className="hide-sm">Trust</Link>
           <Link href="/docs" aria-current={current === "docs" ? "page" : undefined}>Docs</Link>
+          <Link href="/metrics" className="hide-sm" aria-current={current === "metrics" ? "page" : undefined}>Pool</Link>
           <Link href="/brand" className="hide-sm" aria-current={current === "brand" ? "page" : undefined}>Brand</Link>
           <Link href="/app" className="btn">Open app</Link>
         </nav>
@@ -50,6 +51,7 @@ export function SiteFooter() {
               <li><Link href="/#how">How it works</Link></li>
               <li><Link href="/#trust">What you trust</Link></li>
               <li><Link href="/brand">Brand</Link></li>
+              <li><Link href="/metrics">Pool counts</Link></li>
             </ul>
           </div>
           <div>
