@@ -15,3 +15,4 @@ packages/circuits/build/*.r1cs
 packages/circuits/build/*.sym
 .vercel/
 .next/
+packages/sdk/dist/

@@ -1,11 +1,11 @@
 // viem glue: fetch BatinPool events, read state, submit transactions. Sei Atlantic-2 (1328) only.
-import { createPublicClient, http, defineChain, parseAbiItem, type PublicClient, type Hex } from "viem";
+import { createPublicClient, http, defineChain, parseAbiItem, type Chain, type PublicClient, type Hex } from "viem";
 import { BATIN_POOL_ABI } from "./abi.ts";
 import { from0x } from "./bytes.ts";
 import type { PoolEvents } from "./scan.ts";
 import type { ProvedTx } from "./tx.ts";
 
-export const ATLANTIC_2 = defineChain({
+export const ATLANTIC_2: Chain = defineChain({
   id: 1328, name: "Sei Atlantic-2 (testnet)", nativeCurrency: { name: "SEI", symbol: "SEI", decimals: 18 },
   rpcUrls: { default: { http: ["https://evm-rpc-testnet.sei-apis.com"] } },
   testnet: true,

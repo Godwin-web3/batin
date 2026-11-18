@@ -1,32 +1,44 @@
 {
-  "name": "@batin/sdk",
+  "name": "batin-sdk",
   "version": "0.1.0",
-  "description": "Client for the one Batin private-payments pool on Sei Atlantic-2. Testnet only.",
-  "type": "module",
+  "description": "Client for the one Batin private-payments pool on Sei Atlantic-2. Testnet only. Not audited.",
+  "keywords": [
+    "sei",
+    "zk",
+    "groth16",
+    "privacy",
+    "shielded-pool",
+    "testnet"
+  ],
+  "homepage": "https://batin.vercel.app/docs",
   "license": "Apache-2.0",
-  "publishConfig": {
-    "access": "public"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/Godwin-web3/batin.git",
-    "directory": "packages/sdk"
-  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
-    ".": "./src/index.ts"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
   },
   "files": [
-    "src",
+    "dist",
     "README.md",
     "LICENSE"
   ],
+  "sideEffects": false,
   "engines": {
     "node": ">=22.18"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
     "gen:vectors": "node scripts/gen-vectors.ts && node scripts/gen-gate5-vectors.ts",
     "test": "node --test test/*.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "prepack": "npm run build"
   },
   "dependencies": {
     "@noble/ciphers": "2.4.0",
