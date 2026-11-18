@@ -1,6 +1,5 @@
 import "./app.css";
 import type { Metadata } from "next";
-import { WalletProvider } from "@/components/app/WalletProvider";
 
 export const metadata: Metadata = {
   title: "App",
@@ -9,5 +8,11 @@ export const metadata: Metadata = {
 };
 
 export default function WalletLayout({ children }: { children: React.ReactNode }) {
-  return <WalletProvider>{children}</WalletProvider>;
+  return (
+    <>
+      {/* hide the static welcome for a returning wallet before first paint (no flash of "Start") */}
+      <script dangerouslySetInnerHTML={{ __html: "try{localStorage.getItem('batin.v1.vault')&&document.documentElement.classList.add('has-vault')}catch(e){}" }} />
+      {children}
+    </>
+  );
 }

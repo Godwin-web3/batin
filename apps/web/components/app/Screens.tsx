@@ -7,7 +7,9 @@ import { useOp } from "./op";
 import { Top, AssetSeg, AmountField, ShareCopy, Address, useToast, shareText, short } from "./ui";
 import { IconIn, IconOut, IconSend, IconReceive, IconGear, IconEye, IconConceal, IconSync, IconShare, IconLink } from "./icons";
 import { Wordmark } from "@/components/Brand";
-import { BackupButtons } from "./Onboarding";
+import { FundingCard, BackupNudge, BackupFlow } from "./Funding";
+import { useAuto } from "./AutoShield";
+import { AddPasskeyNotice, AddPasskeyButton } from "./Onboarding";
 import {
   fmt, parseAmount, maxSpendable, noteCount, deposit, payAddress, createLink, withdraw, refund, combine, claimLink, requestApproval,
   linkUrlFor, connectInjected, publicBalances, explain, OpError, type Funder,
@@ -50,6 +52,10 @@ export function Home({ go }: { go: Go }) {
   const bal = (a: AssetId) => st?.balances[String(a)] ?? 0n;
   const pending = st?.deposits.filter((d) => d.mine && d.state === "pending") ?? [];
   const openLinks = st?.notes.filter((n) => n.kind === "link" && !n.spent) ?? [];
+  const auto = useAuto();
+  const [toast, say] = useToast();
+  const empty = !!st && bal(1) === 0n && bal(2) === 0n && pending.length === 0;
+  const showFund = empty || !["watching", "off"].includes(auto.auto.s);
   return (
     <>
       <header className="app-top">
@@ -73,16 +79,16 @@ export function Home({ go }: { go: Go }) {
           ))}
         </section>
         <SyncLine />
+        {showFund && empty ? <FundingCard say={say} /> : null}
         <nav className="actions" aria-label="Actions">
           <button className="action" onClick={() => go("add")}><IconIn />Add</button>
           <button className="action" onClick={() => go("send")}><IconSend />Send</button>
           <button className="action" onClick={() => go("receive")}><IconReceive />Receive</button>
           <button className="action" onClick={() => go("withdraw")}><IconOut />Withdraw</button>
         </nav>
-        {!w.vault?.backupSavedAt ? (
-          <div className="notice rubric"><p><strong>No backup yet.</strong> If this browser&apos;s data is cleared, the wallet is gone.</p>
-            <div className="row"><button className="btn" onClick={() => go("settings")}>Back up now</button></div></div>
-        ) : null}
+        <BackupNudge say={say} />
+        {showFund && !empty ? <FundingCard say={say} compact /> : null}
+        <AddPasskeyNotice say={say} />
         {pending.length ? (
           <div className="notice"><p>{pending.length === 1 ? "A deposit is" : `${pending.length} deposits are`} waiting for approval. It isn&apos;t spendable until approved; you can refund it any time.</p>
             <div className="row"><button className="btn ghost" onClick={() => go("activity")}>See deposits</button></div></div>
@@ -94,6 +100,7 @@ export function Home({ go }: { go: Go }) {
         <div className="h-sec"><h3>Recent on this device</h3><button className="chip" onClick={() => go("activity")}>All activity</button></div>
         <ActivityList items={w.activity.slice(0, 5)} />
       </div></div>
+      {toast}
     </>
   );
 }
@@ -142,6 +149,10 @@ export function Add({ back }: { back: () => void }) {
   const [amount, setAmount] = useState("");
   const [src, setSrc] = useState<"entry" | "injected">("entry");
   const [injected, setInjected] = useState<Funder | null>(null);
+  const auto = useAuto();
+  const [manual, setManual] = useState(false);
+  const showForm = src === "injected" ? injected?.kind === "injected" : (!auto.enabled || manual);
+  useEffect(() => { if (!(src === "entry" && manual)) return; auto.hold(true); return () => auto.hold(false); /* eslint-disable-next-line */ }, [src, manual]);
   const [pub, setPub] = useState<{ sei: bigint; usdc: bigint } | null>(null);
   const [hold, setHold] = useState(false);
   const [done, setDone] = useState<{ id: bigint; hash: string; held: boolean } | null>(null);
@@ -192,34 +203,33 @@ export function Add({ back }: { back: () => void }) {
     <>
       <Top title="Add funds" onBack={back} />
       <div className="app-col"><div className="screen">
-        <p className="intro">A deposit moves SEI or USDC from a normal Sei account into your hidden balance. The deposit is public; everything after it is private.</p>
+        <p className="intro">Money comes in from an ordinary Sei account. That deposit is public; everything after it is private.</p>
         <div className="field">
           <span className="lab">From</span>
           <div className="seg" role="group" aria-label="Funding source">
-            <button type="button" aria-pressed={src === "entry"} onClick={() => setSrc("entry")}>Funding account</button>
-            <button type="button" aria-pressed={src === "injected"} onClick={() => setSrc("injected")}>Browser wallet</button>
+            <button type="button" aria-pressed={src === "entry"} onClick={() => setSrc("entry")}>Your Sei address</button>
+            <button type="button" aria-pressed={src === "injected"} onClick={() => setSrc("injected")}>A wallet app</button>
           </div>
         </div>
         {src === "entry" ? (
-          <div className="field">
-            <p className="help">Your funding account is an ordinary Sei address that belongs to this wallet (it comes from the same backup). Send testnet SEI or USDC to it, then deposit from here.</p>
-            {w.entry ? <p className="addr" style={{ fontSize: "0.8125rem" }}>{w.entry.address}</p> : null}
-            <div className="chips">
-              <button className="chip" type="button" onClick={async () => { const r = await shareText({ text: w.entry!.address, title: "Batin funding address (Sei testnet)" }); if (r === "copied") say("Address copied"); }}>Share address</button>
-              <a className="chip" style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }} href={NETWORK.faucet} target="_blank" rel="noreferrer">Get testnet SEI</a>
-              <button className="chip" type="button" onClick={refresh}>Refresh</button>
-            </div>
-          </div>
+          <>
+            <FundingCard say={say} />
+            {auto.enabled && manual ? <p className="help">Automatic deposits are paused while this screen is open.</p> : null}
+            {auto.enabled && !manual ? (
+              <button className="chip" style={{ justifySelf: "start" }} type="button" onClick={() => setManual(true)}>Deposit a set amount by hand</button>
+            ) : null}
+          </>
         ) : (
           <div className="field">
-            {injected?.kind === "injected" ? <p className="help">Connected: <span className="mono">{short(injected.address)}</span></p> : (
+            {injected?.kind === "injected" ? <p className="help">Connected: <span className="mono">{short(injected.address)}</span>. Refunds go back to this account.</p> : (
               <>
-                <p className="help">{hasInjected ? "Uses the wallet built into this browser (for example MetaMask's or Compass's in-app browser)." : "No browser wallet on this page. Open Batin inside your wallet app's browser, or use the funding account."}</p>
-                <button className="btn ghost block" disabled={!hasInjected} onClick={async () => { try { setInjected(await connectInjected()); } catch (e) { setErr(explain(e).message); } }}>Connect browser wallet</button>
+                <p className="help">{hasInjected ? "Uses the wallet built into this browser (for example MetaMask's or Compass's in-app browser). You approve the deposit there." : "No wallet app on this page. Open Batin inside your wallet app's browser, or send to your Sei address instead: it moves in by itself."}</p>
+                <button className="btn ghost block" disabled={!hasInjected} onClick={async () => { try { setInjected(await connectInjected()); } catch (e) { setErr(explain(e).message); } }}>Connect wallet app</button>
               </>
             )}
           </div>
         )}
+        {showForm ? (<>
         {pub ? <dl className="kv"><dt>Available SEI</dt><dd>{fmt(pub.sei, 1)}</dd><dt>Available USDC</dt><dd>{fmt(pub.usdc, 2)}</dd></dl> : null}
         <AssetSeg value={asset} onChange={(a) => { setAsset(a); setAmount(""); }} />
         <AmountField asset={asset} value={amount} onChange={setAmount}
@@ -230,6 +240,7 @@ export function Add({ back }: { back: () => void }) {
         </details>
         {err ? <p className="field err" role="alert">{err}</p> : null}
         <button className="btn block" onClick={start}>Deposit {amount || ""} {ASSETS[asset].symbol}</button>
+        </>) : null}
       </div></div>
       {toast}
     </>
@@ -514,6 +525,7 @@ export function Settings({ back }: { back: () => void }) {
   const [toast, say] = useToast();
   const [confirm, setConfirm] = useState("");
   const [pub, setPub] = useState<{ sei: bigint; usdc: bigint } | null>(null);
+  const auto = useAuto();
   useEffect(() => { if (w.entry) publicBalances(w.client, w.entry.address as Hex).then(setPub).catch(() => {}); }, [w.entry, w.client]);
   const doCombine = async (a: AssetId) => {
     let relayer: Hex;
@@ -528,17 +540,22 @@ export function Settings({ back }: { back: () => void }) {
         {op.steps ? op.view : null}
         <section className="field">
           <div className="h-sec"><h3>Backup</h3></div>
-          <p className="help">{w.vault?.backupSavedAt ? `Last saved ${new Date(w.vault.backupSavedAt).toLocaleString()}.` : "Not saved yet."} The file holds your seed, sealed with your passphrase{w.vault?.passkey ? " and your passkey" : ""}.</p>
-          <BackupButtons onSaved={() => { w.markBackupSaved(); say("Backup saved"); }} say={say} />
+          <p className="help">{w.vault?.backupSavedAt ? `Last saved ${new Date(w.vault.backupSavedAt).toLocaleString()}.` : "Not saved yet. Until you save one, this wallet lives only in this browser."} The file holds your seed, sealed with your backup passphrase{w.vault?.passkey ? " (and your passkey)" : ""}.</p>
+          <BackupFlow onSaved={() => { w.markBackupSaved(); say("Backup saved"); }} say={say} />
         </section>
         <section className="field">
           <div className="h-sec"><h3>Unlock</h3></div>
-          <p className="help">{w.vault?.passkey ? "Passkey (PRF) on this device, passphrase as fallback." : "Passphrase. This browser didn't provide a passkey secret when the wallet was made."} The app locks itself after 10 minutes in the background.</p>
+          <p className="help">
+            {w.vault?.passkey?.madeHere ? "Passkey on this phone" : w.vault?.passkey ? "Passkey from your backup (works here only if it synced to this phone)" : "Passphrase only"}
+            {w.vault?.passkey && w.vault?.passWrapped ? ", backup passphrase as fallback." : "."} The app locks itself after 10 minutes in the background.
+          </p>
+          {!w.vault?.passkey?.madeHere ? <AddPasskeyButton say={say} /> : null}
           <button className="btn ghost block" onClick={() => w.lock()}>Lock now</button>
         </section>
         <section className="field">
-          <div className="h-sec"><h3>Funding account</h3></div>
-          <p className="help">A normal Sei address derived from your seed. It pays for deposits and receives refunds. Everything it does is public.</p>
+          <div className="h-sec"><h3>Your Sei address</h3></div>
+          <p className="help">A normal Sei address that comes from your seed (the same backup restores it). Money sent here moves into your private balance; it also receives refunds. Everything it does is public.</p>
+          <label className="check"><input type="checkbox" checked={auto.enabled} onChange={(e) => auto.setEnabled(e.target.checked)} /> Move money that arrives here into my private balance automatically</label>
           {w.entry ? <p className="addr" style={{ fontSize: "0.8125rem" }}>{w.entry.address}</p> : null}
           {pub ? <dl className="kv"><dt>SEI</dt><dd>{fmt(pub.sei, 1)}</dd><dt>USDC</dt><dd>{fmt(pub.usdc, 2)}</dd></dl> : null}
           {w.entry ? <a className="tiny" href={addr(w.entry.address)}>View on Seiscan</a> : null}

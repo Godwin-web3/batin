@@ -1,22 +1,32 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useWallet } from "./WalletProvider";
 import { useViews } from "./op";
-import { Welcome, CreateFlow, RestoreFlow, Unlock } from "./Onboarding";
+import { RestoreFlow, Unlock } from "./Onboarding";
+import { StartFlow, type NewWalletHow } from "./Start";
 import { Home, Receive, Add, Send, Withdraw, ActivityScreen, Settings, type View } from "./Screens";
 import { Top } from "./ui";
 
-export function AppShell() {
+export type Intent = { kind: "open" } | { kind: "new"; how: NewWalletHow; done: () => void; fail: (e: unknown) => void } | { kind: "restore" };
+
+export function AppShell({ intent, onExit }: { intent: Intent; onExit: () => void }) {
   const w = useWallet();
   const { view, go, back } = useViews<View>("home");
-  const [ob, setOb] = useState<"welcome" | "create" | "restore">("welcome");
+  const [ob, setOb] = useState<"none" | "restore">(intent.kind === "restore" ? "restore" : "none");
+  const ran = useRef(false);
+
+  // a wallet started on the light welcome screen: the passkey is already done, seal and open it
+  useEffect(() => {
+    if (intent.kind !== "new" || ran.current || w.phase === "loading") return;
+    ran.current = true;
+    w.create(intent.how).then(intent.done, intent.fail);
+  }, [intent, w.phase, w]);
+
   let body: React.ReactNode;
-  if (ob === "create") body = <CreateFlow onDone={() => setOb("welcome")} onBack={() => setOb("welcome")} />;
-  else if (w.phase === "loading") body = <><Top /><div className="app-col"><div className="screen"><p className="tiny">Opening…</p></div></div></>;
-  else if (w.phase === "none") {
-    body = ob === "restore" ? <RestoreFlow onDone={() => setOb("welcome")} onBack={() => setOb("welcome")} />
-      : <><Top /><div className="app-col"><Welcome onCreate={() => setOb("create")} onRestore={() => setOb("restore")} /></div></>;
-  } else if (w.phase === "locked") body = <Unlock />;
+  if (ob === "restore" && w.phase !== "ready") body = <RestoreFlow onDone={() => setOb("none")} onBack={() => (w.phase === "none" ? onExit() : setOb("none"))} />;
+  else if (w.phase === "loading" || (intent.kind === "new" && w.phase !== "ready")) body = <><Top /><div className="app-col"><div className="screen"><p className="tiny" aria-live="polite">{intent.kind === "new" ? "Making your wallet…" : "Opening…"}</p></div></div></>;
+  else if (w.phase === "none") body = <><Top /><div className="app-col"><StartFlow onWallet={(how) => w.create(how)} onRestore={() => setOb("restore")} /></div></>;
+  else if (w.phase === "locked") body = <Unlock />;
   else {
     body = view === "receive" ? <Receive back={back} />
       : view === "add" ? <Add back={back} />

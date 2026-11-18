@@ -10,8 +10,14 @@ export function useOp() {
   const [error, setError] = useState<OpError | null>(null);
   const [running, setRunning] = useState(false);
   const run = useCallback(async <T,>(defs: { id: string; label: string }[], fn: (r: Reporter) => Promise<T>): Promise<T | undefined> => {
+    if ((globalThis as any).__batinAutoBusy) {
+      setSteps(defs.map((d) => ({ ...d, state: "todo" })));
+      setError(explain(new Error("A deposit is moving into your private balance right now. Wait until it says Private, then try again.")));
+      return undefined;
+    }
     w.resetProve();
     setError(null); setRunning(true);
+    (globalThis as any).__batinOpBusy = true;
     setSteps(defs.map((d) => ({ ...d, state: "todo" })));
     const report: Reporter = (id, state, detail) => setSteps((s) => s?.map((x) => (x.id === id ? { ...x, state, detail } : x)) ?? s);
     try {
@@ -22,7 +28,7 @@ export function useOp() {
       setSteps((s) => s?.map((x) => (x.state === "active" ? { ...x, state: "error" } : x)) ?? s);
       setError(err);
       return undefined;
-    } finally { setRunning(false); }
+    } finally { setRunning(false); (globalThis as any).__batinOpBusy = false; }
   }, [w]);
   const reset = () => { setSteps(null); setError(null); };
   const view = steps ? (

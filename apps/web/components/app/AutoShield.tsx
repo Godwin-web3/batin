@@ -1,0 +1,188 @@
+"use client";
+// Automatic deposits from the funding account. While the wallet is open, the app watches the funding
+// account (an ordinary Sei address). When SEI or USDC arrives, it proves a deposit on this phone, sends
+// it from the funding account, asks the testnet approval service, and the money lands in the hidden
+// balance. Deposits must come from the depositor's own account (only it can refund), so:
+//   SEI  : gas comes out of the SEI that arrived.
+//   USDC : if the account has no SEI for gas, the testnet sponsor sends just enough for one deposit.
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import type { Hex } from "viem";
+import { useWallet } from "./WalletProvider";
+import { deposit, publicBalances, explain, fmt } from "@/lib/wallet/engine";
+import type { AssetId } from "@/lib/config";
+
+const MIN_USDC = 500_000n;                 // 0.5 USDC
+const MAX = { 1: 100n * 10n ** 18n, 2: 500n * 10n ** 6n } as const; // pool caps per deposit
+const KEEP_SEI = 10n ** 16n;               // 0.01 SEI left behind so a refund can always pay its gas
+const MIN_SEI_DEPOSIT = 5n * 10n ** 16n;   // 0.05 SEI
+const SHOW_SMALL_SEI = 4n * 10n ** 16n;    // dust after a deposit stays quiet below this
+const CENT = 10n ** 16n;
+const POLL_MS = 10_000;
+const LOCK = "batin.v1.autolock";
+const PREF = "batin.v1.autoshield";
+
+export type AutoStage = "received" | "moving" | "private";
+export type Auto =
+  | { s: "off" }
+  | { s: "watching" }
+  | { s: "gas"; asset: 2; amount: bigint }
+  | { s: "moving"; asset: AssetId; amount: bigint; stage: AutoStage; detail: string }
+  | { s: "approval"; asset: AssetId; amount: bigint }
+  | { s: "private"; asset: AssetId; amount: bigint; hash: Hex }
+  | { s: "small"; asset: AssetId; have: bigint; need: bigint }
+  | { s: "stuck"; message: string; hint?: string };
+
+interface Ctx {
+  auto: Auto;
+  pub: { sei: bigint; usdc: bigint } | null;
+  enabled: boolean;
+  setEnabled: (b: boolean) => void;
+  retry: () => void;
+  firstDepositDone: boolean;
+  /** Pauses automatic deposits while a screen does its own deposit from the funding account. */
+  hold: (on: boolean) => void;
+  busy: () => boolean;
+}
+const C = createContext<Ctx | null>(null);
+export const useAuto = () => { const c = useContext(C); if (!c) throw new Error("AutoShieldProvider missing"); return c; };
+
+const STEP_TEXT: Record<string, string> = {
+  check: "Checking the funding account", sync: "Reading the pool", prove: "Proving the deposit on this phone",
+  allow: "Letting the pool take the USDC", submit: "Sending the deposit", approve: "Waiting for the testnet approval service", final: "Updating your balance",
+};
+
+function takeLock(): boolean {
+  try {
+    const now = Date.now();
+    const t = Number(localStorage.getItem(LOCK) ?? 0);
+    if (t > now) return false;
+    localStorage.setItem(LOCK, String(now + 4 * 60_000));
+    return true;
+  } catch { return true; }
+}
+const dropLock = () => { try { localStorage.removeItem(LOCK); } catch {} };
+
+export function AutoShieldProvider({ children }: { children: React.ReactNode }) {
+  const w = useWallet();
+  const [auto, setAuto] = useState<Auto>({ s: "watching" });
+  const [pub, setPub] = useState<{ sei: bigint; usdc: bigint } | null>(null);
+  const [enabled, setEnabledS] = useState(true);
+  const [kick, setKick] = useState(0);
+  const busy = useRef(false);
+  const held = useRef(0);
+  const fails = useRef(0);
+  const nextAt = useRef(0);
+  const sponsored = useRef<string | null>(null);
+  const wref = useRef(w); wref.current = w;
+
+  useEffect(() => { setEnabledS(localStorage.getItem(PREF) !== "0"); }, []);
+
+  const tick = useCallback(async () => {
+    const w = wref.current;
+    if (busy.current || held.current > 0 || (globalThis as any).__batinOpBusy || w.phase !== "ready" || !w.entry || !w.wallet) return;
+    if (document.visibilityState === "hidden") return;
+    const from = w.entry.address as Hex;
+    let bal: { sei: bigint; usdc: bigint };
+    let gp: bigint;
+    try { [bal, gp] = await Promise.all([publicBalances(w.client, from), w.client.getGasPrice()]); }
+    catch { return; } // RPC hiccup: try again next poll
+    setPub(bal);
+    if (!enabled) { setAuto({ s: "off" }); return; }
+    if (Date.now() < nextAt.current) return;
+    if (fails.current >= 3) return; // stopped until the user taps Try again
+
+    const usdcGas = (900_000n * gp * 5n) / 4n;
+    const seiGas = (760_000n * gp * 27n) / 20n;
+    let asset: AssetId | null = null;
+    let amount = 0n;
+    let reserve = 0n;
+    if (bal.usdc >= MIN_USDC) {
+      amount = bal.usdc > MAX[2] ? MAX[2] : bal.usdc;
+      if (bal.sei < usdcGas) {
+        const key = `${from}:${bal.usdc}`;
+        if (sponsored.current === key) { setAuto({ s: "gas", asset: 2, amount }); return; } // drip sent, waiting for it to show
+        busy.current = true;
+        setAuto({ s: "gas", asset: 2, amount });
+        try {
+          const r = await fetch("/api/sponsor/v1/gas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address: from }) });
+          const j = await r.json().catch(() => ({}));
+          if (j.code === "Sent" || j.code === "HasGas") { sponsored.current = key; nextAt.current = Date.now() + 2_000; }
+          else {
+            const need = fmt(usdcGas - bal.sei, 1, 3);
+            const hint = `Send about ${need} SEI to the same address and the USDC moves on its own.`;
+            const message = j.code === "SponsorEmpty" ? "Your USDC arrived, but the testnet gas sponsor is out of SEI right now."
+              : j.code === "DailyLimit" || j.code === "RateLimited" ? "Your USDC arrived, but this account already used today's sponsored gas."
+              : `Your USDC arrived, but the gas sponsor didn't answer${j.error ? ` (${j.error})` : ""}.`;
+            setAuto({ s: "stuck", message, hint });
+            fails.current++; nextAt.current = Date.now() + 120_000 * fails.current;
+          }
+        } catch {
+          setAuto({ s: "stuck", message: "Your USDC arrived, but the gas sponsor couldn't be reached.", hint: "Check your connection. Batin tries again in a minute." });
+          nextAt.current = Date.now() + 60_000;
+        } finally { busy.current = false; }
+        return;
+      }
+      asset = 2; reserve = usdcGas;
+    } else if (bal.sei >= seiGas + KEEP_SEI + MIN_SEI_DEPOSIT) {
+      let a = ((bal.sei - seiGas - KEEP_SEI) / CENT) * CENT; // whole cents: round amounts are harder to match
+      if (a > MAX[1]) a = MAX[1];
+      asset = 1; amount = a; reserve = seiGas;
+    } else {
+      setAuto((cur) => {
+        if (cur.s === "private" || cur.s === "approval" || cur.s === "stuck") return cur;
+        if (bal.usdc > 0n) return { s: "small", asset: 2, have: bal.usdc, need: MIN_USDC };
+        if (bal.sei >= SHOW_SMALL_SEI) return { s: "small", asset: 1, have: bal.sei, need: seiGas + KEEP_SEI + MIN_SEI_DEPOSIT };
+        return { s: "watching" };
+      });
+      return;
+    }
+
+    if (held.current > 0 || !takeLock()) return; // paused, or another tab is moving it
+    busy.current = true; (globalThis as any).__batinAutoBusy = true;
+    let last = "check";
+    setAuto({ s: "moving", asset, amount, stage: "received", detail: STEP_TEXT.check });
+    try {
+      const r = await deposit(w.wallet, { kind: "entry", account: w.entry }, asset, amount, (id, state) => {
+        if (state !== "active") return;
+        last = id;
+        setAuto({ s: "moving", asset: asset!, amount, stage: id === "check" ? "received" : "moving", detail: STEP_TEXT[id] ?? "" });
+      }, { gasReserve: reserve });
+      await w.log({ kind: "deposit", asset, amount: amount.toString(), hash: r.hash, note: "automatic, from your funding account" });
+      if (r.approvedHash) await w.log({ kind: "approval", asset, amount: amount.toString(), hash: r.approvedHash });
+      w.refresh();
+      fails.current = 0; sponsored.current = null;
+      setAuto({ s: "private", asset, amount, hash: r.hash });
+      nextAt.current = Date.now() + 3_000;
+    } catch (e) {
+      const err = explain(e);
+      w.refresh();
+      if (last === "approve" || last === "final") {
+        setAuto({ s: "approval", asset, amount }); // the deposit is in; only the approval is slow
+        fails.current = 0;
+      } else {
+        fails.current++;
+        nextAt.current = Date.now() + 60_000 * fails.current;
+        setAuto({ s: "stuck", message: `Moving ${fmt(amount, asset)} ${asset === 1 ? "SEI" : "USDC"} didn't finish: ${err.message}`, hint: fails.current >= 3 ? "Batin stopped trying. The money is still on your Sei address. Tap Try again when you're ready." : "The money is still on your Sei address. Batin tries again shortly." });
+      }
+    } finally { busy.current = false; (globalThis as any).__batinAutoBusy = false; dropLock(); w.resetProve(); }
+  }, [enabled]);
+
+  useEffect(() => {
+    if (w.phase !== "ready") return;
+    tick();
+    const t = setInterval(tick, POLL_MS);
+    const onVis = () => { if (document.visibilityState === "visible") tick(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", onVis); };
+  }, [w.phase, tick, kick]);
+
+  const firstDepositDone = w.activity.some((a) => a.kind === "deposit") || Object.values(w.state?.balances ?? {}).some((b) => (b as bigint) > 0n);
+  const ctx: Ctx = {
+    auto, pub, enabled, firstDepositDone,
+    hold: (on) => { held.current = Math.max(0, held.current + (on ? 1 : -1)); if (!on) setKick((k) => k + 1); },
+    busy: () => busy.current,
+    setEnabled: (b) => { setEnabledS(b); localStorage.setItem(PREF, b ? "1" : "0"); if (b) { fails.current = 0; nextAt.current = 0; setAuto({ s: "watching" }); } },
+    retry: () => { fails.current = 0; nextAt.current = 0; sponsored.current = null; setAuto({ s: "watching" }); setKick((k) => k + 1); },
+  };
+  return <C.Provider value={ctx}>{children}</C.Provider>;
+}

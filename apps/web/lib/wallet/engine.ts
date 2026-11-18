@@ -145,13 +145,13 @@ async function send(f: Funder, client: PublicClient, req: any): Promise<Hex> {
 
 // ------------------------------------------------------------------ operations
 export async function deposit(
-  w: AppWallet, f: Funder, asset: AssetId, amount: bigint, report: Reporter, opts: { holdForRefundTest?: boolean } = {},
+  w: AppWallet, f: Funder, asset: AssetId, amount: bigint, report: Reporter, opts: { holdForRefundTest?: boolean; gasReserve?: bigint } = {},
 ): Promise<{ id: bigint; hash: Hex; approvedHash?: string }> {
   const client = w.client;
   const from = funderAddress(f);
   report("check", "active");
   const bal = await publicBalances(client, from);
-  const needSei = (asset === 1 ? amount : 0n) + GAS_BUFFER;
+  const needSei = (asset === 1 ? amount : 0n) + (opts.gasReserve ?? GAS_BUFFER);
   if (bal.sei < needSei) throw new OpError(`The funding account needs about ${fmt(needSei, 1)} SEI (amount plus gas). It has ${fmt(bal.sei, 1)}.`, "Get free testnet SEI from the Sei faucet, then come back.");
   if (asset === 2 && bal.usdc < amount) throw new OpError(`The funding account has ${fmt(bal.usdc, 2)} USDC.`, "Get testnet USDC from Circle's faucet (Sei Atlantic-2).");
   report("check", "done");

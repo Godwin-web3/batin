@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { parseLink, type Link as BLink } from "@batin/sdk";
 import { useWallet } from "./WalletProvider";
-import { Welcome, CreateFlow, RestoreFlow, Unlock } from "./Onboarding";
+import { RestoreFlow, Unlock } from "./Onboarding";
+import { StartFlow } from "./Start";
 import { useClaim } from "./Screens";
 import { Top } from "./ui";
 import { fmt } from "@/lib/wallet/engine";
@@ -14,7 +15,7 @@ export function ClaimShell() {
   const [link, setLink] = useState<BLink | null>(null);
   const [bad, setBad] = useState<string | null>(null);
   const [gone, setGone] = useState(false);
-  const [ob, setOb] = useState<"welcome" | "create" | "restore">("welcome");
+  const [ob, setOb] = useState<"welcome" | "restore">("welcome");
   const read = useRef(false);
   const { op, res, start } = useClaim(link);
   const started = useRef(false);
@@ -35,13 +36,12 @@ export function ClaimShell() {
   }, []);
 
   useEffect(() => {
-    if (w.phase === "ready" && ob !== "create" && link && !bad && !started.current) { started.current = true; start(); }
-  }, [w.phase, ob, link, bad, start]);
+    if (w.phase === "ready" && link && !bad && !started.current) { started.current = true; start(); }
+  }, [w.phase, link, bad, start]);
 
   const a = link ? (Number(link.tokenId) as AssetId) : 1;
   const amount = link && (a === 1 || a === 2) ? `${fmt(link.amount, a)} ${ASSETS[a].symbol}` : "";
 
-  if (ob === "create") return <div className="app"><CreateFlow onDone={() => setOb("welcome")} onBack={() => setOb("welcome")} /></div>;
   if (ob === "restore" && w.phase === "none") return <div className="app"><RestoreFlow onDone={() => setOb("welcome")} onBack={() => setOb("welcome")} /></div>;
 
   let body: React.ReactNode;
@@ -57,7 +57,7 @@ export function ClaimShell() {
   else if (w.phase === "none") {
     return <div className="app"><Top title="Payment link" /><div className="app-col">
           <div className="notice" style={{ marginTop: 20 }}><p><span className="label">Someone sent you</span><br /><span style={{ font: "400 2rem/1.2 var(--serif)" }}>{amount}</span></p></div>
-          <Welcome context="claim" onCreate={() => setOb("create")} onRestore={() => setOb("restore")} />
+          <StartFlow context="claim" onWallet={(how) => w.create(how)} onRestore={() => setOb("restore")} />
         </div></div>;
   } else if (w.phase === "locked") return <div className="app"><Unlock /></div>;
   else body = (

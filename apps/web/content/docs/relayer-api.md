@@ -41,6 +41,10 @@ Body: `{ "id": "12", "commitments": ["0x…32 bytes", "0x…32 bytes"] }`. The s
 
 A daily cron (`/asp/v1/sweep`, secret-protected) approves anything left pending from the last three days.
 
+## POST /sponsor/v1/gas
+
+Body: `{ "address": "0x…" }`. Gas for one USDC deposit from a wallet's own Sei address. A deposit has to be sent by the depositor (only it can refund), so the relayer can't send it; instead, if the address holds at least 0.5 USDC and too little SEI for gas, the sponsor sends the difference up to about 900,000 gas at the current price. Responses: `Sent` (with `hash`), `HasGas`, `NothingToMove`, `SponsorEmpty` (the sponsor keeps 0.25 SEI back for claims and withdrawals), `DailyLimit`, `RateLimited` (one per address and three per client a day). SEI deposits pay their own gas and never use it.
+
 ## GET /status
 
 Pool size, deposit count, the relayer and ASP addresses, and this instance's counters.

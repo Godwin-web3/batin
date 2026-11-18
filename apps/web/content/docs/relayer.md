@@ -26,3 +26,7 @@ It sees your IP address, the time, the nullifiers and commitments, and for withd
 A valid zero-value transfer can be proven from two dummy inputs, so a sponsor that pays for any valid proof can be drained. The relayer applies, in order: policy checks, a per-client rate limit (5 sponsored transfers per hour), a daily cap (200 per day and 20 SEI of gas), a check that nullifiers are unspent and the root is known, in-flight de-duplication, and an `eth_call` simulation so a revert never costs gas.
 
 On Vercel these counters live in each function instance, so they are soft. The hard ceiling is the relayer account's balance, which is kept small. See the [relayer API](/docs/relayer-api).
+
+## Gas for USDC deposits
+
+The same account also sponsors gas for one kind of public transaction: a USDC deposit from a wallet's own Sei address when that address has no SEI. It sends just enough SEI for the approval and the deposit, once per address per day, and stops while its own balance is low. It learns that the address is about to deposit USDC, which the deposit makes public anyway.

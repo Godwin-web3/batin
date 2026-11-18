@@ -2,7 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Hex, PublicClient, Account } from "viem";
 import type { ScanResult } from "@batin/sdk";
-import { loadVault, saveVault, createVault, unlockWithPasskey, unlockWithPassphrase, importBackup, entryAccount, localKey, forgetDevice, type StoredVault } from "@/lib/wallet/vault";
+import { loadVault, saveVault, createVault, unlockWithPasskey, unlockWithPassphrase, importBackup, entryAccount, localKey, forgetDevice, setPassphrase as sealWithPassphrase, addPasskey as sealWithPasskey, type StoredVault, type NewWallet } from "@/lib/wallet/vault";
 import { makeClient, openWallet, relayerInfo, explain, type AppWallet, type RelayerInfo } from "@/lib/wallet/engine";
 import { readActivity, appendActivity, type Activity } from "@/lib/wallet/activity";
 import type { ProveProgress } from "@/lib/wallet/prover";
@@ -27,7 +27,10 @@ interface Ctx {
   conceal: boolean;
   setConceal: (b: boolean) => void;
   client: PublicClient;
-  create: (passphrase: string, prf: Parameters<typeof createVault>[1]) => Promise<void>;
+  create: (how: NewWallet) => Promise<void>;
+  setBackupPassphrase: (p: string) => Promise<void>;
+  addPasskeyHere: (prf: { rpId: string; credentialId: Uint8Array; prfOutput: Uint8Array }) => Promise<void>;
+  isNew: boolean;
   restore: (file: any, passphrase: string) => Promise<void>;
   unlockPasskey: () => Promise<void>;
   unlockPassphrase: (p: string) => Promise<void>;
@@ -64,6 +67,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [conceal, setConcealS] = useState(false);
   const [, setTick] = useState(0);
   const lk = useRef<Uint8Array | null>(null);
+  const seedRef = useRef<Uint8Array | null>(null);
+  const [isNew, setIsNew] = useState(false);
   const hiddenAt = useRef<number | null>(null);
 
   useEffect(() => {
@@ -101,7 +106,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
   const open = useCallback(async (seed: Uint8Array, v: StoredVault) => {
     const { wallet: w, address: a } = openWallet(seed, client, onProve);
-    lk.current = localKey(seed);
+    lk.current = localKey(seed); seedRef.current = seed;
     setVault(v); setWallet(w); setAddress(a); setEntry(entryAccount(seed));
     setActivity(await readActivity(lk.current));
     setPhase("ready");
@@ -110,7 +115,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   }, [client, onProve, doSync, getRelayer]);
 
   const lock = useCallback(() => {
-    setWallet(null); setAddress(null); setEntry(null); setState(null); setActivity([]); lk.current = null;
+    setWallet(null); setAddress(null); setEntry(null); setState(null); setActivity([]); lk.current = null; seedRef.current?.fill(0); seedRef.current = null;
     setPhase(loadVault() ? "locked" : "none");
   }, []);
 
@@ -126,7 +131,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const ctx: Ctx = {
     phase, vault, wallet, address, entry, state, info, syncing, syncProgress, syncError, relayer, relayerError, activity, prove, conceal, client,
     setConceal: (b) => { setConcealS(b); localStorage.setItem("batin.v1.conceal", b ? "1" : "0"); },
-    create: async (passphrase, prf) => { const { seed, vault: v } = await createVault(passphrase, prf); await open(seed, v); },
+    isNew,
+    create: async (how) => { const { seed, vault: v } = await createVault(how); setIsNew(true); await open(seed, v); },
+    setBackupPassphrase: async (p) => { if (!seedRef.current) throw new Error("Unlock the wallet first."); setVault(await sealWithPassphrase(seedRef.current, p)); },
+    addPasskeyHere: async (prf) => { if (!seedRef.current) throw new Error("Unlock the wallet first."); setVault({ ...(await sealWithPasskey(seedRef.current, prf)) }); },
     restore: async (file, passphrase) => { const { seed, vault: v } = await importBackup(file, passphrase); await open(seed, v); },
     unlockPasskey: async () => { const v = loadVault(); if (!v) throw new Error("No wallet on this device."); await open(await unlockWithPasskey(v), v); },
     unlockPassphrase: async (p) => { const v = loadVault(); if (!v) throw new Error("No wallet on this device."); await open(await unlockWithPassphrase(v, p), v); },
@@ -135,7 +143,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     refresh: () => { if (wallet) { setState(wallet.state ?? null); setInfo(wallet.info ?? null); } setTick((t) => t + 1); },
     log: async (a) => { if (!lk.current) return; setActivity(await appendActivity(lk.current, { ...a, at: new Date().toISOString() })); },
     markBackupSaved: () => { const v = loadVault(); if (!v) return; v.backupSavedAt = new Date().toISOString(); saveVault(v); setVault({ ...v }); },
-    forget: () => { forgetDevice(); lock(); setVault(null); setPhase("none"); },
+    forget: () => { forgetDevice(); document.documentElement.classList.remove("has-vault"); lock(); setVault(null); setPhase("none"); },
     getRelayer,
     resetProve: () => setProve(null),
   };

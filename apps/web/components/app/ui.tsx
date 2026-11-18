@@ -5,18 +5,7 @@ import type { Step } from "@/lib/wallet/engine";
 import { fmt } from "@/lib/wallet/engine";
 import { ASSETS, type AssetId } from "@/lib/config";
 
-export function Top({ title, onBack, right }: { title?: string; onBack?: () => void; right?: React.ReactNode }) {
-  return (
-    <header className="app-top">
-      <div className="bar">
-        {onBack ? <button className="iconbtn" onClick={onBack} aria-label="Back" style={{ marginLeft: -12 }}><IconBack /></button> : null}
-        {title ? <h1 className="grow">{title}</h1> : <span className="grow" />}
-        <span className="net" title="Sei Atlantic-2 testnet">Testnet</span>
-        {right}
-      </div>
-    </header>
-  );
-}
+export { Top } from "./chrome";
 
 export function AssetSeg({ value, onChange }: { value: AssetId; onChange: (a: AssetId) => void }) {
   return (

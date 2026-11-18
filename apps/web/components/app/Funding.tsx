@@ -1,0 +1,143 @@
+"use client";
+import { useEffect, useState } from "react";
+import { useWallet } from "./WalletProvider";
+import { useAuto } from "./AutoShield";
+import { Steps, shareText } from "./ui";
+import { IconCopy, IconShare } from "./icons";
+import { fmt, type Step } from "@/lib/wallet/engine";
+import { shareBackup, loadVault } from "@/lib/wallet/vault";
+import { suggestPassphrase } from "@/lib/wallet/quick";
+import { ASSETS, NETWORK, txUrl, addr } from "@/lib/config";
+
+const sym = (a: 1 | 2) => ASSETS[a].symbol;
+
+function stagesFor(stage: "received" | "moving" | "private", detail?: string, err?: boolean): Step[] {
+  const order = ["received", "moving", "private"] as const;
+  const at = order.indexOf(stage);
+  const labels = { received: "Received on your Sei address", moving: "Moving to your private balance", private: "Private" };
+  return order.map((id, i) => ({
+    id: id === "moving" ? "prove" : id, // "prove" so the proof meter shows under this row
+    label: labels[id],
+    state: i < at ? "done" : i === at ? (err ? "error" : stage === "private" ? "done" : "active") : "todo",
+    detail: i === at && stage !== "private" ? detail : undefined,
+  }));
+}
+
+/** The built-in funding account, shown as a normal Sei address, with what auto-deposit is doing. */
+export function FundingCard({ compact, say }: { compact?: boolean; say: (m: string) => void }) {
+  const w = useWallet();
+  const a = useAuto();
+  if (!w.entry) return null;
+  const address = w.entry.address;
+  const st = a.auto;
+  return (
+    <section className="fund" aria-label="Add money">
+      <div className="h-sec"><h3>{compact ? "Your Sei address" : "Add money"}</h3>{a.pub && (a.pub.sei > 0n || a.pub.usdc > 0n) ? <span className="tiny">on it: {fmt(a.pub.sei, 1, 3)} SEI · {fmt(a.pub.usdc, 2, 2)} USDC</span> : null}</div>
+      {!compact ? <p className="muted" style={{ margin: 0 }}>Send SEI or USDC on Sei testnet to this address{a.enabled ? ". It moves into your private balance by itself." : ", then deposit it from Add."}</p> : null}
+      <p className="addr evm" data-testid="funding-address">{address}</p>
+      <div className="row2">
+        <button className="btn ghost" onClick={async () => { try { await navigator.clipboard.writeText(address); say("Address copied"); } catch { say("Copy isn't allowed here. Select the address instead."); } }}><IconCopy className="ic" /> Copy</button>
+        <button className="btn ghost" onClick={async () => { const r = await shareText({ text: address, title: "My Sei testnet address" }); if (r === "copied") say("Address copied"); }}><IconShare className="ic" /> Share</button>
+      </div>
+
+      {st.s === "moving" ? <Steps steps={stagesFor(st.stage, st.detail)} progress={w.prove} /> : null}
+      {st.s === "moving" ? <p className="tiny" aria-live="polite">{fmt(st.amount, st.asset)} {sym(st.asset)}. Keep Batin open until it says Private.</p> : null}
+      {st.s === "gas" ? <><Steps steps={stagesFor("received", "getting gas from the testnet sponsor")} /><p className="tiny">{fmt(st.amount, 2)} USDC arrived. The account has no SEI for gas, so the testnet sponsor is sending a little.</p></> : null}
+      {st.s === "private" ? (
+        <div className="notice ok" role="status"><p><strong>{fmt(st.amount, st.asset)} {sym(st.asset)} is now private.</strong> The deposit itself is public; what you do with it from here isn&apos;t. <a href={txUrl(st.hash)}>View the deposit</a></p></div>
+      ) : null}
+      {st.s === "approval" ? (
+        <div className="notice" role="status"><p><strong>{fmt(st.amount, st.asset)} {sym(st.asset)} is in the pool, waiting for approval.</strong> The testnet approval service is slow right now. It&apos;s safe: a daily sweep approves it, and you can refund it from Activity any time.</p></div>
+      ) : null}
+      {st.s === "small" ? (
+        <div className="notice"><p>{st.asset === 1
+          ? <>{fmt(st.have, 1, 3)} SEI is on this address. Moving it costs about 0.05 SEI in gas, so it waits until there&apos;s at least {fmt(st.need, 1, 2)} SEI.</>
+          : <>{fmt(st.have, 2, 2)} USDC is on this address. Batin moves USDC from 0.5 up, so the gas is worth it.</>}</p></div>
+      ) : null}
+      {st.s === "stuck" ? (
+        <div className="notice rubric" role="alert"><p><strong>{st.message}</strong>{st.hint ? <> {st.hint}</> : null}</p><div className="row"><button className="btn ghost" onClick={a.retry}>Try again</button></div></div>
+      ) : null}
+      {st.s === "off" ? <p className="tiny">Automatic deposits are off (Settings).</p> : null}
+      {!compact && (st.s === "watching" || st.s === "off") && !(a.pub && (a.pub.sei > 0n || a.pub.usdc > 0n)) ? (
+        <p className="tiny">No test funds? <a href={NETWORK.faucet}>Sei faucet</a> for SEI, <a href={NETWORK.usdcFaucet}>Circle faucet</a> for USDC (pick Sei testnet). Paste this address there. SEI pays its own gas; USDC alone gets sponsored gas. This address is public: anyone can see what it deposits. <a href={addr(address)}>Seiscan</a></p>
+      ) : null}
+    </section>
+  );
+}
+
+/** Backup: set a passphrase if the wallet doesn't have one yet, then save the sealed file via the share sheet. */
+export function BackupFlow({ onSaved, say }: { onSaved: () => void; say: (m: string) => void }) {
+  const w = useWallet();
+  const hasPass = !!w.vault?.passWrapped;
+  const [p1, setP1] = useState("");
+  const [p2, setP2] = useState("");
+  const [show, setShow] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [asked, setAsked] = useState(false);
+  if (!hasPass) return (
+    <form style={{ display: "grid", gap: 12 }} onSubmit={async (e) => {
+      e.preventDefault();
+      if (p1.length < 12) return setErr("Use at least 12 characters.");
+      if (p1 !== p2) return setErr("The two passphrases don't match.");
+      setErr(null); setBusy(true);
+      try { await w.setBackupPassphrase(p1); say("Passphrase set. Now save the file."); }
+      catch (e2: any) { setErr(e2?.message ?? "Couldn't seal the backup."); } finally { setBusy(false); }
+    }}>
+      <p className="muted" style={{ margin: 0 }}>First, a passphrase to seal the file. Anyone with the file still needs it. Batin can&apos;t reset it; keep it in your password manager.</p>
+      <div className="field">
+        <label htmlFor="bp1">Backup passphrase</label>
+        <input id="bp1" className="input" type={show ? "text" : "password"} autoComplete="new-password" value={p1} onChange={(e) => setP1(e.target.value)} minLength={12} required />
+      </div>
+      <div className="field">
+        <label htmlFor="bp2">Type it again</label>
+        <input id="bp2" className="input" type={show ? "text" : "password"} autoComplete="new-password" value={p2} onChange={(e) => setP2(e.target.value)} required />
+      </div>
+      <label className="check"><input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} /> Show passphrase</label>
+      <button type="button" className="chip" style={{ justifySelf: "start" }} onClick={() => { const s = suggestPassphrase(); setP1(s); setP2(s); setShow(true); }}>Suggest a strong one</button>
+      {err ? <p className="field err" role="alert">{err}</p> : null}
+      <button className="btn block" type="submit" disabled={busy}>{busy ? "Sealing… (a few seconds)" : "Seal backup"}</button>
+    </form>
+  );
+  return asked ? (
+    <div className="notice ok">
+      <p>Did the file save? Check it&apos;s in Files, iCloud Drive or Google Drive before you tap yes.</p>
+      <div className="row">
+        <button className="btn" onClick={onSaved}>Yes, it&apos;s saved</button>
+        <button className="btn ghost" onClick={() => setAsked(false)}>Try again</button>
+      </div>
+    </div>
+  ) : (
+    <button className="btn block" onClick={async () => {
+      const v = loadVault();
+      if (!v) return;
+      const r = await shareBackup(v);
+      if (r === "cancelled") say("Nothing was saved.");
+      else setAsked(true);
+    }}><IconShare className="ic" /> Save backup file</button>
+  );
+}
+
+const NUDGE_KEY = "batin.v1.nudge-dismissed";
+/** After the first deposit, until a backup is saved. Dismissing hides it for this session only. */
+export function BackupNudge({ say }: { say: (m: string) => void }) {
+  const w = useWallet();
+  const a = useAuto();
+  const [hidden, setHidden] = useState(true);
+  const [open, setOpen] = useState(false);
+  useEffect(() => { setHidden(sessionStorage.getItem(NUDGE_KEY) === "1"); }, []);
+  // a new deposit brings it back even if it was dismissed this session
+  useEffect(() => { if (a.auto.s === "private") { sessionStorage.removeItem(NUDGE_KEY); setHidden(false); } }, [a.auto.s]);
+  if (w.vault?.backupSavedAt || !a.firstDepositDone || hidden) return null;
+  return (
+    <section className="notice rubric nudge" aria-label="Back up your wallet">
+      <p><strong>Your wallet has money in it now. Save a backup.</strong> Until you do, it lives only in this browser. If the browser&apos;s data is cleared or you lose the phone, it&apos;s gone. The file is encrypted; put it in iCloud Drive, Google Drive or Files.</p>
+      {open ? <BackupFlow onSaved={() => { w.markBackupSaved(); say("Backup saved"); }} say={say} /> : (
+        <div className="row">
+          <button className="btn" onClick={() => setOpen(true)}>Back up now</button>
+          <button className="btn ghost" onClick={() => { sessionStorage.setItem(NUDGE_KEY, "1"); setHidden(true); }}>Not now</button>
+        </div>
+      )}
+    </section>
+  );
+}

@@ -1,0 +1,14 @@
+"use client";
+// The heavy half: SDK, curve and hash code, the prover client, every wallet screen. Loaded on demand.
+import { WalletProvider } from "./WalletProvider";
+import { AutoShieldProvider } from "./AutoShield";
+import { AppShell, type Intent } from "./AppShell";
+import { ClaimShell } from "./ClaimShell";
+
+export type { Intent };
+export default function WalletApp({ intent, onExit }: { intent: Intent; onExit: () => void }) {
+  return <WalletProvider><AutoShieldProvider><AppShell intent={intent} onExit={onExit} /></AutoShieldProvider></WalletProvider>;
+}
+export function ClaimApp() {
+  return <WalletProvider><AutoShieldProvider><ClaimShell /></AutoShieldProvider></WalletProvider>;
+}

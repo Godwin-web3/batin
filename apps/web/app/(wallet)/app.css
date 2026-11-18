@@ -104,3 +104,10 @@
 details.more summary { cursor: pointer; color: var(--stone); font-size: 0.9375rem; padding: var(--s2) 0; }
 .check { display: flex; gap: var(--s3); align-items: flex-start; font-size: 0.9375rem; }
 .check input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--rubric); flex: none; }
+.has-vault .start-ssr { visibility: hidden; }
+.fund { display: grid; gap: var(--s3); padding: var(--s4) 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+.fund .addr.evm { font-size: 0.875rem; padding: var(--s3) var(--s4); }
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
+.row2 .btn { min-height: 44px; }
+.fund .steps { border-top: 0; }
+.nudge .row .btn { flex: 1 1 auto; }

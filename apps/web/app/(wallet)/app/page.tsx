@@ -1,2 +1,2 @@
-import { AppShell } from "@/components/app/AppShell";
-export default function Page() { return <AppShell />; }
+import { AppEntry } from "@/components/app/Entry";
+export default function Page() { return <AppEntry />; }

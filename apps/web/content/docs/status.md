@@ -26,7 +26,8 @@ description: What is built, what has been tested, and what has not started.
 
 - Passkey PRF on a physical phone (iOS Safari, Android Chrome). The headless run uses a virtual authenticator.
 - Proving time on a mid-range phone. On a desktop it is about 1 second; expect several times that on a phone.
-- WalletConnect. Not built; deposits use the funding account or an in-app browser wallet.
+- WalletConnect. Not built; money comes in through the wallet's own Sei address (automatic deposit) or an in-app browser wallet.
+- Automatic deposits run only while the app is open. Nothing watches your address in the background, by design: the server never holds keys that can move your money.
 
 ## Open before any real value
 

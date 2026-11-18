@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { ClaimShell } from "@/components/app/ClaimShell";
+import { ClaimEntry } from "@/components/app/ClaimEntry";
 export const metadata: Metadata = {
   title: "A private payment for you",
   description: "Open this link on your phone to claim a private payment on Batin (Sei testnet).",
@@ -7,4 +7,4 @@ export const metadata: Metadata = {
   twitter: { card: "summary_large_image", images: ["/og/og-claim.png"] },
   robots: { index: false, follow: false },
 };
-export default function Page() { return <ClaimShell />; }
+export default function Page() { return <ClaimEntry />; }

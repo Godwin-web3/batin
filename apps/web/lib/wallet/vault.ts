@@ -1,98 +1,134 @@
-// On-device wallet storage. What is stored is exactly the backup file: the seed sealed with the
-// passphrase (scrypt N=2^17 -> AES-256-GCM) and, if the passkey supports PRF, also sealed with a key
-// derived from the passkey's PRF output. The plain seed exists only in memory while unlocked.
-import { generateSeed, makeBackup, restoreBackup, createPrfPasskey, getPrfOutput, fromB64url, type BackupFile } from "@batin/sdk";
+// On-device wallet storage. The plain seed exists only in memory while unlocked. On disk it is sealed
+// one or both ways:
+//   prfWrapped  : with a key derived from the passkey's WebAuthn PRF secret (one-tap start)
+//   passWrapped : with the passphrase (scrypt N=2^17 -> AES-256-GCM); needed for the backup file
+// A one-tap wallet starts passkey-only. The backup step adds the passphrase seal and exports the file.
+// Wallets made before v2 stored the backup file itself; loadVault migrates them in place.
+import {
+  generateSeed, prfWrap, prfUnwrap, passWrap, passUnwrap, fromB64url, b64url,
+  type BackupFile, type Wrapped, type PassWrapped,
+} from "@batin/sdk";
 import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { utf8ToBytes, bytesToHex } from "@noble/hashes/utils.js";
 import { privateKeyToAccount } from "viem/accounts";
+import { VAULT_KEY, passkeySecret, type NewWalletHow } from "./quick";
 
-const KEY = "batin.v1.vault";
 export interface StoredVault {
-  v: 1;
-  backup: BackupFile;
+  v: 2;
   createdAt: string;
   backupSavedAt?: string;
-  passkey?: { rpId: string; credentialId: string };
+  /** `madeHere` is false when the passkey came in a backup file from another device. */
+  passkey?: { rpId: string; credentialId: string; madeHere: boolean };
+  prfWrapped?: Wrapped;
+  passWrapped?: PassWrapped;
 }
 
 export function loadVault(): StoredVault | null {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = localStorage.getItem(VAULT_KEY);
     if (!raw) return null;
     const v = JSON.parse(raw);
-    return v?.v === 1 && v.backup?.format === "batin-backup" ? v : null;
+    if (v?.v === 2 && (v.prfWrapped || v.passWrapped)) return v;
+    if (v?.v === 1 && v.backup?.format === "batin-backup") {
+      const m: StoredVault = { v: 2, createdAt: v.createdAt, backupSavedAt: v.backupSavedAt, passWrapped: v.backup.passWrapped };
+      if (v.passkey && v.backup.prfWrapped) { m.passkey = { ...v.passkey, madeHere: true }; m.prfWrapped = v.backup.prfWrapped; }
+      saveVault(m);
+      return m;
+    }
+    return null;
   } catch { return null; }
 }
-export function saveVault(v: StoredVault) { localStorage.setItem(KEY, JSON.stringify(v)); }
+export function saveVault(v: StoredVault) { localStorage.setItem(VAULT_KEY, JSON.stringify(v)); }
 export function forgetDevice() {
   for (const k of Object.keys(localStorage)) if (k.startsWith("batin.v1.")) localStorage.removeItem(k);
 }
 
-export async function prfSupported(): Promise<"yes" | "maybe" | "no"> {
-  const PKC: any = (globalThis as any).PublicKeyCredential;
-  if (!PKC || !navigator.credentials) return "no";
-  try {
-    if (typeof PKC.getClientCapabilities === "function") {
-      const caps = await PKC.getClientCapabilities();
-      if (caps && "extension:prf" in caps) return caps["extension:prf"] ? "yes" : "no";
-    }
-    if (typeof PKC.isUserVerifyingPlatformAuthenticatorAvailable === "function") {
-      return (await PKC.isUserVerifyingPlatformAuthenticatorAvailable()) ? "maybe" : "no";
-    }
-  } catch {}
-  return "maybe";
-}
+export type NewWallet = NewWalletHow;
 
-/** Tries to create a platform passkey with PRF. Returns null (never throws) if PRF is unavailable. */
-export async function tryPasskey(): Promise<{ credentialId: Uint8Array; prfOutput: Uint8Array; rpId: string } | null> {
-  const rpId = location.hostname;
-  try {
-    const c = await createPrfPasskey({ id: rpId, name: "Batin (testnet)" }, `Batin wallet ${new Date().toISOString().slice(0, 10)}`);
-    const prfOutput = c.prfOutput ?? (await getPrfOutput(rpId, c.credentialId));
-    return { credentialId: c.credentialId, prfOutput, rpId };
-  } catch {
-    return null;
-  }
-}
-
-export async function createVault(passphrase: string, prf: { credentialId: Uint8Array; prfOutput: Uint8Array; rpId: string } | null) {
+export async function createVault(how: NewWallet) {
   const seed = generateSeed();
-  const backup = await makeBackup(seed, passphrase, prf ? { credentialId: prf.credentialId, prfOutput: prf.prfOutput } : undefined);
-  const v: StoredVault = { v: 1, backup, createdAt: new Date().toISOString() };
-  if (prf && backup.credentialId) v.passkey = { rpId: prf.rpId, credentialId: backup.credentialId };
+  const v: StoredVault = { v: 2, createdAt: new Date().toISOString() };
+  if ("prf" in how) {
+    v.prfWrapped = await prfWrap(seed, how.prf.prfOutput, how.prf.credentialId);
+    v.passkey = { rpId: how.prf.rpId, credentialId: b64url(how.prf.credentialId), madeHere: true };
+  } else {
+    if (how.passphrase.length < 12) throw new Error("Use at least 12 characters.");
+    v.passWrapped = await passWrap(seed, how.passphrase);
+  }
+  // sanity: the seal must open before we keep it
+  if (v.prfWrapped && "prf" in how) await prfUnwrap(v.prfWrapped, how.prf.prfOutput, how.prf.credentialId);
   saveVault(v);
   return { seed, vault: v };
+}
+
+export class PasskeyProblem extends Error {
+  constructor(message: string, public kind: "cancelled" | "missing" | "no-prf" | "wrong") { super(message); }
 }
 
 export async function unlockWithPasskey(v: StoredVault): Promise<Uint8Array> {
-  if (!v.passkey) throw new Error("This wallet has no passkey. Use your passphrase.");
-  const prfOutput = await getPrfOutput(v.passkey.rpId, fromB64url(v.passkey.credentialId));
-  return restoreBackup(v.backup, { prfOutput });
-}
-export async function unlockWithPassphrase(v: StoredVault, passphrase: string): Promise<Uint8Array> {
-  try {
-    return await restoreBackup(v.backup, { passphrase });
-  } catch (e: any) {
-    if (/decrypt|tag|OperationError/i.test(String(e?.name) + String(e?.message))) throw new Error("That passphrase doesn't open this wallet.");
-    throw e;
+  if (!v.passkey || !v.prfWrapped) throw new PasskeyProblem("This wallet doesn't use a passkey on this phone.", "missing");
+  const id = fromB64url(v.passkey.credentialId);
+  const r = await passkeySecret(v.passkey.rpId, id);
+  if (r.kind === "cancelled") {
+    throw new PasskeyProblem(v.passkey.madeHere
+      ? "The passkey didn't open. You may have cancelled it, or it was removed from this phone."
+      : "This phone doesn't seem to have the passkey for this wallet. It was made on another device and hasn't synced here, or it was deleted.", v.passkey.madeHere ? "cancelled" : "missing");
   }
+  if (r.kind === "missing") throw new PasskeyProblem("This phone doesn't have the passkey for this wallet.", "missing");
+  if (r.kind === "no-prf") throw new PasskeyProblem("The passkey opened but didn't return the secret that seals the wallet. This browser may not support it.", "no-prf");
+  try { return await prfUnwrap(v.prfWrapped, r.prfOutput, id); }
+  catch { throw new PasskeyProblem("That passkey isn't the one this wallet was sealed with.", "wrong"); }
+}
+
+export async function unlockWithPassphrase(v: StoredVault, passphrase: string): Promise<Uint8Array> {
+  if (!v.passWrapped) throw new Error("This wallet has no passphrase yet. Unlock with the passkey.");
+  try { return await passUnwrap(v.passWrapped, passphrase); }
+  catch { throw new Error("That passphrase doesn't open this wallet."); }
+}
+
+/** Adds (or replaces) the passphrase seal. The seed must be unlocked. */
+export async function setPassphrase(seed: Uint8Array, passphrase: string): Promise<StoredVault> {
+  if (passphrase.length < 12) throw new Error("Use at least 12 characters.");
+  const v = loadVault();
+  if (!v) throw new Error("No wallet on this device.");
+  v.passWrapped = await passWrap(seed, passphrase);
+  if (!(await passUnwrap(v.passWrapped, passphrase).then(() => true, () => false))) throw new Error("Sealing failed; nothing was changed.");
+  saveVault(v);
+  return v;
+}
+
+/** Seals the seed with a new passkey on this phone (after a restore, or to replace a lost one). */
+export async function addPasskey(seed: Uint8Array, prf: { rpId: string; credentialId: Uint8Array; prfOutput: Uint8Array }): Promise<StoredVault> {
+  const v = loadVault();
+  if (!v) throw new Error("No wallet on this device.");
+  v.prfWrapped = await prfWrap(seed, prf.prfOutput, prf.credentialId);
+  v.passkey = { rpId: prf.rpId, credentialId: b64url(prf.credentialId), madeHere: true };
+  saveVault(v);
+  return v;
 }
 
 export async function importBackup(file: BackupFile, passphrase: string): Promise<{ seed: Uint8Array; vault: StoredVault }> {
-  if (file?.format !== "batin-backup" || file.version !== 1) throw new Error("This file isn't a Batin backup.");
+  if (file?.format !== "batin-backup" || file.version !== 1 || !file.passWrapped) throw new Error("This file isn't a Batin backup.");
   let seed: Uint8Array;
-  try { seed = await restoreBackup(file, { passphrase }); } catch { throw new Error("That passphrase doesn't open this backup."); }
-  // the passkey wrap in an imported file belongs to another device's passkey (or the same synced one)
-  const v: StoredVault = { v: 1, backup: file, createdAt: file.createdAt, backupSavedAt: new Date().toISOString() };
-  if (file.credentialId && file.prfWrapped) v.passkey = { rpId: location.hostname, credentialId: file.credentialId };
+  try { seed = await passUnwrap(file.passWrapped, passphrase); } catch { throw new Error("That passphrase doesn't open this backup."); }
+  const v: StoredVault = { v: 2, createdAt: file.createdAt, backupSavedAt: new Date().toISOString(), passWrapped: file.passWrapped };
+  // the passkey seal in the file belongs to whichever phone made it; it works here only if that passkey synced
+  if (file.credentialId && file.prfWrapped) { v.passkey = { rpId: location.hostname, credentialId: file.credentialId, madeHere: false }; v.prfWrapped = file.prfWrapped; }
   saveVault(v);
   return { seed, vault: v };
+}
+
+export function backupFile(v: StoredVault): BackupFile {
+  if (!v.passWrapped) throw new Error("Choose a backup passphrase first.");
+  const b: BackupFile = { format: "batin-backup", version: 1, createdAt: v.createdAt, passWrapped: v.passWrapped };
+  if (v.passkey && v.prfWrapped) { b.credentialId = v.passkey.credentialId; b.prfWrapped = v.prfWrapped; }
+  return b;
 }
 
 export function backupBlob(v: StoredVault): File {
   const name = `batin-backup-${v.createdAt.slice(0, 10)}.json`;
-  return new File([JSON.stringify(v.backup, null, 2) + "\n"], name, { type: "application/json" });
+  return new File([JSON.stringify(backupFile(v), null, 2) + "\n"], name, { type: "application/json" });
 }
 
 /** Saves the backup file through the share sheet where possible, else as a download. */
