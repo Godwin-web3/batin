@@ -5,7 +5,7 @@ order: 40
 description: Make a wallet, deposit, pay by link and claim from TypeScript.
 ---
 
-`@batin/sdk` is how another project joins the **one** Batin pool. It is not a second pool, and it is not a hosted wallet. The seed stays in the caller's process. The package lives at `packages/sdk` in the repository. It is not on npm yet: the repository licence is still unchosen, and publishing would be a licence grant. Node 22.18 or later imports the TypeScript source directly.
+`@batin/sdk` is how another project joins the **one** Batin pool. It is not a second pool, and it is not a hosted wallet. The seed stays in the caller's process. The package is Apache-2.0 and lives at `packages/sdk`. Node 22.18 or later imports the TypeScript source directly.
 
 The live pool is `DEPLOYMENT` (Atlantic-2, chain 1328, `0x5cCd205EED235d74f31A3c350Ece94AF11E07E72`). `BatinWallet` refuses any other pool unless a local test passes `allowOtherPool`. A second pool would be a separate anonymity set. Assets are `1n` (SEI) and `2n` (USDC).
 

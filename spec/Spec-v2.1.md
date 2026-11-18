@@ -556,7 +556,8 @@ blinding        = OS2IP(HKDF-SHA256(linkSecret, salt="sei-private-pay/v1/link", 
 
 - **[Provisional, pending Godwin]** The circuits use circomlib (GPL-3.0). To swap, replace the three includes in `lib.circom` with our own Poseidon, Num2Bits, IsZero, IsEqual and ForceEqualIfEnabled templates written from the MIT constants. Then recompile, rerun the setup and regenerate the verifier. The tests are template-agnostic.
 - Because the verifier is GPL-3.0 whatever we do with circomlib, the contracts that embed it will likely need a GPL-compatible licence when published. Godwin's call.
-- **[Open]** The repository licence is a placeholder (`UNLICENSED`, all rights reserved) until Godwin chooses. The repo is private.
+- **[Decided, 18 Nov 2026]** `packages/sdk` is Apache-2.0. It does not contain the prover or the circuit, so the GPL on those does not apply to it. Apache-2.0 lets another project ship the client, including a patent grant, without forcing that project to use the GPL.
+- **[Open]** The rest of the repository (app, relayer, and the contracts apart from the GPL verifier) stays `UNLICENSED`, all rights reserved, and the repo stays private, until Godwin chooses. The circuits stay GPL-3.0.
 
 ---
 

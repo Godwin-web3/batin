@@ -52,7 +52,7 @@ Requires Node ≥ 22.18 (native TypeScript) and Foundry. Clone with `--recurse-s
 
 ## Licence
 
-Not yet chosen (all rights reserved). Third-party code keeps its own licence. See spec section 14.
+`packages/sdk` is Apache-2.0. The circuits and the snarkjs verifier are GPL-3.0. The rest of the repository is not yet licensed (all rights reserved). Third-party code keeps its own licence. See spec section 14.
 
 ## Name
 

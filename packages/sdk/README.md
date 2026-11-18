@@ -23,4 +23,4 @@ Deposits are public and are sent by the depositor, not the relayer. Private tran
 
 Node 22.18 or later. The entry is TypeScript source (`exports` → `src/index.ts`).
 
-**Not on npm.** The package is `UNLICENSED` (all rights reserved) until the owner chooses a licence. Its own dependencies are MIT, and it does not contain the GPL prover or the circuit, so the SDK itself does not have to be GPL. The circuits and the Solidity verifier are a separate decision.
+Apache-2.0. See [LICENSE](LICENSE). The circuits and the snarkjs verifier are GPL-3.0 and are not part of this package. The rest of the Batin repository is not covered by this licence.

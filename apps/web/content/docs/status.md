@@ -10,7 +10,7 @@ description: What is built, what has been tested, and what has not started.
 | Protocol spec | v2.1, draft ([read it](/docs/spec)) |
 | Circuit | Built: 22,292 constraints, negative test per rule, circomspect run |
 | Contracts | Deployed on Atlantic-2, source-verified on Sourcify |
-| SDK | The client of the one Atlantic-2 pool. Not on npm until the licence is chosen |
+| SDK | Apache-2.0 client of the one Atlantic-2 pool |
 | Relayer and testnet approval | Running as Vercel functions on this site |
 | Web app | Testnet beta |
 | Independent audit | Not started |
@@ -31,4 +31,4 @@ description: What is built, what has been tested, and what has not started.
 
 ## Open before any real value
 
-Audit, public ceremony, a governed approval service (multisig or timelock), a shared-state relayer, an event indexer, Poseidon gas optimisation, reproducible app builds, and a licence decision.
+Audit, public ceremony, a governed approval service (multisig or timelock), a shared-state relayer, an event indexer, Poseidon gas optimisation, reproducible app builds, and a licence for the contracts. The SDK is Apache-2.0.

@@ -1,10 +1,12 @@
 {
   "name": "@batin/sdk",
   "version": "0.1.0",
-  "private": true,
-  "description": "Batin SDK: hashing, tree, join-split witnesses, note encryption, keys and backup, claim links, payment requests, view-key scanning, wallet (Gates 2-5).",
+  "description": "Client for the one Batin private-payments pool on Sei Atlantic-2. Testnet only.",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
+  "publishConfig": {
+    "access": "public"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Godwin-web3/batin.git",
@@ -15,7 +17,8 @@
   },
   "files": [
     "src",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "engines": {
     "node": ">=22.18"
