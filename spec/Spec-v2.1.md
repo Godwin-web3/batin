@@ -717,5 +717,5 @@ Each entry is one line on what it is, then one line on how Batin differs. These 
 5. The mainnet ASP poster (multisig or timelock), lineage-aware exclusion, and the public Phase-2 ceremony. Before mainnet.
 6. Measure PRF behaviour and proving time on Godwin's actual phone (Gate 5b, needs the app).
 8. An event indexer for scanning (the RPC caps `eth_getLogs` at 2,000 blocks). Before a public beta.
-9. Explorer source verification on Sourcify (`packages/contracts/script/verify-sourcify.sh`, not run). This publishes the contract source while the repo is private, so it's Godwin's call.
+9. Explorer source verification on Sourcify (`packages/contracts/script/verify-sourcify.sh`): done 2026-11-18 on Godwin's go-ahead. PoseidonT3 and Groth16Verifier are exact (full) matches, BatinPool is a partial match (bytecode matches, metadata hash differs). Seiscan shows all three verified. Record: `deployments/atlantic-2-verification.json`. The superseded pool was not verified.
 7. An independent circuit review (circomspect is done, see section 15). Gate 6.

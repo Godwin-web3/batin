@@ -1,0 +1,37 @@
+{
+  "network": "atlantic-2",
+  "chainId": 1328,
+  "verifier": "sourcify",
+  "verifiedAt": "2026-11-18T08:23Z",
+  "approvedBy": "Godwin (t58s234)",
+  "contracts": {
+    "PoseidonT3": {
+      "address": "0x7E2364aF14A317EdCc107ECbC64C6BeD10A62614",
+      "match": "exact_match",
+      "runtimeMatch": "exact_match",
+      "creationMatch": null,
+      "job": "815a177a-ddb7-496d-848b-ea62b41e3e50"
+    },
+    "Groth16Verifier": {
+      "address": "0x7dd09F80AF704A475caaDB45cB723C1F944B44F1",
+      "match": "exact_match",
+      "runtimeMatch": "exact_match",
+      "creationMatch": "exact_match",
+      "job": "a68eb3a7-366a-4d31-8a09-540ae25bd912"
+    },
+    "BatinPool": {
+      "address": "0x5cCd205EED235d74f31A3c350Ece94AF11E07E72",
+      "match": "match (partial)",
+      "runtimeMatch": "match",
+      "creationMatch": "match",
+      "job": "158dc1f2-d465-4285-9927-ffcf4082772c"
+    }
+  },
+  "links": {
+    "sourcify": "https://repo.sourcify.dev/1328/<address>",
+    "seiscan": "https://testnet.seiscan.io/address/<address>"
+  },
+  "notSubmitted": {
+    "supersededPool": "0x4C102fB668051462779F68E509841a0b67d1c24A"
+  }
+}

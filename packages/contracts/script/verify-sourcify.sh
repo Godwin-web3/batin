@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Publishes the source of the three Atlantic-2 contracts on Sourcify (shown by Seiscan/Seitrace).
-# No account or API key needed. NOT RUN YET: this makes BatinPool, the tree, PoseidonT3 and the
-# GPL-3.0 verifier source PUBLIC while the repo is private, so it waits for Godwin's go-ahead.
+# No account or API key needed. RUN 2026-11-18 with Godwin's go-ahead (source is now public on
+# Sourcify; the repo itself stays private). Results: deployments/atlantic-2-verification.json
 set -euo pipefail
 cd "$(dirname "$0")/.."
 forge verify-contract --verifier sourcify --chain-id 1328 \
