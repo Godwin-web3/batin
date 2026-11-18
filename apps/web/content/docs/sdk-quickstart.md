@@ -5,7 +5,13 @@ order: 40
 description: Make a wallet, deposit, pay by link and claim from TypeScript.
 ---
 
-`@batin/sdk` is how another project joins the **one** Batin pool. It is not a second pool, and it is not a hosted wallet. The seed stays in the caller's process. The package is Apache-2.0 and lives at `packages/sdk`. Node 22.18 or later imports the TypeScript source directly.
+[`batin-sdk`](https://www.npmjs.com/package/batin-sdk) is how another project joins the **one** Batin pool. It is not a second pool, and it is not a hosted wallet. The seed stays in the caller's process. The package is Apache-2.0 and ships compiled JavaScript with type declarations.
+
+```sh
+npm install batin-sdk
+```
+
+Testnet only (Sei Atlantic-2). The SDK, circuit and pool are not audited.
 
 The live pool is `DEPLOYMENT` (Atlantic-2, chain 1328, `0x5cCd205EED235d74f31A3c350Ece94AF11E07E72`). `BatinWallet` refuses any other pool unless a local test passes `allowOtherPool`. A second pool would be a separate anonymity set. Assets are `1n` (SEI) and `2n` (USDC).
 
@@ -18,9 +24,11 @@ import * as snarkjs from "snarkjs";
 import {
   BatinWallet, deriveKeys, generateSeed, publicClient, batinSubmitter,
   callArgs, encodeAddress, BATIN_POOL_ABI, DEPLOYMENT, RELAYER_URL,
-} from "@batin/sdk";
+} from "batin-sdk";
 
-const WASM = "joinsplit.wasm", ZKEY = "joinsplit_final.zkey"; // from packages/circuits/build
+// Download once: https://batin.vercel.app/circuit/joinsplit-841ccf89f1fb.wasm
+//                https://batin.vercel.app/circuit/joinsplit-6138886f088c.zkey
+const WASM = "joinsplit.wasm", ZKEY = "joinsplit.zkey";
 const prover = (input: Record<string, unknown>) => snarkjs.groth16.fullProve(input, WASM, ZKEY);
 
 const seed = generateSeed();                       // 32 random bytes: keep it secret

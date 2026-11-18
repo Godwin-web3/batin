@@ -7,7 +7,7 @@ description: What the code is licensed under, and where GPL-3.0 code is involved
 
 ## Batin's own code
 
-`packages/sdk` (`@batin/sdk`) is **Apache-2.0**. That is the client other projects use against the one pool. Apache-2.0 is permissive, so an app can ship it without opening the rest of its source, and it includes a patent grant. It does not depend on snarkjs or the circuit sources.
+`packages/sdk` ([`batin-sdk`](https://www.npmjs.com/package/batin-sdk) on npm) is **Apache-2.0**. That is the client other projects use against the one pool. Apache-2.0 is permissive, so an app can ship it without opening the rest of its source, and it includes a patent grant. It does not depend on snarkjs or the circuit sources.
 
 The rest of this repository is **not yet licensed**: `UNLICENSED` (all rights reserved) and private. That choice is still open ([Spec §17](/docs/spec#s17)). Nothing on this site grants a licence to the app, the relayer, or the contracts.
 

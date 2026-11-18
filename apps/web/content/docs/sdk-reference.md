@@ -2,7 +2,7 @@
 title: SDK reference
 group: Build
 order: 41
-description: The public surface of @batin/sdk.
+description: The public surface of batin-sdk.
 ---
 
 All amounts are `bigint` base units (SEI: 18 decimals; USDC: 6). Token ids: `1n` SEI, `2n` USDC.
