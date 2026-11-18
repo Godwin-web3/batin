@@ -19,7 +19,7 @@ function stagesFor(stage: "received" | "moving" | "private", detail?: string, er
     id: id === "moving" ? "prove" : id, // "prove" so the proof meter shows under this row
     label: labels[id],
     state: i < at ? "done" : i === at ? (err ? "error" : stage === "private" ? "done" : "active") : "todo",
-    detail: i === at && stage !== "private" ? detail : undefined,
+    detail: i === at && stage !== "private" ? detail : "",
   }));
 }
 

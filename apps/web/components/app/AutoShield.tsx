@@ -70,6 +70,7 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
   const [kick, setKick] = useState(0);
   const busy = useRef(false);
   const held = useRef(0);
+  const privateAt = useRef(0);
   const fails = useRef(0);
   const nextAt = useRef(0);
   const sponsored = useRef<string | null>(null);
@@ -87,6 +88,8 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
     try { [bal, gp] = await Promise.all([publicBalances(w.client, from), w.client.getGasPrice()]); }
     catch { return; } // RPC hiccup: try again next poll
     setPub(bal);
+    // the "now private" note stays for two minutes, then the card goes quiet
+    if (privateAt.current && Date.now() - privateAt.current > 120_000) { privateAt.current = 0; setAuto((c) => (c.s === "private" ? { s: "watching" } : c)); }
     if (!enabled) { setAuto({ s: "off" }); return; }
     if (Date.now() < nextAt.current) return;
     if (fails.current >= 3) return; // stopped until the user taps Try again
@@ -152,7 +155,9 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
       w.refresh();
       fails.current = 0; sponsored.current = null;
       setAuto({ s: "private", asset, amount, hash: r.hash });
+      privateAt.current = Date.now();
       nextAt.current = Date.now() + 3_000;
+      publicBalances(w.client, from).then(setPub).catch(() => {});
     } catch (e) {
       const err = explain(e);
       w.refresh();

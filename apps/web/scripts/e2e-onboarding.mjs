@@ -3,7 +3,7 @@
 // Secrets (backup files, passphrases) go to SECRETS_DIR, outside the repo.
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 
 const BASE = process.env.BASE ?? "https://batin.vercel.app";
@@ -52,8 +52,12 @@ function fund(to, sei, usdc) {
 const depositHash = async (page) => (await page.locator('.fund .notice a[href*="/tx/"]').first().getAttribute("href"))?.split("/tx/")[1];
 const balances = async (page) => (await page.locator(".balance .row").allInnerTexts()).map((r) => r.replace(/\s+/g, " ").trim());
 
-const passBackup = "ada-" + randomBytes(9).toString("base64url");
-writeFileSync(SECRETS + "passphrases.json", JSON.stringify({ ada: passBackup }), { mode: 0o600 });
+// a restore-only run reuses the saved backup and its passphrase; a new wallet gets a new one
+const passBackup = PHASES.includes("passkey") ? "ada-" + randomBytes(9).toString("base64url") : JSON.parse(readFileSync(SECRETS + "passphrases.json", "utf8")).ada;
+if (PHASES.includes("passkey")) {
+  if (existsSync(SECRETS + "ada-backup.json")) throw new Error("SECRETS_DIR already holds a backup; use a fresh SECRETS_DIR so funded wallets are never overwritten");
+  writeFileSync(SECRETS + "passphrases.json", JSON.stringify({ ada: passBackup }), { mode: 0o600 });
+}
 let backupPath = null;
 
 try {
@@ -122,30 +126,18 @@ try {
     await A.page.waitForTimeout(1500);
     const stillHiddenSameSession = (await A.page.getByText("Save a backup.").count()) === 0;
     step("passkey unlock after reload (same phone)", {});
-    // a new session (new tab = new sessionStorage) shows it again
-    const page2 = await A.ctx.newPage();
-    await page2.goto(BASE + "/app");
-    await btn(page2, "Unlock with passkey").click();
-    await page2.getByText("Hidden balance").first().waitFor({ timeout: 60_000 });
-    await page2.getByText("Save a backup.").first().waitFor({ timeout: 30_000 });
-    await page2.close();
+    // a new session (sessionStorage cleared, as when the browser restarts) shows it again
+    await A.page.evaluate(() => sessionStorage.clear());
+    await A.page.reload();
+    await btn(A.page, "Unlock with passkey").click();
+    await A.page.getByText("Hidden balance").first().waitFor({ timeout: 60_000 });
+    await A.page.getByText("Save a backup.").first().waitFor({ timeout: 30_000 });
     step("backup nudge: shown after first deposit, dismissible, back next session", { goneAfterDismiss, stillHiddenSameSession, backInNewSession: true });
-    // USDC arrives with too little SEI for gas -> sponsored gas -> private (before the backup, so the nudge reappears)
-    const f2 = fund(funding, "0", FUND_USDC);
-    step("sent USDC only to the funding address", { amount: FUND_USDC, hash: f2.USDC });
-    const tu = Date.now();
-    const sawGas = await waitText(A.page, /testnet sponsor|Moving to your private balance/, 120_000).then(async () => (await A.page.getByText(/testnet sponsor/).count()) > 0);
-    if (sawGas) await shot(A.page, "ada-07-sponsored-gas");
-    await waitText(A.page, /USDC is now private\./, 360_000, /didn.t finish|sponsor is out|sponsored gas\./);
-    const h2 = await depositHash(A.page);
-    results.txs.autoDepositUSDC = h2;
-    await shot(A.page, "ada-08-usdc-private");
-    step("auto-deposit USDC with sponsored gas", { sawSponsorStep: sawGas, hash: h2, seconds: Math.round((Date.now() - tu) / 1000), balances: await balances(A.page) });
 
-    // save the backup from the nudge: passphrase -> seal -> share sheet (download in headless)
+    // save the backup from the nudge now, so no later failure can strand the test funds
     await btn(A.page, "Back up now").first().click();
     await A.page.fill("#bp1", passBackup); await A.page.fill("#bp2", passBackup);
-    await shot(A.page, "ada-09-backup-passphrase");
+    await shot(A.page, "ada-07-backup-passphrase");
     await btn(A.page, "Seal backup").click();
     await btn(A.page, "Save backup file").waitFor({ timeout: 60_000 });
     const [dl] = await Promise.all([A.page.waitForEvent("download"), btn(A.page, "Save backup file").click()]);
@@ -153,7 +145,20 @@ try {
     await dl.saveAs(backupPath);
     await btn(A.page, "Yes, it's saved").click();
     await A.page.waitForTimeout(500);
-    step("backup saved from the nudge (passphrase added, file exported)", { nudgeGone: (await A.page.getByText("Save a backup.").count()) === 0 });
+    step("backup saved from the nudge (passphrase added, file exported via share sheet / download)", { nudgeGone: (await A.page.getByText("Save a backup.").count()) === 0 });
+
+    // USDC arrives with too little SEI for gas -> sponsored gas -> private (before the backup, so the nudge reappears)
+    const f2 = fund(funding, "0", FUND_USDC);
+    step("sent USDC only to the funding address", { amount: FUND_USDC, hash: f2.USDC });
+    const tu = Date.now();
+    const sawGas = await waitText(A.page, /testnet sponsor|Moving to your private balance/, 120_000).then(async () => (await A.page.getByText(/testnet sponsor/).count()) > 0);
+    if (sawGas) await shot(A.page, "ada-08-sponsored-gas");
+    await waitText(A.page, /USDC is now private\./, 360_000, /didn.t finish|sponsor is out|sponsored gas\./);
+    const h2 = await depositHash(A.page);
+    results.txs.autoDepositUSDC = h2;
+    await shot(A.page, "ada-09-usdc-private");
+    step("auto-deposit USDC with sponsored gas", { sawSponsorStep: sawGas, hash: h2, seconds: Math.round((Date.now() - tu) / 1000), balances: await balances(A.page) });
+
   }
 
   if (PHASES.includes("restore")) {
@@ -177,8 +182,8 @@ try {
     await btn(B.page, "Lock now").click();
     await B.page.getByRole("heading", { name: "Locked." }).waitFor();
     await btn(B.page, "Try the passkey from your backup").click();
-    await B.page.locator("[role=alert]").first().waitFor({ timeout: 60_000 });
-    const msg = (await B.page.locator("[role=alert]").first().innerText()).replace(/\s+/g, " ");
+    await B.page.locator(".notice[role=alert]").first().waitFor({ timeout: 60_000 });
+    const msg = (await B.page.locator(".notice[role=alert]").first().innerText()).replace(/\s+/g, " ");
     await shot(B.page, "phone2-02-missing-passkey");
     step("missing passkey: plain message and next step", { message: msg });
     await B.page.fill("#up", passBackup);

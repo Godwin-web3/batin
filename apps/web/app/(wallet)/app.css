@@ -111,3 +111,6 @@ details.more summary { cursor: pointer; color: var(--stone); font-size: 0.9375re
 .row2 .btn { min-height: 44px; }
 .fund .steps { border-top: 0; }
 .nudge .row .btn { flex: 1 1 auto; }
+.fund .steps li { grid-template-columns: 24px 1fr; row-gap: 2px; }
+.fund .steps .d { grid-column: 2; }
+.fund .steps .d:empty { display: none; }

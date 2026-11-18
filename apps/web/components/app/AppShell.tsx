@@ -11,7 +11,9 @@ export type Intent = { kind: "open" } | { kind: "new"; how: NewWalletHow; done: 
 
 export function AppShell({ intent, onExit }: { intent: Intent; onExit: () => void }) {
   const w = useWallet();
-  const { view, go, back } = useViews<View>("home");
+  const { view, go, back, reset } = useViews<View>("home");
+  // unlocking always lands on the balance, not on whatever screen was open when it locked
+  useEffect(() => { if (w.phase === "locked") reset(); }, [w.phase, reset]);
   const [ob, setOb] = useState<"none" | "restore">(intent.kind === "restore" ? "restore" : "none");
   const ran = useRef(false);
 
