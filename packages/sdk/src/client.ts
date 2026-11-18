@@ -1,0 +1,168 @@
+// High-level wallet: sync by scan, pay via link, claim with race handling (Spec 10.2), unshield.
+import type { PublicClient, Hex } from "viem";
+import { fetchPoolEvents, isKnownRoot, isSpent, DEPLOYMENT } from "./chain.ts";
+import { BATIN_POOL_ABI } from "./abi.ts";
+import { scanEvents, findLeaf, type ScanResult, type OwnedNote } from "./scan.ts";
+import { buildTx, proveTx, planShield, planPay, planClaim, planUnshield, ZERO_ADDRESS, type Prover, type ProvedTx, type TxPlan } from "./tx.ts";
+import { newLink, formatLink, parseLink, linkCommitment, linkKeys, type Link } from "./link.ts";
+import { nullifier } from "./poseidon.ts";
+import type { AccountKeys, Address } from "./keys.ts";
+
+/** Sends a proved tx somewhere (relayer HTTP or a direct wallet) and returns the tx hash. */
+export type Submitter = (tx: ProvedTx) => Promise<{ hash: Hex }>;
+
+// ------------------------------------------------------------------ wire format
+export function provedTxToJSON(t: ProvedTx): any {
+  return JSON.parse(JSON.stringify(t, (_, v) => (typeof v === "bigint" ? v.toString() : v)));
+}
+export function provedTxFromJSON(j: any): ProvedTx {
+  const B = (x: any) => BigInt(x);
+  return {
+    kind: j.kind,
+    proof: { a: j.proof.a.map(B), b: j.proof.b.map((r: any[]) => r.map(B)), c: j.proof.c.map(B) },
+    publicSignals: j.publicSignals.map(B), nullifiers: j.nullifiers.map(B), commitments: j.commitments.map(B),
+    extAmount: B(j.extAmount), fee: B(j.fee), publicAssetId: B(j.publicAssetId),
+    ext: j.ext, proveMs: Number(j.proveMs ?? 0),
+  };
+}
+
+export function relayerSubmitter(baseUrl: string): Submitter {
+  return async (tx) => {
+    const r = await fetch(`${baseUrl.replace(/\/$/, "")}/v1/transact`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(provedTxToJSON(tx)),
+    });
+    const body: any = await r.json().catch(() => ({}));
+    if (!r.ok) throw new RelayerError(body.error ?? `relayer HTTP ${r.status}`, body.code);
+    return { hash: body.hash };
+  };
+}
+export class RelayerError extends Error {
+  code?: string;
+  constructor(msg: string, code?: string) {
+    super(msg);
+    this.code = code;
+  }
+}
+
+export type ClaimResult =
+  | { status: "claimed"; hash: Hex; note: OwnedNote }
+  | { status: "already-claimed" } // R1/R2/R4: someone (sender or another device) spent it first
+  | { status: "not-found" } // the paying transfer hasn't landed (or wrong pool)
+  | { status: "wrong-network" };
+
+export interface WalletOptions {
+  client: PublicClient;
+  prover: Prover;
+  pool?: Hex;
+  chainId?: bigint;
+  fromBlock?: bigint;
+}
+
+export class BatinWallet {
+  keys: AccountKeys;
+  client: PublicClient;
+  prover: Prover;
+  pool: Hex;
+  chainId: bigint;
+  fromBlock: bigint;
+  state?: ScanResult;
+
+  constructor(keys: AccountKeys, o: WalletOptions) {
+    this.keys = keys;
+    this.client = o.client;
+    this.prover = o.prover;
+    this.pool = o.pool ?? DEPLOYMENT.pool;
+    this.chainId = o.chainId ?? DEPLOYMENT.chainId;
+    this.fromBlock = o.fromBlock ?? DEPLOYMENT.deployBlock;
+  }
+
+  get address(): Address {
+    return { ownerPub: this.keys.ownerPub, viewPub: this.keys.viewPub };
+  }
+
+  /** Recovery and refresh: full view-key scan of the pool's events. */
+  async sync(minBlock = 0n): Promise<ScanResult> {
+    // Public RPCs are load-balanced: a node can lag the one that returned our receipt. Retry until
+    // the node has seen minBlock AND the events cover every leaf the pool reports (nextIndex).
+    for (let attempt = 0; ; attempt++) {
+      const ev = await fetchPoolEvents(this.client, this.pool, this.fromBlock, undefined, minBlock);
+      const nextIndex = (await this.client.readContract({ address: this.pool, abi: BATIN_POOL_ABI, functionName: "nextIndex" })) as bigint;
+      if (BigInt(ev.commitments.length) >= nextIndex || attempt >= 20) {
+        if (BigInt(ev.commitments.length) < nextIndex) throw new Error("event index is behind the pool: retry sync later");
+        this.state = scanEvents(ev, this.keys, this.chainId, this.pool);
+        return this.state;
+      }
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  }
+
+  balance(tokenId: bigint): bigint {
+    return this.state?.balances[tokenId.toString()] ?? 0n;
+  }
+
+  private async prove(plan: TxPlan): Promise<ProvedTx> {
+    const st = this.state ?? (await this.sync());
+    const built = buildTx(plan, this.keys, st.leaves, this.chainId, this.pool);
+    if (!(await isKnownRoot(this.client, built.root, this.pool))) throw new Error("local tree root unknown on-chain: resync");
+    return proveTx(built, this.prover);
+  }
+
+  async shield(tokenId: bigint, amount: bigint): Promise<ProvedTx> {
+    return this.prove(planShield(this.keys, tokenId, amount));
+  }
+
+  /** Creates a claim link and the private transfer that funds it. Share the URL via the share sheet. */
+  async createPaymentLink(tokenId: bigint, amount: bigint, relayer = ZERO_ADDRESS, origin?: string): Promise<{ url: string; link: Link; tx: ProvedTx }> {
+    const st = this.state ?? (await this.sync());
+    const link = newLink(this.chainId, this.pool, tokenId, amount);
+    const tx = await this.prove(planPay(this.keys, st.notes, tokenId, amount, { kind: "link", link }, relayer));
+    return { url: formatLink(link, origin), link, tx };
+  }
+
+  async payAddress(tokenId: bigint, amount: bigint, to: Address, relayer = ZERO_ADDRESS): Promise<ProvedTx> {
+    const st = this.state ?? (await this.sync());
+    return this.prove(planPay(this.keys, st.notes, tokenId, amount, { kind: "address", address: to }, relayer));
+  }
+
+  async unshield(tokenId: bigint, amount: bigint, recipient: Hex, fee = 0n, relayer: string = ZERO_ADDRESS): Promise<ProvedTx> {
+    const st = this.state ?? (await this.sync());
+    return this.prove(planUnshield(this.keys, st.notes, tokenId, amount, recipient, fee, relayer));
+  }
+
+  /**
+   * Claim (or, for the sender, reclaim) a link. Race handling per Spec 10.2:
+   *  - nullifier already spent (event or on-chain read) -> "already-claimed", never a balance (R1, R2, R4)
+   *  - a revert with NullifierSpent at submission -> "already-claimed"
+   *  - proofs use the latest local root; old roots stay valid on-chain, so a stale root still lands (R5)
+   *  - a copied proof can only land with identical effects, or fails (R3; bound relayer + extDataHash)
+   *  - "claimed" is returned only after a fresh scan ACCEPTS the new note.
+   */
+  async claim(urlOrLink: string | Link, submit: Submitter, relayer = ZERO_ADDRESS): Promise<ClaimResult> {
+    const link = typeof urlOrLink === "string" ? parseLink(urlOrLink) : urlOrLink;
+    if (link.chainId !== this.chainId || link.pool.toLowerCase() !== this.pool.toLowerCase()) return { status: "wrong-network" };
+    const st = await this.sync();
+    const cm = linkCommitment(link);
+    const leaf = findLeaf(st.leaves, cm);
+    if (leaf < 0) return { status: "not-found" };
+    const nf = nullifier(cm, BigInt(leaf), linkKeys(link.linkSecret).spendKey);
+    if (await isSpent(this.client, nf, this.pool)) return { status: "already-claimed" };
+    const tx = await this.prove(planClaim(this.keys, link, leaf, relayer));
+    if (await isSpent(this.client, nf, this.pool)) return { status: "already-claimed" };
+    let hash: Hex;
+    try {
+      ({ hash } = await submit(tx));
+    } catch (e: any) {
+      if (/NullifierSpent/.test(String(e?.message ?? e) + String(e?.code ?? ""))) return { status: "already-claimed" };
+      throw e;
+    }
+    const rc = await this.client.waitForTransactionReceipt({ hash });
+    if (rc.status !== "success") {
+      if (await isSpent(this.client, nf, this.pool)) return { status: "already-claimed" };
+      throw new Error(`claim tx reverted: ${hash}`);
+    }
+    const after = await this.sync(rc.blockNumber);
+    const mine = after.notes.find((n) => n.commitment === tx.commitments[0] && n.kind === "note");
+    if (!mine) throw new Error("claim tx landed but the scanner did not accept the output note");
+    return { status: "claimed", hash, note: mine };
+  }
+}

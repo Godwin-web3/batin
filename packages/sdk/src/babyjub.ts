@@ -1,0 +1,107 @@
+// BabyJubJub (EIP-2494) helpers for note encryption (Spec v2.1 section 8.1).
+// Curve arithmetic comes from @zk-kit/baby-jubjub (MIT). Packing/unpacking is implemented here
+// so that every rejection rule in the spec is explicit: y < r, x recoverable, sign bit canonical,
+// on the curve, in the prime-order subgroup, and not the identity.
+import { Base8, addPoint, inCurve, mulPointEscalar, subOrder } from "@zk-kit/baby-jubjub";
+import { FIELD } from "./constants.ts";
+import { toLE, fromLE } from "./bytes.ts";
+
+export type Point = [bigint, bigint];
+export const B8: Point = [Base8[0], Base8[1]];
+/** Prime subgroup order l. */
+export const SUBORDER: bigint = subOrder;
+export const IDENTITY: Point = [0n, 1n];
+const A = 168700n;
+const D = 168696n;
+const p = FIELD;
+
+const mod = (x: bigint) => ((x % p) + p) % p;
+function powmod(b: bigint, e: bigint): bigint {
+  let r = 1n;
+  b = mod(b);
+  while (e > 0n) {
+    if (e & 1n) r = (r * b) % p;
+    b = (b * b) % p;
+    e >>= 1n;
+  }
+  return r;
+}
+const inv = (x: bigint) => powmod(x, p - 2n);
+
+/** Tonelli-Shanks square root mod r, or null if x is a non-residue. */
+function sqrt(x: bigint): bigint | null {
+  x = mod(x);
+  if (x === 0n) return 0n;
+  if (powmod(x, (p - 1n) / 2n) !== 1n) return null;
+  let q = p - 1n;
+  let s = 0n;
+  while ((q & 1n) === 0n) (q >>= 1n), s++;
+  let z = 2n;
+  while (powmod(z, (p - 1n) / 2n) !== p - 1n) z++;
+  let m = s;
+  let c = powmod(z, q);
+  let t = powmod(x, q);
+  let r = powmod(x, (q + 1n) / 2n);
+  while (t !== 1n) {
+    let i = 0n;
+    let t2 = t;
+    while (t2 !== 1n) (t2 = (t2 * t2) % p), i++;
+    const b = powmod(c, 1n << (m - i - 1n));
+    m = i;
+    c = (b * b) % p;
+    t = (t * c) % p;
+    r = (r * b) % p;
+  }
+  return r;
+}
+
+export const isNegative = (x: bigint) => x > (p - 1n) / 2n; // circomlib/ffjavascript convention
+
+export function mul(P: Point, k: bigint): Point {
+  const R = mulPointEscalar(P, k);
+  return [R[0], R[1]];
+}
+export function add(P: Point, Q: Point): Point {
+  const R = addPoint(P, Q);
+  return [R[0], R[1]];
+}
+export const eqPoint = (P: Point, Q: Point) => P[0] === Q[0] && P[1] === Q[1];
+
+/** 32 bytes: y little-endian, top bit = sign of x (circomlib packPoint format). */
+export function packPoint(P: Point): Uint8Array {
+  const b = toLE(P[1], 32);
+  if (isNegative(P[0])) b[31] |= 0x80;
+  return b;
+}
+
+/** Strict unpack: returns null for anything that isn't a canonical, non-identity, prime-order point. */
+export function unpackPoint(b: Uint8Array): Point | null {
+  if (b.length !== 32) return null;
+  const c = Uint8Array.from(b);
+  const sign = (c[31] & 0x80) !== 0;
+  c[31] &= 0x7f;
+  const y = fromLE(c);
+  if (y >= p) return null;
+  const y2 = (y * y) % p;
+  const den = mod(A - D * y2);
+  if (den === 0n) return null;
+  let x = sqrt(mod(1n - y2) * inv(den));
+  if (x === null) return null;
+  if (x === 0n && sign) return null; // non-canonical sign
+  if (isNegative(x) !== sign) x = mod(-x);
+  const P: Point = [x, y];
+  if (!inCurve(P)) return null;
+  if (eqPoint(P, IDENTITY)) return null;
+  if (!eqPoint(mul(P, SUBORDER), IDENTITY)) return null;
+  return P;
+}
+
+/** Uniform scalar in [1, l): 48 random bytes mod l, retry on 0. */
+export function randomScalar(): bigint {
+  for (;;) {
+    const b = new Uint8Array(48);
+    crypto.getRandomValues(b);
+    const k = fromLE(b) % SUBORDER;
+    if (k !== 0n) return k;
+  }
+}

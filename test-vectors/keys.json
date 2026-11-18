@@ -1,0 +1,31 @@
+{
+  "description": "Batin account keys and seed wrapping (Spec v2.1 section 9). base64url for wrapped blobs.",
+  "seed": "0x7645907ff01d4e82cfa060674360edc377f6c19a68cb6cb977516d6996534cf6",
+  "spendKey": "6322916072291853931870876165884505999087173271269226652728337289845807896322",
+  "viewKey": "379960555742660973909716402865889605843753192966686330648298186273812965659",
+  "ownerPub": "20353214858254961956440429476984735718598579775289341169742028898765568448572",
+  "viewPub": "0x64cbb7f246aadb5a06f63dc0e2b96de03ef941c5e5be7c3b4e6b0a2fc270ea86",
+  "address": "batin1LP-C6WKQngAgDGivWa7wnwOQSqV3JodXjy-bDHCfmDxky7fyRqrbWgb2PcDiuW3gPvlBxeW-fDtOawovwnDqhpgJ4oo",
+  "prfSalt": "0xc8943cfb1063b1905b6fac55466910da9c0d4379921a6f7c6ffdb3396d07fc6d",
+  "prfWrap": {
+    "prfOutput": "0x7a6700ac1eea8972385fcad13b9d86b55202b68dc3d0f80afa0142de8b763a90",
+    "credentialId": "0xe001c86fb31a7fe72eafd88f33f6d7d3",
+    "iv": "0z_zuqM118_CN6dq",
+    "ct": "3FqpzHlw68WTS5xJAdUOoYdpjuCmhwqiTMYsviKPyMHXazut224Ontn6S-ff0m5G"
+  },
+  "passWrap": {
+    "passphrase": "correct horse battery staple",
+    "scrypt": {
+      "N": 131072,
+      "r": 8,
+      "p": 1,
+      "dkLen": 32
+    },
+    "salt": "7vrOJAuiWrT9zwycVotcPQ",
+    "iv": "k8GJvNZRAYW4orkr",
+    "ct": "SSS64GwjXWFmYeu6czxmZ00vL9lfzK6MXQJO83JZw8TQWnJNSo8St890DwJvdc-e",
+    "N": 131072,
+    "r": 8,
+    "p": 1
+  }
+}
