@@ -39,16 +39,16 @@ export function useOp() {
   return { run, steps, error, running, reset, view };
 }
 
-/** Pushes app views onto browser history so the phone's back gesture works. */
+/** Pushes app views onto browser history so the phone's back gesture works. Keeps Next.js router state in each entry; without it, popstate makes Next do a hard reload (which locks the wallet). */
 export function useViews<V extends string>(initial: V) {
   const [view, setView] = useState<V>(initial);
   useEffect(() => {
     const onPop = (e: PopStateEvent) => setView(((e.state && e.state.v) as V) ?? initial);
     window.addEventListener("popstate", onPop);
-    history.replaceState({ v: initial }, "");
+    history.replaceState({ ...(history.state ?? {}), v: initial }, "");
     return () => window.removeEventListener("popstate", onPop);
   }, [initial]);
-  const go = useCallback((v: V) => { history.pushState({ v }, ""); setView(v); window.scrollTo(0, 0); }, []);
+  const go = useCallback((v: V) => { history.pushState({ ...(history.state ?? {}), v }, ""); setView(v); window.scrollTo(0, 0); }, []);
   const back = useCallback(() => history.back(), []);
   return { view, go, back };
 }

@@ -12,3 +12,4 @@ public/fonts/
 lib/circuit-manifest.json
 # local test output
 e2e-results/tmp/
+.vercel

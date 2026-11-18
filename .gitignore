@@ -13,3 +13,5 @@ packages/circuits/setup/work/*.ptau
 packages/circuits/setup/work/js_*.zkey
 packages/circuits/build/*.r1cs
 packages/circuits/build/*.sym
+.vercel/
+.next/

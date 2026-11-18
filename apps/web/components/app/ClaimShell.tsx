@@ -24,7 +24,7 @@ export function ClaimShell() {
     read.current = true;
     const h = location.hash;
     // Strip the secret from the address bar and history immediately (Spec 10.3).
-    if (h) history.replaceState(null, "", location.pathname);
+    if (h) history.replaceState(history.state, "", location.pathname);
     if (!h || h.length < 2) { setGone(true); return; }
     try {
       const l = parseLink(h);
