@@ -1,0 +1,4 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "crons": [{ "path": "/api/asp/v1/sweep", "schedule": "17 6 * * *" }]
+}
