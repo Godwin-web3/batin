@@ -1,0 +1,10 @@
+import type { Metadata } from "next";
+import { ClaimShell } from "@/components/app/ClaimShell";
+export const metadata: Metadata = {
+  title: "A private payment for you",
+  description: "Open this link on your phone to claim a private payment on Batin (Sei testnet).",
+  openGraph: { title: "A private payment for you", description: "Open it on your phone to claim. Testnet funds only.", images: [{ url: "/og/og-claim.png", width: 1200, height: 630 }] },
+  twitter: { card: "summary_large_image", images: ["/og/og-claim.png"] },
+  robots: { index: false, follow: false },
+};
+export default function Page() { return <ClaimShell />; }

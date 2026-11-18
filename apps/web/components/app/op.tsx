@@ -1,0 +1,54 @@
+"use client";
+import { useCallback, useEffect, useState } from "react";
+import { explain, type OpError, type Reporter, type Step } from "@/lib/wallet/engine";
+import { useWallet } from "./WalletProvider";
+import { Steps } from "./ui";
+
+export function useOp() {
+  const w = useWallet();
+  const [steps, setSteps] = useState<Step[] | null>(null);
+  const [error, setError] = useState<OpError | null>(null);
+  const [running, setRunning] = useState(false);
+  const run = useCallback(async <T,>(defs: { id: string; label: string }[], fn: (r: Reporter) => Promise<T>): Promise<T | undefined> => {
+    w.resetProve();
+    setError(null); setRunning(true);
+    setSteps(defs.map((d) => ({ ...d, state: "todo" })));
+    const report: Reporter = (id, state, detail) => setSteps((s) => s?.map((x) => (x.id === id ? { ...x, state, detail } : x)) ?? s);
+    try {
+      const r = await fn(report);
+      return r;
+    } catch (e) {
+      const err = explain(e);
+      setSteps((s) => s?.map((x) => (x.state === "active" ? { ...x, state: "error" } : x)) ?? s);
+      setError(err);
+      return undefined;
+    } finally { setRunning(false); }
+  }, [w]);
+  const reset = () => { setSteps(null); setError(null); };
+  const view = steps ? (
+    <div style={{ display: "grid", gap: 16 }}>
+      <Steps steps={steps} progress={w.prove} />
+      {error ? (
+        <div className="notice rubric" role="alert">
+          <p><strong>{error.message}</strong></p>
+          {error.hint ? <p className="muted" style={{ wordBreak: "break-word" }}>{error.hint}</p> : null}
+        </div>
+      ) : null}
+    </div>
+  ) : null;
+  return { run, steps, error, running, reset, view };
+}
+
+/** Pushes app views onto browser history so the phone's back gesture works. */
+export function useViews<V extends string>(initial: V) {
+  const [view, setView] = useState<V>(initial);
+  useEffect(() => {
+    const onPop = (e: PopStateEvent) => setView(((e.state && e.state.v) as V) ?? initial);
+    window.addEventListener("popstate", onPop);
+    history.replaceState({ v: initial }, "");
+    return () => window.removeEventListener("popstate", onPop);
+  }, [initial]);
+  const go = useCallback((v: V) => { history.pushState({ v }, ""); setView(v); window.scrollTo(0, 0); }, []);
+  const back = useCallback(() => history.back(), []);
+  return { view, go, back };
+}

@@ -1,0 +1,86 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { parseLink, type Link as BLink } from "@batin/sdk";
+import { useWallet } from "./WalletProvider";
+import { Welcome, CreateFlow, RestoreFlow, Unlock } from "./Onboarding";
+import { useClaim } from "./Screens";
+import { Top } from "./ui";
+import { fmt } from "@/lib/wallet/engine";
+import { ASSETS, NETWORK, CONTRACTS, txUrl, type AssetId } from "@/lib/config";
+
+export function ClaimShell() {
+  const w = useWallet();
+  const [link, setLink] = useState<BLink | null>(null);
+  const [bad, setBad] = useState<string | null>(null);
+  const [gone, setGone] = useState(false);
+  const [ob, setOb] = useState<"welcome" | "create" | "restore">("welcome");
+  const read = useRef(false);
+  const { op, res, start } = useClaim(link);
+  const started = useRef(false);
+
+  useEffect(() => {
+    if (read.current) return;
+    read.current = true;
+    const h = location.hash;
+    // Strip the secret from the address bar and history immediately (Spec 10.3).
+    if (h) history.replaceState(null, "", location.pathname);
+    if (!h || h.length < 2) { setGone(true); return; }
+    try {
+      const l = parseLink(h);
+      if (l.chainId !== BigInt(NETWORK.chainId) || l.pool.toLowerCase() !== CONTRACTS.pool.toLowerCase()) setBad("This link is for a different network or pool than this app.");
+      else if (l.tokenId !== 1n && l.tokenId !== 2n) setBad("This link names an asset Batin doesn't know.");
+      setLink(l);
+    } catch { setBad("This isn't a complete Batin link. Ask the sender to share it again."); }
+  }, []);
+
+  useEffect(() => {
+    if (w.phase === "ready" && ob !== "create" && link && !bad && !started.current) { started.current = true; start(); }
+  }, [w.phase, ob, link, bad, start]);
+
+  const a = link ? (Number(link.tokenId) as AssetId) : 1;
+  const amount = link && (a === 1 || a === 2) ? `${fmt(link.amount, a)} ${ASSETS[a].symbol}` : "";
+
+  if (ob === "create") return <div className="app"><CreateFlow onDone={() => setOb("welcome")} onBack={() => setOb("welcome")} /></div>;
+  if (ob === "restore" && w.phase === "none") return <div className="app"><RestoreFlow onDone={() => setOb("welcome")} onBack={() => setOb("welcome")} /></div>;
+
+  let body: React.ReactNode;
+  if (gone) body = (
+    <div className="screen">
+      <h2>Open the link again</h2>
+      <p className="intro">For safety, the app removes a link&apos;s secret from the address bar as soon as it opens, so reloading this page can&apos;t claim it. Open the original link from your message to continue.</p>
+      <Link href="/app" className="btn ghost block">Go to the wallet</Link>
+    </div>
+  );
+  else if (bad) body = <div className="screen"><h2>Can&apos;t use this link</h2><div className="notice rubric"><p>{bad}</p></div><Link href="/app" className="btn ghost block">Go to the wallet</Link></div>;
+  else if (!link || w.phase === "loading") body = <div className="screen"><p className="tiny">Reading the link…</p></div>;
+  else if (w.phase === "none") {
+    return <div className="app"><Top title="Payment link" /><div className="app-col">
+          <div className="notice" style={{ marginTop: 20 }}><p><span className="label">Someone sent you</span><br /><span style={{ font: "400 2rem/1.2 var(--serif)" }}>{amount}</span></p></div>
+          <Welcome context="claim" onCreate={() => setOb("create")} onRestore={() => setOb("restore")} />
+        </div></div>;
+  } else if (w.phase === "locked") return <div className="app"><Unlock /></div>;
+  else body = (
+    <div className="screen">
+      <p className="label">Payment link</p>
+      <h2 style={{ fontSize: "var(--step-4)" }}>{amount}</h2>
+      {op.view}
+      {res?.status === "claimed" ? (
+        <div className="result">
+          <p className="big">It&apos;s yours, privately.</p>
+          <p className="muted">The claim went on-chain as two tags and two hashes; nobody can see what it held or who claimed it. {res.hash ? <a href={txUrl(res.hash)}>View the transaction</a> : null}</p>
+          <Link href="/app" className="btn block">Open your wallet</Link>
+        </div>
+      ) : res?.status === "already-claimed" ? (
+        <div className="result"><p className="big">Already claimed.</p><p className="muted">Someone opened this link first, or the sender took it back. Nothing was added to your balance, and nothing was spent.</p><Link href="/app" className="btn ghost block">Go to the wallet</Link></div>
+      ) : res?.status === "not-found" ? (
+        <div className="result"><p className="big">Not in the pool yet.</p><p className="muted">The payment behind this link hasn&apos;t landed, or the pool view is behind. Wait a moment and try again.</p>
+          <button className="btn block" onClick={() => start()}>Try again</button></div>
+      ) : res?.status === "wrong-network" ? (
+        <div className="result"><p className="big">Wrong network.</p><p className="muted">This link is for a different pool.</p></div>
+      ) : op.error && !op.running ? <button className="btn block" onClick={() => start()}>Try again</button> : null}
+      <p className="tiny">Testnet funds only. A link works once; the first claim wins.</p>
+    </div>
+  );
+  return <div className="app"><Top title="Payment link" /><div className="app-col"><main id="main">{body}</main></div></div>;
+}

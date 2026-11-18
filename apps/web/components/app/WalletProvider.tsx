@@ -1,0 +1,144 @@
+"use client";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import type { Hex, PublicClient, Account } from "viem";
+import type { ScanResult } from "@batin/sdk";
+import { loadVault, saveVault, createVault, unlockWithPasskey, unlockWithPassphrase, importBackup, entryAccount, localKey, forgetDevice, type StoredVault } from "@/lib/wallet/vault";
+import { makeClient, openWallet, relayerInfo, explain, type AppWallet, type RelayerInfo } from "@/lib/wallet/engine";
+import { readActivity, appendActivity, type Activity } from "@/lib/wallet/activity";
+import type { ProveProgress } from "@/lib/wallet/prover";
+import type { SyncInfo } from "@/lib/wallet/events";
+
+type Phase = "loading" | "none" | "locked" | "ready";
+interface Ctx {
+  phase: Phase;
+  vault: StoredVault | null;
+  wallet: AppWallet | null;
+  address: string | null;
+  entry: Account | null;
+  state: ScanResult | null;
+  info: SyncInfo | null;
+  syncing: boolean;
+  syncProgress: { done: number; total: number } | null;
+  syncError: string | null;
+  relayer: RelayerInfo | null;
+  relayerError: string | null;
+  activity: Activity[];
+  prove: { label: string; frac: number } | null;
+  conceal: boolean;
+  setConceal: (b: boolean) => void;
+  client: PublicClient;
+  create: (passphrase: string, prf: Parameters<typeof createVault>[1]) => Promise<void>;
+  restore: (file: any, passphrase: string) => Promise<void>;
+  unlockPasskey: () => Promise<void>;
+  unlockPassphrase: (p: string) => Promise<void>;
+  lock: () => void;
+  sync: () => Promise<void>;
+  refresh: () => void;
+  log: (a: Omit<Activity, "at">) => Promise<void>;
+  markBackupSaved: () => void;
+  forget: () => void;
+  getRelayer: () => Promise<RelayerInfo>;
+  resetProve: () => void;
+}
+const C = createContext<Ctx | null>(null);
+export const useWallet = () => { const c = useContext(C); if (!c) throw new Error("WalletProvider missing"); return c; };
+
+const LOCK_AFTER_HIDDEN_MS = 10 * 60_000;
+
+export function WalletProvider({ children }: { children: React.ReactNode }) {
+  const client = useMemo(() => makeClient(), []);
+  const [phase, setPhase] = useState<Phase>("loading");
+  const [vault, setVault] = useState<StoredVault | null>(null);
+  const [wallet, setWallet] = useState<AppWallet | null>(null);
+  const [address, setAddress] = useState<string | null>(null);
+  const [entry, setEntry] = useState<Account | null>(null);
+  const [state, setState] = useState<ScanResult | null>(null);
+  const [info, setInfo] = useState<SyncInfo | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const [syncProgress, setSyncProgress] = useState<{ done: number; total: number } | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [relayer, setRelayer] = useState<RelayerInfo | null>(null);
+  const [relayerError, setRelayerError] = useState<string | null>(null);
+  const [activity, setActivity] = useState<Activity[]>([]);
+  const [prove, setProve] = useState<{ label: string; frac: number } | null>(null);
+  const [conceal, setConcealS] = useState(false);
+  const [, setTick] = useState(0);
+  const lk = useRef<Uint8Array | null>(null);
+  const hiddenAt = useRef<number | null>(null);
+
+  useEffect(() => {
+    const v = loadVault();
+    setVault(v);
+    setPhase(v ? "locked" : "none");
+    setConcealS(localStorage.getItem("batin.v1.conceal") === "1");
+    if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }, []);
+
+  const onProve = useCallback((p: ProveProgress) => {
+    if (p.stage === "load") {
+      const f = p.loaded / p.total;
+      setProve({ label: `${p.cached ? "Loading" : "Downloading"} ${p.name}`, frac: p.name === "circuit" ? 0.04 * f : 0.04 + 0.22 * f });
+    }
+    else if (p.stage === "witness") setProve({ label: "Computing witness", frac: 0.3 });
+    else setProve({ label: "Proving", frac: 0.3 + 0.7 * p.frac });
+  }, []);
+
+  const getRelayer = useCallback(async () => {
+    try { const r = await relayerInfo(); setRelayer(r); setRelayerError(null); return r; }
+    catch (e) { const m = explain(e).message; setRelayerError(m); throw e; }
+  }, []);
+
+  const doSync = useCallback(async (w: AppWallet) => {
+    setSyncing(true); setSyncError(null);
+    try {
+      w.onSyncProgress = (done, total) => setSyncProgress(total > 1 ? { done, total } : null);
+      await w.sync();
+      setState(w.state ?? null); setInfo(w.info ?? null);
+    } catch (e) {
+      setSyncError(explain(e).message);
+    } finally { setSyncing(false); setSyncProgress(null); }
+  }, []);
+
+  const open = useCallback(async (seed: Uint8Array, v: StoredVault) => {
+    const { wallet: w, address: a } = openWallet(seed, client, onProve);
+    lk.current = localKey(seed);
+    setVault(v); setWallet(w); setAddress(a); setEntry(entryAccount(seed));
+    setActivity(await readActivity(lk.current));
+    setPhase("ready");
+    getRelayer().catch(() => {});
+    doSync(w);
+  }, [client, onProve, doSync, getRelayer]);
+
+  const lock = useCallback(() => {
+    setWallet(null); setAddress(null); setEntry(null); setState(null); setActivity([]); lk.current = null;
+    setPhase(loadVault() ? "locked" : "none");
+  }, []);
+
+  useEffect(() => {
+    const onVis = () => {
+      if (document.visibilityState === "hidden") hiddenAt.current = Date.now();
+      else if (hiddenAt.current && Date.now() - hiddenAt.current > LOCK_AFTER_HIDDEN_MS) { hiddenAt.current = null; lock(); }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, [lock]);
+
+  const ctx: Ctx = {
+    phase, vault, wallet, address, entry, state, info, syncing, syncProgress, syncError, relayer, relayerError, activity, prove, conceal, client,
+    setConceal: (b) => { setConcealS(b); localStorage.setItem("batin.v1.conceal", b ? "1" : "0"); },
+    create: async (passphrase, prf) => { const { seed, vault: v } = await createVault(passphrase, prf); await open(seed, v); },
+    restore: async (file, passphrase) => { const { seed, vault: v } = await importBackup(file, passphrase); await open(seed, v); },
+    unlockPasskey: async () => { const v = loadVault(); if (!v) throw new Error("No wallet on this device."); await open(await unlockWithPasskey(v), v); },
+    unlockPassphrase: async (p) => { const v = loadVault(); if (!v) throw new Error("No wallet on this device."); await open(await unlockWithPassphrase(v, p), v); },
+    lock,
+    sync: async () => { if (wallet) await doSync(wallet); },
+    refresh: () => { if (wallet) { setState(wallet.state ?? null); setInfo(wallet.info ?? null); } setTick((t) => t + 1); },
+    log: async (a) => { if (!lk.current) return; setActivity(await appendActivity(lk.current, { ...a, at: new Date().toISOString() })); },
+    markBackupSaved: () => { const v = loadVault(); if (!v) return; v.backupSavedAt = new Date().toISOString(); saveVault(v); setVault({ ...v }); },
+    forget: () => { forgetDevice(); lock(); setVault(null); setPhase("none"); },
+    getRelayer,
+    resetProve: () => setProve(null),
+  };
+  return <C.Provider value={ctx}>{children}</C.Provider>;
+}
+export type { Hex };

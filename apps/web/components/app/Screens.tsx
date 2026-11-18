@@ -1,0 +1,595 @@
+"use client";
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import type { Hex } from "viem";
+import { useWallet } from "./WalletProvider";
+import { useOp } from "./op";
+import { Top, AssetSeg, AmountField, ShareCopy, Address, useToast, shareText, short } from "./ui";
+import { IconIn, IconOut, IconSend, IconReceive, IconGear, IconEye, IconConceal, IconSync, IconShare, IconLink } from "./icons";
+import { Wordmark } from "@/components/Brand";
+import { BackupButtons } from "./Onboarding";
+import {
+  fmt, parseAmount, maxSpendable, noteCount, deposit, payAddress, createLink, withdraw, refund, combine, claimLink, requestApproval,
+  linkUrlFor, connectInjected, publicBalances, explain, OpError, type Funder,
+} from "@/lib/wallet/engine";
+import { txIndex, depositCommitments } from "@/lib/wallet/events";
+import { ASSETS, NETWORK, CONTRACTS, txUrl, addr, type AssetId } from "@/lib/config";
+import type { Activity } from "@/lib/wallet/activity";
+import { parseLink, linkCommitment } from "@batin/sdk";
+
+export type View = "home" | "receive" | "add" | "send" | "withdraw" | "activity" | "settings";
+type Go = (v: View) => void;
+
+const KIND_LABEL: Record<Activity["kind"], string> = {
+  deposit: "Deposit", approval: "Approval", payment: "Private payment", link: "Payment link", claim: "Claimed link",
+  withdraw: "Withdrawal", refund: "Refund", combine: "Combined notes", reclaim: "Took back a link",
+};
+
+function Amount({ v, a }: { v: bigint; a: AssetId }) {
+  return <>{fmt(v, a)} <span className="sym">{ASSETS[a].symbol}</span></>;
+}
+
+function SyncLine() {
+  const w = useWallet();
+  return (
+    <div className="syncline" aria-live="polite">
+      <span>
+        {w.syncing ? (w.syncProgress ? `Reading the pool… ${w.syncProgress.done}/${w.syncProgress.total}` : "Reading the pool…")
+          : w.syncError ? <span style={{ color: "var(--rubric)" }}>{w.syncError}</span>
+          : w.info ? `Block ${w.info.latest.toLocaleString("en-US")} · ${w.info.leaves} notes in the pool` : "Not synced yet"}
+      </span>
+      <button onClick={() => w.sync()} disabled={w.syncing}>{w.syncing ? "Syncing" : "Sync"}</button>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ home
+export function Home({ go }: { go: Go }) {
+  const w = useWallet();
+  const st = w.state;
+  const bal = (a: AssetId) => st?.balances[String(a)] ?? 0n;
+  const pending = st?.deposits.filter((d) => d.mine && d.state === "pending") ?? [];
+  const openLinks = st?.notes.filter((n) => n.kind === "link" && !n.spent) ?? [];
+  return (
+    <>
+      <header className="app-top">
+        <div className="bar">
+          <Wordmark className="wm" />
+          <span className="grow" />
+          <span className="net">Testnet</span>
+          <button className="iconbtn" aria-label={w.conceal ? "Show balances" : "Hide balances"} onClick={() => w.setConceal(!w.conceal)}>{w.conceal ? <IconEye /> : <IconConceal />}</button>
+          <button className="iconbtn" aria-label="Settings" onClick={() => go("settings")}><IconGear /></button>
+        </div>
+      </header>
+      <div className="app-col"><div className="screen">
+        <section className="balance" aria-label="Hidden balance">
+          <p className="label">Hidden balance</p>
+          {([1, 2] as AssetId[]).map((a) => (
+            <div className="row" key={a}>
+              <span className="amt">{w.conceal ? <span className="concealed hatch" aria-label="hidden" /> : (st ? fmt(bal(a), a) : "—")}</span>
+              <span className="sym">{ASSETS[a].symbol}</span>
+            </div>
+          ))}
+        </section>
+        <SyncLine />
+        <nav className="actions" aria-label="Actions">
+          <button className="action" onClick={() => go("add")}><IconIn />Add</button>
+          <button className="action" onClick={() => go("send")}><IconSend />Send</button>
+          <button className="action" onClick={() => go("receive")}><IconReceive />Receive</button>
+          <button className="action" onClick={() => go("withdraw")}><IconOut />Withdraw</button>
+        </nav>
+        {!w.vault?.backupSavedAt ? (
+          <div className="notice rubric"><p><strong>No backup yet.</strong> If this browser&apos;s data is cleared, the wallet is gone.</p>
+            <div className="row"><button className="btn" onClick={() => go("settings")}>Back up now</button></div></div>
+        ) : null}
+        {pending.length ? (
+          <div className="notice"><p>{pending.length === 1 ? "A deposit is" : `${pending.length} deposits are`} waiting for approval. It isn&apos;t spendable until approved; you can refund it any time.</p>
+            <div className="row"><button className="btn ghost" onClick={() => go("activity")}>See deposits</button></div></div>
+        ) : null}
+        {openLinks.length ? (
+          <div className="notice"><p>{openLinks.length === 1 ? "One link you sent hasn't" : `${openLinks.length} links you sent haven't`} been claimed. Whoever holds the link can still claim it, and so can you.</p>
+            <div className="row"><button className="btn ghost" onClick={() => go("activity")}>Manage links</button></div></div>
+        ) : null}
+        <div className="h-sec"><h3>Recent on this device</h3><button className="chip" onClick={() => go("activity")}>All activity</button></div>
+        <ActivityList items={w.activity.slice(0, 5)} />
+      </div></div>
+    </>
+  );
+}
+
+function ActivityList({ items }: { items: Activity[] }) {
+  if (!items.length) return <p className="empty">Nothing yet. Add funds to start, or receive a link.</p>;
+  return (
+    <ul className="list">
+      {items.map((a, i) => (
+        <li key={a.at + i}>
+          <span className="t">{KIND_LABEL[a.kind]}</span>
+          <span className="v">{a.asset && a.amount ? <Amount v={BigInt(a.amount)} a={a.asset} /> : null}</span>
+          <span className="s">{new Date(a.at).toLocaleString()}{a.to ? ` · ${a.to}` : ""}{a.note ? ` · ${a.note}` : ""}{a.hash ? <> · <a href={txUrl(a.hash)} rel="noreferrer">tx</a></> : null}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// ------------------------------------------------------------------ receive
+export function Receive({ back }: { back: () => void }) {
+  const w = useWallet();
+  const [toast, say] = useToast();
+  return (
+    <>
+      <Top title="Receive" onBack={back} />
+      <div className="app-col"><div className="screen">
+        <h2>Your Batin address</h2>
+        <p className="intro">Safe to share. Someone with a Batin wallet can pay it privately: neither the amount nor the asset appears on-chain, and they learn nothing about your balance.</p>
+        {w.address ? <Address value={w.address} /> : null}
+        {w.address ? <ShareCopy value={w.address} label="Share address" shareTitle="My Batin address" toast={say} /> : null}
+        <div className="notice"><p>Paying someone who doesn&apos;t have a wallet yet? Send them a <strong>link</strong> instead (Send, then &ldquo;As a link&rdquo;).</p></div>
+        <p className="tiny">A batin1 address is not a Sei 0x address. Sending SEI or USDC to it from an exchange won&apos;t work. To bring funds in, use Add.</p>
+      </div></div>
+      {toast}
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ add funds (deposit)
+export function Add({ back }: { back: () => void }) {
+  const w = useWallet();
+  const op = useOp();
+  const [toast, say] = useToast();
+  const [asset, setAsset] = useState<AssetId>(1);
+  const [amount, setAmount] = useState("");
+  const [src, setSrc] = useState<"entry" | "injected">("entry");
+  const [injected, setInjected] = useState<Funder | null>(null);
+  const [pub, setPub] = useState<{ sei: bigint; usdc: bigint } | null>(null);
+  const [hold, setHold] = useState(false);
+  const [done, setDone] = useState<{ id: bigint; hash: string; held: boolean } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const hasInjected = typeof window !== "undefined" && !!(window as any).ethereum;
+  const from = src === "entry" ? (w.entry?.address as Hex | undefined) : injected?.kind === "injected" ? injected.address : undefined;
+  const refresh = async () => { if (from) try { setPub(await publicBalances(w.client, from)); } catch {} };
+  useEffect(() => { setPub(null); refresh(); /* eslint-disable-next-line */ }, [from]);
+
+  const start = async () => {
+    setErr(null);
+    let v: bigint;
+    try { v = parseAmount(amount, asset); } catch (e) { return setErr(explain(e).message); }
+    const f: Funder | null = src === "entry" ? (w.entry ? { kind: "entry", account: w.entry } : null) : injected;
+    if (!f) return setErr(src === "injected" ? "Connect your browser wallet first." : "Unlock the wallet first.");
+    const defs = [
+      { id: "check", label: "Check the funding account" }, { id: "sync", label: "Read the pool" }, { id: "prove", label: "Prove the deposit on this phone" },
+      ...(asset === 2 ? [{ id: "allow", label: "Allow the pool to take USDC" }] : []),
+      { id: "submit", label: "Submit the deposit" }, { id: "approve", label: "Approval (testnet service)" }, { id: "final", label: "Update your balance" },
+    ];
+    const r = await op.run(defs, (rep) => deposit(w.wallet!, f, asset, v, rep, { holdForRefundTest: hold }));
+    if (r) {
+      await w.log({ kind: "deposit", asset, amount: v.toString(), hash: r.hash, note: hold ? "held for refund test" : undefined });
+      if (r.approvedHash) await w.log({ kind: "approval", asset, amount: v.toString(), hash: r.approvedHash });
+      w.refresh(); refresh();
+      setDone({ id: r.id, hash: r.hash, held: hold });
+    }
+  };
+
+  if (op.steps) return (
+    <>
+      <Top title="Add funds" onBack={op.running ? undefined : () => { op.reset(); setDone(null); }} />
+      <div className="app-col"><div className="screen">
+        <h2>{done ? (done.held ? "Deposit pending" : "In your hidden balance") : op.error ? "Deposit stopped" : "Depositing"}</h2>
+        {op.view}
+        {done ? (
+          <div className="result">
+            <p className="big">{amount} {ASSETS[asset].symbol} {done.held ? "is pending, held for your refund test." : "is now private."}</p>
+            <p className="muted">The deposit itself is public: anyone can see that {short(from ?? "")} put {amount} {ASSETS[asset].symbol} in. What you do with it from here is not. <a href={txUrl(done.hash)}>View the deposit</a>.</p>
+            <button className="btn block" onClick={back}>Done</button>
+          </div>
+        ) : op.error && !op.running ? <button className="btn block" onClick={() => op.reset()}>Back to the form</button> : null}
+      </div></div>
+    </>
+  );
+
+  return (
+    <>
+      <Top title="Add funds" onBack={back} />
+      <div className="app-col"><div className="screen">
+        <p className="intro">A deposit moves SEI or USDC from a normal Sei account into your hidden balance. The deposit is public; everything after it is private.</p>
+        <div className="field">
+          <span className="lab">From</span>
+          <div className="seg" role="group" aria-label="Funding source">
+            <button type="button" aria-pressed={src === "entry"} onClick={() => setSrc("entry")}>Funding account</button>
+            <button type="button" aria-pressed={src === "injected"} onClick={() => setSrc("injected")}>Browser wallet</button>
+          </div>
+        </div>
+        {src === "entry" ? (
+          <div className="field">
+            <p className="help">Your funding account is an ordinary Sei address that belongs to this wallet (it comes from the same backup). Send testnet SEI or USDC to it, then deposit from here.</p>
+            {w.entry ? <p className="addr" style={{ fontSize: "0.8125rem" }}>{w.entry.address}</p> : null}
+            <div className="chips">
+              <button className="chip" type="button" onClick={async () => { const r = await shareText({ text: w.entry!.address, title: "Batin funding address (Sei testnet)" }); if (r === "copied") say("Address copied"); }}>Share address</button>
+              <a className="chip" style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }} href={NETWORK.faucet} target="_blank" rel="noreferrer">Get testnet SEI</a>
+              <button className="chip" type="button" onClick={refresh}>Refresh</button>
+            </div>
+          </div>
+        ) : (
+          <div className="field">
+            {injected?.kind === "injected" ? <p className="help">Connected: <span className="mono">{short(injected.address)}</span></p> : (
+              <>
+                <p className="help">{hasInjected ? "Uses the wallet built into this browser (for example MetaMask's or Compass's in-app browser)." : "No browser wallet on this page. Open Batin inside your wallet app's browser, or use the funding account."}</p>
+                <button className="btn ghost block" disabled={!hasInjected} onClick={async () => { try { setInjected(await connectInjected()); } catch (e) { setErr(explain(e).message); } }}>Connect browser wallet</button>
+              </>
+            )}
+          </div>
+        )}
+        {pub ? <dl className="kv"><dt>Available SEI</dt><dd>{fmt(pub.sei, 1)}</dd><dt>Available USDC</dt><dd>{fmt(pub.usdc, 2)}</dd></dl> : null}
+        <AssetSeg value={asset} onChange={(a) => { setAsset(a); setAmount(""); }} />
+        <AmountField asset={asset} value={amount} onChange={setAmount}
+          help={<>Round amounts are harder to trace. Testnet limit: {asset === 1 ? "100 SEI" : "500 USDC"} per deposit. Gas is about 0.05 SEI{asset === 2 ? " plus a one-time USDC approval" : ""}.</>} />
+        <details className="more">
+          <summary>Testnet options</summary>
+          <label className="check" style={{ marginTop: 8 }}><input type="checkbox" checked={hold} onChange={(e) => setHold(e.target.checked)} /> Don&apos;t ask for approval yet. The deposit stays pending so you can try a refund. (A daily sweep approves leftovers.)</label>
+        </details>
+        {err ? <p className="field err" role="alert">{err}</p> : null}
+        <button className="btn block" onClick={start}>Deposit {amount || ""} {ASSETS[asset].symbol}</button>
+      </div></div>
+      {toast}
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ send (address or link)
+export function Send({ back }: { back: () => void }) {
+  const w = useWallet();
+  const op = useOp();
+  const [toast, say] = useToast();
+  const [mode, setMode] = useState<"address" | "link">("link");
+  const [asset, setAsset] = useState<AssetId>(2);
+  const [amount, setAmount] = useState("");
+  const [to, setTo] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [result, setResult] = useState<{ url?: string; hash: string } | null>(null);
+  const max = maxSpendable(w.state ?? undefined, asset);
+
+  const start = async () => {
+    setErr(null);
+    let v: bigint;
+    try { v = parseAmount(amount, asset); } catch (e) { return setErr(explain(e).message); }
+    if (v > max) return setErr(max === 0n ? `You have no ${ASSETS[asset].symbol} in your hidden balance.` : `You can send up to ${fmt(max, asset)} ${ASSETS[asset].symbol} in one payment.`);
+    if (mode === "address" && !to.trim().startsWith("batin1")) return setErr("Paste a batin1 address.");
+    let relayer: Hex;
+    try { relayer = (w.relayer ?? (await w.getRelayer())).relayer; } catch (e) { return setErr(explain(e).message); }
+    const defs = [{ id: "sync", label: "Read the pool" }, { id: "prove", label: "Prove the payment on this phone" }, { id: "submit", label: "Submit through the testnet sponsor" }, { id: "final", label: "Update your balance" }];
+    if (mode === "address") {
+      const r = await op.run(defs, (rep) => payAddress(w.wallet!, relayer, asset, v, to, rep));
+      if (r) { await w.log({ kind: "payment", asset, amount: v.toString(), hash: r.hash, to: short(to.trim(), 5) }); w.refresh(); setResult({ hash: r.hash }); }
+    } else {
+      const r = await op.run(defs, (rep) => createLink(w.wallet!, relayer, asset, v, rep));
+      if (r) { await w.log({ kind: "link", asset, amount: v.toString(), hash: r.hash }); w.refresh(); setResult({ hash: r.hash, url: r.url }); }
+    }
+  };
+
+  if (op.steps) return (
+    <>
+      <Top title="Send" onBack={op.running ? undefined : () => { op.reset(); setResult(null); }} />
+      <div className="app-col"><div className="screen">
+        <h2>{result ? (result.url ? "Your link is ready" : "Sent privately") : op.error ? "Payment stopped" : mode === "link" ? "Making a link" : "Sending"}</h2>
+        {op.view}
+        {result ? (
+          <div className="result">
+            {result.url ? (
+              <>
+                <p className="big">{amount} {ASSETS[asset].symbol}, waiting for whoever opens the link.</p>
+                <ShareCopy value={result.url} label="Share link" shareTitle="A private payment for you" toast={say} copyWarning="Copied. Clipboard history keeps copies; share sheet is safer." />
+                <ul className="ticks" style={{ fontSize: "0.9375rem" }}>
+                  <li>A link is cash. Anyone who reads it can claim it, until it&apos;s claimed.</li>
+                  <li>Chats keep links in backups. Ask the recipient to open it soon.</li>
+                  <li>Changed your mind? Take it back from Activity while it&apos;s unclaimed.</li>
+                </ul>
+              </>
+            ) : <p className="big">{amount} {ASSETS[asset].symbol} paid. On-chain it reads as two tags and two hashes.</p>}
+            <p className="tiny"><a href={txUrl(result.hash)}>View the transaction</a>: you&apos;ll see no amount and no asset.</p>
+            <button className="btn ghost block" onClick={back}>Done</button>
+          </div>
+        ) : op.error && !op.running ? <button className="btn block" onClick={() => op.reset()}>Back to the form</button> : null}
+      </div></div>
+      {toast}
+    </>
+  );
+
+  return (
+    <>
+      <Top title="Send" onBack={back} />
+      <div className="app-col"><div className="screen">
+        <div className="seg" role="group" aria-label="Send to">
+          <button type="button" aria-pressed={mode === "link"} onClick={() => setMode("link")}>As a link</button>
+          <button type="button" aria-pressed={mode === "address"} onClick={() => setMode("address")}>To an address</button>
+        </div>
+        <p className="intro">{mode === "link" ? "Make a link that holds the money. Send it on WhatsApp or anywhere; whoever opens it claims the payment. They don't need a wallet first." : "Pay a batin1 address. The amount and the asset stay hidden; the recipient finds it next time their app syncs."}</p>
+        <AssetSeg value={asset} onChange={(a) => { setAsset(a); setAmount(""); }} />
+        <AmountField asset={asset} value={amount} onChange={setAmount} max={max} help={<>In your hidden balance: {fmt(w.state?.balances[String(asset)] ?? 0n, asset)} {ASSETS[asset].symbol}. Gas is paid by the testnet sponsor.</>} />
+        {mode === "address" ? (
+          <div className="field">
+            <label htmlFor="to">Recipient</label>
+            <textarea id="to" className="textarea" placeholder="batin1…" value={to} onChange={(e) => setTo(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+            <div className="chips"><button className="chip" type="button" onClick={async () => { try { setTo(await navigator.clipboard.readText()); } catch { say("Paste isn't allowed here. Long-press the box instead."); } }}>Paste</button></div>
+          </div>
+        ) : null}
+        {noteCount(w.state ?? undefined, asset) > 2 ? <p className="tiny">Your {ASSETS[asset].symbol} is split across {noteCount(w.state ?? undefined, asset)} notes; one payment can use two. Combine them in Settings to send more at once.</p> : null}
+        {err ? <p className="field err" role="alert">{err}</p> : null}
+        <button className="btn block" onClick={start} disabled={!w.state}>{mode === "link" ? "Make link" : "Send privately"}</button>
+      </div></div>
+      {toast}
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ withdraw
+export function Withdraw({ back }: { back: () => void }) {
+  const w = useWallet();
+  const op = useOp();
+  const [asset, setAsset] = useState<AssetId>(2);
+  const [amount, setAmount] = useState("");
+  const [to, setTo] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [result, setResult] = useState<{ hash: string } | null>(null);
+  const fee = ASSETS[asset].minUnshieldFee;
+  const max = maxSpendable(w.state ?? undefined, asset);
+  const maxOut = max > fee ? max - fee : 0n;
+  const start = async () => {
+    setErr(null);
+    let v: bigint;
+    try { v = parseAmount(amount, asset); } catch (e) { return setErr(explain(e).message); }
+    if (v > maxOut) return setErr(maxOut === 0n ? `Not enough ${ASSETS[asset].symbol} to cover the relayer fee.` : `You can withdraw up to ${fmt(maxOut, asset)} ${ASSETS[asset].symbol} at once (after the fee).`);
+    let relayer: Hex;
+    try { relayer = (w.relayer ?? (await w.getRelayer())).relayer; } catch (e) { return setErr(explain(e).message); }
+    const r = await op.run(
+      [{ id: "sync", label: "Read the pool" }, { id: "prove", label: "Prove the withdrawal on this phone" }, { id: "submit", label: "Submit through the testnet relayer" }, { id: "final", label: "Update your balance" }],
+      (rep) => withdraw(w.wallet!, relayer, asset, v, to.trim() as Hex, rep),
+    );
+    if (r) { await w.log({ kind: "withdraw", asset, amount: v.toString(), hash: r.hash, to: short(to.trim(), 4) }); w.refresh(); setResult({ hash: r.hash }); }
+  };
+  if (op.steps) return (
+    <>
+      <Top title="Withdraw" onBack={op.running ? undefined : () => { op.reset(); setResult(null); }} />
+      <div className="app-col"><div className="screen">
+        <h2>{result ? "Withdrawn" : op.error ? "Withdrawal stopped" : "Withdrawing"}</h2>
+        {op.view}
+        {result ? (
+          <div className="result">
+            <p className="big">{amount} {ASSETS[asset].symbol} sent to {short(to.trim())}.</p>
+            <p className="muted">This is public. Which notes paid for it isn&apos;t. <a href={txUrl(result.hash)}>View the transaction</a>.</p>
+            <button className="btn block" onClick={back}>Done</button>
+          </div>
+        ) : op.error && !op.running ? <button className="btn block" onClick={() => op.reset()}>Back to the form</button> : null}
+      </div></div>
+    </>
+  );
+  return (
+    <>
+      <Top title="Withdraw" onBack={back} />
+      <div className="app-col"><div className="screen">
+        <p className="intro">Move money out of the pool to any Sei address. The withdrawal is public: recipient, asset and amount. Use a fresh address and a round amount, and leave time after your deposit.</p>
+        <AssetSeg value={asset} onChange={(a) => { setAsset(a); setAmount(""); }} />
+        <AmountField asset={asset} value={amount} onChange={setAmount} max={maxOut} help={<>Relayer fee: {fmt(fee, asset)} {ASSETS[asset].symbol}, taken from your hidden balance.</>} />
+        <div className="field">
+          <label htmlFor="wto">To (Sei EVM address)</label>
+          <input id="wto" className="input mono" style={{ fontFamily: "var(--mono)", fontSize: "0.9375rem" }} placeholder="0x…" value={to} onChange={(e) => setTo(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+          <div className="chips">
+            <button className="chip" type="button" onClick={async () => { try { setTo((await navigator.clipboard.readText()).trim()); } catch {} }}>Paste</button>
+            {w.entry ? <button className="chip" type="button" onClick={() => setTo(w.entry!.address)}>My funding account</button> : null}
+          </div>
+          {w.entry && to.trim().toLowerCase() === w.entry.address.toLowerCase() ? <p className="help" style={{ color: "var(--amber)" }}>Your funding account made your deposits, so withdrawing to it links them publicly.</p> : null}
+        </div>
+        {err ? <p className="field err" role="alert">{err}</p> : null}
+        <button className="btn block" onClick={start} disabled={!w.state}>Withdraw</button>
+      </div></div>
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ activity
+export function ActivityScreen({ back }: { back: () => void }) {
+  const w = useWallet();
+  const op = useOp();
+  const [toast, say] = useToast();
+  const st = w.state;
+  const txs = useMemo(() => (st ? txIndex(CONTRACTS.pool) : new Map()), [st]);
+  const mine = st?.deposits.filter((d) => d.mine) ?? [];
+  const links = st?.notes.filter((n) => n.kind === "link") ?? [];
+  const notes = st?.notes.filter((n) => n.kind === "note" && !n.spent && n.note.amount > 0n) ?? [];
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const doRefund = async (id: bigint) => {
+    if (!w.entry) return;
+    setBusy("r" + id);
+    const r = await op.run([{ id: "submit", label: "Refund from your funding account" }, { id: "final", label: "Update" }], (rep) => refund(w.wallet!, { kind: "entry", account: w.entry! }, id, rep));
+    if (r) { const d = mine.find((x) => x.id === id); await w.log({ kind: "refund", asset: Number(d?.assetId) as AssetId, amount: d?.amount.toString(), hash: r.hash }); w.refresh(); say("Refunded to your funding account"); op.reset(); }
+    setBusy(null);
+  };
+  const doApprove = async (id: bigint) => {
+    setBusy("a" + id);
+    try {
+      const cs = depositCommitments(CONTRACTS.pool, id);
+      if (!cs) throw new OpError("Couldn't find this deposit's record. Sync and try again.");
+      say("Asking for approval…");
+      await requestApproval(id, cs);
+      await w.sync();
+      say("Approved");
+    } catch (e) { say(explain(e).message); }
+    setBusy(null);
+  };
+  const reclaim = async (n: (typeof links)[number]) => {
+    const url = linkUrlFor(n);
+    if (!url) return;
+    let relayer: Hex;
+    try { relayer = (w.relayer ?? (await w.getRelayer())).relayer; } catch (e) { return say(explain(e).message); }
+    setBusy("l" + n.leafIndex);
+    const r = await op.run([{ id: "find", label: "Find the link's note" }, { id: "prove", label: "Prove on this phone" }, { id: "submit", label: "Submit" }, { id: "final", label: "Update" }], (rep) => claimLink(w.wallet!, relayer, parseLink(url), rep));
+    if (r?.status === "claimed") { await w.log({ kind: "reclaim", asset: Number(n.note.tokenId) as AssetId, amount: n.note.amount.toString(), hash: r.hash }); w.refresh(); say("Back in your balance"); op.reset(); }
+    else if (r?.status === "already-claimed") { say("Too late: the link was claimed."); await w.sync(); op.reset(); }
+    setBusy(null);
+  };
+
+  return (
+    <>
+      <Top title="Activity" onBack={back} right={<button className="iconbtn" aria-label="Sync" onClick={() => w.sync()}><IconSync /></button>} />
+      <div className="app-col"><div className="screen">
+        {op.steps && op.running ? op.view : op.error ? op.view : null}
+        <div className="h-sec"><h3>Your deposits</h3></div>
+        {mine.length ? (
+          <ul className="list">
+            {[...mine].reverse().map((d) => {
+              const a = Number(d.assetId) as AssetId;
+              const h = txs.get("dep:" + d.id.toString());
+              return (
+                <li key={String(d.id)}>
+                  <span className="t">Deposit #{String(d.id)}</span>
+                  <span className="v"><Amount v={d.amount} a={a} /></span>
+                  <span className="s">
+                    <span className={`status ${d.state === "approved" ? "ok" : d.state === "pending" ? "wait" : "no"}`}>{d.state}</span>
+                    {h ? <> · <a href={txUrl(h)}>tx</a></> : null}
+                  </span>
+                  {d.state === "pending" ? (
+                    <span className="x">
+                      <button className="btn ghost" disabled={!!busy} onClick={() => doApprove(d.id)}>{busy === "a" + d.id ? "Asking…" : "Ask for approval"}</button>
+                      {w.entry && d.depositor.toLowerCase() === w.entry.address.toLowerCase()
+                        ? <button className="btn danger" disabled={!!busy} onClick={() => doRefund(d.id)}>{busy === "r" + d.id ? "Refunding…" : "Refund"}</button>
+                        : <span className="tiny">Refund from {short(d.depositor)} (the wallet that deposited).</span>}
+                    </span>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        ) : <p className="empty">No deposits from this wallet.</p>}
+
+        <div className="h-sec"><h3>Links you sent</h3></div>
+        {links.length ? (
+          <ul className="list">
+            {[...links].reverse().map((n) => {
+              const a = Number(n.note.tokenId) as AssetId;
+              const url = linkUrlFor(n);
+              return (
+                <li key={n.leafIndex}>
+                  <span className="t"><IconLink className="ic" style={{ display: "inline", verticalAlign: "-4px", marginRight: 6 }} />Link</span>
+                  <span className="v"><Amount v={n.note.amount} a={a} /></span>
+                  <span className="s"><span className={`status ${n.spent ? "ok" : "wait"}`}>{n.spent ? "claimed" : "not claimed"}</span></span>
+                  {!n.spent && url ? (
+                    <span className="x">
+                      <button className="btn ghost" onClick={async () => { const r = await shareText({ url, title: "A private payment for you" }); if (r === "copied") say("Copied"); }}><IconShare className="ic" /> Share again</button>
+                      <button className="btn ghost" disabled={!!busy} onClick={() => reclaim(n)}>{busy === "l" + n.leafIndex ? "Taking back…" : "Take back"}</button>
+                    </span>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        ) : <p className="empty">No links yet.</p>}
+
+        <div className="h-sec"><h3>What your balance is made of</h3></div>
+        {notes.length ? (
+          <ul className="list">
+            {notes.map((n) => (
+              <li key={n.leafIndex}>
+                <span className="t">Note {n.leafIndex}</span>
+                <span className="v"><Amount v={n.note.amount} a={Number(n.note.tokenId) as AssetId} /></span>
+                <span className="s">Readable only with your view key.</span>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="empty">No unspent notes.</p>}
+
+        <div className="h-sec"><h3>On this device</h3></div>
+        <ActivityList items={w.activity} />
+        <p className="tiny">The device log is encrypted with a key from your seed and isn&apos;t in the backup. After a restore, the chain scan above is the full record.</p>
+      </div></div>
+      {toast}
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ settings
+export function Settings({ back }: { back: () => void }) {
+  const w = useWallet();
+  const op = useOp();
+  const [toast, say] = useToast();
+  const [confirm, setConfirm] = useState("");
+  const [pub, setPub] = useState<{ sei: bigint; usdc: bigint } | null>(null);
+  useEffect(() => { if (w.entry) publicBalances(w.client, w.entry.address as Hex).then(setPub).catch(() => {}); }, [w.entry, w.client]);
+  const doCombine = async (a: AssetId) => {
+    let relayer: Hex;
+    try { relayer = (w.relayer ?? (await w.getRelayer())).relayer; } catch (e) { return say(explain(e).message); }
+    const r = await op.run([{ id: "sync", label: "Read the pool" }, { id: "prove", label: "Prove on this phone" }, { id: "submit", label: "Submit" }, { id: "final", label: "Update" }], (rep) => combine(w.wallet!, relayer, a, rep));
+    if (r) { await w.log({ kind: "combine", asset: a, hash: r.hash }); w.refresh(); say("Combined"); op.reset(); }
+  };
+  return (
+    <>
+      <Top title="Settings" onBack={back} />
+      <div className="app-col"><div className="screen">
+        {op.steps ? op.view : null}
+        <section className="field">
+          <div className="h-sec"><h3>Backup</h3></div>
+          <p className="help">{w.vault?.backupSavedAt ? `Last saved ${new Date(w.vault.backupSavedAt).toLocaleString()}.` : "Not saved yet."} The file holds your seed, sealed with your passphrase{w.vault?.passkey ? " and your passkey" : ""}.</p>
+          <BackupButtons onSaved={() => { w.markBackupSaved(); say("Backup saved"); }} say={say} />
+        </section>
+        <section className="field">
+          <div className="h-sec"><h3>Unlock</h3></div>
+          <p className="help">{w.vault?.passkey ? "Passkey (PRF) on this device, passphrase as fallback." : "Passphrase. This browser didn't provide a passkey secret when the wallet was made."} The app locks itself after 10 minutes in the background.</p>
+          <button className="btn ghost block" onClick={() => w.lock()}>Lock now</button>
+        </section>
+        <section className="field">
+          <div className="h-sec"><h3>Funding account</h3></div>
+          <p className="help">A normal Sei address derived from your seed. It pays for deposits and receives refunds. Everything it does is public.</p>
+          {w.entry ? <p className="addr" style={{ fontSize: "0.8125rem" }}>{w.entry.address}</p> : null}
+          {pub ? <dl className="kv"><dt>SEI</dt><dd>{fmt(pub.sei, 1)}</dd><dt>USDC</dt><dd>{fmt(pub.usdc, 2)}</dd></dl> : null}
+          {w.entry ? <a className="tiny" href={addr(w.entry.address)}>View on Seiscan</a> : null}
+        </section>
+        {([1, 2] as AssetId[]).some((a) => noteCount(w.state ?? undefined, a) > 2) ? (
+          <section className="field">
+            <div className="h-sec"><h3>Combine notes</h3></div>
+            <p className="help">A payment can spend two notes. Combining merges your two largest into one, privately.</p>
+            {([1, 2] as AssetId[]).filter((a) => noteCount(w.state ?? undefined, a) > 2).map((a) => (
+              <button key={a} className="btn ghost block" disabled={op.running} onClick={() => doCombine(a)}>Combine {ASSETS[a].symbol} ({noteCount(w.state ?? undefined, a)} notes)</button>
+            ))}
+          </section>
+        ) : null}
+        <section className="field">
+          <div className="h-sec"><h3>Network</h3></div>
+          <dl className="kv">
+            <dt>Chain</dt><dd>{NETWORK.name} ({NETWORK.chainId})</dd>
+            <dt>Pool</dt><dd className="mono"><a href={addr(CONTRACTS.pool)}>{short(CONTRACTS.pool)}</a></dd>
+            <dt>Relayer</dt><dd className="mono">{w.relayer ? <a href={addr(w.relayer.relayer)}>{short(w.relayer.relayer)}</a> : w.relayerError ?? "…"}</dd>
+            <dt>Synced to</dt><dd>{w.info ? w.info.latest.toLocaleString("en-US") : "—"}</dd>
+          </dl>
+          <p className="tiny"><Link href="/docs/threat-model">What the relayer and approval service can and can&apos;t do</Link></p>
+        </section>
+        <section className="field">
+          <div className="h-sec"><h3>Remove from this device</h3></div>
+          <p className="help">Deletes the sealed seed and local caches from this browser. Your money stays in the pool; you can restore it only with your backup file and passphrase. Type <strong>remove</strong> to confirm.</p>
+          <input className="input" value={confirm} onChange={(e) => setConfirm(e.target.value)} aria-label="Type remove to confirm" autoCapitalize="off" />
+          <button className="btn danger block" disabled={confirm.trim().toLowerCase() !== "remove"} onClick={() => w.forget()}>Remove wallet from this device</button>
+        </section>
+        <p className="tiny">Batin testnet app. Unaudited. The proving key comes from a single-operator test setup. <Link href="/docs">Docs</Link> · <Link href="/docs/licences">Licences</Link></p>
+      </div></div>
+      {toast}
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ claim (used by /c)
+export function useClaim(link: ReturnType<typeof parseLink> | null) {
+  const w = useWallet();
+  const op = useOp();
+  const [res, setRes] = useState<{ status: string; hash?: string } | null>(null);
+  const start = async () => {
+    if (!link || !w.wallet) return;
+    setRes(null);
+    let relayer: Hex;
+    try { relayer = (w.relayer ?? (await w.getRelayer())).relayer; } catch (e) { setRes({ status: "error" }); return; }
+    const r = await op.run([{ id: "find", label: "Find the payment in the pool" }, { id: "prove", label: "Prove the claim on this phone" }, { id: "submit", label: "Submit through the testnet sponsor" }, { id: "final", label: "Add it to your balance" }], (rep) => claimLink(w.wallet!, relayer, link, rep));
+    if (r) {
+      setRes({ status: r.status, hash: r.status === "claimed" ? r.hash : undefined });
+      if (r.status === "claimed") { await w.log({ kind: "claim", asset: Number(link.tokenId) as AssetId, amount: link.amount.toString(), hash: r.hash }); w.refresh(); }
+    }
+  };
+  return { op, res, start };
+}
+export { linkCommitment };
