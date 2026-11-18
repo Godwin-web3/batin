@@ -11,7 +11,7 @@ import { FundingCard, BackupNudge, BackupFlow } from "./Funding";
 import { useAuto } from "./AutoShield";
 import { AddPasskeyNotice, AddPasskeyButton } from "./Onboarding";
 import {
-  fmt, parseAmount, maxSpendable, noteCount, deposit, payAddress, createLink, withdraw, refund, combine, claimLink, requestApproval,
+  fmt, parseAmount, maxSpendable, noteCount, splitBlocks, hiddenBalance, deposit, payAddress, createLink, withdraw, refund, combine, claimLink, requestApproval,
   linkUrlFor, connectInjected, publicBalances, explain, OpError, type Funder,
 } from "@/lib/wallet/engine";
 import { txIndex, depositCommitments } from "@/lib/wallet/events";
@@ -337,12 +337,30 @@ export function Send({ back }: { back: () => void }) {
   const [err, setErr] = useState<string | null>(null);
   const [result, setResult] = useState<{ url?: string; hash: string } | null>(null);
   const max = maxSpendable(w.state ?? undefined, asset);
+  let typed: bigint | null = null;
+  try { typed = amount.trim() ? parseAmount(amount, asset) : null; } catch { typed = null; }
+  const notes = noteCount(w.state ?? undefined, asset);
+  const blocked = typed !== null && splitBlocks(w.state ?? undefined, asset, typed);
+
+  const doCombine = async () => {
+    setErr(null);
+    let relayer: Hex;
+    try { relayer = (w.relayer ?? (await w.getRelayer())).relayer; } catch (e) { return setErr(explain(e).message); }
+    const r = await op.run(
+      [{ id: "sync", label: "Read the pool" }, { id: "prove", label: "Combine two notes on this phone" }, { id: "submit", label: "Submit through the testnet sponsor" }, { id: "final", label: "Update your balance" }],
+      (rep) => combine(w.wallet!, relayer, asset, rep),
+    );
+    if (r) { await w.log({ kind: "combine", asset, hash: r.hash }); w.refresh(); op.reset(); say("Combined two notes."); }
+  };
 
   const start = async () => {
     setErr(null);
     let v: bigint;
     try { v = parseAmount(amount, asset); } catch (e) { return setErr(explain(e).message); }
-    if (v > max) return setErr(max === 0n ? `You have no ${ASSETS[asset].symbol} in your hidden balance.` : `You can send up to ${fmt(max, asset)} ${ASSETS[asset].symbol} in one payment.`);
+    if (v > max) {
+      if (splitBlocks(w.state ?? undefined, asset, v)) return setErr(`This amount is split across ${noteCount(w.state ?? undefined, asset)} notes. One payment can spend two.`);
+      return setErr(max === 0n ? `You have no ${ASSETS[asset].symbol} in your hidden balance.` : `You can send up to ${fmt(max, asset)} ${ASSETS[asset].symbol} in one payment.`);
+    }
     if (mode === "address" && !to.trim().startsWith("batin1")) return setErr("Paste a batin1 address.");
     let relayer: Hex;
     try { relayer = (w.relayer ?? (await w.getRelayer())).relayer; } catch (e) { return setErr(explain(e).message); }
@@ -378,7 +396,12 @@ export function Send({ back }: { back: () => void }) {
             <p className="tiny"><a href={txUrl(result.hash)}>View the transaction</a>: you&apos;ll see no amount and no asset.</p>
             <button className="btn ghost block" onClick={back}>Done</button>
           </div>
-        ) : op.error && !op.running ? <button className="btn block" onClick={() => op.reset()}>Back to the form</button> : null}
+        ) : op.error && !op.running ? (
+          <>
+            {/two notes/i.test(op.error.message) && blocked ? <button className="btn block" onClick={doCombine}>Combine notes</button> : null}
+            <button className="btn ghost block" onClick={() => op.reset()}>Back to the form</button>
+          </>
+        ) : null}
       </div></div>
       {toast}
     </>
@@ -394,7 +417,7 @@ export function Send({ back }: { back: () => void }) {
         </div>
         <p className="intro">{mode === "link" ? "Make a link that holds the money. Send it on WhatsApp or anywhere; whoever opens it claims the payment. They don't need a wallet first." : "Pay a batin1 address. The amount and the asset stay hidden; the recipient finds it next time their app syncs."}</p>
         <AssetSeg value={asset} onChange={(a) => { setAsset(a); setAmount(""); }} />
-        <AmountField asset={asset} value={amount} onChange={setAmount} max={max} help={<>In your hidden balance: {fmt(w.state?.balances[String(asset)] ?? 0n, asset)} {ASSETS[asset].symbol}. Gas is paid by the testnet sponsor.</>} />
+        <AmountField asset={asset} value={amount} onChange={setAmount} max={notes > 2 ? hiddenBalance(w.state ?? undefined, asset) : max} help={<>In your hidden balance: {fmt(w.state?.balances[String(asset)] ?? 0n, asset)} {ASSETS[asset].symbol}. Gas is paid by the testnet sponsor.</>} />
         {mode === "address" ? (
           <div className="field">
             <label htmlFor="to">Recipient</label>
@@ -402,9 +425,11 @@ export function Send({ back }: { back: () => void }) {
             <div className="chips"><button className="chip" type="button" onClick={async () => { try { setTo(await navigator.clipboard.readText()); } catch { say("Paste isn't allowed here. Long-press the box instead."); } }}>Paste</button></div>
           </div>
         ) : null}
-        {noteCount(w.state ?? undefined, asset) > 2 ? <p className="tiny">Your {ASSETS[asset].symbol} is split across {noteCount(w.state ?? undefined, asset)} notes; one payment can use two. Combine them in Settings to send more at once.</p> : null}
-        {err ? <p className="field err" role="alert">{err}</p> : null}
-        <button className="btn block" onClick={start} disabled={!w.state}>{mode === "link" ? "Make link" : "Send privately"}</button>
+        {notes > 2 && !blocked ? <p className="tiny">Your {ASSETS[asset].symbol} is split across {notes} notes. One payment can use two. A larger amount asks you to combine them first.</p> : null}
+        {blocked ? <p className="field err" role="alert">This amount is split across {notes} notes. One payment can spend two. Combine the largest two, then send. If it is still split, combine again.</p> : err ? <p className="field err" role="alert">{err}</p> : null}
+        {blocked
+          ? <button className="btn block" onClick={doCombine}>Combine notes</button>
+          : <button className="btn block" onClick={start} disabled={!w.state}>{mode === "link" ? "Make link" : "Send privately"}</button>}
       </div></div>
       {toast}
     </>
@@ -423,11 +448,30 @@ export function Withdraw({ back }: { back: () => void }) {
   const fee = ASSETS[asset].minUnshieldFee;
   const max = maxSpendable(w.state ?? undefined, asset);
   const maxOut = max > fee ? max - fee : 0n;
+  let typed: bigint | null = null;
+  try { typed = amount.trim() ? parseAmount(amount, asset) : null; } catch { typed = null; }
+  const notes = noteCount(w.state ?? undefined, asset);
+  const blocked = typed !== null && splitBlocks(w.state ?? undefined, asset, typed + fee);
+
+  const doCombine = async () => {
+    setErr(null);
+    let relayer: Hex;
+    try { relayer = (w.relayer ?? (await w.getRelayer())).relayer; } catch (e) { return setErr(explain(e).message); }
+    const r = await op.run(
+      [{ id: "sync", label: "Read the pool" }, { id: "prove", label: "Combine two notes on this phone" }, { id: "submit", label: "Submit through the testnet sponsor" }, { id: "final", label: "Update your balance" }],
+      (rep) => combine(w.wallet!, relayer, asset, rep),
+    );
+    if (r) { await w.log({ kind: "combine", asset, hash: r.hash }); w.refresh(); op.reset(); }
+  };
+
   const start = async () => {
     setErr(null);
     let v: bigint;
     try { v = parseAmount(amount, asset); } catch (e) { return setErr(explain(e).message); }
-    if (v > maxOut) return setErr(maxOut === 0n ? `Not enough ${ASSETS[asset].symbol} to cover the relayer fee.` : `You can withdraw up to ${fmt(maxOut, asset)} ${ASSETS[asset].symbol} at once (after the fee).`);
+    if (v > maxOut) {
+      if (splitBlocks(w.state ?? undefined, asset, v + fee)) return setErr(`This amount is split across ${noteCount(w.state ?? undefined, asset)} notes. One withdrawal can spend two.`);
+      return setErr(maxOut === 0n ? `Not enough ${ASSETS[asset].symbol} to cover the relayer fee.` : `You can withdraw up to ${fmt(maxOut, asset)} ${ASSETS[asset].symbol} at once (after the fee).`);
+    }
     let relayer: Hex;
     try { relayer = (w.relayer ?? (await w.getRelayer())).relayer; } catch (e) { return setErr(explain(e).message); }
     const r = await op.run(
@@ -448,7 +492,12 @@ export function Withdraw({ back }: { back: () => void }) {
             <p className="muted">This is public. Which notes paid for it isn&apos;t. <a href={txUrl(result.hash)}>View the transaction</a>.</p>
             <button className="btn block" onClick={back}>Done</button>
           </div>
-        ) : op.error && !op.running ? <button className="btn block" onClick={() => op.reset()}>Back to the form</button> : null}
+        ) : op.error && !op.running ? (
+          <>
+            {/two notes/i.test(op.error.message) && blocked ? <button className="btn block" onClick={doCombine}>Combine notes</button> : null}
+            <button className="btn ghost block" onClick={() => op.reset()}>Back to the form</button>
+          </>
+        ) : null}
       </div></div>
     </>
   );
@@ -458,7 +507,7 @@ export function Withdraw({ back }: { back: () => void }) {
       <div className="app-col"><div className="screen">
         <p className="intro">Move money out of the pool to any Sei address. The withdrawal is public: recipient, asset and amount. Use a fresh address and a round amount, and leave time after your deposit.</p>
         <AssetSeg value={asset} onChange={(a) => { setAsset(a); setAmount(""); }} />
-        <AmountField asset={asset} value={amount} onChange={setAmount} max={maxOut} help={<>Relayer fee: {fmt(fee, asset)} {ASSETS[asset].symbol}, taken from your hidden balance.</>} />
+        <AmountField asset={asset} value={amount} onChange={setAmount} max={notes > 2 ? (hiddenBalance(w.state ?? undefined, asset) > fee ? hiddenBalance(w.state ?? undefined, asset) - fee : 0n) : maxOut} help={<>Relayer fee: {fmt(fee, asset)} {ASSETS[asset].symbol}, taken from your hidden balance.</>} />
         <div className="field">
           <label htmlFor="wto">To (Sei EVM address)</label>
           <input id="wto" className="input mono" style={{ fontFamily: "var(--mono)", fontSize: "0.9375rem" }} placeholder="0x…" value={to} onChange={(e) => setTo(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
@@ -468,8 +517,11 @@ export function Withdraw({ back }: { back: () => void }) {
           </div>
           {w.entry && to.trim().toLowerCase() === w.entry.address.toLowerCase() ? <p className="help" style={{ color: "var(--amber)" }}>Your funding account made your deposits, so withdrawing to it links them publicly.</p> : null}
         </div>
-        {err ? <p className="field err" role="alert">{err}</p> : null}
-        <button className="btn block" onClick={start} disabled={!w.state}>Withdraw</button>
+        {notes > 2 && !blocked ? <p className="tiny">Your {ASSETS[asset].symbol} is split across {notes} notes. One withdrawal can use two, after the fee.</p> : null}
+        {blocked ? <p className="field err" role="alert">This amount is split across {notes} notes. One withdrawal can spend two. Combine the largest two, then withdraw again.</p> : err ? <p className="field err" role="alert">{err}</p> : null}
+        {blocked
+          ? <button className="btn block" onClick={doCombine}>Combine notes</button>
+          : <button className="btn block" onClick={start} disabled={!w.state}>Withdraw</button>}
       </div></div>
     </>
   );

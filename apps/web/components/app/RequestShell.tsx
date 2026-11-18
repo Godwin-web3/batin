@@ -11,7 +11,7 @@ import { RestoreFlow, Unlock } from "./Onboarding";
 import { StartFlow } from "./Start";
 import { useOp } from "./op";
 import { Top, AssetSeg, AmountField, short } from "./ui";
-import { explain, fmt, maxSpendable, parseAmount, payAddress } from "@/lib/wallet/engine";
+import { explain, fmt, maxSpendable, noteCount, splitBlocks, hiddenBalance, parseAmount, payAddress, combine } from "@/lib/wallet/engine";
 import { ASSETS, NETWORK, CONTRACTS, txUrl, type AssetId } from "@/lib/config";
 
 const STASH = "batin.v1.pay-request";
@@ -72,6 +72,22 @@ export function RequestShell() {
   const payee = req ? encodeAddress(req.address) : "";
   const self = !!(w.address && payee && w.address === payee);
   const max = maxSpendable(w.state ?? undefined, asset);
+  let typed: bigint | null = null;
+  try { typed = amount.trim() ? parseAmount(amount, asset) : null; } catch { typed = null; }
+  const notes = noteCount(w.state ?? undefined, asset);
+  const blocked = typed !== null && splitBlocks(w.state ?? undefined, asset, typed);
+
+  const doCombine = async () => {
+    if (!w.wallet) return;
+    setErr(null);
+    let relayer: Hex;
+    try { relayer = (w.relayer ?? (await w.getRelayer())).relayer; } catch (e) { return setErr(explain(e).message); }
+    const r = await op.run(
+      [{ id: "sync", label: "Read the pool" }, { id: "prove", label: "Combine two notes on this phone" }, { id: "submit", label: "Submit through the testnet sponsor" }, { id: "final", label: "Update your balance" }],
+      (rep) => combine(w.wallet!, relayer, asset, rep),
+    );
+    if (r) { await w.log({ kind: "combine", asset, hash: r.hash }); w.refresh(); op.reset(); }
+  };
 
   const start = async () => {
     if (!req || !w.wallet) return;
@@ -80,6 +96,7 @@ export function RequestShell() {
     try { v = parseAmount(amount, asset); } catch (e) { return setErr(explain(e).message); }
     if (fixedAsset && BigInt(asset) !== req.tokenId) return setErr(`They asked for ${ASSETS[Number(req.tokenId) as AssetId].symbol}.`);
     if (v > max) {
+      if (splitBlocks(w.state ?? undefined, asset, v)) return setErr(`This amount is split across ${noteCount(w.state ?? undefined, asset)} notes. One payment can spend two.`);
       return setErr(max === 0n
         ? `You have no ${ASSETS[asset].symbol} in your hidden balance yet. Add some, then come back to this page.`
         : `You can pay up to ${fmt(max, asset)} ${ASSETS[asset].symbol} in one payment.`);
@@ -144,7 +161,12 @@ export function RequestShell() {
           <p className="muted">On Sei this is two tags and two hashes. No amount, no asset, no recipient. They see it the next time their app syncs. <a href={txUrl(done.hash)}>View the transaction</a>.</p>
           <Link href="/app" className="btn block">Open your wallet</Link>
         </div>
-      ) : op.error && !op.running ? <button className="btn block" onClick={() => op.reset()}>Back</button> : null}
+      ) : op.error && !op.running ? (
+        <>
+          {/two notes/i.test(op.error.message) && blocked ? <button className="btn block" onClick={doCombine}>Combine notes</button> : null}
+          <button className="btn ghost block" onClick={() => op.reset()}>Back</button>
+        </>
+      ) : null}
     </div>
   );
   else body = (
@@ -157,7 +179,7 @@ export function RequestShell() {
         value={amount}
         onChange={setAmount}
         locked={fixedAmount}
-        max={fixedAmount ? undefined : max}
+        max={fixedAmount ? undefined : (notes > 2 ? hiddenBalance(w.state ?? undefined, asset) : max)}
         help={fixedAmount
           ? <>They asked for {fmt(req.amount, asset)} {ASSETS[asset].symbol}. You have {fmt(w.state?.balances[String(asset)] ?? 0n, asset)} hidden.</>
           : <>You have {fmt(w.state?.balances[String(asset)] ?? 0n, asset)} {ASSETS[asset].symbol} hidden. Gas is paid by the testnet sponsor.</>}
@@ -169,8 +191,10 @@ export function RequestShell() {
           <div className="row"><Link href="/app" className="btn ghost">Add funds</Link></div>
         </div>
       ) : null}
-      {err ? <p className="field err" role="alert">{err}</p> : null}
-      <button className="btn block" onClick={start} disabled={!w.state}>Pay {amount || ""} {ASSETS[asset].symbol} privately</button>
+      {blocked ? <p className="field err" role="alert">This amount is split across {notes} notes. One payment can spend two. Combine the largest two, then pay.</p> : err ? <p className="field err" role="alert">{err}</p> : null}
+      {blocked
+        ? <button className="btn block" onClick={doCombine}>Combine notes</button>
+        : <button className="btn block" onClick={start} disabled={!w.state}>Pay {amount || ""} {ASSETS[asset].symbol} privately</button>}
       <p className="tiny">Testnet funds only. Paying does not reveal you or the amount on-chain. The person who sent the request already knows their own address.</p>
     </div>
   );

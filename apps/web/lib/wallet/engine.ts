@@ -46,7 +46,7 @@ export function explain(e: any): OpError {
   if (/CapExceeded/.test(m)) return new OpError("That deposit is above the testnet limit.", "Testnet caps: 100 SEI or 500 USDC per deposit.");
   if (/RateLimited/.test(m) || code === "RateLimited") return new OpError("The testnet relayer is rate-limiting this connection.", "Wait a few minutes and try again.");
   if (/DailyBudget/.test(m) || code === "DailyBudget") return new OpError("The testnet relayer has used today's gas budget.", "Try again tomorrow, or withdraw by submitting yourself.");
-  if (/insufficient shielded balance/.test(m)) return new OpError("Your hidden balance isn't enough for this, in at most two notes.", "If your balance is split across many notes, combine them first (Settings).");
+  if (/insufficient shielded balance/.test(m)) return new OpError("Your hidden balance isn't enough for this, in at most two notes.", "Combine notes, then try again.");
   if (/fetch|network|Failed to fetch|timeout|timed out/i.test(m)) return new OpError("The network didn't answer.", "Check your connection and try again. Nothing was sent.");
   if (/integrity/.test(m)) return new OpError("The proving files didn't match their checksums.", "Reload the page. If it keeps happening, the download is being tampered with.");
   if (/NotDepositor/.test(m)) return new OpError("Only the account that made this deposit can refund it.");
@@ -115,6 +115,14 @@ export function maxSpendable(st: ScanResult | undefined, asset: AssetId): bigint
 }
 export function noteCount(st: ScanResult | undefined, asset: AssetId) {
   return st ? st.notes.filter((n) => !n.spent && n.kind === "note" && n.note.tokenId === BigInt(asset) && n.note.amount > 0n).length : 0;
+}
+export function hiddenBalance(st: ScanResult | undefined, asset: AssetId): bigint {
+  return st?.balances[String(asset)] ?? 0n;
+}
+/** The full balance covers `need`, but the two largest notes do not. Combining fixes it. */
+export function splitBlocks(st: ScanResult | undefined, asset: AssetId, need: bigint): boolean {
+  if (!st || need <= 0n) return false;
+  return noteCount(st, asset) > 2 && hiddenBalance(st, asset) >= need && maxSpendable(st, asset) < need;
 }
 
 // ------------------------------------------------------------------ funding sources
