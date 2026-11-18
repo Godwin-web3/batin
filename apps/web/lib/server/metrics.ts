@@ -66,6 +66,7 @@ async function load(): Promise<PoolMetrics> {
 
   const seen = new Set<string>();
   let deposits = 0, approved = 0, refunded = 0;
+  const depositTx = new Set<string>();
   const privateTx = new Set<string>();
   const withdrawTx = new Set<string>();
   for (const l of logs) {
@@ -75,13 +76,15 @@ async function load(): Promise<PoolMetrics> {
     let name: string;
     try { name = decodeEventLog({ abi, data: l.data, topics: l.topics }).eventName; }
     catch { continue; }
-    if (name === "DepositPending") deposits++;
+    // A deposit proves two dummy notes, so it emits nullifiers too. It is not a payment.
+    if (name === "DepositPending") { deposits++; depositTx.add(l.transactionHash); }
     else if (name === "DepositApproved") approved++;
     else if (name === "DepositRefunded") refunded++;
     else if (name === "NewNullifier") privateTx.add(l.transactionHash);
     else if (name === "Unshield") withdrawTx.add(l.transactionHash);
   }
   for (const h of withdrawTx) privateTx.delete(h);
+  for (const h of depositTx) privateTx.delete(h);
 
   const relayer = relayerAccount();
   const sponsor = relayer
