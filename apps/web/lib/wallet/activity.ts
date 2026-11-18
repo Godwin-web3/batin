@@ -4,7 +4,7 @@ import { randomBytes, b64url, fromB64url } from "@batin/sdk";
 
 export interface Activity {
   at: string;
-  kind: "deposit" | "approval" | "payment" | "link" | "claim" | "withdraw" | "refund" | "combine" | "reclaim";
+  kind: "deposit" | "approval" | "payment" | "link" | "claim" | "withdraw" | "refund" | "combine" | "reclaim" | "received";
   asset?: 1 | 2;
   amount?: string; // base units
   hash?: string;

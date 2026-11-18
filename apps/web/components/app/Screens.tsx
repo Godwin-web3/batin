@@ -24,7 +24,7 @@ type Go = (v: View) => void;
 
 const KIND_LABEL: Record<Activity["kind"], string> = {
   deposit: "Deposit", approval: "Approval", payment: "Private payment", link: "Payment link", claim: "Claimed link",
-  withdraw: "Withdrawal", refund: "Refund", combine: "Combined notes", reclaim: "Took back a link",
+  withdraw: "Withdrawal", refund: "Refund", combine: "Combined notes", reclaim: "Took back a link", received: "Request paid",
 };
 
 function Amount({ v, a }: { v: bigint; a: AssetId }) {
@@ -87,6 +87,11 @@ export function Home({ go }: { go: Go }) {
           <button className="action" onClick={() => go("withdraw")}><IconOut />Withdraw</button>
         </nav>
         <BackupNudge say={say} />
+        {w.ambiguous.map((a) => (
+          <div className="notice" role="status" key={`${a.asset}:${a.amount}`}>
+            <p><strong>{a.notes === 1 ? "A payment" : `${a.notes} payments`} of {fmt(BigInt(a.amount), a.asset)} {ASSETS[a.asset].symbol} arrived</strong>, but {a.requests} open requests ask for that amount. Batin will not guess which one. Cancel the request that was not paid, under Receive.</p>
+          </div>
+        ))}
         {showFund && !empty ? <FundingCard say={say} compact /> : null}
         <AddPasskeyNotice say={say} />
         {pending.length ? (
@@ -146,6 +151,7 @@ export function Receive({ back }: { back: () => void }) {
     try {
       const req = requestFor(w.address, BigInt(NETWORK.chainId), CONTRACTS.pool, { tokenId: token, amount: amt, label });
       setUrl(formatRequest(req, location.origin));
+      void w.saveAsk({ asset, amount: amt.toString(), label: req.label });
     } catch (e) { setErr(explain(e).message); }
   };
 
@@ -179,10 +185,30 @@ export function Receive({ back }: { back: () => void }) {
             <ShareCopy value={url} label="Share request" shareTitle="Pay me privately on Batin" toast={say} copyWarning="Copied. Anyone with the link can pay you. They cannot spend your money." />
             <ul className="ticks" style={{ fontSize: "0.9375rem" }}>
               <li>Every request from this wallet uses the same address. People who see two of them can tell they are both you. The chain still can't.</li>
-              <li>You see the payment the next time the app syncs. There is no separate &ldquo;invoice paid&rdquo; mark on-chain.</li>
+              <li>If you set an asset and an amount, this phone marks the request paid when a new note of that size arrives. Your own deposits and change do not count. Two open requests for the same amount are left unmarked.</li>
             </ul>
           </>
         ) : <button className="btn block" type="button" onClick={make} disabled={!w.address}>Make a request link</button>}
+
+        {w.asks.length ? (
+          <>
+            <div className="h-sec"><h3>Requests from this phone</h3></div>
+            <ul className="list">
+              {w.asks.map((a) => {
+                const fixed = (a.asset === 1 || a.asset === 2) && a.amount !== "0";
+                const amb = fixed && w.ambiguous.some((x) => x.asset === a.asset && x.amount === a.amount);
+                return (
+                  <li key={a.id}>
+                    <span className="t">{a.label || "Request"}</span>
+                    <span className="v">{fixed ? <Amount v={BigInt(a.amount)} a={a.asset as AssetId} /> : "Any amount"}</span>
+                    <span className="s">{a.paidCommitment ? "Paid" : amb ? "A matching payment arrived, but another request asks for the same amount." : fixed ? (a.anchored ? "Waiting for a payment" : "Waiting for the next sync") : "The amount wasn't fixed, so a payment can't be tied to this."}</span>
+                    {!a.paidCommitment ? <span className="x"><button className="btn ghost" type="button" onClick={() => w.cancelAsk(a.id)}>Cancel</button></span> : null}
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        ) : null}
 
         <div className="notice"><p>Paying someone who doesn't have a wallet yet? Send them a <strong>link</strong> instead (Send, then &ldquo;As a link&rdquo;). That one holds the money.</p></div>
         <p className="tiny">A batin1 address is not a Sei 0x address. Sending SEI or USDC to it from an exchange won't work. To bring funds in, use Add.</p>

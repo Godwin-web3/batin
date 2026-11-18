@@ -118,6 +118,23 @@ export function txIndex(pool: string): Map<string, string> {
   }
   return m;
 }
+
+/** Commitments this wallet created: its own deposits, plus any note in a transaction it submitted. */
+export function selfCommitments(pool: string, depositor: string | undefined, txHashes: ReadonlySet<string>): Set<string> {
+  const c = load(pool, 0n);
+  const own = new Set<string>();
+  const dep = depositor?.toLowerCase();
+  const txs = new Set(Array.from(txHashes, (h) => h.toLowerCase()));
+  for (const l of c.logs) {
+    if (l.e === "DepositPending" && dep && l.a.depositor.toLowerCase() === dep) {
+      own.add(BigInt(l.a.commitment0).toString());
+      own.add(BigInt(l.a.commitment1).toString());
+    }
+    if (l.e === "NewCommitment" && txs.has(l.tx.toLowerCase())) own.add(BigInt(l.a.commitment).toString());
+  }
+  return own;
+}
+
 export function blockIndex(pool: string): Map<string, number> {
   const c = load(pool, 0n);
   const m = new Map<string, number>();

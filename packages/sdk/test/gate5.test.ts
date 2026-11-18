@@ -10,7 +10,7 @@ import {
   packPoint, unpackPoint, B8, mul, add, IDENTITY, SUBORDER, randomScalar,
   deriveKeys, generateSeed, encodeAddress, decodeAddress, passWrap, passUnwrap, prfWrap, prfUnwrap, makeBackup, restoreBackup, PRF_SALT,
   linkKeys, linkNote, linkCommitment, newLink, formatLink, parseLink,
-  formatRequest, parseRequest, requestFor, REQUEST_LABEL_MAX,
+  formatRequest, parseRequest, requestFor, matchAsks, REQUEST_LABEL_MAX,
   scanEvents, buildTx, planShield, planPay, planClaim, planUnshield, selectNotes, provedTxToJSON, provedTxFromJSON,
   from0x, hex0x, toBE, toLE, b64url, fromB64url, bytesToHex,
   type PoolEvents, type Point,
@@ -216,6 +216,36 @@ test("payment request: round trip, open amount, label, and it is not a claim lin
   payload[50] ^= 0xff;
   const tampered = url.slice(0, url.lastIndexOf(".") + 1) + b64url(payload);
   assert.throws(() => parseRequest(tampered));
+});
+
+test("payment request: a new note pays one ask, and a shared amount is not guessed", () => {
+  const ask = (id: string, amount: string, after = 10): Parameters<typeof matchAsks>[0][number] => ({
+    id, at: "t", asset: 2, amount, label: id, afterLeaf: after, anchored: true,
+  });
+  const note = (commitment: string, leafIndex: number, amount: string) => ({ commitment, leafIndex, tokenId: 2 as const, amount });
+
+  const one = matchAsks([ask("dinner", "5000000")], [note("a", 4, "5000000"), note("b", 12, "5000000")], new Set());
+  assert.equal(one.newlyPaid.length, 1);
+  assert.equal(one.newlyPaid[0].paidCommitment, "b");
+  assert.equal(one.ambiguous.length, 0);
+  const again = matchAsks(one.asks, [note("a", 4, "5000000"), note("b", 12, "5000000")], new Set());
+  assert.equal(again.newlyPaid.length, 0);
+
+  const clash = matchAsks([ask("dinner", "5000000"), ask("rent", "5000000")], [note("b", 12, "5000000")], new Set());
+  assert.equal(clash.newlyPaid.length, 0);
+  assert.equal(clash.asks.every((a) => !a.paidCommitment), true);
+  assert.deepEqual(clash.ambiguous, [{ asset: 2, amount: "5000000", requests: 2, notes: 1 }]);
+
+  const own = matchAsks([ask("dinner", "5000000")], [note("b", 12, "5000000")], new Set(["b"]));
+  assert.equal(own.newlyPaid.length, 0);
+
+  const open = matchAsks([{ ...ask("x", "0"), asset: 0, amount: "0" }], [note("b", 12, "5000000")], new Set());
+  assert.equal(open.newlyPaid.length, 0);
+
+  const fresh = matchAsks([{ ...ask("dinner", "5000000"), anchored: false, afterLeaf: -1 }], [note("a", 4, "5000000")], new Set());
+  assert.equal(fresh.newlyPaid.length, 0);
+  assert.equal(fresh.asks[0].anchored, true);
+  assert.equal(fresh.asks[0].afterLeaf, 4);
 });
 
 test("base64url round trips", () => {

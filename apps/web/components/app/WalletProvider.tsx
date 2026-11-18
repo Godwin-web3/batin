@@ -5,6 +5,9 @@ import type { ScanResult } from "@batin/sdk";
 import { loadVault, saveVault, createVault, unlockWithPasskey, unlockWithPassphrase, importBackup, entryAccount, localKey, forgetDevice, setPassphrase as sealWithPassphrase, addPasskey as sealWithPasskey, type StoredVault, type NewWallet } from "@/lib/wallet/vault";
 import { makeClient, openWallet, relayerInfo, explain, type AppWallet, type RelayerInfo } from "@/lib/wallet/engine";
 import { readActivity, appendActivity, type Activity } from "@/lib/wallet/activity";
+import { readAsks, writeAsks, applyMatch, ownNotes, type PaymentAsk, type AmbiguousPayment } from "@/lib/wallet/asks";
+import { txIndex } from "@/lib/wallet/events";
+import { CONTRACTS } from "@/lib/config";
 import type { ProveProgress } from "@/lib/wallet/prover";
 import type { SyncInfo } from "@/lib/wallet/events";
 
@@ -23,6 +26,8 @@ interface Ctx {
   relayer: RelayerInfo | null;
   relayerError: string | null;
   activity: Activity[];
+  asks: PaymentAsk[];
+  ambiguous: AmbiguousPayment[];
   prove: { label: string; frac: number } | null;
   conceal: boolean;
   setConceal: (b: boolean) => void;
@@ -38,6 +43,8 @@ interface Ctx {
   sync: () => Promise<void>;
   refresh: () => void;
   log: (a: Omit<Activity, "at">) => Promise<void>;
+  saveAsk: (a: { asset: 0 | 1 | 2; amount: string; label: string }) => Promise<void>;
+  cancelAsk: (id: string) => Promise<void>;
   markBackupSaved: () => void;
   forget: () => void;
   getRelayer: () => Promise<RelayerInfo>;
@@ -63,11 +70,15 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [relayer, setRelayer] = useState<RelayerInfo | null>(null);
   const [relayerError, setRelayerError] = useState<string | null>(null);
   const [activity, setActivity] = useState<Activity[]>([]);
+  const [asks, setAsks] = useState<PaymentAsk[]>([]);
+  const [ambiguous, setAmbiguous] = useState<AmbiguousPayment[]>([]);
   const [prove, setProve] = useState<{ label: string; frac: number } | null>(null);
   const [conceal, setConcealS] = useState(false);
   const [, setTick] = useState(0);
   const lk = useRef<Uint8Array | null>(null);
   const seedRef = useRef<Uint8Array | null>(null);
+  const walletRef = useRef<AppWallet | null>(null);
+  const askQ = useRef(Promise.resolve());
   const [isNew, setIsNew] = useState(false);
   const hiddenAt = useRef<number | null>(null);
 
@@ -99,23 +110,54 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       w.onSyncProgress = (done, total) => setSyncProgress(total > 1 ? { done, total } : null);
       await w.sync();
       setState(w.state ?? null); setInfo(w.info ?? null);
+      await settleAsks(w);
     } catch (e) {
       setSyncError(explain(e).message);
     } finally { setSyncing(false); setSyncProgress(null); }
   }, []);
 
+  /** Match saved requests against the latest scan. Serialized so two syncs can't clobber the book. */
+  function settleAsks(w: AppWallet): Promise<void> {
+    const run = askQ.current.then(async () => {
+      const key = lk.current;
+      if (!key || !w.state) return;
+      const activityNow = await readActivity(key);
+      const before = await readAsks(key);
+      const depositor = seedRef.current ? entryAccount(seedRef.current).address : undefined;
+      const { asks: next, ambiguous: amb, newlyPaid } = applyMatch(before, w.state, ownNotes(CONTRACTS.pool, depositor, activityNow));
+      if (JSON.stringify(next) !== JSON.stringify(before)) await writeAsks(key, next);
+      setAsks(next);
+      setAmbiguous(amb);
+      if (!newlyPaid.length) return;
+      let all = activityNow;
+      for (const p of newlyPaid) {
+        all = await appendActivity(key, {
+          at: new Date().toISOString(), kind: "received", asset: p.asset as 1 | 2, amount: p.amount,
+          note: p.label ? `request: ${p.label}` : "payment request",
+          hash: txIndex(CONTRACTS.pool).get("cm:" + p.paidCommitment),
+        });
+      }
+      setActivity(all);
+    });
+    askQ.current = run.then(() => {}, () => {});
+    return run;
+  }
+
   const open = useCallback(async (seed: Uint8Array, v: StoredVault) => {
     const { wallet: w, address: a } = openWallet(seed, client, onProve);
     lk.current = localKey(seed); seedRef.current = seed;
+    walletRef.current = w;
     setVault(v); setWallet(w); setAddress(a); setEntry(entryAccount(seed));
     setActivity(await readActivity(lk.current));
+    setAsks(await readAsks(lk.current));
     setPhase("ready");
     getRelayer().catch(() => {});
     doSync(w);
   }, [client, onProve, doSync, getRelayer]);
 
   const lock = useCallback(() => {
-    setWallet(null); setAddress(null); setEntry(null); setState(null); setActivity([]); lk.current = null; seedRef.current?.fill(0); seedRef.current = null;
+    setWallet(null); setAddress(null); setEntry(null); setState(null); setActivity([]); setAsks([]); setAmbiguous([]);
+    walletRef.current = null; lk.current = null; seedRef.current?.fill(0); seedRef.current = null;
     setPhase(loadVault() ? "locked" : "none");
   }, []);
 
@@ -129,7 +171,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   }, [lock]);
 
   const ctx: Ctx = {
-    phase, vault, wallet, address, entry, state, info, syncing, syncProgress, syncError, relayer, relayerError, activity, prove, conceal, client,
+    phase, vault, wallet, address, entry, state, info, syncing, syncProgress, syncError, relayer, relayerError, activity, asks, ambiguous, prove, conceal, client,
     setConceal: (b) => { setConcealS(b); localStorage.setItem("batin.v1.conceal", b ? "1" : "0"); },
     isNew,
     create: async (how) => { const { seed, vault: v } = await createVault(how); setIsNew(true); await open(seed, v); },
@@ -142,6 +184,32 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     sync: async () => { if (wallet) await doSync(wallet); },
     refresh: () => { if (wallet) { setState(wallet.state ?? null); setInfo(wallet.info ?? null); } setTick((t) => t + 1); },
     log: async (a) => { if (!lk.current) return; setActivity(await appendActivity(lk.current, { ...a, at: new Date().toISOString() })); },
+    saveAsk: async ({ asset, amount, label }) => {
+      const key = lk.current;
+      if (!key) return;
+      const run = askQ.current.then(async () => {
+        const cur = await readAsks(key);
+        const ask: PaymentAsk = { id: crypto.randomUUID(), at: new Date().toISOString(), asset, amount, label, afterLeaf: -1, anchored: false };
+        const next = [ask, ...cur].slice(0, 100);
+        await writeAsks(key, next);
+        setAsks(next);
+      });
+      askQ.current = run.then(() => {}, () => {});
+      await run;
+      if (walletRef.current?.state) await settleAsks(walletRef.current);
+    },
+    cancelAsk: async (id) => {
+      const key = lk.current;
+      if (!key) return;
+      const run = askQ.current.then(async () => {
+        const next = (await readAsks(key)).filter((a) => a.id !== id);
+        await writeAsks(key, next);
+        setAsks(next);
+      });
+      askQ.current = run.then(() => {}, () => {});
+      await run;
+      if (walletRef.current?.state) await settleAsks(walletRef.current);
+    },
     markBackupSaved: () => { const v = loadVault(); if (!v) return; v.backupSavedAt = new Date().toISOString(); saveVault(v); setVault({ ...v }); },
     forget: () => { forgetDevice(); document.documentElement.classList.remove("has-vault"); lock(); setVault(null); setPhase("none"); },
     getRelayer,

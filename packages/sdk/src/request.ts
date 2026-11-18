@@ -96,3 +96,92 @@ export function parseRequest(url: string): PaymentRequest {
   if (cleanLabel(label) !== label) throw new TypeError("non-canonical label");
   return requestFor(address, BigInt(m[1]), m[2], { tokenId: BigInt(payload[0]), amount: fromBE(payload.subarray(1, 13)), label });
 }
+
+/** A request this device created. Matching is off-chain: the pool has no invoice id. */
+export interface PaymentAsk {
+  id: string;
+  at: string;
+  /** 0 when the payer chooses the asset. */
+  asset: 0 | 1 | 2;
+  /** Base units. "0" when the payer chooses the amount. */
+  amount: string;
+  label: string;
+  /** Notes at this leaf index or below were already in the tree when the ask was anchored. */
+  afterLeaf: number;
+  /** False until the first sync has recorded `afterLeaf`. Existing notes are not payments. */
+  anchored: boolean;
+  /** Set only when one open ask matches one new note. */
+  paidCommitment?: string;
+}
+
+export interface IncomingNoteRef {
+  commitment: string;
+  leafIndex: number;
+  tokenId: 1 | 2;
+  amount: string;
+}
+
+export interface AmbiguousPayment {
+  asset: 1 | 2;
+  amount: string;
+  requests: number;
+  notes: number;
+}
+
+/**
+ * Tie new notes to asks by asset and amount.
+ * Notes in `own` were created by this wallet (deposits, change, claims) and never count.
+ * Two open asks for the same asset and amount are never assigned, even if a note fits both.
+ * An ask is anchored, not paid, on the sync that first sees it.
+ */
+export function matchAsks(
+  asks: readonly PaymentAsk[],
+  notes: readonly IncomingNoteRef[],
+  own: ReadonlySet<string>,
+): { asks: PaymentAsk[]; ambiguous: AmbiguousPayment[]; newlyPaid: PaymentAsk[] } {
+  const next = asks.map((a) => ({ ...a }));
+  let hi = -1;
+  for (const n of notes) if (n.leafIndex > hi) hi = n.leafIndex;
+  const justAnchored = new Set<string>();
+  for (const a of next) {
+    if (a.anchored) continue;
+    a.anchored = true;
+    a.afterLeaf = hi;
+    justAnchored.add(a.id);
+  }
+
+  const used = new Set<string>();
+  for (const a of next) if (a.paidCommitment) used.add(a.paidCommitment);
+  const fresh = notes.filter((n) => n.amount !== "0" && !own.has(n.commitment) && !used.has(n.commitment));
+
+  const groups = new Map<string, PaymentAsk[]>();
+  for (const a of next) {
+    if (a.paidCommitment || justAnchored.has(a.id) || (a.asset !== 1 && a.asset !== 2) || a.amount === "0") continue;
+    const k = `${a.asset}:${a.amount}`;
+    const g = groups.get(k);
+    if (g) g.push(a);
+    else groups.set(k, [a]);
+  }
+
+  const ambiguous: AmbiguousPayment[] = [];
+  const newlyPaid: PaymentAsk[] = [];
+  for (const [k, group] of groups) {
+    const asset = Number(k.slice(0, 1)) as 1 | 2;
+    const amount = k.slice(2);
+    const hits = fresh
+      .filter((n) => n.tokenId === asset && n.amount === amount && group.some((a) => n.leafIndex > a.afterLeaf))
+      .sort((x, y) => x.leafIndex - y.leafIndex);
+    if (!hits.length) continue;
+    if (group.length > 1) {
+      ambiguous.push({ asset, amount, requests: group.length, notes: hits.length });
+      continue;
+    }
+    const hit = hits.find((n) => n.leafIndex > group[0].afterLeaf);
+    if (!hit) continue;
+    group[0].paidCommitment = hit.commitment;
+    used.add(hit.commitment);
+    fresh.splice(fresh.indexOf(hit), 1);
+    newlyPaid.push(group[0]);
+  }
+  return { asks: next, ambiguous, newlyPaid };
+}

@@ -1,0 +1,55 @@
+// Device-local payment requests. Encrypted with the same seed-derived key as the activity log.
+// The chain cannot say which request a note paid, so this book is the only record of that.
+import { b64url, fromB64url, randomBytes, matchAsks, type PaymentAsk, type AmbiguousPayment, type IncomingNoteRef } from "@batin/sdk";
+import type { ScanResult } from "@batin/sdk";
+import { selfCommitments } from "./events";
+import type { Activity } from "./activity";
+
+const KEY = "batin.v1.asks";
+
+async function aes(key: Uint8Array) {
+  return crypto.subtle.importKey("raw", key as BufferSource, "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+
+export async function readAsks(key: Uint8Array): Promise<PaymentAsk[]> {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return [];
+    const { iv, ct } = JSON.parse(raw);
+    const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB64url(iv) as BufferSource }, await aes(key), fromB64url(ct) as BufferSource);
+    const all = JSON.parse(new TextDecoder().decode(pt));
+    return Array.isArray(all) ? all : [];
+  } catch { return []; }
+}
+
+export async function writeAsks(key: Uint8Array, asks: PaymentAsk[]): Promise<void> {
+  const iv = randomBytes(12);
+  const ct = new Uint8Array(await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv: iv as BufferSource }, await aes(key), new TextEncoder().encode(JSON.stringify(asks.slice(0, 100))),
+  ));
+  localStorage.setItem(KEY, JSON.stringify({ iv: b64url(iv), ct: b64url(ct) }));
+}
+
+export function notesForMatch(state: ScanResult | null): IncomingNoteRef[] {
+  if (!state) return [];
+  const out: IncomingNoteRef[] = [];
+  for (const n of state.notes) {
+    if (n.kind !== "note" || n.note.amount <= 0n) continue;
+    const tokenId = Number(n.note.tokenId);
+    if (tokenId !== 1 && tokenId !== 2) continue;
+    out.push({ commitment: n.commitment.toString(), leafIndex: n.leafIndex, tokenId, amount: n.note.amount.toString() });
+  }
+  return out;
+}
+
+export function ownNotes(pool: string, depositor: string | undefined, activity: readonly Activity[]): Set<string> {
+  const hashes = new Set<string>();
+  for (const a of activity) if (a.hash) hashes.add(a.hash);
+  return selfCommitments(pool, depositor, hashes);
+}
+
+export function applyMatch(asks: PaymentAsk[], state: ScanResult | null, own: ReadonlySet<string>) {
+  return matchAsks(asks, notesForMatch(state), own);
+}
+
+export type { PaymentAsk, AmbiguousPayment };
