@@ -7,7 +7,8 @@
   "license": "UNLICENSED",
   "scripts": {
     "gen:vectors": "node scripts/gen-pool-vectors.ts",
-    "smoke": "node scripts/smoke-testnet.ts"
+    "smoke": "node scripts/smoke-testnet.ts",
+    "e2e:gate5": "node scripts/e2e-gate5.ts"
   },
   "devDependencies": {
     "@noble/hashes": "2.4.0",

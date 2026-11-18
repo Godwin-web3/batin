@@ -1,0 +1,128 @@
+{
+  "note": "Gate 5 on-chain e2e with real SDK note encryption on Sei Atlantic-2 testnet. NOT FOR PRODUCTION. No secrets recorded.",
+  "chainId": 1328,
+  "pool": "0x5cCd205EED235d74f31A3c350Ece94AF11E07E72",
+  "relayer": "0x0D95C73Fb35C8a42b4A812F7E9cc142cB9436D6c",
+  "ranAt": "2026-11-18T08:17:55.412Z",
+  "steps": [
+    {
+      "step": "alice-account",
+      "address": "batin1GRKSla_7CFgixfPD8jd71sWrLWm7GwqZzBjitOJs6Uwg5ISGK_iegkcYHPUtaeJb8myO6jjvVmwj1ETVsffIFs78W90",
+      "backupBytes": 243
+    },
+    {
+      "step": "usdc-approve",
+      "tx": "0x29521dbb3b5818fccb416d916fdeaf72d87a2d13b4d0abeb862904ec67c0445b",
+      "block": 284165606,
+      "gasUsed": 107437,
+      "from": "0x0d95c73fb35c8a42b4a812f7e9cc142cb9436d6c"
+    },
+    {
+      "step": "shield 1.5 USDC (pending)",
+      "tx": "0x5317222171d9934f023f0dc1f734b7c110099991c5e790b90085008ebb32c745",
+      "block": 284165619,
+      "gasUsed": 727739,
+      "from": "0x0d95c73fb35c8a42b4a812f7e9cc142cb9436d6c",
+      "proveMs": 1290
+    },
+    {
+      "step": "alice-scan: own pending deposit found",
+      "pending": true
+    },
+    {
+      "step": "asp-approve",
+      "tx": "0x7f56a8196ae6ef21c808b012e5af62c8b64a14a61f6154d2e36ab8ce49e79233",
+      "block": 284165634,
+      "gasUsed": 833276,
+      "from": "0x0d95c73fb35c8a42b4a812f7e9cc142cb9436d6c",
+      "ids": [
+        "4"
+      ]
+    },
+    {
+      "step": "alice-scan-after-approval",
+      "usdc": "1.5"
+    },
+    {
+      "step": "pay-via-link 1 USDC (sponsored)",
+      "tx": "0xb0c19b7c5fa399aa1a10942fb3bbbef22887eb6c9102b6cabb22596b2df67758",
+      "block": 284165654,
+      "gasUsed": 1256169,
+      "from": "0x0d95c73fb35c8a42b4a812f7e9cc142cb9436d6c",
+      "proveMs": 1082
+    },
+    {
+      "step": "link-created",
+      "linkLength": 135,
+      "fragmentOnly": true
+    },
+    {
+      "step": "claim (fresh key, sponsored)",
+      "tx": "0x7e1e0e0f5971f8faa12ba5d005b0c17d070d7f4141878eb1a9cce961b768c317",
+      "block": 284165679,
+      "gasUsed": 1256134,
+      "from": "0x0d95c73fb35c8a42b4a812f7e9cc142cb9436d6c",
+      "leafIndex": 20
+    },
+    {
+      "step": "R2 double claim (client pre-check)",
+      "result": "already-claimed"
+    },
+    {
+      "step": "R1 reclaim after claim (client pre-check)",
+      "result": "already-claimed"
+    },
+    {
+      "step": "R2 forced double claim at relayer",
+      "http": 409,
+      "code": "NullifierSpent"
+    },
+    {
+      "step": "bob restore + scan",
+      "usdc": 1,
+      "notesFound": 2,
+      "ciphertextsTried": 32,
+      "leaves": 22,
+      "ms": 1229
+    },
+    {
+      "step": "alice restore + scan",
+      "usdc": 0.5,
+      "outgoingLinkFound": true,
+      "linkClaimed": true
+    },
+    {
+      "step": "bob unshield 0.9 USDC + 0.1 fee (relayer)",
+      "tx": "0xcbc493338077f5c4aeece8d62a52a984a928b03a0f7f189cb9b5ac4ba9b4880f",
+      "block": 284165721,
+      "gasUsed": 1290242,
+      "from": "0x0d95c73fb35c8a42b4a812f7e9cc142cb9436d6c",
+      "proveMs": 1109
+    },
+    {
+      "step": "alice unshield 0.5 USDC (self-submitted)",
+      "tx": "0xa1ac929987eafb769f27b3e56346ea0a530015483258cca0b7bdbb4b76dcd2e7",
+      "block": 284165741,
+      "gasUsed": 1286184,
+      "from": "0x0d95c73fb35c8a42b4a812f7e9cc142cb9436d6c",
+      "proveMs": 1060
+    },
+    {
+      "step": "usdc returned to deployer",
+      "delta": 1.5,
+      "expected": 1.5
+    },
+    {
+      "step": "final shielded balances",
+      "bob": 0,
+      "alice": 0
+    },
+    {
+      "step": "relayer stats",
+      "submitted": 3,
+      "refused": 1,
+      "sponsoredToday": 2,
+      "sponsoredWeiToday": "128127453000000000"
+    }
+  ]
+}

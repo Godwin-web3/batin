@@ -363,6 +363,26 @@ output   = 0x01 ‖ pack(E) ‖ ct (64B) ‖ tag (16B)                    = 113 
   - On tag success, parse the plaintext and recompute `cm` using your own `ownerPub`.
   - Accept the note **only** if it equals the on-chain commitment.
 
+### 8.1.1 Gate 5 additions (as built) [Design]
+
+- **Plaintext kinds.** Byte 0 of the 64-byte plaintext is a kind.
+  - `0x01`: an ordinary note. The 32-byte field holds `blinding`.
+  - `0x02`: a **claim-link note**. The 32-byte field holds `linkSecret`. It's encrypted to the **sender's own** `viewPub`. After a restore, the sender's scanner re-derives the link's spend key and blinding, so it can show and reclaim unclaimed links, and see claimed ones as spent.
+  - Any other kind, or non-zero padding, is rejected.
+  - Consequence: a `viewKey` exported to an auditor also reveals the secrets of **unclaimed** outgoing links, which are spendable. The export UI must say so. **[Open, v3]** Use a separate link-recovery key.
+- **Pending deposits.** A shield's ciphertexts are emitted only in `DepositPending`. The approval re-emits the commitment with an empty ciphertext. The scanner joins the two by commitment.
+- **Library.** Curve arithmetic comes from `@zk-kit/baby-jubjub` 1.0.3 (MIT), but `packages/sdk/src/babyjub.ts` does its own strict packing and unpacking:
+  - `y < r`
+  - the sign bit is canonical (`x = 0` with the sign bit set is rejected)
+  - on the curve
+  - `l·P = O`
+  - not the identity
+
+  ChaCha20-Poly1305 and HKDF come from `@noble/ciphers` and `@noble/hashes` (MIT).
+- **Cross-checks** in the tests:
+  - point packing equals circomlibjs on random points
+  - every positive vector opens with Node's own `hkdfSync` and `chacha20-poly1305`
+
 ### 8.2 Mandatory sender self-check [Design]
 
 Before a proof is submitted, the client must do all of the following for **each** output. Any failure aborts before anything is signed or sent.
@@ -377,7 +397,7 @@ What this catches:
 - It does **not** catch a sender who encrypts to a wrong `viewPub`. The address is the pair `(ownerPub, viewPub)`, so the app must treat it as one unit from one source: a name-registry record or a link. A malicious sender can always burn their own money, and the recipient never counts a payment until their scanner accepts it.
 - **[v3]** Proving the encryption relation in-circuit removes the trust in the sender's client.
 
-### 8.3 TypeScript test vectors [Design; files land with the SDK at Gate 5, format fixed now]
+### 8.3 TypeScript test vectors [Landed at Gate 5: `test-vectors/note-encryption.json`, `keys.json`, `links.json`]
 
 `test-vectors/note-encryption.json` will hold:
 
@@ -419,6 +439,14 @@ What this catches:
   - **Restore on a new phone:** use the synced passkey, whose PRF output matches across devices because the passkey syncs, together with `prfWrapped`. Or use the passphrase with `passWrapped`.
   - **Losing both** the passkey and the passphrase loses the funds. The app must say so at creation.
 - **What leaves the device.** Only `viewPub`, `ownerPub`, and (if the user chooses) a `viewKey` export for an auditor. That export reveals incoming notes, and amounts on outgoing change, but never spend authority. Per-payment view keys are a later feature.
+
+---
+
+**As built at Gate 5** (`packages/sdk/src/keys.ts`):
+- **Passphrase wrap.** Uses `ad = "spp-seed-v1" ‖ "pass"`. The passphrase is NFKC-normalised and must be at least 12 characters. scrypt runs at N = 2^17, r = 8, p = 1, so it needs about 128 MB of memory; we'll measure it on the phone.
+- **AES-GCM** uses WebCrypto, which works the same in browsers and in Node.
+- **Receiving address.** `batin1` + base64url(`ownerPub` (32 B) ‖ pack(`viewPub`) (32 B) ‖ keccak256(…)[0..4]). The two halves always travel together, and a bad checksum or a non-subgroup `viewPub` is rejected.
+- **WebAuthn PRF helpers** (`createPrfPasskey`, `getPrfOutput`). These request a platform passkey only, with no QR or cross-device flow. They're **untested on a real phone**, so this is [Open, Gate 5b].
 
 ---
 
@@ -540,7 +568,37 @@ blinding        = OS2IP(HKDF-SHA256(linkSecret, salt="sei-private-pay/v1/link", 
 | 2 (hasher and tree) | **Passed** | Below |
 | 3 (circuit) | **Passed** | Below |
 | 4 (vault on 1328) | **Passed (testnet)** | Below; `deployments/atlantic-2.json` |
-| 5 (SDK, links, recovery) | Not started | — |
+| 5 (SDK, links, recovery) | **Passed (testnet)**, phone PRF still open | Below |
+
+**Gate 5 evidence (18 Nov 2026, WAT):**
+- **SDK** (`@batin/sdk`):
+  - keys, seed wrapping and backup file
+  - note encryption with the mandatory self-check (Spec 8.2)
+  - links
+  - a view-key scanner over pool events
+  - a transaction builder: coin selection, encrypt, self-check, then witness
+  - an injectable prover; the SDK doesn't bundle snarkjs (GPL)
+  - `BatinWallet`: sync, shield, pay by address or by link, claim or reclaim with R1–R5 handling, unshield
+- **Tests:**
+  - SDK: 35 (Gate 2/3: 20; Gate 5: 15).
+  - Relayer: 4, covering policy, the token bucket, the daily budget, and the HTTP refusals for double claims, rate limits and budget.
+  - Vectors: `test-vectors/note-encryption.json` (4 positive including a link note, 10 negative, plus the self-check mismatch case), `keys.json` and `links.json`. Regeneration is byte-identical.
+- **On-chain e2e** (`packages/e2e/scripts/e2e-gate5.ts`, real SDK encryption, `packages/e2e/e2e-results/gate5-atlantic-2.json`):
+  1. Shield 1.5 USDC. The scanner sees our own pending deposit.
+  2. ASP approval.
+  3. Pay 1 USDC via a link, with the gas sponsored by the relayer.
+  4. Claim from a fresh key that has no gas, sponsored.
+  5. The client pre-check returns "already-claimed" for a second claimer (R2) and for the sender's reclaim (R1). The relayer refuses a claim proof built anyway with HTTP 409 `NullifierSpent`, before spending any gas.
+  6. Both users restore from passphrase backup files plus a scan: Bob finds 1 USDC; Alice finds 0.5 USDC and sees her link as claimed.
+  7. Bob unshields 0.9 USDC plus a 0.1 fee to the relayer. Alice unshields 0.5 USDC herself.
+  8. 1.5 USDC returns and both shielded balances are 0.
+- **Gas on Sei:** about 1.26M per private transfer or claim, about 1.29M per unshield, 728k per USDC shield, and 833k for approving one deposit.
+- **Scan cost:** restore plus scan took about 1.2 s for 22 leaves and 32 ciphertexts. Sei's RPC limits `eth_getLogs` to 2,000 blocks, so a full-history scan needs an indexer as the pool ages. **[Open]**
+- **Lost in a failed first run:** 1.5 USDC (deposit id 3). The run approved it, but a lagging load-balanced RPC returned stale logs, and the in-memory seed was gone when the script aborted. That note can never be spent. Fixes: `sync()` now waits for the receipt block and for `nextIndex` coverage, and e2e backup files go to the keys directory outside the repo.
+- **Not proven:**
+  - PRF and passkeys on a real phone, and phone proving time
+  - the browser app UX (claim on open, `replaceState`, share sheet)
+  - the in-circuit encryption relation (v3)
 
 **Gate 4 evidence (18 Nov 2026, WAT):**
 - **Deployed on Atlantic-2 (1328)**, NOT FOR PRODUCTION: `BatinPool` `0x5cCd205EED235d74f31A3c350Ece94AF11E07E72`, `Groth16Verifier` `0x7dd09F80AF704A475caaDB45cB723C1F944B44F1`, `PoseidonT3` `0x7E2364aF14A317EdCc107ECbC64C6BeD10A62614`. ASP poster = deployer. The deployed verifier runtime bytecode equals the local build byte for byte.
@@ -654,8 +712,10 @@ Each entry is one line on what it is, then one line on how Batin differs. These 
 
 1. Keep or drop `aspRoot` (section 7.2). Godwin. The Gate 4 testnet pool is deployed with it; dropping it now means a new circuit, setup, verifier and pool.
 2. Licence for circuits and contracts (section 14). Godwin. circomlib is in use provisionally.
-3. Sponsor abuse: rate limiting versus a non-zero-input constraint (section 5). Gate 5.
+3. Sponsor abuse: handled at Gate 5 by off-chain relayer limits (`packages/relayer/README.md`). Still open for mainnet: per-account quotas and/or an `in0+in1>0` constraint.
 4. The Poseidon gas optimisation (section 15): about 1.26M gas per private transfer on Sei, mostly tree hashing. Before mainnet (moved from Gate 4).
 5. The mainnet ASP poster (multisig or timelock), lineage-aware exclusion, and the public Phase-2 ceremony. Before mainnet.
-6. Measure PRF behaviour and proving time on Godwin's actual phone. Gate 5.
+6. Measure PRF behaviour and proving time on Godwin's actual phone (Gate 5b, needs the app).
+8. An event indexer for scanning (the RPC caps `eth_getLogs` at 2,000 blocks). Before a public beta.
+9. Explorer source verification on Sourcify (`packages/contracts/script/verify-sourcify.sh`, not run). This publishes the contract source while the repo is private, so it's Godwin's call.
 7. An independent circuit review (circomspect is done, see section 15). Gate 6.
