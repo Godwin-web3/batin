@@ -7,7 +7,7 @@ description: What the code is licensed under, and where GPL-3.0 code is involved
 
 ## Batin's own code
 
-The repository is **not yet licensed**: it's `UNLICENSED` (all rights reserved) and private. Choosing a licence is the owner's decision and is still open ([Spec §17](/docs/spec#s17)). Nothing on this site grants a licence to Batin's code.
+The repository is **not yet licensed**: it's `UNLICENSED` (all rights reserved) and private. Choosing a licence is the owner's decision and is still open ([Spec §17](/docs/spec#s17)). Nothing on this site grants a licence to Batin's code. That is why `@batin/sdk` is not on npm. The SDK does not depend on snarkjs or the circuit sources, so publishing the SDK later does not by itself require the GPL. The circuits and the verifier are separate.
 
 ## GPL-3.0 components
 

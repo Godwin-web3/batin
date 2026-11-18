@@ -11,13 +11,16 @@ export const ATLANTIC_2 = defineChain({
   testnet: true,
 });
 
-/** Gate 4 deployment (NOT FOR PRODUCTION). */
+/** Gate 4 deployment (NOT FOR PRODUCTION). One pool: every client joins this set. */
 export const DEPLOYMENT = {
   chainId: 1328n,
   pool: "0x5cCd205EED235d74f31A3c350Ece94AF11E07E72" as Hex,
   deployBlock: 284163530n,
   usdc: "0x4fCF1784B31630811181f670Aea7A7bEF803eaED" as Hex,
 } as const;
+
+/** Relayer for DEPLOYMENT. Versioned under /v1. Deposits are not relayed. */
+export const RELAYER_URL = "https://batin.vercel.app/api/relay";
 
 export function publicClient(rpc = ATLANTIC_2.rpcUrls.default.http[0]): PublicClient {
   return createPublicClient({ chain: ATLANTIC_2, transport: http(rpc) }) as PublicClient;

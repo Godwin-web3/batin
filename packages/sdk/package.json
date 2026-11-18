@@ -5,6 +5,18 @@
   "description": "Batin SDK: hashing, tree, join-split witnesses, note encryption, keys and backup, claim links, payment requests, view-key scanning, wallet (Gates 2-5).",
   "type": "module",
   "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Godwin-web3/batin.git",
+    "directory": "packages/sdk"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
   "engines": {
     "node": ">=22.18"
   },

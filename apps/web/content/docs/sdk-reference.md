@@ -10,8 +10,10 @@ All amounts are `bigint` base units (SEI: 18 decimals; USDC: 6). Token ids: `1n`
 ## BatinWallet
 
 ```ts
-new BatinWallet(keys: AccountKeys, opts: { client: PublicClient; prover: Prover; pool?; chainId?; fromBlock? })
+new BatinWallet(keys: AccountKeys, opts: { client: PublicClient; prover: Prover; pool?; chainId?; fromBlock?; allowOtherPool? })
 ```
+
+`pool` and `chainId` default to `DEPLOYMENT`. Any other value throws unless `allowOtherPool` is set, which is for a local test only. `shield`, `payAddress`, `createPaymentLink`, `unshield`, and `claim` accept token ids `1n` and `2n` only.
 
 | Member | Returns | Notes |
 |---|---|---|
@@ -50,13 +52,13 @@ new BatinWallet(keys: AccountKeys, opts: { client: PublicClient; prover: Prover;
 
 | Export | Purpose |
 |---|---|
-| `ATLANTIC_2`, `DEPLOYMENT` | viem chain and the live addresses |
+| `ATLANTIC_2`, `DEPLOYMENT`, `RELAYER_URL` | viem chain, the live pool, and its relayer (`https://batin.vercel.app/api/relay`) |
 | `publicClient(rpc?)` | viem public client for Atlantic-2 |
 | `fetchPoolEvents(client, pool, from, to?, minBlock?)` | Chunked log fetch |
 | `scanEvents(events, keys, chainId, pool)` | Decrypt and verify owned notes |
 | `isKnownRoot`, `isSpent` | Pool reads |
 | `callArgs(tx)` | `[proof, args, ext]` for `shield` / `transact` |
-| `relayerSubmitter(base)` | POSTs to `${base}/v1/transact` |
+| `relayerSubmitter(base)`, `batinSubmitter()` | POSTs to `${base}/v1/transact`. `batinSubmitter` is the shared relayer |
 | `provedTxToJSON` / `provedTxFromJSON` | Wire format |
 | `BATIN_POOL_ABI` | Pool ABI |
 

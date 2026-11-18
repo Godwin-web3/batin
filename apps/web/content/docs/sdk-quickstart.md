@@ -5,17 +5,19 @@ order: 40
 description: Make a wallet, deposit, pay by link and claim from TypeScript.
 ---
 
-`@batin/sdk` is the TypeScript library the app is built on. It lives in `packages/sdk` and isn't published to npm yet. It's written as native TypeScript (`.ts` imports) and runs directly on Node 22.18 or later.
+`@batin/sdk` is how another project joins the **one** Batin pool. It is not a second pool, and it is not a hosted wallet. The seed stays in the caller's process. The package lives at `packages/sdk` in the repository. It is not on npm yet: the repository licence is still unchosen, and publishing would be a licence grant. Node 22.18 or later imports the TypeScript source directly.
 
-> The SDK deliberately does **not** bundle a prover. `snarkjs` is GPL-3.0; you pass in a function with the same shape as `snarkjs.groth16.fullProve`. See [Licences](/docs/licences).
+The live pool is `DEPLOYMENT` (Atlantic-2, chain 1328, `0x5cCd205EED235d74f31A3c350Ece94AF11E07E72`). `BatinWallet` refuses any other pool unless a local test passes `allowOtherPool`. A second pool would be a separate anonymity set. Assets are `1n` (SEI) and `2n` (USDC).
+
+> The SDK does **not** bundle a prover. `snarkjs` is GPL-3.0; you pass in a function with the same shape as `snarkjs.groth16.fullProve`. See [Licences](/docs/licences). The circuit does not prove note ciphertexts. `buildTx` runs that check, so build payments through `BatinWallet` rather than a witness of your own.
 
 ## Set up
 
 ```ts
 import * as snarkjs from "snarkjs";
 import {
-  BatinWallet, deriveKeys, generateSeed, publicClient, relayerSubmitter,
-  callArgs, encodeAddress, BATIN_POOL_ABI, DEPLOYMENT,
+  BatinWallet, deriveKeys, generateSeed, publicClient, batinSubmitter,
+  callArgs, encodeAddress, BATIN_POOL_ABI, DEPLOYMENT, RELAYER_URL,
 } from "@batin/sdk";
 
 const WASM = "joinsplit.wasm", ZKEY = "joinsplit_final.zkey"; // from packages/circuits/build
@@ -24,11 +26,12 @@ const prover = (input: Record<string, unknown>) => snarkjs.groth16.fullProve(inp
 const seed = generateSeed();                       // 32 random bytes: keep it secret
 const wallet = new BatinWallet(deriveKeys(seed), { client: publicClient(), prover });
 console.log(encodeAddress(wallet.address));        // batin1…
+console.log(RELAYER_URL);                          // the relayer of this pool
 ```
 
 ## Deposit
 
-A deposit is proved locally and sent by the depositor, who owns the refund.
+A deposit is proved locally and sent by the depositor, who owns the refund. The relayer does not send deposits. The deposit itself is public.
 
 ```ts
 const tx = await wallet.shield(1n, 10n ** 17n);    // 0.1 SEI, tokenId 1
@@ -50,9 +53,8 @@ await fetch("https://batin.vercel.app/api/asp/v1/approve", {
 ## Pay by link and claim
 
 ```ts
-const RELAYER_BASE = "https://batin.vercel.app/api/relay";
-const info = await (await fetch(`${RELAYER_BASE}/v1/info`)).json();
-const submit = relayerSubmitter(RELAYER_BASE);
+const info = await (await fetch(`${RELAYER_URL}/v1/info`)).json();
+const submit = batinSubmitter();
 
 await wallet.sync();
 const { url, tx: pay } = await wallet.createPaymentLink(1n, 5n * 10n ** 16n, info.relayer, "https://batin.vercel.app");

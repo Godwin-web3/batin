@@ -1,6 +1,6 @@
 // High-level wallet: sync by scan, pay via link, claim with race handling (Spec 10.2), unshield.
 import type { PublicClient, Hex } from "viem";
-import { fetchPoolEvents, isKnownRoot, isSpent, DEPLOYMENT } from "./chain.ts";
+import { fetchPoolEvents, isKnownRoot, isSpent, DEPLOYMENT, RELAYER_URL } from "./chain.ts";
 import { BATIN_POOL_ABI } from "./abi.ts";
 import { scanEvents, findLeaf, type ScanResult, type OwnedNote } from "./scan.ts";
 import { buildTx, proveTx, planShield, planPay, planClaim, planUnshield, ZERO_ADDRESS, type Prover, type ProvedTx, type TxPlan } from "./tx.ts";
@@ -37,6 +37,11 @@ export function relayerSubmitter(baseUrl: string): Submitter {
     return { hash: body.hash };
   };
 }
+
+/** The relayer of the shared pool. Use this rather than standing up another. */
+export function batinSubmitter(): Submitter {
+  return relayerSubmitter(RELAYER_URL);
+}
 export class RelayerError extends Error {
   code?: string;
   constructor(msg: string, code?: string) {
@@ -57,6 +62,20 @@ export interface WalletOptions {
   pool?: Hex;
   chainId?: bigint;
   fromBlock?: bigint;
+  /** A different pool is a different anonymity set. Only a local test should set this. */
+  allowOtherPool?: boolean;
+}
+
+function assertSharedPool(pool: string, chainId: bigint, allowOtherPool: boolean | undefined) {
+  if (allowOtherPool) return;
+  if (pool.toLowerCase() !== DEPLOYMENT.pool.toLowerCase() || chainId !== DEPLOYMENT.chainId) {
+    throw new Error(`This SDK uses the Batin pool ${DEPLOYMENT.pool} on chain ${DEPLOYMENT.chainId}. Another pool is a separate anonymity set. Pass allowOtherPool only for a local test.`);
+  }
+}
+
+/** The shared pool holds these two assets. 0 is "no public asset" inside a proof, not a balance. */
+function assertAsset(tokenId: bigint) {
+  if (tokenId !== 1n && tokenId !== 2n) throw new Error("This pool holds SEI (1) and USDC (2) only.");
 }
 
 export class BatinWallet {
@@ -75,6 +94,7 @@ export class BatinWallet {
     this.pool = o.pool ?? DEPLOYMENT.pool;
     this.chainId = o.chainId ?? DEPLOYMENT.chainId;
     this.fromBlock = o.fromBlock ?? DEPLOYMENT.deployBlock;
+    assertSharedPool(this.pool, this.chainId, o.allowOtherPool);
   }
 
   get address(): Address {
@@ -109,11 +129,13 @@ export class BatinWallet {
   }
 
   async shield(tokenId: bigint, amount: bigint): Promise<ProvedTx> {
+    assertAsset(tokenId);
     return this.prove(planShield(this.keys, tokenId, amount));
   }
 
   /** Creates a claim link and the private transfer that funds it. Share the URL via the share sheet. */
   async createPaymentLink(tokenId: bigint, amount: bigint, relayer = ZERO_ADDRESS, origin?: string): Promise<{ url: string; link: Link; tx: ProvedTx }> {
+    assertAsset(tokenId);
     const st = this.state ?? (await this.sync());
     const link = newLink(this.chainId, this.pool, tokenId, amount);
     const tx = await this.prove(planPay(this.keys, st.notes, tokenId, amount, { kind: "link", link }, relayer));
@@ -127,11 +149,13 @@ export class BatinWallet {
   }
 
   async payAddress(tokenId: bigint, amount: bigint, to: Address, relayer = ZERO_ADDRESS): Promise<ProvedTx> {
+    assertAsset(tokenId);
     const st = this.state ?? (await this.sync());
     return this.prove(planPay(this.keys, st.notes, tokenId, amount, { kind: "address", address: to }, relayer));
   }
 
   async unshield(tokenId: bigint, amount: bigint, recipient: Hex, fee = 0n, relayer: string = ZERO_ADDRESS): Promise<ProvedTx> {
+    assertAsset(tokenId);
     const st = this.state ?? (await this.sync());
     return this.prove(planUnshield(this.keys, st.notes, tokenId, amount, recipient, fee, relayer));
   }
@@ -147,6 +171,7 @@ export class BatinWallet {
   async claim(urlOrLink: string | Link, submit: Submitter, relayer = ZERO_ADDRESS): Promise<ClaimResult> {
     const link = typeof urlOrLink === "string" ? parseLink(urlOrLink) : urlOrLink;
     if (link.chainId !== this.chainId || link.pool.toLowerCase() !== this.pool.toLowerCase()) return { status: "wrong-network" };
+    assertAsset(link.tokenId);
     const st = await this.sync();
     const cm = linkCommitment(link);
     const leaf = findLeaf(st.leaves, cm);

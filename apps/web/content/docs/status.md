@@ -10,7 +10,7 @@ description: What is built, what has been tested, and what has not started.
 | Protocol spec | v2.1, draft ([read it](/docs/spec)) |
 | Circuit | Built: 22,292 constraints, negative test per rule, circomspect run |
 | Contracts | Deployed on Atlantic-2, source-verified on Sourcify |
-| SDK | Built, with test vectors for every module |
+| SDK | The client of the one Atlantic-2 pool. Not on npm until the licence is chosen |
 | Relayer and testnet approval | Running as Vercel functions on this site |
 | Web app | Testnet beta |
 | Independent audit | Not started |
