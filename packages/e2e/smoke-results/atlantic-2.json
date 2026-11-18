@@ -1,0 +1,109 @@
+{
+  "note": "Gate 4 smoke test on Sei Atlantic-2 testnet. NOT FOR PRODUCTION (single-party testnet setup). Ciphertexts are placeholders.",
+  "chainId": 1328,
+  "pool": "0x5cCd205EED235d74f31A3c350Ece94AF11E07E72",
+  "sender": "0x0D95C73Fb35C8a42b4A812F7E9cc142cB9436D6c",
+  "ranAt": "2026-11-18T08:03:27.663Z",
+  "proveMs": {
+    "shieldSei": 1313,
+    "shieldUsdc": 1095,
+    "shieldUsdcRefund": 1082,
+    "transferUsdc": 1126,
+    "transferSei": 1064,
+    "claim": 1115,
+    "reclaim": 1116,
+    "unshieldUsdc": 1106,
+    "unshieldSei": 1057
+  },
+  "txs": [
+    {
+      "step": "shieldSei",
+      "tx": "0x7b1a1e3afa961ab22d49c4cc1967d47df6310325c02213dd038677fed0d9be61",
+      "block": 284163580,
+      "gasUsed": 764155,
+      "feeSei": "0.038971905"
+    },
+    {
+      "step": "approveUsdcAllowance",
+      "tx": "0xc64ca3b1f070fd155a4a27d2804a0b29d4334d83a7ce08451e90c9445435ccba",
+      "block": 284163583,
+      "gasUsed": 107437,
+      "feeSei": "0.005479287"
+    },
+    {
+      "step": "shieldUsdc",
+      "tx": "0x1bc6f101aa2c6778cc9bf033206aa0e34fce9a8dcdc133bd16adad0eeb73c8e9",
+      "block": 284163586,
+      "gasUsed": 801699,
+      "feeSei": "0.040886649"
+    },
+    {
+      "step": "shieldUsdcRefund",
+      "tx": "0xfbeb379a5c0dea385bd32c8f323998ce1f76a8fd058cd1f27f4e788e7f9e907c",
+      "block": 284163597,
+      "gasUsed": 658675,
+      "feeSei": "0.033592425"
+    },
+    {
+      "step": "aspApprove[0,1]",
+      "tx": "0x3320c90df5029da275577e01054d4f4caf1e37352a34e98f4586f0dfa0b7ac19",
+      "block": 284163601,
+      "gasUsed": 2852798,
+      "feeSei": "0.145492698"
+    },
+    {
+      "step": "transferUsdc",
+      "tx": "0xfed191a7fa0915e4950b49af63d73da4650beeaeb4cb768b955ded0ad4ddad05",
+      "block": 284163614,
+      "gasUsed": 1258781,
+      "feeSei": "0.064197831"
+    },
+    {
+      "step": "transferSei",
+      "tx": "0xcf5acb6251e6561fb59a394f46784f70bf6be19875c73c95020375fa4d24b133",
+      "block": 284163626,
+      "gasUsed": 1255794,
+      "feeSei": "0.064045494"
+    },
+    {
+      "step": "claim",
+      "tx": "0x51180864338eeab3be6dfd16018cf36c32e2a876b3e8e8549e688fb92d2a0f52",
+      "block": 284163629,
+      "gasUsed": 1258746,
+      "feeSei": "0.064196046"
+    },
+    {
+      "step": "reclaim (eth_call)",
+      "result": "reverted NullifierSpent"
+    },
+    {
+      "step": "unshieldUsdc",
+      "tx": "0x760294dc19f700bde56ff771b05481813a8c07514ff3cf4290175915c54a0b88",
+      "block": 284163632,
+      "gasUsed": 1293287,
+      "feeSei": "0.065957637"
+    },
+    {
+      "step": "unshieldSei",
+      "tx": "0x75d72db03ec2cc7be5e9f4cc5a9c3166da62342b2ef6ae7c54381c923c4cfae0",
+      "block": 284163635,
+      "gasUsed": 1266338,
+      "feeSei": "0.064583238"
+    },
+    {
+      "step": "refund(2)",
+      "tx": "0x79d05d735a607cac283cbbaed3e7100f0d9013d38d9a697b3daa5187d8dfa92c",
+      "block": 284163647,
+      "gasUsed": 58654,
+      "feeSei": "0.002991354"
+    }
+  ],
+  "final": {
+    "poolSei": "0.15",
+    "poolUsdc": 1,
+    "pendingSei": "0",
+    "pendingUsdc": "0",
+    "nextIndex": "14",
+    "nextDepositId": "3"
+  }
+}
