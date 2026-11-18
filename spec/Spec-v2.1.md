@@ -1,4 +1,6 @@
-# Sei Private Pay — Foundation Spec v2.1 (security revision)
+# Batin — Foundation Spec v2.1 (security revision)
+
+Project name: **Batin** (Arabic *bātin*, "the hidden, inner side"). It was renamed from "Sei Private Pay" on 18 Nov 2026. Protocol identifiers keep their original `sei-private-pay/v1/…` and `spp-…` strings (section 3.3).
 
 Status: draft for Godwin's approval, 17 Nov 2026 (WAT). Gate 3 notes added the same day. Supersedes v2 where they differ. Everything in v2 that this document doesn't touch still stands (no owner, no upgrade, immutable verifier, per-asset caps, testnet first, foundation-before-features).
 
@@ -85,7 +87,9 @@ Note that `PoseidonT3.hash` silently reduces inputs mod `r`. Every Solidity call
 
 ### 3.3 Domain separation [Design]
 
-Every in-circuit hash takes a fixed **tag** as its first input. Each tag is `keccak256(utf8(label)) mod r`:
+Every in-circuit hash takes a fixed **tag** as its first input. Each tag is `keccak256(utf8(label)) mod r`.
+
+**Frozen identifier [Design].** The label prefix `sei-private-pay/v1/` (and the `spp-note-v1` / `spp-seed-v1` AEAD strings in sections 8–9) is a protocol identifier, not the brand. It was **kept** through the rename to Batin, because changing it would change the three tags and the zero leaf. That would change every Gate 2 vector, the circuit constants, the trusted setup and the deployed verifier. The domain separation itself is unaffected: it only needs the labels to be distinct and fixed.
 
 | Name | Label | Value |
 |---|---|---|
@@ -592,6 +596,31 @@ blinding        = OS2IP(HKDF-SHA256(linkSecret, salt="sei-private-pay/v1/link", 
   - Section 5 rule 3 is the same rule.
 - **Zcash Sapling/Orchard:** in-band note encryption with an ephemeral DH key, a KDF and ChaCha20-Poly1305. Section 8's construction has the same shape on BabyJubJub.
 - **Bearer claim links:** these exist in prior work too, for example Tornado deposit notes as bearer secrets and Privacy Pools v2 payment requests.
+
+### 16.1 Products in the same category (checked 17–18 Nov 2026, neutral)
+
+Each entry is one line on what it is, then one line on how Batin differs. These are differences in design or deployment, not claims of novelty.
+
+- **Styx** ([styx.cash](https://styx.cash)): private SOL payments on Solana devnet, with STARK proofs made on the device (no trusted setup) and hybrid post-quantum note encryption (ML-KEM-768 + X25519).
+  - Batin is on Sei EVM with Groth16 (it needs a setup), BabyJubJub encryption, and a deposit-approval (ASP) step that Styx doesn't describe.
+- **Nyx Privacy** ([nyxprivacy.tech](https://nyxprivacy.tech)): a Solana shielded pool (Groth16, BN254, Poseidon, ChaCha20 notes, depth-20 tree) plus Nyx Pay for x402 payments. Its site lists Sei among its x402 payment networks, but not as a pool chain.
+  - Batin's pool is on Sei itself, with asset-private SEI/USDC transfers, claim links and gated-insertion ragequit.
+- **nyx.money:** a passkey wallet on Aztec, an L2 with privacy built in.
+  - Batin adds privacy through a contract on a public EVM chain, and uses passkeys only to wrap a random seed (section 9).
+- **murk.finance:** a private pool on Monad whose deposits are screened/certified before use. It's the **closest prior art to our ASP approval step**.
+  - Batin differs in chain (Sei), in pending/approved/refunded records with a depositor-only refund, and in the cross-asset transfer rule (section 5).
+- **Murk** ([murk.one](https://docs.murk.one)): a private wallet live on Solana mainnet.
+  - Batin is on a different chain and stack (circom/Groth16 on Sei EVM).
+- **Privacy Pools v2** ([privacypools.com](https://privacypools.com), 0xbow): an ASP-screened pool with private transfers and payment requests, on several EVM chains but not Sei. It's BUSL-1.1, so we don't fork it.
+  - Batin's ragequit and approval are a simplified gated-insertion variant, and its claim links are bearer links with defined races, not requests.
+- **Shield** (Aleo, [shield.app](https://shield.app) / shield.fi): a private wallet on a privacy-native L1, with Hyperlane bridges for entry and exit and USDCx via Circle xReserve.
+  - Batin is on an ordinary EVM chain, with no bridge in the foundation.
+- **Hinkal:** shielded accounts and stealth addresses on several EVM chains (the build plan's check: not Sei).
+  - Batin is on Sei, with asset-private SEI/USDC transfers and claim links.
+- **Opaque** ([opaque.credit](https://opaque.credit), testnet): fixed-denomination notes spent as "1 of 8" ring proofs through 3-hop relays, with post-quantum keys, on Ethereum, Arc and the XRP Ledger.
+  - Batin uses arbitrary-amount join-split notes and a Merkle-tree anonymity set rather than rings of 8, and runs on Sei.
+- **Brume** ([brume.cash](https://brume.cash)): a Solana wallet with a "shielded balance" in mainnet beta. Its own disclosure says balances and amounts aren't hidden yet, and private transfers are on its roadmap.
+  - Batin hides amounts and assets in transfers by design, and is testnet-only so far.
 
 **What we add** is an engineering and product combination rather than a cryptographic novelty:
 - To the build plan's knowledge (not re-verified in this revision), no shielded pool is deployed on Sei.
