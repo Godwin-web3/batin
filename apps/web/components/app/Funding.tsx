@@ -58,8 +58,8 @@ export function FundingCard({ compact, say }: { compact?: boolean; say: (m: stri
         <div className="notice rubric" role="alert"><p><strong>{st.message}</strong>{st.hint ? <> {st.hint}</> : null}</p><div className="row"><button className="btn ghost" onClick={a.retry}>Try again</button></div></div>
       ) : null}
       {st.s === "off" ? <p className="tiny">Automatic deposits are off (Settings).</p> : null}
-      {!compact && (st.s === "watching" || st.s === "off") && !(a.pub && (a.pub.sei > 0n || a.pub.usdc > 0n)) ? (
-        <p className="tiny">No test funds? <a href={NETWORK.faucet}>Sei faucet</a> for SEI, <a href={NETWORK.usdcFaucet}>Circle faucet</a> for USDC (pick Sei testnet). Paste this address there. SEI pays its own gas; USDC alone gets sponsored gas. This address is public: anyone can see what it deposits. <a href={addr(address)}>Seiscan</a></p>
+      {st.s === "watching" || st.s === "off" || st.s === "private" || st.s === "small" ? (
+        <p className="tiny">{a.pub && (a.pub.sei > 0n || a.pub.usdc > 0n) ? "Need more test funds? " : "No test funds? "}<a href={NETWORK.faucet}>Sei faucet</a> for SEI, <a href={NETWORK.usdcFaucet}>Circle faucet</a> for USDC (pick Sei testnet). Paste this address there.{compact ? null : " SEI pays its own gas; USDC alone gets sponsored gas. This address is public: anyone can see what it deposits."} <a href={addr(address)}>Seiscan</a></p>
       ) : null}
     </section>
   );

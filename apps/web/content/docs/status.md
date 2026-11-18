@@ -21,10 +21,10 @@ description: What is built, what has been tested, and what has not started.
 
 - End-to-end on Atlantic-2 from Node: deposit, approval, link, claim, both claim races, address payment, restore by scan, withdrawal, refund.
 - End-to-end in a headless mobile browser against this site (390 × 844 viewport): see the repository's `apps/web/e2e-results/`.
+- Passkey PRF on a physical phone: unlock, and a USDC deposit into the hidden balance.
 
 ## Not yet tested
 
-- Passkey PRF on a physical phone (iOS Safari, Android Chrome). The headless run uses a virtual authenticator.
 - Proving time on a mid-range phone. On a desktop it is about 1 second; expect several times that on a phone.
 - WalletConnect. Not built; money comes in through the wallet's own Sei address (automatic deposit) or an in-app browser wallet.
 - Automatic deposits run only while the app is open. Nothing watches your address in the background, by design: the server never holds keys that can move your money.

@@ -446,7 +446,7 @@ What this catches:
 - **Passphrase wrap.** Uses `ad = "spp-seed-v1" ‖ "pass"`. The passphrase is NFKC-normalised and must be at least 12 characters. scrypt runs at N = 2^17, r = 8, p = 1, so it needs about 128 MB of memory; we'll measure it on the phone.
 - **AES-GCM** uses WebCrypto, which works the same in browsers and in Node.
 - **Receiving address.** `batin1` + base64url(`ownerPub` (32 B) ‖ pack(`viewPub`) (32 B) ‖ keccak256(…)[0..4]). The two halves always travel together, and a bad checksum or a non-subgroup `viewPub` is rejected.
-- **WebAuthn PRF helpers** (`createPrfPasskey`, `getPrfOutput`). These request a platform passkey only, with no QR or cross-device flow. They're **untested on a real phone**, so this is [Open, Gate 5b].
+- **WebAuthn PRF helpers** (`createPrfPasskey`, `getPrfOutput`). These request a platform passkey only, with no QR or cross-device flow. Confirmed on a physical phone (unlock, and a USDC deposit, 18 Nov 2026). Phone proving time is still unmeasured.
 
 ---
 
@@ -568,7 +568,7 @@ blinding        = OS2IP(HKDF-SHA256(linkSecret, salt="sei-private-pay/v1/link", 
 | 2 (hasher and tree) | **Passed** | Below |
 | 3 (circuit) | **Passed** | Below |
 | 4 (vault on 1328) | **Passed (testnet)** | Below; `deployments/atlantic-2.json` |
-| 5 (SDK, links, recovery) | **Passed (testnet)**, phone PRF still open | Below |
+| 5 (SDK, links, recovery) | **Passed (testnet)**. Phone PRF confirmed; proving time still open | Below |
 
 **Gate 5 evidence (18 Nov 2026, WAT):**
 - **SDK** (`@batin/sdk`):
@@ -596,7 +596,7 @@ blinding        = OS2IP(HKDF-SHA256(linkSecret, salt="sei-private-pay/v1/link", 
 - **Scan cost:** restore plus scan took about 1.2 s for 22 leaves and 32 ciphertexts. Sei's RPC limits `eth_getLogs` to 2,000 blocks, so a full-history scan needs an indexer as the pool ages. **[Open]**
 - **Lost in a failed first run:** 1.5 USDC (deposit id 3). The run approved it, but a lagging load-balanced RPC returned stale logs, and the in-memory seed was gone when the script aborted. That note can never be spent. Fixes: `sync()` now waits for the receipt block and for `nextIndex` coverage, and e2e backup files go to the keys directory outside the repo.
 - **Not proven:**
-  - PRF and passkeys on a real phone, and phone proving time
+  - Phone proving time. Passkey PRF on a physical phone is confirmed (unlock, and a USDC deposit, 18 Nov 2026).
   - the browser app UX (claim on open, `replaceState`, share sheet)
   - the in-circuit encryption relation (v3)
 
@@ -715,7 +715,7 @@ Each entry is one line on what it is, then one line on how Batin differs. These 
 3. Sponsor abuse: handled at Gate 5 by off-chain relayer limits (`packages/relayer/README.md`). Still open for mainnet: per-account quotas and/or an `in0+in1>0` constraint.
 4. The Poseidon gas optimisation (section 15): about 1.26M gas per private transfer on Sei, mostly tree hashing. Before mainnet (moved from Gate 4).
 5. The mainnet ASP poster (multisig or timelock), lineage-aware exclusion, and the public Phase-2 ceremony. Before mainnet.
-6. Measure PRF behaviour and proving time on Godwin's actual phone (Gate 5b, needs the app).
+6. Proving time on Godwin's phone (Gate 5b). Passkey PRF is confirmed: unlock, and a USDC deposit, 18 Nov 2026.
 8. An event indexer for scanning (the RPC caps `eth_getLogs` at 2,000 blocks). Before a public beta.
 9. Explorer source verification on Sourcify (`packages/contracts/script/verify-sourcify.sh`): done 2026-11-18 on Godwin's go-ahead. PoseidonT3 and Groth16Verifier are exact (full) matches, BatinPool is a partial match (bytecode matches, metadata hash differs). Seiscan shows all three verified. Record: `deployments/atlantic-2-verification.json`. The superseded pool was not verified.
 7. An independent circuit review (circomspect is done, see section 15). Gate 6.

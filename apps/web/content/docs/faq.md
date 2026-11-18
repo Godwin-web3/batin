@@ -47,7 +47,7 @@ That's the circuit and its proving key. Proofs are made on your phone so your ke
 
 ## Does it work on iPhone?
 
-The app runs in Safari. Passkey unlock needs iOS 18 or later and a passkey provider that supports PRF; otherwise use your passphrase. Without PRF the app falls back to a passphrase and says why. This hasn't yet been tested on a physical device.
+The app runs in Safari. Passkey unlock needs iOS 18 or later and a passkey provider that supports PRF; otherwise use your passphrase. Without PRF the app falls back to a passphrase and says why. Passkey unlock and a USDC deposit have been used on a physical phone.
 
 ## Is there a mainnet version?
 
