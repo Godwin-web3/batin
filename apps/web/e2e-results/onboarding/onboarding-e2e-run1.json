@@ -1,0 +1,49 @@
+{
+  "base": "https://batin.vercel.app",
+  "startedAt": "2026-11-18T10:30:31.410Z",
+  "viewport": "390x844",
+  "steps": [
+    {
+      "name": "no-PRF passkey falls back to passphrase, wallet ready",
+      "at": "2026-11-18T10:30:33.280Z",
+      "path": "create -> no PRF -> passphrase",
+      "copy": "This passkey provider doesn't support the secret Batin needs (WebAuthn PRF). You can still use Batin: a passphrase locks the wallet on this phone instead, and later seals your backup file.",
+      "seconds": 1
+    },
+    {
+      "name": "one-tap start: Start -> passkey -> wallet ready",
+      "at": "2026-11-18T10:30:38.958Z",
+      "taps": 1,
+      "msFromTap": 5011,
+      "msFromLoad": 5608,
+      "funding": "0xB89F1E91e214D22E19B8aB6A4e2CE45fBE9cE24A"
+    },
+    {
+      "name": "sent SEI to the funding address (plain transfer, from the deployer)",
+      "at": "2026-11-18T10:30:44.099Z",
+      "amount": "0.15",
+      "hash": "0xa00f14a3ac7ed732e70f2c1ba02e8fa6b59d43d3108ca27df772ffb58c410451"
+    },
+    {
+      "name": "auto-deposit SEI: received -> moving -> private",
+      "at": "2026-11-18T10:31:02.207Z",
+      "hash": "0x74823f13107984a7a368aeda9c8c495895294c44076980584a8e3c89ae9560b5",
+      "seconds": 18,
+      "balances": [
+        "0.08 SEI",
+        "0 USDC"
+      ]
+    },
+    {
+      "name": "passkey unlock after reload (same phone)",
+      "at": "2026-11-18T10:31:04.778Z"
+    }
+  ],
+  "txs": {
+    "autoDepositSEI": "0x74823f13107984a7a368aeda9c8c495895294c44076980584a8e3c89ae9560b5"
+  },
+  "notes": [],
+  "ok": false,
+  "error": "locator.waitFor: Timeout 60000ms exceeded.\nCall log:\n  - waiting for getByText('Hidden balance').first() to be visible\n\n    at /workspace/sei-private-pay/repo/apps/web/scripts/e2e-onboarding.mjs:129:53",
+  "finishedAt": "2026-11-18T10:32:05.423Z"
+}

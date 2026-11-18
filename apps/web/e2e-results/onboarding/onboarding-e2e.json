@@ -1,0 +1,29 @@
+{
+  "base": "https://batin.vercel.app",
+  "startedAt": "2026-11-18T10:36:02.691Z",
+  "viewport": "390x844",
+  "steps": [
+    {
+      "name": "restore on a phone without the passkey: balance found by scan",
+      "at": "2026-11-18T10:36:07.675Z",
+      "balances": [
+        "0.08 SEI",
+        "0.5 USDC"
+      ],
+      "offersPasskeySetup": true
+    },
+    {
+      "name": "missing passkey: plain message and next step",
+      "at": "2026-11-18T10:36:08.171Z",
+      "message": "This phone doesn't seem to have the passkey for this wallet. It was made on another device and hasn't synced here, or it was deleted. Unlock with your backup passphrase below. Once you're in, Settings can set up a passkey on this phone."
+    },
+    {
+      "name": "set up a passkey on the new phone, then one-tap unlock",
+      "at": "2026-11-18T10:36:10.756Z"
+    }
+  ],
+  "txs": {},
+  "notes": [],
+  "ok": true,
+  "finishedAt": "2026-11-18T10:36:10.763Z"
+}
