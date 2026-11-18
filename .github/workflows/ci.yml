@@ -1,0 +1,55 @@
+name: Test and deploy
+on:
+  push:
+    branches: [main]
+  pull_request:
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: SDK
+        working-directory: packages/sdk
+        run: npm ci && npm test && npx tsc --noEmit
+      - name: Circuits
+        working-directory: packages/circuits
+        run: npm ci && npm test
+      - name: Relayer
+        working-directory: packages/relayer
+        run: npm ci && npm test && npx tsc --noEmit
+      - name: Web
+        working-directory: apps/web
+        run: npm ci && npx tsc --noEmit
+      - uses: foundry-rs/foundry-toolchain@v1
+      - name: Contracts
+        working-directory: packages/contracts
+        # Invariant suite is 256 runs deep; it stays a local gate. This is the unit suite.
+        run: forge test --nmt invariant
+
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+    steps:
+      - name: Deploy production from this commit
+        if: env.VERCEL_TOKEN != ''
+        run: |
+          curl -fsS -X POST \
+            "https://api.vercel.com/v13/deployments?teamId=team_6H3ZldkO0v0t7URJWzU86x7t&forceNew=1&skipAutoDetectionConfirmation=1" \
+            -H "Authorization: Bearer $VERCEL_TOKEN" \
+            -H "Content-Type: application/json" \
+            -d "{\"name\":\"batin\",\"project\":\"prj_wX5S0i1D5aMwWjhmDcWHGBjcFAh5\",\"target\":\"production\",\"gitSource\":{\"type\":\"github\",\"org\":\"Godwin-web3\",\"repo\":\"batin\",\"ref\":\"main\",\"sha\":\"${GITHUB_SHA}\"},\"projectSettings\":{\"framework\":\"nextjs\",\"rootDirectory\":\"apps/web\",\"sourceFilesOutsideRootDirectory\":true}}"
