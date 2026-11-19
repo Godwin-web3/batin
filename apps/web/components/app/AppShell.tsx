@@ -5,6 +5,7 @@ import { useViews } from "./op";
 import { RestoreFlow, Unlock } from "./Onboarding";
 import { StartFlow, type NewWalletHow } from "./Start";
 import { Home, Receive, Add, Send, Withdraw, ActivityScreen, Settings, type View } from "./Screens";
+import { Payroll } from "./Payroll";
 import { Top } from "./ui";
 
 export type Intent = { kind: "open" } | { kind: "new"; how: NewWalletHow; done: () => void; fail: (e: unknown) => void } | { kind: "restore" };
@@ -36,6 +37,7 @@ export function AppShell({ intent, onExit }: { intent: Intent; onExit: () => voi
       : view === "withdraw" ? <Withdraw back={back} />
       : view === "activity" ? <ActivityScreen back={back} />
       : view === "settings" ? <Settings back={back} />
+      : view === "payroll" ? <Payroll back={back} />
       : <Home go={go} />;
   }
   return <div className="app"><main id="main">{body}</main></div>;

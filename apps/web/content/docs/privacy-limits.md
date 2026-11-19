@@ -12,6 +12,7 @@ description: Everything Batin does not hide.
 | Transfer or claim | Two nullifiers, two commitments, two 113-byte ciphertexts, the root used, and the submitter (the sponsor). **No** amount, **no** asset. |
 | Refund | Depositor, asset and amount, as public as the deposit it undoes. |
 | Payment request | Nothing on Sei. Whoever you send the link to sees your address, and the amount and note if you set them. Paying it is an ordinary private transfer. |
+| Payroll | One private transfer per person. Names and amounts are not on Sei. The deposit that funded the balance, and any later withdrawal, stay public. The results file on the sender's phone lists who was paid. |
 
 ## How the asset claim actually reads
 

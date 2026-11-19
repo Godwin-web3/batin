@@ -40,6 +40,7 @@
 .list > li { border-bottom: 1px solid var(--rule); padding: var(--s3) 0; display: grid; grid-template-columns: 1fr auto; gap: 2px var(--s3); align-items: center; }
 .list .t { font-weight: 500; }
 .list .s { color: var(--stone); font-size: 0.8125rem; grid-column: 1; }
+.list .s.bad { color: var(--rubric); }
 .list .v { font-variant-numeric: tabular-nums; text-align: right; grid-row: 1; grid-column: 2; }
 .list .x { grid-column: 1 / -1; display: flex; gap: var(--s2); flex-wrap: wrap; padding-top: var(--s2); }
 .list .x .btn { min-height: 36px; padding: 0 var(--s3); font-size: 0.875rem; }

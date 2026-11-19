@@ -17,6 +17,7 @@ A deposit turns public money into a **note**: a commitment (a hash) in a Merkle 
 
 - **One pool, two assets.** SEI and USDC share one tree. A private transfer doesn't reveal which of the two it moves ([Spec §2, §5](/docs/spec#s2)).
 - **Payment links.** You can pay into a link instead of an address. Whoever opens it claims the money, gas-free on testnet. The secret lives in the URL fragment, which browsers don't send to servers ([Payment links](/docs/payment-links)).
+- **Payroll.** A list of people is paid from the same pool, one private transfer each. A blank address becomes a claim link ([Private payroll](/docs/payroll)).
 - **Gated deposits with a refund.** A deposit waits as *pending* until an approval service (ASP) admits it into the tree. If it never does, only the depositor can take it back ([Deposits and approval](/docs/deposits-and-approval)).
 - **Phone-first keys.** A random seed is made on the phone, sealed with a passkey's PRF output where available, and backed up to a file sealed with your passphrase ([Addresses and keys](/docs/addresses-and-keys)).
 - **No owner.** The contracts have no admin, no pause and no upgrade path.

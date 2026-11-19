@@ -6,6 +6,8 @@ import { loadVault, saveVault, createVault, unlockWithPasskey, unlockWithPassphr
 import { makeClient, openWallet, relayerInfo, explain, type AppWallet, type RelayerInfo } from "@/lib/wallet/engine";
 import { readActivity, appendActivity, type Activity } from "@/lib/wallet/activity";
 import { readAsks, writeAsks, applyMatch, ownNotes, leafHigh, type PaymentAsk, type AmbiguousPayment } from "@/lib/wallet/asks";
+import { readPayroll, writePayroll, EMPTY_PAYROLL } from "@/lib/wallet/payroll-store";
+import type { PayrollBook } from "@/lib/wallet/payroll";
 import { txIndex } from "@/lib/wallet/events";
 import { CONTRACTS } from "@/lib/config";
 import type { ProveProgress } from "@/lib/wallet/prover";
@@ -27,6 +29,7 @@ interface Ctx {
   relayerError: string | null;
   activity: Activity[];
   asks: PaymentAsk[];
+  payroll: PayrollBook;
   ambiguous: AmbiguousPayment[];
   prove: { label: string; frac: number } | null;
   conceal: boolean;
@@ -43,6 +46,7 @@ interface Ctx {
   sync: () => Promise<void>;
   refresh: () => void;
   log: (a: Omit<Activity, "at">) => Promise<void>;
+  savePayroll: (book: PayrollBook) => Promise<void>;
   saveAsk: (a: { asset: 0 | 1 | 2; amount: string; label: string }) => Promise<void>;
   cancelAsk: (id: string) => Promise<void>;
   markBackupSaved: () => void;
@@ -71,6 +75,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [relayerError, setRelayerError] = useState<string | null>(null);
   const [activity, setActivity] = useState<Activity[]>([]);
   const [asks, setAsks] = useState<PaymentAsk[]>([]);
+  const [payroll, setPayroll] = useState<PayrollBook>(EMPTY_PAYROLL);
   const [ambiguous, setAmbiguous] = useState<AmbiguousPayment[]>([]);
   const [prove, setProve] = useState<{ label: string; frac: number } | null>(null);
   const [conceal, setConcealS] = useState(false);
@@ -79,6 +84,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const seedRef = useRef<Uint8Array | null>(null);
   const walletRef = useRef<AppWallet | null>(null);
   const askQ = useRef(Promise.resolve());
+  const bookQ = useRef(Promise.resolve());
   /** Highest leaf already scanned when the current sync started. Undefined when no sync is running. */
   const syncFloor = useRef<number | null | undefined>(undefined);
   const [isNew, setIsNew] = useState(false);
@@ -153,13 +159,14 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setVault(v); setWallet(w); setAddress(a); setEntry(entryAccount(seed));
     setActivity(await readActivity(lk.current));
     setAsks(await readAsks(lk.current));
+    setPayroll(await readPayroll(lk.current));
     setPhase("ready");
     getRelayer().catch(() => {});
     doSync(w);
   }, [client, onProve, doSync, getRelayer]);
 
   const lock = useCallback(() => {
-    setWallet(null); setAddress(null); setEntry(null); setState(null); setActivity([]); setAsks([]); setAmbiguous([]);
+    setWallet(null); setAddress(null); setEntry(null); setState(null); setActivity([]); setAsks([]); setPayroll(EMPTY_PAYROLL); setAmbiguous([]);
     walletRef.current = null; lk.current = null; seedRef.current?.fill(0); seedRef.current = null;
     setPhase(loadVault() ? "locked" : "none");
   }, []);
@@ -174,7 +181,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   }, [lock]);
 
   const ctx: Ctx = {
-    phase, vault, wallet, address, entry, state, info, syncing, syncProgress, syncError, relayer, relayerError, activity, asks, ambiguous, prove, conceal, client,
+    phase, vault, wallet, address, entry, state, info, syncing, syncProgress, syncError, relayer, relayerError, activity, asks, payroll, ambiguous, prove, conceal, client,
     setConceal: (b) => { setConcealS(b); localStorage.setItem("batin.v1.conceal", b ? "1" : "0"); },
     isNew,
     create: async (how) => { const { seed, vault: v } = await createVault(how); setIsNew(true); await open(seed, v); },
@@ -187,6 +194,13 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     sync: async () => { if (wallet) await doSync(wallet); },
     refresh: () => { if (wallet) { setState(wallet.state ?? null); setInfo(wallet.info ?? null); } setTick((t) => t + 1); },
     log: async (a) => { if (!lk.current) return; setActivity(await appendActivity(lk.current, { ...a, at: new Date().toISOString() })); },
+    savePayroll: async (book) => {
+      const key = lk.current;
+      if (!key) return;
+      const run = bookQ.current.then(async () => { await writePayroll(key, book); setPayroll(book); });
+      bookQ.current = run.then(() => {}, () => {});
+      await run;
+    },
     saveAsk: async ({ asset, amount, label }) => {
       const key = lk.current;
       if (!key) return;

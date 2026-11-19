@@ -19,7 +19,7 @@ import { ASSETS, NETWORK, CONTRACTS, txUrl, addr, type AssetId } from "@/lib/con
 import type { Activity } from "@/lib/wallet/activity";
 import { parseLink, linkCommitment, formatRequest, requestFor } from "@batin/sdk";
 
-export type View = "home" | "receive" | "add" | "send" | "withdraw" | "activity" | "settings";
+export type View = "home" | "receive" | "add" | "send" | "withdraw" | "activity" | "settings" | "payroll";
 type Go = (v: View) => void;
 
 const KIND_LABEL: Record<Activity["kind"], string> = {
@@ -86,6 +86,7 @@ export function Home({ go }: { go: Go }) {
           <button className="action" onClick={() => go("receive")}><IconReceive />Receive</button>
           <button className="action" onClick={() => go("withdraw")}><IconOut />Withdraw</button>
         </nav>
+        <button className="btn ghost block" type="button" onClick={() => go("payroll")}>Pay a team</button>
         <BackupNudge say={say} />
         {w.ambiguous.map((a) => (
           <div className="notice" role="status" key={`${a.asset}:${a.amount}`}>
