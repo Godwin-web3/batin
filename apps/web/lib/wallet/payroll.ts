@@ -183,6 +183,74 @@ export function firstUnpayable(notes: readonly bigint[], amounts: readonly bigin
   return null;
 }
 
+export interface EditorLine {
+  name: string;
+  address: string;
+  amount: string;
+}
+
+const BLANK_LINE: EditorLine = { name: "", address: "", amount: "" };
+
+/** Rows for the on-screen table. Does not invent names. An empty file is one blank row. */
+export function editorLines(text: string): EditorLine[] {
+  const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/);
+  const body: string[][] = [];
+  for (const rawLine of lines) {
+    const raw = rawLine.trim();
+    if (!raw || raw.startsWith("#")) continue;
+    body.push(csvCells(raw));
+  }
+  if (!body.length) return [{ ...BLANK_LINE }];
+
+  let start = 0;
+  let nameAt = 0;
+  let addrAt = 1;
+  let amtAt = 2;
+  let headed = false;
+  if (isHeader(body[0])) {
+    headed = true;
+    start = 1;
+    nameAt = headerIndex(body[0], NAME);
+    addrAt = headerIndex(body[0], ADDR);
+    const amt = headerIndex(body[0], AMT);
+    amtAt = amt >= 0 ? amt : body[0].length - 1;
+  }
+
+  const rows: EditorLine[] = [];
+  for (let i = start; i < body.length; i++) {
+    const cells = body[i];
+    let name = "";
+    let address = "";
+    let amount = "";
+    if (headed) {
+      name = nameAt >= 0 ? (cells[nameAt] ?? "") : "";
+      address = addrAt >= 0 ? (cells[addrAt] ?? "") : "";
+      amount = cells[amtAt] ?? "";
+    } else if (cells.length >= 3) {
+      name = cells[0] ?? "";
+      address = cells[1] ?? "";
+      amount = cells[cells.length - 1] ?? "";
+    } else if (cells.length === 2) {
+      amount = cells[1] ?? "";
+      if ((cells[0] ?? "").startsWith("batin1")) address = cells[0] ?? "";
+      else name = cells[0] ?? "";
+    } else {
+      amount = cells[0] ?? "";
+    }
+    rows.push({ name: name.trim(), address: address.trim(), amount: amount.trim() });
+  }
+  return rows.length ? rows : [{ ...BLANK_LINE }];
+}
+
+/** Canonical list for storage. Blank rows are left out so the table can keep a spare line. */
+export function linesToCsv(rows: readonly EditorLine[]): string {
+  const kept = rows.filter((r) => r.name.trim() || r.address.trim() || r.amount.trim());
+  if (!kept.length) return "";
+  const lines = ["name,address,amount"];
+  for (const r of kept) lines.push([r.name.trim(), r.address.trim(), r.amount.trim()].map(csvEscape).join(","));
+  return lines.join("\n") + "\n";
+}
+
 function csvEscape(s: string): string {
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }

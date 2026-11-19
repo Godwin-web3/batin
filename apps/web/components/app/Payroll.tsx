@@ -8,9 +8,9 @@ import { Top, AssetSeg, useToast, short } from "./ui";
 import { ASSETS, txUrl, type AssetId } from "@/lib/config";
 import { combine, createLink, explain, fmt, hiddenBalance, noteCount, payAddress } from "@/lib/wallet/engine";
 import {
-  firstUnpayable, onPayrollRunning, parsePayroll, payrollCursor, payrollLiveId, payrollRunning, payrollStopRequested,
+  editorLines, firstUnpayable, linesToCsv, onPayrollRunning, parsePayroll, payrollCursor, payrollLiveId, payrollRunning, payrollStopRequested,
   requestPayrollStop, resultsCsv, runTotal, setPayrollRun, PAYROLL_CAP,
-  type PayrollBook, type PayrollRow, type PayrollRun, type StoredLine,
+  type EditorLine, type PayrollBook, type PayrollRow, type PayrollRun, type StoredLine,
 } from "@/lib/wallet/payroll";
 
 const EXAMPLE = "name,address,amount\nAda,,10\nBo,,10\n";
@@ -46,7 +46,7 @@ function lineLabel(l: StoredLine, active: boolean, prove: string | null): string
 export function Payroll({ back }: { back: () => void }) {
   const w = useWallet();
   const [toast, say] = useToast();
-  const [draft, setDraft] = useState(w.payroll.draft);
+  const [lines, setLines] = useState<EditorLine[]>(() => editorLines(w.payroll.draft));
   const [asset, setAsset] = useState<AssetId>(w.payroll.asset);
   const [pub, setPub] = useState(false);
   const [combining, setCombining] = useState(false);
@@ -69,14 +69,15 @@ export function Payroll({ back }: { back: () => void }) {
     return run;
   }, []);
 
+  const csv = linesToCsv(lines);
   useEffect(() => {
     const t = setTimeout(() => {
-      void persist((b) => (b.draft === draft && b.asset === asset ? b : { ...b, draft, asset }));
+      void persist((b) => (b.draft === csv && b.asset === asset ? b : { ...b, draft: csv, asset }));
     }, 400);
     return () => clearTimeout(t);
-  }, [draft, asset, persist]);
+  }, [csv, asset, persist]);
 
-  const parsed = parsePayroll(draft, ASSETS[asset].decimals, checkAddress);
+  const parsed = parsePayroll(csv, ASSETS[asset].decimals, checkAddress);
   const rows = parsed.rows;
   const bad = rows.some((r) => r.error);
   const sum = rows.reduce((s, r) => s + (r.error ? 0n : r.base), 0n);
@@ -209,32 +210,39 @@ export function Payroll({ back }: { back: () => void }) {
     <>
       <Top title="Pay a team" onBack={back} />
       <div className="app-col"><div className="screen">
-        <p className="intro">Upload a list. Batin pays each person from your hidden balance, one at a time. The chain shows a private transfer for each, with no name and no amount. Leave the address blank and that person gets a claim link.</p>
+        <p className="intro">Fill in the table. Batin pays each person from your hidden balance, one at a time. The chain shows a private transfer for each, with no name and no amount. Leave the address blank and that person gets a claim link.</p>
         <AssetSeg value={asset} onChange={setAsset} />
         <div className="field">
-          <label htmlFor="payroll">The list</label>
-          <textarea id="payroll" className="textarea" style={{ minHeight: 140 }} value={draft} onChange={(e) => setDraft(e.target.value)}
-            placeholder={EXAMPLE} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+          <span className="lab">People</span>
           <div className="chips">
             <label className="chip">Upload CSV
               <input className="visually-hidden" type="file" accept=".csv,text/csv,text/plain" onChange={async (e) => {
                 const f = e.target.files?.[0];
                 e.target.value = "";
                 if (!f) return;
-                setDraft(await f.text());
+                setLines(editorLines(await f.text()));
               }} />
             </label>
-            <button type="button" className="chip" onClick={() => setDraft(EXAMPLE)}>Example</button>
+            <button type="button" className="chip" onClick={() => setLines(editorLines(EXAMPLE))}>Example</button>
             {rows.length ? <button type="button" className="chip" aria-pressed={pub} onClick={() => setPub((v) => !v)}>{pub ? "Showing the public view" : "What the public sees"}</button> : null}
           </div>
-          <p className="help">One asset per run, up to {PAYROLL_CAP} people. Columns: name, address, amount. A header row is optional. Saved on this phone only.</p>
+          <PayTable
+            lines={lines}
+            rows={rows}
+            asset={asset}
+            pub={pub}
+            onChange={(i, patch) => setLines((prev) => prev.map((r, j) => j === i ? { ...r, ...patch } : r))}
+            onRemove={(i) => setLines((prev) => {
+              const next = prev.filter((_, j) => j !== i);
+              return next.length ? next : [{ name: "", address: "", amount: "" }];
+            })}
+            onAdd={() => setLines((prev) => prev.length >= PAYROLL_CAP ? prev : [...prev, { name: "", address: "", amount: "" }])}
+          />
+          <p className="help">One asset per run, up to {PAYROLL_CAP} people. A blank address is a claim link. The table stays on this phone.</p>
         </div>
-        {parsed.fileError ? <p className="field err" role="alert">{parsed.fileError}</p> : null}
+        {parsed.fileError && parsed.fileError !== "Add at least one person." ? <p className="field err" role="alert">{parsed.fileError}</p> : null}
         {rows.length ? (
-          <>
-            <PeopleRows rows={rows} asset={asset} pub={pub} />
-            <p className="tiny">{pub ? "The public sees a private transfer for each person. No names, no amounts." : `${rows.length} ${rows.length === 1 ? "person" : "people"} · ${fmt(sum, asset)} ${sym} from ${fmt(have, asset)} ${sym} hidden.`}</p>
-          </>
+          <p className="tiny">{pub ? "The public sees a private transfer for each person. No names, no amounts." : `${rows.length} ${rows.length === 1 ? "person" : "people"} · ${fmt(sum, asset)} ${sym} from ${fmt(have, asset)} ${sym} hidden.`}</p>
         ) : null}
         {stuckAt !== null ? (
           <p className="field err" role="alert">
@@ -262,17 +270,84 @@ export function Payroll({ back }: { back: () => void }) {
   );
 }
 
-function PeopleRows({ rows, asset, pub }: { rows: PayrollRow[]; asset: AssetId; pub: boolean }) {
+function rowError(lines: EditorLine[], rows: PayrollRow[], i: number): string | undefined {
+  let k = 0;
+  for (let j = 0; j < lines.length; j++) {
+    const line = lines[j];
+    const filled = !!(line.name.trim() || line.address.trim() || line.amount.trim());
+    if (!filled) continue;
+    if (j === i) return rows[k]?.error;
+    k++;
+  }
+  return undefined;
+}
+
+function PayTable({ lines, rows, asset, pub, onChange, onRemove, onAdd }: {
+  lines: EditorLine[];
+  rows: PayrollRow[];
+  asset: AssetId;
+  pub: boolean;
+  onChange: (i: number, patch: Partial<EditorLine>) => void;
+  onRemove: (i: number) => void;
+  onAdd: () => void;
+}) {
+  const sym = ASSETS[asset].symbol;
   return (
-    <ul className="list" aria-label={pub ? "What the public sees" : "People to pay"}>
-      {rows.map((r) => (
-        <li key={r.line}>
-          <span className="t">{pub ? "Private transfer" : r.name}</span>
-          <span className="v">{pub ? "Hidden" : `${r.amount} ${ASSETS[asset].symbol}`}</span>
-          <span className={r.error ? "s bad" : "s"}>{pub ? "No name and no amount" : r.error ? r.error : r.address ? short(r.address, 4) : "Claim link"}</span>
-        </li>
-      ))}
-    </ul>
+    <table className="paytable">
+      <thead>
+        <tr>
+          <th className="c-name" scope="col">{pub ? "On chain" : "Name"}</th>
+          <th scope="col">{pub ? "Detail" : "Address"}</th>
+          <th className="c-amt num" scope="col">{pub ? "Amount" : `Amount · ${sym}`}</th>
+          {pub ? null : <th className="c-x"><span className="visually-hidden">Remove</span></th>}
+        </tr>
+      </thead>
+      <tbody>
+        {lines.map((line, i) => {
+          const err = rowError(lines, rows, i);
+          const filled = !!(line.name.trim() || line.address.trim() || line.amount.trim());
+          if (pub && !filled) return null;
+          return (
+            <tr key={i} className={err ? "bad" : undefined}>
+              {pub ? (
+                <>
+                  <td><span className="cell">Private transfer</span></td>
+                  <td><span className="cell stone">No name</span></td>
+                  <td><span className="cell num stone">Hidden</span></td>
+                </>
+              ) : (
+                <>
+                  <td>
+                    <input aria-label={`Name for row ${i + 1}`} value={line.name} autoCapitalize="words" autoCorrect="off"
+                      placeholder="Name" onChange={(e) => onChange(i, { name: e.target.value })} />
+                    {err ? <span className="why">{err}</span> : null}
+                  </td>
+                  <td>
+                    <input className="mono" aria-label={`Address for row ${i + 1}`} value={line.address} placeholder="batin1… or blank"
+                      autoCapitalize="off" autoCorrect="off" spellCheck={false}
+                      onChange={(e) => onChange(i, { address: e.target.value })} />
+                  </td>
+                  <td>
+                    <input className="num" inputMode="decimal" aria-label={`Amount for row ${i + 1}`} value={line.amount} placeholder="0"
+                      onChange={(e) => onChange(i, { amount: e.target.value })} />
+                  </td>
+                  <td>
+                    <button className="x" type="button" aria-label={`Remove row ${i + 1}`} onClick={() => onRemove(i)}>×</button>
+                  </td>
+                </>
+              )}
+            </tr>
+          );
+        })}
+        {pub ? null : (
+          <tr>
+            <td colSpan={4}>
+              <button className="paytable-add" type="button" onClick={onAdd} disabled={lines.length >= PAYROLL_CAP}>Add a person</button>
+            </td>
+          </tr>
+        )}
+      </tbody>
+    </table>
   );
 }
 

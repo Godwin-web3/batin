@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { firstUnpayable, parsePayroll, resultsCsv, type PayrollRun } from "./payroll.ts";
+import { firstUnpayable, editorLines, linesToCsv, parsePayroll, resultsCsv, type PayrollRun } from "./payroll.ts";
 
 const ok = (a: string) => (a.startsWith("batin1") && a.length > 12 ? null : "That isn't a valid batin1 address.");
 
@@ -45,6 +45,20 @@ test("later payments can use change from earlier ones", () => {
   assert.equal(firstUnpayable([5n, 3n, 1n], [4n, 4n]), null);
   assert.equal(firstUnpayable([10n], [6n, 6n]), 1);
   assert.equal(firstUnpayable([2n], [5n]), 0);
+});
+
+test("the table round-trips a list and keeps a blank row out of the file", () => {
+  const lines = editorLines('name,address,amount\n"Ada, Jr.",batin1exampleaddr,"1,500"\nBo,,10\n');
+  assert.equal(lines[0].name, "Ada, Jr.");
+  assert.equal(lines[0].amount, "1,500");
+  assert.equal(lines[1].address, "");
+  const csv = linesToCsv([...lines, { name: "", address: "", amount: "" }]);
+  const p = parsePayroll(csv, 6, ok);
+  assert.equal(p.rows.length, 2);
+  assert.equal(p.rows[0].name, "Ada, Jr.");
+  assert.equal(p.rows[0].base, 1_500_000_000n);
+  assert.equal(editorLines("").length, 1);
+  assert.equal(linesToCsv([{ name: "", address: "", amount: "" }]), "");
 });
 
 test("results file quotes links and keeps the status", () => {
