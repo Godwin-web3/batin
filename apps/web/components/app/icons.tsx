@@ -16,3 +16,8 @@ export const IconSync = (p: I) => (<svg {...P(p)}><path d="M19 8a7.5 7.5 0 0 0-1
 export const IconEye = (p: I) => (<svg {...P(p)}><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><path d="M12 9.5 14.5 12 12 14.5 9.5 12z" /></svg>);
 export const IconConceal = (p: I) => (<svg {...P(p)}><path d="M2.5 12h19" /><path d="M12 15l2.5 2.5L12 20l-2.5-2.5z" fill="currentColor" stroke="none" /></svg>);
 export const IconList = (p: I) => (<svg {...P(p)}><path d="M9 6h11M9 12h11M9 18h11" /><path d="M4.5 4.8 5.7 6 4.5 7.2 3.3 6zM4.5 10.8 5.7 12l-1.2 1.2L3.3 12zM4.5 16.8 5.7 18l-1.2 1.2L3.3 18z" fill="currentColor" stroke="none" /></svg>);
+export const IconHome = (p: I) => (<svg {...P(p)}><path d="M4 10.5 12 4l8 6.5V20H4z" /><path d="M10 20v-5.5h4V20" /></svg>);
+export const IconTeam = (p: I) => (<svg {...P(p)}><path d="M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" /><path d="M3.5 19.5c.5-3 2.7-5 5.5-5s5 2 5.5 5" /><path d="M15.5 5.3a3 3 0 0 1 0 5.4" /><path d="M17 14.8c1.8.6 3 2.3 3.5 4.7" /></svg>);
+export const IconBook = (p: I) => (<svg {...P(p)}><path d="M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4z" /><path d="M20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z" /></svg>);
+export const IconMenu = (p: I) => (<svg {...P(p)}><path d="M4 7h16M4 12h16M4 17h16" /></svg>);
+export const IconPanel = (p: I) => (<svg {...P(p)}><path d="M4 4h16v16H4z" /><path d="M9.5 4v16" /></svg>);

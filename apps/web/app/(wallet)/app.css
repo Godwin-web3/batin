@@ -151,3 +151,36 @@ details.more .field { margin-top: var(--s3); }
 }
 .paytable-add:hover { color: var(--ink); }
 .paytable-add:disabled { color: var(--rule-strong); cursor: default; }
+
+/* signed-in shell: sidebar on desktop, drawer on phones */
+.side { display: none; }
+.menu-only { display: inline-grid; }
+@media (min-width: 960px) {
+  .app.shell { display: grid; grid-template-columns: 15.5rem minmax(0, 1fr); transition: grid-template-columns 160ms ease; }
+  .app.shell[data-side="mini"] { grid-template-columns: 4.5rem minmax(0, 1fr); }
+  .app.shell > main { min-width: 0; }
+  .app.shell .menu-only { display: none; }
+  .app.shell .app-top .wm { display: none; }
+  .side {
+    display: flex; flex-direction: column; gap: var(--s4); position: sticky; top: 0; height: 100dvh; overflow-y: auto;
+    border-right: 1px solid var(--rule); background: var(--paper-2); padding: 0 var(--s3) var(--s4);
+  }
+}
+.side-head { display: flex; align-items: center; justify-content: space-between; min-height: 56px; padding-left: var(--s3); border-bottom: 1px solid var(--rule); margin: 0 calc(-1 * var(--s3)); padding-right: var(--s2); }
+.side.mini .side-head { flex-direction: column; justify-content: center; gap: var(--s2); padding: var(--s3) 0; }
+.side-wm { height: 22px; width: auto; color: var(--ink); }
+.side-mark { width: 26px; height: auto; color: var(--ink); }
+.side nav { flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: var(--s4); }
+.side-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.side-foot { border-top: 1px solid var(--rule); padding-top: var(--s3); }
+.side-item {
+  display: flex; align-items: center; gap: var(--s3); width: 100%; min-height: 44px; padding: 0 var(--s3);
+  border: 0; border-radius: var(--radius); background: transparent; color: var(--stone); text-decoration: none;
+  font: 500 0.9375rem/1.2 var(--sans); text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.side-item:hover { color: var(--ink); background: var(--paper-3); }
+.side-item[aria-current="page"] { color: var(--ink); background: var(--paper); box-shadow: inset 2px 0 0 var(--rubric); }
+.side.mini .side-item { justify-content: center; padding: 0; }
+.side.mini .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.side-net { font: 400 0.75rem/1.5 var(--mono); color: var(--stone); margin: 0; padding: 0 var(--s3); }
+.drawer nav { display: grid; gap: var(--s4); }

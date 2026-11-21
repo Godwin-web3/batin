@@ -7,6 +7,7 @@ import { StartFlow, type NewWalletHow } from "./Start";
 import { Home, Receive, Add, Send, Withdraw, ActivityScreen, Settings, type View } from "./Screens";
 import { Payroll } from "./Payroll";
 import { Top } from "./ui";
+import { WalletFrame } from "./Sidebar";
 
 export type Intent = { kind: "open" } | { kind: "new"; how: NewWalletHow; done: () => void; fail: (e: unknown) => void } | { kind: "restore" };
 
@@ -26,11 +27,13 @@ export function AppShell({ intent, onExit }: { intent: Intent; onExit: () => voi
   }, [intent, w.phase, w]);
 
   let body: React.ReactNode;
+  let ready = false;
   if (ob === "restore" && w.phase !== "ready") body = <RestoreFlow onDone={() => setOb("none")} onBack={() => (w.phase === "none" ? onExit() : setOb("none"))} />;
   else if (w.phase === "loading" || (intent.kind === "new" && w.phase !== "ready")) body = <><Top /><div className="app-col"><div className="screen"><p className="tiny" aria-live="polite">{intent.kind === "new" ? "Making your wallet…" : "Opening…"}</p></div></div></>;
   else if (w.phase === "none") body = <><Top /><div className="app-col"><StartFlow onWallet={(how) => w.create(how)} onRestore={() => setOb("restore")} /></div></>;
   else if (w.phase === "locked") body = <Unlock />;
   else {
+    ready = true;
     body = view === "receive" ? <Receive back={back} />
       : view === "add" ? <Add back={back} />
       : view === "send" ? <Send back={back} />
@@ -40,5 +43,6 @@ export function AppShell({ intent, onExit }: { intent: Intent; onExit: () => voi
       : view === "payroll" ? <Payroll back={back} />
       : <Home go={go} />;
   }
+  if (ready) return <WalletFrame view={view} go={go} reset={reset}>{body}</WalletFrame>;
   return <div className="app"><main id="main">{body}</main></div>;
 }

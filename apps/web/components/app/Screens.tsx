@@ -5,7 +5,8 @@ import type { Hex } from "viem";
 import { useWallet } from "./WalletProvider";
 import { useOp } from "./op";
 import { Top, AssetSeg, AmountField, ShareCopy, Address, useToast, shareText, short } from "./ui";
-import { IconIn, IconOut, IconSend, IconReceive, IconGear, IconEye, IconConceal, IconSync, IconShare, IconLink } from "./icons";
+import { IconIn, IconOut, IconSend, IconReceive, IconGear, IconEye, IconConceal, IconSync, IconShare, IconLink, IconMenu } from "./icons";
+import { useMenu } from "./Sidebar";
 import { Wordmark } from "@/components/Brand";
 import { FundingCard, BackupNudge, BackupFlow } from "./Funding";
 import { useAuto } from "./AutoShield";
@@ -48,6 +49,7 @@ function SyncLine() {
 // ------------------------------------------------------------------ home
 export function Home({ go }: { go: Go }) {
   const w = useWallet();
+  const menu = useMenu();
   const st = w.state;
   const bal = (a: AssetId) => st?.balances[String(a)] ?? 0n;
   const pending = st?.deposits.filter((d) => d.mine && d.state === "pending") ?? [];
@@ -60,6 +62,7 @@ export function Home({ go }: { go: Go }) {
     <>
       <header className="app-top">
         <div className="bar">
+          {menu ? <button className="iconbtn menu-only" aria-label="Open menu" aria-haspopup="dialog" onClick={menu} style={{ marginLeft: -12 }}><IconMenu /></button> : null}
           <Wordmark className="wm" />
           <span className="grow" />
           <span className="net">Testnet</span>
