@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { SiteHeader } from "@/components/SiteChrome";
 import { CONTRACTS, NETWORK, addr } from "@/lib/config";
+import { NPM_URL } from "@/components/nav-links";
 
 const steps = [
   {
@@ -35,64 +36,104 @@ const steps = [
   },
 ];
 
+const features = [
+  { k: "01", t: "One pool for SEI and USDC", p: "Both assets share one shielded pool and one set of notes. A payment does not say which asset moved, so the two crowds hide each other." },
+  { k: "02", t: "Payment and claim links", p: "Put money behind a link and send it in any chat. The secret lives after the #, which a browser never sends to a server. The person who opens it claims it, with no wallet set up beforehand." },
+  { k: "03", t: "Payment requests", p: "Ask for an exact amount with a request link. It holds no money, only where to pay, and your wallet marks it paid when the payment arrives." },
+  { k: "04", t: "Passkey self-custody", p: "The seed is made on your phone and wrapped by a passkey, so Face ID or a fingerprint opens the wallet. Your backup is a file sealed with a passphrase you choose." },
+  { k: "05", t: "Approval, with a refund", p: "New deposits wait for an approval service before they join the pool. It can delay or refuse a deposit. It cannot move funds, and only the depositor can take a refused deposit back." },
+  { k: "06", t: "Pay a team", p: "Fill in a table of names, addresses and amounts, and pay everyone from the hidden balance. Each payment is its own private transfer." },
+];
+
+function PhoneMock() {
+  return (
+    <div className="mock" aria-hidden="true">
+      <div className="mock-screen">
+        <div className="mock-top"><span className="mock-burger" /><span className="mock-wm">Batin</span><span className="mock-net">Testnet</span></div>
+        <div className="mock-body">
+          <p className="label">Hidden balance</p>
+          <div className="mock-bal"><span>148.20</span><small>USDC</small></div>
+          <div className="mock-bal sm"><span>12.5</span><small>SEI</small></div>
+          <p className="mock-sync">Synced just now</p>
+          <div className="mock-actions">
+            <span>Add</span><span>Send</span><span>Receive</span><span>Withdraw</span>
+          </div>
+          <p className="mock-h">Recent on this device</p>
+          <ul className="mock-list">
+            <li><b>Paid by link</b><i>25 USDC</i></li>
+            <li><b>Request paid</b><i>40 USDC</i></li>
+            <li><b>Sent privately</b><i>2 SEI</i></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function Home() {
   return (
     <>
-      <SiteHeader current="home" />
+      <SiteHeader />
       <main id="main">
-        <section className="hero">
-          <div className="wrap hero-grid">
-            <div>
-              <p className="label">Private payments on Sei · testnet</p>
-              <h1>Money with an inner side.</h1>
+        <section className="hero2">
+          <div className="wrap hero2-grid">
+            <div className="hero2-copy">
+              <p className="eyebrow"><span className="nq r" aria-hidden="true" /> Private payments on Sei · testnet</p>
+              <h1>Pay anyone on Sei. Keep the amount to yourselves.</h1>
               <p className="lead">
-                Batin is a private payments vault on Sei. You hold SEI and USDC in one shielded pool and pay people
-                with an address or a link. The chain sees money go in and money come out. Who paid whom, and how much, stays on your phone.
+                Batin is a phone wallet with a hidden balance. Hold SEI and USDC in one shielded pool, then pay by
+                address, by link or by request. Sei checks every payment. Who paid whom, and how much, stays encrypted
+                on the phones involved.
               </p>
               <div className="ctas">
                 <Link href="/app" className="btn">Open the testnet app</Link>
-                <Link href="#how" className="btn ghost">How a payment moves</Link>
+                <Link href="#how" className="btn ghost">See how it works</Link>
               </div>
-              <p className="fine">Unaudited. Single-operator test setup. Use test funds only.</p>
+              <ul className="facts" aria-label="Facts">
+                <li>Runs in the phone browser</li>
+                <li>Passkey unlock</li>
+                <li>Proofs made on your device</li>
+                <li>No admin key</li>
+              </ul>
             </div>
-            <figure className="surface-fig" aria-labelledby="fig-cap">
-              <div className="above">
-                <p className="label quiet" style={{ marginBottom: 8 }}>On the chain</p>
-                <div className="row"><span>shield</span><span>0x8f3e…a19c · 25 USDC</span></div>
-                <div className="row"><span>transact</span><span>2 tags · 2 hashes</span></div>
-                <div className="row"><span>transact</span><span>2 tags · 2 hashes</span></div>
-                <div className="row"><span>unshield</span><span>0x41d0…77e2 · 6 USDC</span></div>
-              </div>
-              <div className="below hatch">
-                <p className="label" style={{ marginBottom: 8 }}>Only in your phone</p>
-                <div className="row"><span>deposit</span><span>25 USDC · yours</span></div>
-                <div className="row"><span>paid Ada</span><span>12 USDC</span></div>
-                <div className="row"><span>link</span><span>3 USDC · claimed</span></div>
-                <div className="row"><span>balance</span><span>3.95 USDC</span></div>
-              </div>
-              <figcaption id="fig-cap" className="fig-cap">
-                Example values. Above the line, what anyone can read on Sei. Below it, what only the wallet holder can decrypt.
-              </figcaption>
-            </figure>
-          </div>
-        </section>
-
-        <section className="wrap" aria-labelledby="name-h">
-          <div className="line" />
-          <div className="name-block">
-            <p className="ar" lang="ar" aria-hidden="true">باطن</p>
-            <div>
-              <h2 id="name-h" className="visually-hidden">The name</h2>
-              <p>
-                <em>Bātin</em> is Arabic for the hidden, inner side of a thing. Its opposite is <em>zāhir</em>, the
-                outward side. Every Batin payment has both: an outside the chain can check, and an inside only the people
-                involved can read.
-              </p>
+            <div className="hero2-art">
+              <PhoneMock />
+              <p className="mock-cap">The wallet home screen. Example amounts.</p>
             </div>
           </div>
         </section>
 
-        <section className="section" id="how" aria-labelledby="how-h">
+        <section className="proofbar" aria-label="What is published">
+          <div className="wrap proofbar-in">
+            <div><span className="k">Network</span><span>{NETWORK.name}, chain {NETWORK.chainId}</span></div>
+            <div><span className="k">Proof system</span><span>Groth16 on BN254</span></div>
+            <div><span className="k">Contracts</span><a href={addr(CONTRACTS.pool)} rel="noreferrer">Verified on Sourcify</a></div>
+            <div><span className="k">SDK</span><a href={NPM_URL} rel="noreferrer">batin-sdk · Apache-2.0</a></div>
+          </div>
+        </section>
+
+        <section className="section" id="features" aria-labelledby="feat-h">
+          <div className="wrap">
+            <div className="section-head">
+              <div>
+                <p className="label">Product</p>
+                <h2 id="feat-h">A wallet that keeps its inside to itself.</h2>
+              </div>
+              <p>Everything a payments app needs on a phone, built on one shielded pool. No extension, no desktop step and no QR codes. Add it to your home screen from the browser.</p>
+            </div>
+            <div className="cards">
+              {features.map((f) => (
+                <article className="card" key={f.k}>
+                  <span className="card-k">{f.k}</span>
+                  <h3>{f.t}</h3>
+                  <p>{f.p}</p>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="section tinted" id="how" aria-labelledby="how-h">
           <div className="wrap">
             <div className="section-head">
               <div>
@@ -122,16 +163,50 @@ export default function Home() {
           </div>
         </section>
 
-        <section className="section" id="trust" aria-labelledby="trust-h" style={{ paddingTop: 0 }}>
+        <section className="section" id="developers" aria-labelledby="dev-h">
+          <div className="wrap dev-grid">
+            <div>
+              <p className="label">Developers</p>
+              <h2 id="dev-h">Join the same pool from your own code.</h2>
+              <p className="muted dev-p">
+                <code>batin-sdk</code> is the TypeScript library the app uses: wallet keys, deposits, private transfers,
+                payment links, requests and recovery by scanning the chain. It targets the one live pool, so every
+                integration adds to the same anonymity set instead of splitting it. You bring the prover; snarkjs works.
+              </p>
+              <div className="ctas">
+                <Link href="/docs/sdk-quickstart" className="btn">SDK quickstart</Link>
+                <a href={NPM_URL} className="btn ghost" rel="noreferrer">View on npm</a>
+              </div>
+            </div>
+            <div className="code-card">
+              <div className="code-top"><span>terminal</span></div>
+              <pre><code><span className="c-mute">$</span> npm install batin-sdk</code></pre>
+              <div className="code-top"><span>pay.ts</span></div>
+              <pre><code>{`import { BatinWallet, deriveKeys, generateSeed,
+  publicClient, batinSubmitter } from "batin-sdk";
+
+const wallet = new BatinWallet(deriveKeys(generateSeed()),
+  { client: publicClient(), prover });
+
+await wallet.sync();
+const { url, tx } = await wallet.createPaymentLink(
+  1n, 5n * 10n ** 16n, relayer, "https://batin.vercel.app");
+await batinSubmitter()(tx);   // share url: 0.05 SEI`}</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section className="section tinted" id="security" aria-labelledby="trust-h">
           <div className="wrap">
             <div className="section-head">
               <div>
-                <p className="label">Private, public, trusted</p>
-                <h2 id="trust-h">The whole picture, including the weak parts.</h2>
+                <p className="label">Security and status</p>
+                <h2 id="trust-h">Testnet, verified, not audited.</h2>
               </div>
               <p>
-                A privacy tool is only as honest as its list of limits. This is the short version. The{" "}
-                <Link href="/docs/threat-model" className="textlink">threat model</Link> has the long one.
+                A privacy tool is only as honest as its list of limits. This is the short version; the{" "}
+                <Link href="/docs/threat-model" className="textlink">threat model</Link> has the long one. Nothing runs on
+                mainnet, and nothing will before an independent audit and a public setup ceremony.
               </p>
             </div>
             <div className="three">
@@ -150,9 +225,7 @@ export default function Home() {
                   <li>Deposits: address, asset, exact amount, time.</li>
                   <li>Withdrawals: recipient, asset, exact amount, fee, time.</li>
                   <li>That a private payment happened, and when.</li>
-                  <li>
-                    Matching amounts. 37.12 in and 37.12 out is easy to link. Use round amounts and wait between steps.
-                  </li>
+                  <li>Matching amounts. 37.12 in and 37.12 out is easy to link. Use round amounts and wait between steps.</li>
                 </ul>
               </section>
               <section aria-labelledby="t3">
@@ -164,93 +237,47 @@ export default function Home() {
                   <li><strong>Circle,</strong> which can freeze USDC held by the pool. SEI is not affected.</li>
                   <li><strong>Your phone.</strong> Malware on an unlocked phone can spend.</li>
                 </ul>
-                <p className="muted" style={{ marginTop: 16, fontSize: "0.9375rem" }}>
-                  Nobody holds an admin key. The contracts have no owner and no upgrade path.
-                </p>
               </section>
             </div>
-          </div>
-        </section>
-
-        <section className="section" aria-labelledby="phone-h" style={{ paddingTop: 0 }}>
-          <div className="wrap">
-            <div className="section-head">
-              <div>
-                <p className="label">Built for a phone</p>
-                <h2 id="phone-h">Everything happens in one hand.</h2>
-              </div>
-              <p>No extension, no desktop step, no QR codes. The app is a web page you can add to your home screen.</p>
-            </div>
-            <div className="features">
-              <div>
-                <h3>Passkey unlock</h3>
-                <p>Your wallet seed is 32 random bytes made on the phone. Where the browser supports it, a passkey wraps the seed so Face ID or a fingerprint opens it. Keys are never derived from a signature.</p>
-              </div>
-              <div>
-                <h3>A backup you hold</h3>
-                <p>The seed is also sealed with your passphrase (scrypt, then AES-GCM) into a small file you save through the share sheet: Files, Drive, or a message to yourself.</p>
-              </div>
-              <div>
-                <h3>Proofs made on the device</h3>
-                <p>The zero-knowledge proof for every payment is computed in your browser, in a background worker. No server sees your keys or your notes.</p>
-              </div>
-              <div>
-                <h3>Links that act like cash</h3>
-                <p>A payment link carries its secret after the <code>#</code>, which browsers never send to a server. The app wipes it from history the moment it opens. A request link is the opposite: it holds no money, only the address to pay.</p>
-              </div>
-              <div>
-                <h3>Recovery from the chain</h3>
-                <p>Lose the phone and your backup is enough. The app rescans the pool, tries every ciphertext with your view key, and rebuilds your balance.</p>
-              </div>
-              <div>
-                <h3>Gas you don&apos;t think about</h3>
-                <p>On testnet, private payments and claims are submitted by a sponsor, so a new recipient needs no SEI to receive. Withdrawals pay a small fee from the amount.</p>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section className="section" aria-labelledby="status-h" style={{ paddingTop: 0 }}>
-          <div className="wrap">
-            <div className="section-head">
-              <div>
-                <p className="label">Where it stands</p>
-                <h2 id="status-h">Testnet, verified, unaudited.</h2>
-              </div>
-              <p>
-                Batin runs on {NETWORK.name}. The contracts are deployed, verified on Sourcify and visible on Seiscan.
-                Nothing is on mainnet, and nothing will be before an audit and a public setup ceremony.
-              </p>
-            </div>
-            <div className="scroll-x">
+            <div className="scroll-x status-table">
               <table className="plain">
                 <thead><tr><th scope="col">Part</th><th scope="col">State</th><th scope="col">Evidence</th></tr></thead>
                 <tbody>
-                  <tr><td>Protocol spec v2.1</td><td><span className="status wait">Draft</span></td><td><Link href="/docs/spec">Read the spec</Link></td></tr>
                   <tr><td>Join-split circuit</td><td><span className="status ok">Passing</span></td><td>22,292 constraints, Groth16 on BN254, 12 public inputs</td></tr>
-                  <tr><td>Vault contract</td><td><span className="status ok">On testnet</span></td><td><a href={addr(CONTRACTS.pool)}>BatinPool · verified</a></td></tr>
-                  <tr><td>SDK and relayer</td><td><span className="status ok">On testnet</span></td><td>Note encryption, links, scan recovery, sponsored claims</td></tr>
-                  <tr><td>Phone web app</td><td><span className="status ok">On testnet</span></td><td><Link href="/app">Open it</Link></td></tr>
+                  <tr><td>Vault contract</td><td><span className="status ok">On testnet</span></td><td><a href={addr(CONTRACTS.pool)} rel="noreferrer">BatinPool · verified</a>, no owner, no upgrade path</td></tr>
+                  <tr><td>SDK and relayer</td><td><span className="status ok">On testnet</span></td><td><a href={NPM_URL} rel="noreferrer">batin-sdk</a> on npm</td></tr>
+                  <tr><td>Protocol spec v2.1</td><td><span className="status wait">Draft</span></td><td><Link href="/docs/spec">Read the spec</Link></td></tr>
                   <tr><td>Independent audit</td><td><span className="status no">Not started</span></td><td>Required before mainnet</td></tr>
                   <tr><td>Public setup ceremony</td><td><span className="status no">Not started</span></td><td>Required before mainnet</td></tr>
-                  <tr><td>Mainnet</td><td><span className="status no">Not planned</span></td><td>Not until the two rows above are done</td></tr>
                 </tbody>
               </table>
             </div>
-            <p className="muted" style={{ marginTop: 24, fontSize: "0.9375rem" }}>
-              Cost today: a private payment uses about 1.26M gas, roughly 0.07 testnet SEI at 55 gwei. Most of it is
-              Merkle-tree hashing, and reducing it is open work.
-            </p>
+          </div>
+        </section>
+
+        <section className="wrap" aria-labelledby="name-h">
+          <div className="name-block">
+            <p className="ar" lang="ar" aria-hidden="true">باطن</p>
+            <div>
+              <h2 id="name-h" className="visually-hidden">The name</h2>
+              <p>
+                <em>Bātin</em> is Arabic for the hidden, inner side of a thing. Its opposite is <em>zāhir</em>, the
+                outward side. Every Batin payment has both: an outside the chain can check, and an inside only the people
+                involved can read.
+              </p>
+            </div>
           </div>
         </section>
 
         <section className="wrap" aria-labelledby="end-h">
-          <div className="line" />
-          <div style={{ padding: "48px 0 0", display: "grid", gap: 24 }}>
-            <h2 id="end-h" style={{ maxWidth: "18ch" }}>Try it with test money. Read everything first.</h2>
-            <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-              <Link href="/app" className="btn">Open the testnet app</Link>
-              <Link href="/docs" className="btn ghost">Read the docs</Link>
+          <div className="cta-band">
+            <div>
+              <h2 id="end-h">Try it with test money.</h2>
+              <p>Open the app on your phone, tap Start,, then send it free testnet SEI from the faucet.</p>
+            </div>
+            <div className="ctas">
+              <Link href="/app" className="btn inv">Open the testnet app</Link>
+              <Link href="/docs/quickstart" className="btn ghost inv">Read the quickstart</Link>
             </div>
           </div>
         </section>
