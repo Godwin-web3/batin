@@ -6,7 +6,7 @@ import { useWallet } from "./WalletProvider";
 import { RestoreFlow, Unlock } from "./Onboarding";
 import { StartFlow } from "./Start";
 import { useClaim } from "./Screens";
-import { Top } from "./ui";
+import { Top, Success, Skeleton } from "./ui";
 import { fmt } from "@/lib/wallet/engine";
 import { ASSETS, NETWORK, CONTRACTS, txUrl, type AssetId } from "@/lib/config";
 
@@ -53,20 +53,20 @@ export function ClaimShell() {
     </div>
   );
   else if (bad) body = <div className="screen"><h2>Can&apos;t use this link</h2><div className="notice rubric"><p>{bad}</p></div><Link href="/app" className="btn ghost block">Go to the wallet</Link></div>;
-  else if (!link || w.phase === "loading") body = <div className="screen"><p className="tiny">Reading the link…</p></div>;
+  else if (!link || w.phase === "loading") body = <div className="screen"><div className="gift"><Skeleton w={120} h={120} r={16} /><div style={{ display: "grid", gap: 10 }}><Skeleton w="6rem" h={12} /><Skeleton w="9rem" h={30} r={8} /></div></div><p className="tiny" aria-live="polite">Reading the link…</p></div>;
   else if (w.phase === "none") {
     return <div className="app"><Top title="Payment link" /><div className="app-col">
-          <div className="notice" style={{ marginTop: 20 }}><p><span className="label">Someone sent you</span><br /><span style={{ font: "400 2rem/1.2 var(--serif)" }}>{amount}</span></p></div>
+          <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Someone sent you</p><p className="gift-amt">{amount}</p></div></div>
           <StartFlow context="claim" onWallet={(how) => w.create(how)} onRestore={() => setOb("restore")} />
         </div></div>;
   } else if (w.phase === "locked") return <div className="app"><Unlock /></div>;
   else body = (
     <div className="screen">
-      <p className="label">Payment link</p>
-      <h2 style={{ fontSize: "var(--step-4)" }}>{amount}</h2>
+      <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Payment link</p><h2 className="gift-amt">{amount}</h2></div></div>
       {op.view}
       {res?.status === "claimed" ? (
         <div className="result">
+          <Success />
           <p className="big">It&apos;s yours, privately.</p>
           <p className="muted">The claim went on-chain as two tags and two hashes; nobody can see what it held or who claimed it. {res.hash ? <a href={txUrl(res.hash)}>View the transaction</a> : null}</p>
           <Link href="/app" className="btn block">Open your wallet</Link>

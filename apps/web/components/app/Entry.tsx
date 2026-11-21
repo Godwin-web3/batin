@@ -20,7 +20,19 @@ export function AppEntry() {
     else document.documentElement.classList.remove("has-vault");
     if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("/sw.js").catch(() => {});
   }, []);
-  const opening = <div className="app"><main id="main"><Top /><div className="app-col"><div className="screen"><p className="tiny" aria-live="polite">Opening…</p></div></div></main></div>;
+  // a skeleton of the balance screen, in plain markup: nothing here may pull in the wallet bundle
+  const opening = (
+    <div className="app"><main id="main"><Top /><div className="app-col"><div className="screen home">
+      <p className="visually-hidden" aria-live="polite">Opening your wallet…</p>
+      <div className="balance vault" aria-hidden="true">
+        <div className="vault-head"><span className="skel" style={{ width: 110, height: 12 }} /></div>
+        <div className="row lead"><span className="skel" style={{ width: 36, height: 36, borderRadius: 99 }} /><span className="skel" style={{ width: "9rem", height: 34, borderRadius: 8 }} /></div>
+        <div className="row"><span className="skel" style={{ width: 32, height: 32, borderRadius: 99 }} /><span className="skel" style={{ width: "5rem", height: 22, borderRadius: 8 }} /></div>
+        <div className="syncline"><span className="skel" style={{ width: "60%", height: 10 }} /></div>
+      </div>
+      <div className="actions" aria-hidden="true">{[0, 1, 2, 3].map((i) => <span className="action" key={i}><span className="ab skel" /><span className="skel" style={{ width: 44, height: 10 }} /></span>)}</div>
+    </div></div></main></div>
+  );
   if (intent) return <Suspense fallback={opening}><WalletApp intent={intent} onExit={() => { document.documentElement.classList.remove("has-vault"); setIntent(null); }} /></Suspense>;
   return (
     <div className="app"><main id="main"><Top /><div className="app-col">

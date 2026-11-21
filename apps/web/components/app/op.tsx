@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { explain, type OpError, type Reporter, type Step } from "@/lib/wallet/engine";
 import { useWallet } from "./WalletProvider";
-import { Steps } from "./ui";
+import { Steps, haptic } from "./ui";
 
 export function useOp() {
   const w = useWallet();
@@ -25,6 +25,7 @@ export function useOp() {
       return r;
     } catch (e) {
       const err = explain(e);
+      haptic("error");
       setSteps((s) => s?.map((x) => (x.state === "active" ? { ...x, state: "error" } : x)) ?? s);
       setError(err);
       return undefined;

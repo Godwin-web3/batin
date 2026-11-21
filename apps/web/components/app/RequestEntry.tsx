@@ -5,7 +5,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { StartFlow, RequestLead, type NewWalletHow } from "./Start";
-import { Top } from "./chrome";
+import { Top, Busy } from "./chrome";
 import { hasVault } from "@/lib/wallet/quick";
 import { CONTRACTS, NETWORK } from "@/lib/config";
 import type { Intent } from "./AppShell";
@@ -79,7 +79,7 @@ export function RequestEntry() {
     else document.documentElement.classList.remove("has-vault");
   }, []);
 
-  const opening = <div className="app"><main id="main"><Top title="Payment request" /><div className="app-col"><div className="screen"><p className="tiny" aria-live="polite">Opening…</p></div></div></main></div>;
+  const opening = <div className="app"><main id="main"><Top title="Payment request" /><div className="app-col"><Busy text="Opening the request…" /></div></main></div>;
   if (boot) {
     return <Suspense fallback={opening}><RequestApp boot={boot} onExit={() => { document.documentElement.classList.remove("has-vault"); setBoot(null); }} /></Suspense>;
   }

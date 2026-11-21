@@ -221,7 +221,7 @@ export function Payroll({ back }: { back: () => void }) {
     <>
       <Top title="Pay a team" onBack={back} />
       <div className="app-col"><div className="screen">
-        <p className="intro">Fill in the table. Batin pays each person from your hidden balance, one at a time. The chain shows a private transfer for each, with no name and no amount. Leave the address blank and that person gets a claim link.</p>
+        <p className="intro">Add a row per person and Batin pays each one from your hidden balance. On-chain each payment is a private transfer with no name and no amount. Leave an address blank and that person gets a claim link instead.</p>
         <AssetSeg value={asset} onChange={setAsset} />
         <div className="field">
           <span className="lab">People</span>

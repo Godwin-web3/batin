@@ -10,7 +10,8 @@ import { useWallet } from "./WalletProvider";
 import { RestoreFlow, Unlock } from "./Onboarding";
 import { StartFlow, RequestLead } from "./Start";
 import { useOp } from "./op";
-import { Top, AssetSeg, AmountField, short } from "./ui";
+import { Top, AssetSeg, AmountField, short, Success } from "./ui";
+import { Busy } from "./chrome";
 import { explain, fmt, maxSpendable, noteCount, splitBlocks, hiddenBalance, parseAmount, payAddress, combine } from "@/lib/wallet/engine";
 import { ASSETS, NETWORK, CONTRACTS, txUrl, type AssetId } from "@/lib/config";
 import type { Intent } from "./AppShell";
@@ -143,7 +144,7 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
     return <div className="app"><RestoreFlow onDone={() => setOb("welcome")} onBack={() => (w.phase === "none" ? onExit() : setOb("welcome"))} /></div>;
   }
   if (w.phase === "loading" || (boot.kind === "new" && w.phase !== "ready")) {
-    return <div className="app"><Top title="Payment request" /><div className="app-col"><main id="main"><div className="screen"><p className="tiny" aria-live="polite">{boot.kind === "new" ? "Making your wallet…" : "Opening…"}</p></div></main></div></div>;
+    return <div className="app"><Top title="Payment request" /><div className="app-col"><main id="main"><Busy text={boot.kind === "new" ? "Making your wallet…" : "Opening your wallet…"} /></main></div></div>;
   }
   if (w.phase === "locked") return <div className="app"><Unlock /></div>;
   if (w.phase === "none") {
@@ -163,6 +164,7 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
       {op.view}
       {done ? (
         <div className="result">
+          <Success />
           <p className="big">{done.amount} is on its way into their hidden balance.</p>
           <p className="muted">On Sei this is two tags and two hashes. No amount, no asset, no recipient. They see it the next time their app syncs. <a href={txUrl(done.hash)}>View the transaction</a>.</p>
           <Link href="/app" className="btn block">Open your wallet</Link>

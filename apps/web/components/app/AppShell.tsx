@@ -7,6 +7,7 @@ import { StartFlow, type NewWalletHow } from "./Start";
 import { Home, Receive, Add, Send, Withdraw, ActivityScreen, Settings, type View } from "./Screens";
 import { Payroll } from "./Payroll";
 import { Top } from "./ui";
+import { Busy } from "./chrome";
 import { WalletFrame } from "./Sidebar";
 
 export type Intent = { kind: "open" } | { kind: "new"; how: NewWalletHow; done: () => void; fail: (e: unknown) => void } | { kind: "restore" };
@@ -18,6 +19,9 @@ export function AppShell({ intent, onExit }: { intent: Intent; onExit: () => voi
   useEffect(() => { if (w.phase === "locked") reset(); }, [w.phase, reset]);
   const [ob, setOb] = useState<"none" | "restore">(intent.kind === "restore" ? "restore" : "none");
   const ran = useRef(false);
+  // once the new wallet has opened, locking or removing it must not bring back "Making your wallet…"
+  const opened = useRef(false);
+  if (w.phase === "ready") opened.current = true;
 
   // a wallet started on the light welcome screen: the passkey is already done, seal and open it
   useEffect(() => {
@@ -29,7 +33,7 @@ export function AppShell({ intent, onExit }: { intent: Intent; onExit: () => voi
   let body: React.ReactNode;
   let ready = false;
   if (ob === "restore" && w.phase !== "ready") body = <RestoreFlow onDone={() => setOb("none")} onBack={() => (w.phase === "none" ? onExit() : setOb("none"))} />;
-  else if (w.phase === "loading" || (intent.kind === "new" && w.phase !== "ready")) body = <><Top /><div className="app-col"><div className="screen"><p className="tiny" aria-live="polite">{intent.kind === "new" ? "Making your wallet…" : "Opening…"}</p></div></div></>;
+  else if (w.phase === "loading" || (intent.kind === "new" && !opened.current && w.phase !== "ready")) body = <><Top /><div className="app-col"><Busy text={intent.kind === "new" ? "Making your wallet…" : "Opening your wallet…"} /></div></>;
   else if (w.phase === "none") body = <><Top /><div className="app-col"><StartFlow onWallet={(how) => w.create(how)} onRestore={() => setOb("restore")} /></div></>;
   else if (w.phase === "locked") body = <Unlock />;
   else {

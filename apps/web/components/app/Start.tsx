@@ -99,7 +99,7 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }
   return (
     <div className="welcome start-ssr">
       <div style={{ display: "grid", gap: 24 }}>
-        <Mark className="mark" />
+        {context ? null : lead ? <Mark className="mark" /> : <img className="welcome-art" src="/art/welcome.webp" width={240} height={240} alt="" fetchPriority="high" />}
         {lead ?? (
           <>
             <h2>{context === "claim" ? "Someone sent you money, privately." : context === "request" ? "Someone asked you to pay them." : "A private balance on Sei."}</h2>

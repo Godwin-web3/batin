@@ -15,3 +15,13 @@ export function Top({ title, onBack, right }: { title?: string; onBack?: () => v
   );
 }
 
+
+/** A waiting state with the brand's nuqta breathing, for the moments with nothing else to show. */
+export function Busy({ text }: { text: string }) {
+  return (
+    <div className="busy" role="status" aria-live="polite">
+      <span className="busy-nq" aria-hidden="true"><i /><i /><i /></span>
+      <p>{text}</p>
+    </div>
+  );
+}

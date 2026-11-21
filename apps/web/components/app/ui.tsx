@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { IconBack, IconCopy, IconShare } from "./icons";
 import type { Step } from "@/lib/wallet/engine";
 import { fmt } from "@/lib/wallet/engine";
@@ -43,7 +43,7 @@ export function Steps({ steps, progress }: { steps: Step[]; progress?: { label: 
         <li key={s.id} data-s={s.state}>
           <span className="dot" aria-hidden="true" />
           <span>{s.label}{s.state === "error" ? <span className="visually-hidden"> (failed)</span> : null}</span>
-          <span className="d">{s.detail ?? (s.state === "done" ? "done" : s.state === "active" ? "…" : "")}</span>
+          <span className="d">{s.detail ?? (s.state === "done" ? <span className="visually-hidden">done</span> : "")}</span>
           {s.id === "prove" && s.state === "active" && progress ? (
             <span className="meter" role="progressbar" aria-label={progress.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress.frac * 100)}>
               <i style={{ width: `${Math.max(3, Math.round(progress.frac * 100))}%` }} />
@@ -90,3 +90,68 @@ export function Address({ value }: { value: string }) {
 }
 
 export const short = (a: string, n = 6) => (a.length > 2 * n + 2 ? `${a.slice(0, n + 2)}…${a.slice(-n)}` : a);
+
+// ------------------------------------------------------------------ feel: haptics, motion, tokens
+
+const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** A short buzz where the phone supports it (Android Chrome). iOS Safari has no vibration API, so this is a no-op there. */
+export function haptic(kind: "tap" | "success" | "error" = "tap") {
+  try {
+    const nav: any = navigator;
+    if (!nav.vibrate || reduced()) return;
+    nav.vibrate(kind === "tap" ? 8 : kind === "success" ? [14, 60, 22] : [30, 50, 30]);
+  } catch { /* not supported */ }
+}
+
+/** The official SEI and USDC token marks, unmodified, on a round plate so they read on dark surfaces too. */
+export function TokenLogo({ a, size = 32 }: { a: AssetId; size?: number }) {
+  return (
+    <span className={`tok tok-${a}`} style={{ width: size, height: size }} aria-hidden="true">
+      <img src={a === 1 ? "/tokens/sei.svg" : "/tokens/usdc.svg"} width={size} height={size} alt="" decoding="async" />
+    </span>
+  );
+}
+
+/** Counts from the last shown amount to the new one, then settles on the exact formatted value. */
+export function CountUp({ v, a }: { v: bigint; a: AssetId }) {
+  const exact = fmt(v, a);
+  const [shown, setShown] = useState(exact);
+  const last = useRef<bigint | null>(null);
+  useEffect(() => {
+    const from = last.current;
+    last.current = v;
+    if (from === null || from === v || reduced()) { setShown(exact); return; }
+    const dec = ASSETS[a].decimals;
+    const places = (exact.split(".")[1] ?? "").length;
+    const f = Number(from) / 10 ** dec, t = Number(v) / 10 ** dec;
+    const t0 = performance.now(), dur = 700;
+    let raf = 0;
+    const tick = (now: number) => {
+      const k = Math.min(1, (now - t0) / dur);
+      const e = 1 - Math.pow(1 - k, 3);
+      if (k < 1) { setShown((f + (t - f) * e).toLocaleString("en-US", { minimumFractionDigits: places, maximumFractionDigits: places })); raf = requestAnimationFrame(tick); }
+      else setShown(exact);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [v, a, exact]);
+  return <>{shown}</>;
+}
+
+/** The finished mark: a nuqta that settles, then a tick drawn through it. Buzzes once. */
+export function Success({ tone = "ok" }: { tone?: "ok" | "wait" }) {
+  useEffect(() => { haptic(tone === "ok" ? "success" : "tap"); }, [tone]);
+  return (
+    <div className={`success ${tone}`} aria-hidden="true">
+      <svg viewBox="0 0 64 64" width="64" height="64">
+        <circle className="ring" cx="32" cy="32" r="29" />
+        {tone === "ok" ? <path className="tick" d="M20 33.5 28.5 42 45 23.5" /> : <path className="tick" d="M32 18v15l9 6" />}
+      </svg>
+    </div>
+  );
+}
+
+export function Skeleton({ w = "100%", h = 14, r }: { w?: number | string; h?: number; r?: number }) {
+  return <span className="skel" style={{ width: w, height: h, borderRadius: r }} aria-hidden="true" />;
+}

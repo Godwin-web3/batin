@@ -4,8 +4,8 @@ import Link from "next/link";
 import type { Hex } from "viem";
 import { useWallet } from "./WalletProvider";
 import { useOp } from "./op";
-import { Top, AssetSeg, AmountField, ShareCopy, Address, useToast, shareText, short } from "./ui";
-import { IconIn, IconOut, IconSend, IconReceive, IconGear, IconEye, IconConceal, IconSync, IconShare, IconLink, IconMenu } from "./icons";
+import { Top, AssetSeg, AmountField, ShareCopy, Address, useToast, shareText, short, haptic, TokenLogo, CountUp, Skeleton, Success } from "./ui";
+import { IconIn, IconOut, IconSend, IconReceive, IconGear, IconEye, IconConceal, IconSync, IconShare, IconLink, IconMenu, IconTeam, IconChevron, IconShield, IconUndo, IconMerge } from "./icons";
 import { useMenu } from "./Sidebar";
 import { Wordmark } from "@/components/Brand";
 import { FundingCard, BackupNudge, BackupFlow } from "./Funding";
@@ -32,16 +32,24 @@ function Amount({ v, a }: { v: bigint; a: AssetId }) {
   return <>{fmt(v, a)} <span className="sym">{ASSETS[a].symbol}</span></>;
 }
 
+// raw node errors ("Missing or invalid parameters…") mean nothing to a person; say what happened and what to do
+function friendlySync(e: string) {
+  if (/invalid param|fetch|network|timeout|timed out|429|rate|503|502|ECONN|socket/i.test(e)) return "Couldn't reach the Sei testnet just now. Your money is safe. Try again in a moment.";
+  return e;
+}
+
 function SyncLine() {
   const w = useWallet();
+  const state = w.syncing ? "busy" : w.syncError ? "bad" : w.info ? "ok" : "idle";
   return (
-    <div className="syncline" aria-live="polite">
-      <span>
-        {w.syncing ? (w.syncProgress ? `Reading the pool… ${w.syncProgress.done}/${w.syncProgress.total}` : "Reading the pool…")
-          : w.syncError ? <span style={{ color: "var(--rubric)" }}>{w.syncError}</span>
-          : w.info ? <>Block {w.info.latest.toLocaleString("en-US")} · {w.info.leaves} notes. A private payment hides you only among those. <a href="/metrics">Counts</a></> : "Not synced yet"}
+    <div className="syncline" data-s={state} aria-live="polite">
+      <span className="sync-dot" aria-hidden="true" />
+      <span className="sync-t" title={w.syncError ?? undefined}>
+        {w.syncing ? (w.syncProgress ? `Reading the pool · ${Math.round((w.syncProgress.done / Math.max(1, w.syncProgress.total)) * 100)}%` : "Reading the pool…")
+          : w.syncError ? friendlySync(w.syncError)
+          : w.info ? <>Up to date · hidden among {w.info.leaves.toLocaleString("en-US")} notes</> : "Not synced yet"}
       </span>
-      <button onClick={() => w.sync()} disabled={w.syncing}>{w.syncing ? "Syncing" : "Sync"}</button>
+      <button type="button" className="sync-b" onClick={() => { haptic(); w.sync(); }} disabled={w.syncing} aria-label={w.syncing ? "Syncing" : "Sync now"}><IconSync className={w.syncing ? "spin" : undefined} /></button>
     </div>
   );
 }
@@ -58,6 +66,9 @@ export function Home({ go }: { go: Go }) {
   const [toast, say] = useToast();
   const empty = !!st && bal(1) === 0n && bal(2) === 0n && pending.length === 0;
   const showFund = empty || !["watching", "off"].includes(auto.auto.s);
+  // the larger holding leads; with nothing yet, USDC leads because a dollar figure reads at a glance
+  const order: AssetId[] = st && bal(1) > 0n && bal(2) === 0n ? [1, 2] : [2, 1];
+  const act = (v: View) => () => { haptic(); go(v); };
   return (
     <>
       <header className="app-top">
@@ -66,30 +77,37 @@ export function Home({ go }: { go: Go }) {
           <Wordmark className="wm" />
           <span className="grow" />
           <span className="net">Testnet</span>
-          <button className="iconbtn" aria-label={w.conceal ? "Show balances" : "Hide balances"} onClick={() => w.setConceal(!w.conceal)}>{w.conceal ? <IconEye /> : <IconConceal />}</button>
           <button className="iconbtn" aria-label="Settings" onClick={() => go("settings")}><IconGear /></button>
         </div>
       </header>
-      <div className="app-col"><div className="screen">
+      <div className="app-col"><div className="screen home">
         <h1 className="visually-hidden">Your Batin wallet</h1>
-        <section className="balance" aria-label="Hidden balance">
-          <p className="label">Hidden balance</p>
-          {([1, 2] as AssetId[]).map((a) => (
-            <div className="row" key={a}>
-              <span className="amt">{w.conceal ? <span className="concealed hatch" aria-label="hidden" /> : (st ? fmt(bal(a), a) : "—")}</span>
+        <section className="balance vault" aria-label="Hidden balance">
+          <div className="vault-head">
+            <p className="label">Hidden balance</p>
+            <button type="button" className="vault-eye" aria-label={w.conceal ? "Show balances" : "Hide balances"} aria-pressed={w.conceal} onClick={() => { haptic(); w.setConceal(!w.conceal); }}>{w.conceal ? <IconEye /> : <IconConceal />}</button>
+          </div>
+          {order.map((a, i) => (
+            <div className={i === 0 ? "row lead" : "row"} key={a}>
+              <TokenLogo a={a} size={i === 0 ? 36 : 32} />
+              <span className="amt">{w.conceal ? <span className="concealed" aria-label="hidden" /> : st ? <CountUp v={bal(a)} a={a} /> : <Skeleton w={i === 0 ? "9rem" : "5rem"} h={i === 0 ? 34 : 22} r={8} />}</span>
               <span className="sym">{ASSETS[a].symbol}</span>
             </div>
           ))}
+          <SyncLine />
         </section>
-        <SyncLine />
         {showFund && empty ? <FundingCard say={say} /> : null}
         <nav className="actions" aria-label="Actions">
-          <button className="action" onClick={() => go("add")}><IconIn />Add</button>
-          <button className="action" onClick={() => go("send")}><IconSend />Send</button>
-          <button className="action" onClick={() => go("receive")}><IconReceive />Receive</button>
-          <button className="action" onClick={() => go("withdraw")}><IconOut />Withdraw</button>
+          <button className="action" onClick={act("add")}><span className="ab"><IconIn /></span>Add</button>
+          <button className="action" onClick={act("send")}><span className="ab"><IconSend /></span>Send</button>
+          <button className="action" onClick={act("receive")}><span className="ab"><IconReceive /></span>Receive</button>
+          <button className="action" onClick={act("withdraw")}><span className="ab"><IconOut /></span>Withdraw</button>
         </nav>
-        <button className="btn ghost block" type="button" onClick={() => go("payroll")}>Pay a team</button>
+        <button className="rowlink" type="button" onClick={act("payroll")}>
+          <span className="rl-i"><IconTeam /></span>
+          <span className="rl-t"><b>Pay a team</b><small>Several people in one go, each paid privately</small></span>
+          <IconChevron className="rl-c" />
+        </button>
         <BackupNudge say={say} />
         {w.ambiguous.map((a) => (
           <div className="notice" role="status" key={`${a.asset}:${a.amount}`}>
@@ -99,14 +117,14 @@ export function Home({ go }: { go: Go }) {
         {showFund && !empty ? <FundingCard say={say} compact /> : null}
         <AddPasskeyNotice say={say} />
         {pending.length ? (
-          <div className="notice"><p>{pending.length === 1 ? "A deposit is" : `${pending.length} deposits are`} waiting for approval. It isn&apos;t spendable until approved; you can refund it any time.</p>
+          <div className="notice"><p><strong>{pending.length === 1 ? "A deposit is" : `${pending.length} deposits are`} waiting for approval.</strong> It becomes spendable once the approval service admits it. You can refund it any time.</p>
             <div className="row"><button className="btn ghost" onClick={() => go("activity")}>See deposits</button></div></div>
         ) : null}
         {openLinks.length ? (
-          <div className="notice"><p>{openLinks.length === 1 ? "One link you sent hasn't" : `${openLinks.length} links you sent haven't`} been claimed. Whoever holds the link can still claim it, and so can you.</p>
+          <div className="notice"><p><strong>{openLinks.length === 1 ? "One link you sent hasn't" : `${openLinks.length} links you sent haven't`} been claimed.</strong> Whoever holds the link can still claim it, and so can you.</p>
             <div className="row"><button className="btn ghost" onClick={() => go("activity")}>Manage links</button></div></div>
         ) : null}
-        <div className="h-sec"><h3>Recent on this device</h3><button className="chip" onClick={() => go("activity")}>All activity</button></div>
+        <div className="h-sec"><h3>Recent</h3><button className="textbtn" onClick={() => go("activity")}>See all</button></div>
         <ActivityList items={w.activity.slice(0, 5)} />
       </div></div>
       {toast}
@@ -114,17 +132,57 @@ export function Home({ go }: { go: Go }) {
   );
 }
 
+const KIND_ICON: Record<Activity["kind"], (p: React.SVGProps<SVGSVGElement>) => React.ReactElement> = {
+  deposit: IconIn, approval: IconShield, payment: IconSend, link: IconLink, claim: IconReceive,
+  withdraw: IconOut, refund: IconUndo, combine: IconMerge, reclaim: IconUndo, received: IconReceive,
+};
+// which way the money went, from this wallet's point of view
+const KIND_DIR: Record<Activity["kind"], "in" | "out" | "flat"> = {
+  deposit: "flat", approval: "flat", payment: "out", link: "out", claim: "in",
+  withdraw: "out", refund: "in", combine: "flat", reclaim: "in", received: "in",
+};
+const KIND_STATUS: Record<Activity["kind"], [string, "ok" | "wait" | "mute"]> = {
+  deposit: ["Public deposit", "mute"], approval: ["Now private", "ok"], payment: ["Private", "ok"], link: ["Link made", "wait"],
+  claim: ["Claimed", "ok"], withdraw: ["Public", "mute"], refund: ["Refunded", "mute"], combine: ["Tidied", "mute"],
+  reclaim: ["Taken back", "mute"], received: ["Paid", "ok"],
+};
+
+export function when(at: number | string) {
+  const t = typeof at === "number" ? at : Date.parse(at);
+  const s = Math.round((Date.now() - t) / 1000);
+  if (s < 45) return "Just now";
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400 && new Date(t).getDate() === new Date().getDate()) return `Today, ${new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
+  return new Date(t).toLocaleDateString([], { day: "numeric", month: "short" }) + ", " + new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
 function ActivityList({ items }: { items: Activity[] }) {
-  if (!items.length) return <p className="empty">Nothing yet. Add funds to start, or receive a link.</p>;
+  if (!items.length) return (
+    <div className="empty-art">
+      <img src="/art/empty.webp" width={240} height={240} alt="" loading="lazy" decoding="async" />
+      <p><b>No activity yet</b>Add SEI or USDC, or open a payment link someone sent you. Everything you do shows up here, and only here.</p>
+    </div>
+  );
   return (
-    <ul className="list">
-      {items.map((a, i) => (
-        <li key={a.at + i}>
-          <span className="t">{KIND_LABEL[a.kind]}</span>
-          <span className="v">{a.asset && a.amount ? <Amount v={BigInt(a.amount)} a={a.asset} /> : null}</span>
-          <span className="s">{new Date(a.at).toLocaleString()}{a.to ? ` · ${a.to}` : ""}{a.note ? ` · ${a.note}` : ""}{a.hash ? <> · <a href={txUrl(a.hash)} rel="noreferrer">tx</a></> : null}</span>
-        </li>
-      ))}
+    <ul className="feed">
+      {items.map((a, i) => {
+        const Icon = KIND_ICON[a.kind];
+        const dir = KIND_DIR[a.kind];
+        const [st, tone] = KIND_STATUS[a.kind];
+        return (
+          <li key={a.at + i}>
+            <span className={`fi ${dir}`} aria-hidden="true"><Icon /></span>
+            <span className="ft">
+              <b>{KIND_LABEL[a.kind]}{a.to ? <span className="fto"> · {a.to}</span> : null}</b>
+              <small>{when(a.at)}{a.note ? ` · ${a.note}` : ""}{a.hash ? <> · <a href={txUrl(a.hash)} rel="noreferrer">Seiscan</a></> : null}</small>
+            </span>
+            <span className="fv">
+              {a.asset && a.amount ? <span className={`fa ${dir}`}>{dir === "in" ? "+" : dir === "out" ? "−" : ""}{fmt(BigInt(a.amount), a.asset)} <span className="sym">{ASSETS[a.asset].symbol}</span></span> : null}
+              <span className={`pill ${tone}`}>{st}</span>
+            </span>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -272,6 +330,7 @@ export function Add({ back }: { back: () => void }) {
         {op.view}
         {done ? (
           <div className="result">
+            <Success tone={done.held ? "wait" : "ok"} />
             <p className="big">{amount} {ASSETS[asset].symbol} {done.held ? "is pending, held for your refund test." : "is now private."}</p>
             <p className="muted">The deposit itself is public: anyone can see that {short(from ?? "")} put {amount} {ASSETS[asset].symbol} in. What you do with it from here is not. <a href={txUrl(done.hash)}>View the deposit</a>.</p>
             <button className="btn block" onClick={back}>Done</button>
@@ -285,7 +344,7 @@ export function Add({ back }: { back: () => void }) {
     <>
       <Top title="Add funds" onBack={back} />
       <div className="app-col"><div className="screen">
-        <p className="intro">Money comes in from an ordinary Sei account. That deposit is public; everything after it is private. Testnet does not cap a deposit. A mainnet pool will, until there is a public ceremony and an audit.</p>
+        <p className="intro">Money comes in from an ordinary Sei account. The deposit itself is public. Everything you do with it afterwards is private.</p>
         <div className="field">
           <span className="lab">From</span>
           <div className="seg" role="group" aria-label="Funding source">
@@ -386,6 +445,7 @@ export function Send({ back }: { back: () => void }) {
         {op.view}
         {result ? (
           <div className="result">
+            <Success />
             {result.url ? (
               <>
                 <p className="big">{amount} {ASSETS[asset].symbol}, waiting for whoever opens the link.</p>
@@ -492,6 +552,7 @@ export function Withdraw({ back }: { back: () => void }) {
         {op.view}
         {result ? (
           <div className="result">
+            <Success />
             <p className="big">{amount} {ASSETS[asset].symbol} sent to {short(to.trim())}.</p>
             <p className="muted">This is public. Which notes paid for it isn&apos;t. <a href={txUrl(result.hash)}>View the transaction</a>.</p>
             <button className="btn block" onClick={back}>Done</button>
@@ -720,6 +781,7 @@ export function Settings({ back }: { back: () => void }) {
           <button className="btn danger block" disabled={confirm.trim().toLowerCase() !== "remove"} onClick={() => w.forget()}>Remove wallet from this device</button>
         </section>
         <p className="tiny">Batin testnet app. Unaudited. The proving key comes from a single-operator test setup. <Link href="/docs">Docs</Link> · <Link href="/docs/licences">Licences</Link></p>
+        <p className="tiny">The SEI and USDC token logos belong to the Sei Foundation and Circle. Batin uses them only to name the two assets; neither endorses Batin.</p>
       </div></div>
       {toast}
     </>

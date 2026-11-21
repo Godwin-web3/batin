@@ -2,7 +2,6 @@
 import { useRef, useState } from "react";
 import { useWallet } from "./WalletProvider";
 import { Top, useToast } from "./ui";
-import { Mark } from "@/components/Brand";
 import { PasskeyProblem } from "@/lib/wallet/vault";
 import { createPasskey, passkeySecret } from "@/lib/wallet/quick";
 import { explain } from "@/lib/wallet/engine";
@@ -76,9 +75,9 @@ export function Unlock() {
       <Top />
       <div className="app-col"><div className="welcome">
         <div style={{ display: "grid", gap: 24 }}>
-          <Mark className="mark" />
-          <h2>Locked.</h2>
-          <p className="intro">Your seed is sealed on this phone. Unlock to see your balance.</p>
+          <img className="welcome-art" src="/art/backup.webp" width={240} height={240} alt="" />
+          <h2>Welcome back.</h2>
+          <p className="intro">Your wallet is locked on this phone. Unlock it to see your balance.</p>
         </div>
         <div className="bottom-actions">
           {err ? <div className="notice rubric" role="alert"><p><strong>{err.title}</strong></p>{err.next ? <p>{err.next}</p> : null}</div> : null}
