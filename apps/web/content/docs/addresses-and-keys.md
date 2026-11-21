@@ -24,7 +24,7 @@ A receiving address is `ownerPub ‖ pack(viewPub)` (64 bytes) plus a 4-byte kec
 
 ## Names
 
-A name on Sei is the name plus one Batin receive address, written in the BatinNames contract. Anyone can read it and pay that address. The Sei account that sent the claim is not stored. There is no fee and no expiry. The first valid viewing-key signature keeps the name. That same key can later point the name at a new Batin address. The contract owner cannot.
+A name on Sei is the name plus one Batin receive address, written in the BatinNames contract. Anyone can read it and pay that address. The Sei account that sent the claim is not stored. There is no fee and no expiry. The first valid viewing-key signature keeps the name, and an address lists one name. After that the app shows the name and does not ask again. That same key can later point the name at a new Batin address. The contract owner cannot.
 
 What is public is the name and the receive address. A payment to the name is still an ordinary private transfer: the amount and the asset stay off the cleartext record.
 

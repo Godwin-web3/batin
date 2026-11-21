@@ -2,10 +2,10 @@
 // The sponsor pays the gas and is the sender. The contract does not record the sender.
 import { NextResponse } from "next/server";
 import { createWalletClient, http } from "viem";
-import { verifyNameSig, type NameProof } from "@batin/sdk";
+import { verifyNameSig, addressFromName, type NameProof } from "@batin/sdk";
 import { ATLANTIC_2 } from "@batin/sdk";
 import { CONTRACTS, NETWORK } from "@/lib/config";
-import { NAMES_ABI } from "@/lib/names";
+import { NAMES_ABI, ownName } from "@/lib/names";
 import { client, relayerAccount } from "@/lib/server/chain";
 import { clientKey, limits } from "@/lib/server/limits";
 
@@ -38,6 +38,17 @@ export async function POST(req: Request) {
   if (!verifyNameSig("batin-name-v1", proof) || proof.signerX !== proof.viewX || proof.signerY !== proof.viewY) {
     limits.names.putBack(who);
     return j(400, { code: "BadSignature", error: "This name is not signed by that Batin address." });
+  }
+  let mine: string | null;
+  try {
+    mine = await ownName(client(), addressFromName(proof.ownerPub, proof.viewX, proof.viewY));
+  } catch {
+    limits.names.putBack(who);
+    return j(502, { code: "LookupFailed", error: "Couldn't check whether this address already has a name." });
+  }
+  if (mine) {
+    limits.names.putBack(who);
+    return j(409, { code: "Already", name: mine, error: `This address already has @${mine}.` });
   }
   try {
     const id = await client().getChainId();

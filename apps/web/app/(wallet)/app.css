@@ -402,6 +402,7 @@ details.more .field { margin-top: var(--s3); }
 .app .check input { accent-color: var(--text); }
 .app .addr { border: 0; border-radius: var(--r2); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); font-size: 0.9375rem; letter-spacing: 0.01em; }
 .app .addr .g:nth-child(4n) { color: var(--accent); }
+.app .your-name { margin: 0; font: 500 clamp(2.5rem, 1.6rem + 4.5vw, 3.5rem)/0.95 var(--serif); letter-spacing: -0.035em; }
 .app .kv { background: var(--surface); border-radius: var(--r2); padding: var(--s3) var(--s4); box-shadow: inset 0 0 0 1px var(--line); }
 .app .list { border-top: 0; background: var(--surface); border-radius: var(--r2); padding: 0 var(--s4); box-shadow: inset 0 0 0 1px var(--line); }
 .app .list > li:last-child { border-bottom: 0; }

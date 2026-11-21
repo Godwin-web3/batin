@@ -20,7 +20,7 @@ import { ASSETS, NETWORK, CONTRACTS, txUrl, addr, type AssetId } from "@/lib/con
 import type { Activity } from "@/lib/wallet/activity";
 import { parseLink, linkCommitment, formatRequest, requestFor, formatTag } from "@batin/sdk";
 import { findTag, myListedName, myTagName, rememberListed } from "@/lib/wallet/tags";
-import { resolvePayee } from "@/lib/names";
+import { ownName, readName, resolvePayee } from "@/lib/names";
 
 export type View = "home" | "receive" | "add" | "send" | "withdraw" | "activity" | "settings" | "payroll";
 type Go = (v: View) => void;
@@ -202,10 +202,38 @@ export function Receive({ back }: { back: () => void }) {
   const [tagErr, setTagErr] = useState<string | null>(null);
   const [tagBusy, setTagBusy] = useState(false);
   const [listed, setListed] = useState<{ name: string; hash: string } | null>(null);
-  const listedBefore = myListedName();
+  const [found, setFound] = useState<string | null>(null);
+  const [stale, setStale] = useState(false);
+  const saved = !stale && w.address ? myListedName(w.address) : null;
+  const shown = listed?.name ?? found ?? saved;
   const mineName = myTagName();
   const mine = w.address && mineName ? findTag(mineName) : null;
   const myTag = mine && mine.address === w.address ? mine : null;
+
+  useEffect(() => {
+    if (!w.address) return;
+    const addr = w.address;
+    let gone = false;
+    (async () => {
+      const local = myListedName(addr);
+      if (local) {
+        try {
+          const on = await readName(w.client, local);
+          if (gone) return;
+          if (on === addr) return;
+          setStale(true);
+        } catch { /* keep the name this phone already listed */ }
+        return;
+      }
+      try {
+        const name = await ownName(w.client, addr);
+        if (gone || !name) return;
+        rememberListed(addr, name);
+        setFound(name);
+      } catch { /* the form stays until a claim lands */ }
+    })();
+    return () => { gone = true; };
+  }, [w.address, w.client]);
 
   const makeTag = () => {
     setTagErr(null);
@@ -223,8 +251,14 @@ export function Receive({ back }: { back: () => void }) {
       const body = JSON.stringify(proof, (_k, v) => (typeof v === "bigint" ? v.toString() : v));
       const res = await fetch("/api/names/v1", { method: "POST", headers: { "content-type": "application/json" }, body });
       const data = await res.json().catch(() => ({}));
+      if (data.code === "Already" && typeof data.name === "string" && w.address) {
+        rememberListed(w.address, data.name);
+        setFound(data.name);
+        setTagName("");
+        return;
+      }
       if (!res.ok) throw new Error(data.error || "The name did not land on Sei.");
-      rememberListed(proof.name);
+      if (w.address) rememberListed(w.address, proof.name);
       setListed({ name: proof.name, hash: data.hash });
       setTagName("");
     } catch (e) { setTagErr(explain(e).message); }
@@ -260,22 +294,32 @@ export function Receive({ back }: { back: () => void }) {
         {w.address ? <Address value={w.address} /> : null}
         {w.address ? <ShareCopy value={w.address} label="Share address" shareTitle="My Batin address" toast={say} /> : null}
 
-        <div className="h-sec"><h3>Name</h3></div>
-        <p className="intro">List a short name on Sei. Anyone can type it and pay this address. The name and this Batin address are public. Your Sei funding account is not. There is no fee. The first signature keeps the name.</p>
-        {listed ? <p className="intro">@{listed.name} is on Sei. <a href={txUrl(listed.hash)}>View the transaction</a>.</p> : listedBefore ? <p className="intro">This phone listed @{listedBefore}.</p> : null}
-        <div className="field">
-          <label htmlFor="tag-name">Name</label>
-          <input id="tag-name" className="input" maxLength={16} placeholder="ada" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={tagName} onChange={(e) => setTagName(e.target.value)} />
-          <p className="help">3 to 16 letters or numbers, starting with a letter.</p>
-        </div>
-        {tagErr ? <p className="field err" role="alert">{tagErr}</p> : null}
-        <button className="btn block" type="button" onClick={listName} disabled={!w.address || !tagName.trim() || tagBusy}>{tagBusy ? "Writing to Sei…" : "List this name"}</button>
+        <div className="h-sec"><h3>{shown ? "Your name" : "Name"}</h3></div>
+        {shown ? (
+          <>
+            <p className="your-name">@{shown}</p>
+            <p className="intro">Anyone can type this and pay you. This address keeps this one name.</p>
+            {listed?.hash ? <p className="tiny"><a href={txUrl(listed.hash)}>View the transaction</a></p> : null}
+            <ShareCopy value={`@${shown}`} label="Share name" shareTitle={`Pay @${shown} on Batin`} toast={say} />
+          </>
+        ) : (
+          <>
+            <p className="intro">List a short name on Sei. Anyone can type it and pay this address. The name and this Batin address are public. Your Sei funding account is not. There is no fee. You list one name.</p>
+            <div className="field">
+              <label htmlFor="tag-name">Name</label>
+              <input id="tag-name" className="input" maxLength={16} placeholder="ada" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={tagName} onChange={(e) => setTagName(e.target.value)} />
+              <p className="help">3 to 16 letters or numbers, starting with a letter.</p>
+            </div>
+            {tagErr ? <p className="field err" role="alert">{tagErr}</p> : null}
+            <button className="btn block" type="button" onClick={listName} disabled={!w.address || !tagName.trim() || tagBusy}>{tagBusy ? "Writing to Sei…" : "List this name"}</button>
 
-        <div className="h-sec"><h3>Or a tag link</h3></div>
-        <p className="intro">A tag link is not written on Sei. The other phone remembers the name after it opens the link. Two people can sign the same tag. A name already listed on Sei wins if someone types it.</p>
-        {myTag ? <p className="intro">This phone's tag is @{myTag.name}.</p> : null}
-        {myTag ? <ShareCopy value={formatTag(myTag, location.origin)} label="Share tag" shareTitle={`Pay @${myTag.name} on Batin`} toast={say} /> : null}
-        <button className="btn ghost block" type="button" onClick={makeTag} disabled={!w.address || !tagName.trim() || tagBusy}>Make a tag link</button>
+            <div className="h-sec"><h3>Or a tag link</h3></div>
+            <p className="intro">A tag link is not written on Sei. The other phone remembers the name after it opens the link. Two people can sign the same tag. A name already listed on Sei wins if someone types it.</p>
+            {myTag ? <p className="intro">This phone's tag is @{myTag.name}.</p> : null}
+            {myTag ? <ShareCopy value={formatTag(myTag, location.origin)} label="Share tag" shareTitle={`Pay @${myTag.name} on Batin`} toast={say} /> : null}
+            <button className="btn ghost block" type="button" onClick={makeTag} disabled={!w.address || !tagName.trim() || tagBusy}>Make a tag link</button>
+          </>
+        )}
 
         <div className="h-sec"><h3>Ask to be paid</h3></div>
         <p className="intro">A request link holds no money and no secret. Whoever opens it can pay you, and only you can spend what arrives. Nothing moves until they do.</p>

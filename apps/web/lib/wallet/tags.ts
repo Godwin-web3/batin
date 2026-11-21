@@ -35,12 +35,22 @@ export function rememberMine(tag: Tag): void {
 
 const LISTED = "batin.v1.listed-name";
 
-export function rememberListed(name: string): void {
-  localStorage.setItem(LISTED, name);
+export function rememberListed(address: string, name: string): void {
+  localStorage.setItem(LISTED, JSON.stringify({ address, name }));
 }
 
-export function myListedName(): string | null {
-  try { return localStorage.getItem(LISTED); } catch { return null; }
+/** The name this phone listed for this address, if it listed one. */
+export function myListedName(address: string): string | null {
+  try {
+    const raw = localStorage.getItem(LISTED);
+    if (!raw) return null;
+    if (raw.startsWith("{")) {
+      const o = JSON.parse(raw) as { address?: string; name?: string };
+      if (o.address === address && typeof o.name === "string" && /^[a-z][a-z0-9]{2,15}$/.test(o.name)) return o.name;
+      return null;
+    }
+    return /^[a-z][a-z0-9]{2,15}$/.test(raw) ? raw : null;
+  } catch { return null; }
 }
 
 export interface Payee { address: string; name: string | null; tag: import("@batin/sdk").Tag | null }

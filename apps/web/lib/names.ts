@@ -1,6 +1,6 @@
 // Names live in BatinNames on Sei. This file only reads that contract.
 import type { PublicClient } from "viem";
-import { addressFromName, normalizeTag, parseTag } from "@batin/sdk";
+import { addressFromName, decodeAddress, normalizeTag, parseTag } from "@batin/sdk";
 import { CONTRACTS } from "@/lib/config";
 import { findTag, lookupPayee, rememberTag, type Payee } from "@/lib/wallet/tags";
 
@@ -27,6 +27,26 @@ export const NAMES_ABI = [
     ],
     outputs: [],
   },
+  {
+    type: "event", name: "NameClaimed",
+    inputs: [
+      { name: "node", type: "bytes32", indexed: true },
+      { name: "name", type: "string" },
+      { name: "ownerPub", type: "uint256" },
+      { name: "viewX", type: "uint256" },
+      { name: "viewY", type: "uint256" },
+    ],
+  },
+  {
+    type: "event", name: "NameMoved",
+    inputs: [
+      { name: "node", type: "bytes32", indexed: true },
+      { name: "name", type: "string" },
+      { name: "ownerPub", type: "uint256" },
+      { name: "viewX", type: "uint256" },
+      { name: "viewY", type: "uint256" },
+    ],
+  },
 ] as const;
 
 export async function readName(client: PublicClient, raw: string): Promise<string | null> {
@@ -36,6 +56,32 @@ export async function readName(client: PublicClient, raw: string): Promise<strin
   }) as readonly [bigint, bigint, bigint];
   if (out[1] === 0n && out[2] === 0n) return null;
   return addressFromName(out[0], out[1], out[2]);
+}
+
+const CHUNK = 2000n;
+
+/** The name this Batin address currently holds, or null. One address, one name. */
+export async function ownName(client: PublicClient, address: string): Promise<string | null> {
+  const want = decodeAddress(address);
+  const from = BigInt(CONTRACTS.namesFromBlock);
+  const latest = await client.getBlockNumber();
+  const held = new Map<string, { owner: bigint; x: bigint; y: bigint }>();
+  for (let a = from; a <= latest; a += CHUNK) {
+    const b = a + CHUNK - 1n > latest ? latest : a + CHUNK - 1n;
+    const logs = await client.getLogs({
+      address: CONTRACTS.names, abi: NAMES_ABI, fromBlock: a, toBlock: b,
+    });
+    for (const log of logs) {
+      if (log.eventName !== "NameClaimed" && log.eventName !== "NameMoved") continue;
+      const args = log.args;
+      if (args.name == null || args.ownerPub == null || args.viewX == null || args.viewY == null) continue;
+      held.set(args.name, { owner: args.ownerPub, x: args.viewX, y: args.viewY });
+    }
+  }
+  for (const [name, r] of held) {
+    if (r.owner === want.ownerPub && r.x === want.viewPub[0] && r.y === want.viewPub[1]) return name;
+  }
+  return null;
 }
 
 /** A batin1 address, a tag link, or a name. A name on Sei wins over a tag link this phone remembers. */
