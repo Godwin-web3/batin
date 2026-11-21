@@ -5,7 +5,7 @@ import type { Hex } from "viem";
 import { useWallet } from "./WalletProvider";
 import { useOp } from "./op";
 import { Top, AssetSeg, AmountField, ShareCopy, Address, useToast, shareText, short } from "./ui";
-import { IconIn, IconOut, IconSend, IconReceive, IconEye, IconConceal, IconSync, IconShare, IconLink } from "./icons";
+import { IconSync, IconShare, IconLink } from "./icons";
 import { Wordmark } from "@/components/Brand";
 import { FundingCard, BackupNudge, BackupFlow } from "./Funding";
 import { useAuto } from "./AutoShield";
@@ -38,7 +38,7 @@ function SyncLine() {
       <span>
         {w.syncing ? (w.syncProgress ? `Reading the pool… ${w.syncProgress.done}/${w.syncProgress.total}` : "Reading the pool…")
           : w.syncError ? <span style={{ color: "var(--rubric)" }}>{w.syncError}</span>
-          : w.info ? <>{w.info.leaves} notes in the pool · block {w.info.latest.toLocaleString("en-US")} · <a href="/metrics">Counts</a></> : "Not synced yet"}
+          : w.info ? <>{w.info.leaves} notes in this pool. <a href="/metrics">Counts</a></> : "Not synced yet"}
       </span>
       <button onClick={() => w.sync()} disabled={w.syncing}>{w.syncing ? "Syncing" : "Sync"}</button>
     </div>
@@ -63,35 +63,53 @@ export function Home({ go, tab }: { go: Go; tab: Go }) {
           <Wordmark className="wm" />
           <span className="grow" />
           <span className="net">Testnet</span>
-          <button className="iconbtn" aria-label={w.conceal ? "Show balances" : "Hide balances"} onClick={() => w.setConceal(!w.conceal)}>{w.conceal ? <IconEye /> : <IconConceal />}</button>
         </div>
       </header>
-      <div className="app-col"><div className="screen">
+      <div className="app-col"><div className="screen portfolio">
         <h1 className="visually-hidden">Your Batin wallet</h1>
-        <section className="balance" aria-label="Hidden balance">
-          <p className="label">Hidden balance</p>
-          {([1, 2] as AssetId[]).map((a) => (
-            <div className="row" key={a}>
-              <span className="amt">{w.conceal ? <span className="concealed hatch" aria-label="hidden" /> : (st ? fmt(bal(a), a) : "—")}</span>
-              <span className="sym">{ASSETS[a].symbol}</span>
-            </div>
-          ))}
+        <section className="sheet">
+          <div className="sheet-kicker">
+            <p className="label">Hidden balance</p>
+            <span className="sealed"><i />Only you</span>
+          </div>
+          <section className="balance" aria-label="Hidden balance">
+            {([1, 2] as AssetId[]).map((a) => (
+              <div className="row" key={a}>
+                <span className="amt">{w.conceal ? <span className="dots" aria-label="hidden">····</span> : (st ? fmt(bal(a), a) : "—")}</span>
+                <span className="sym">{ASSETS[a].symbol}</span>
+              </div>
+            ))}
+          </section>
+          <button className="btn block" type="button" onClick={() => go(empty ? "add" : "send")}>{empty ? "Add funds" : "Send privately"}</button>
+          <div className="quietrow">
+            {empty ? <button type="button" onClick={() => go("send")}>Send</button> : <button type="button" onClick={() => go("add")}>Add</button>}
+            <button type="button" onClick={() => go("receive")}>Receive</button>
+            <button type="button" onClick={() => go("withdraw")}>Withdraw</button>
+            <button type="button" aria-label={w.conceal ? "Show balances" : "Hide balances"} onClick={() => w.setConceal(!w.conceal)}>{w.conceal ? "Show" : "Hide"}</button>
+          </div>
         </section>
         <SyncLine />
-        {showFund && empty ? <FundingCard say={say} /> : null}
-        <nav className="menu" aria-label="Move money">
-          <button type="button" onClick={() => go("add")}><IconIn /><span><b>Add</b><small>From a Sei account. The deposit is public.</small></span></button>
-          <button type="button" onClick={() => go("send")}><IconSend /><span><b>Send</b><small>A private payment to a Batin address or a link.</small></span></button>
-          <button type="button" onClick={() => go("receive")}><IconReceive /><span><b>Receive</b><small>Your address, or a request for a set amount.</small></span></button>
-          <button type="button" onClick={() => go("withdraw")}><IconOut /><span><b>Withdraw</b><small>Leave the pool. This one is public.</small></span></button>
-        </nav>
+        {showFund ? (
+          <section className="sheet">
+            <div className="sheet-kicker">
+              <p className="label">Public</p>
+              <span className="tiny">Anyone can see this</span>
+            </div>
+            {auto.pub ? (
+              <>
+                <div className="publine"><span>SEI</span><span>{fmt(auto.pub.sei, 1)}</span></div>
+                <div className="publine"><span>USDC</span><span>{fmt(auto.pub.usdc, 2)}</span></div>
+              </>
+            ) : <p className="tiny">The Sei address that funds this wallet. What it holds is on the explorer.</p>}
+            <FundingCard say={say} compact={!empty} />
+          </section>
+        ) : null}
         <BackupNudge say={say} />
         {w.ambiguous.map((a) => (
           <div className="notice" role="status" key={`${a.asset}:${a.amount}`}>
             <p><strong>{a.notes === 1 ? "A payment" : `${a.notes} payments`} of {fmt(BigInt(a.amount), a.asset)} {ASSETS[a.asset].symbol} arrived</strong>, but {a.requests} open requests ask for that amount. Batin will not guess which one. Cancel the request that was not paid, under Receive.</p>
           </div>
         ))}
-        {showFund && !empty ? <FundingCard say={say} compact /> : null}
         <AddPasskeyNotice say={say} />
         {pending.length ? (
           <div className="notice"><p>{pending.length === 1 ? "A deposit is" : `${pending.length} deposits are`} waiting for approval. It isn&apos;t spendable until approved; you can refund it any time.</p>
@@ -101,8 +119,9 @@ export function Home({ go, tab }: { go: Go; tab: Go }) {
           <div className="notice"><p>{openLinks.length === 1 ? "One link you sent hasn't" : `${openLinks.length} links you sent haven't`} been claimed. Whoever holds the link can still claim it, and so can you.</p>
             <div className="row"><button className="btn ghost" onClick={() => tab("activity")}>Manage links</button></div></div>
         ) : null}
-        <div className="h-sec"><h3>Recent</h3><button className="chip" onClick={() => tab("activity")}>Activity</button></div>
-        <ActivityList items={w.activity.slice(0, 3)} />
+        {w.activity[0] ? (
+          <p className="quietrow"><button type="button" onClick={() => tab("activity")}>Last on this phone: {KIND_LABEL[w.activity[0].kind]}</button></p>
+        ) : null}
       </div></div>
       {toast}
     </>
