@@ -55,8 +55,7 @@ export function useViews<V extends string>(initial: V) {
     return () => window.removeEventListener("popstate", onPop);
   }, [initial]);
   const go = useCallback((v: V) => { history.pushState({ ...(history.state ?? {}), v }, ""); setView(v); window.scrollTo(0, 0); }, []);
-  const tab = useCallback((v: V) => { history.replaceState({ ...(history.state ?? {}), v }, ""); setView(v); window.scrollTo(0, 0); }, []);
   const back = useCallback(() => history.back(), []);
   const reset = useCallback(() => { history.replaceState({ ...(history.state ?? {}), v: initial }, ""); setView(initial); }, [initial]);
-  return { view, go, back, tab, reset };
+  return { view, go, back, reset };
 }
