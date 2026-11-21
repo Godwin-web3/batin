@@ -38,7 +38,7 @@ function SyncLine() {
       <span>
         {w.syncing ? (w.syncProgress ? `Reading the pool… ${w.syncProgress.done}/${w.syncProgress.total}` : "Reading the pool…")
           : w.syncError ? <span style={{ color: "var(--rubric)" }}>{w.syncError}</span>
-          : w.info ? `Block ${w.info.latest.toLocaleString("en-US")} · ${w.info.leaves} notes in the pool` : "Not synced yet"}
+          : w.info ? <>Block {w.info.latest.toLocaleString("en-US")} · {w.info.leaves} notes. A private payment hides you only among those. <a href="/metrics">Counts</a></> : "Not synced yet"}
       </span>
       <button onClick={() => w.sync()} disabled={w.syncing}>{w.syncing ? "Syncing" : "Sync"}</button>
     </div>
@@ -282,7 +282,7 @@ export function Add({ back }: { back: () => void }) {
     <>
       <Top title="Add funds" onBack={back} />
       <div className="app-col"><div className="screen">
-        <p className="intro">Money comes in from an ordinary Sei account. That deposit is public; everything after it is private.</p>
+        <p className="intro">Money comes in from an ordinary Sei account. That deposit is public; everything after it is private. Testnet does not cap a deposit. A mainnet pool will, until there is a public ceremony and an audit.</p>
         <div className="field">
           <span className="lab">From</span>
           <div className="seg" role="group" aria-label="Funding source">
@@ -508,7 +508,7 @@ export function Withdraw({ back }: { back: () => void }) {
       <div className="app-col"><div className="screen">
         <p className="intro">Move money out of the pool to any Sei address. The withdrawal is public: recipient, asset and amount. Use a fresh address and a round amount, and leave time after your deposit.</p>
         <AssetSeg value={asset} onChange={(a) => { setAsset(a); setAmount(""); }} />
-        <AmountField asset={asset} value={amount} onChange={setAmount} max={notes > 2 ? (hiddenBalance(w.state ?? undefined, asset) > fee ? hiddenBalance(w.state ?? undefined, asset) - fee : 0n) : maxOut} help={<>Relayer fee: {fmt(fee, asset)} {ASSETS[asset].symbol}, taken from your hidden balance.</>} />
+        <AmountField asset={asset} value={amount} onChange={setAmount} max={notes > 2 ? (hiddenBalance(w.state ?? undefined, asset) > fee ? hiddenBalance(w.state ?? undefined, asset) - fee : 0n) : maxOut} help={<>Relayer fee: {fmt(fee, asset)} {ASSETS[asset].symbol}, taken from your hidden balance. A private payment has no fee. This one is only for leaving the pool.</>} />
         <div className="field">
           <label htmlFor="wto">To (Sei EVM address)</label>
           <input id="wto" className="input mono" style={{ fontFamily: "var(--mono)", fontSize: "0.9375rem" }} placeholder="0x…" value={to} onChange={(e) => setTo(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} />

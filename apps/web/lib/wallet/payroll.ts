@@ -44,6 +44,26 @@ export interface PayrollBook {
   draft: string;
   asset: 1 | 2;
   runs: PayrollRun[];
+  /** A reminder on this phone. It never pays by itself. */
+  schedule?: PayrollSchedule | null;
+}
+
+export type ScheduleEvery = "week" | "two-weeks" | "month" | "once";
+
+export interface PayrollSchedule {
+  every: ScheduleEvery;
+  /** 0 Sunday … 6 Saturday. */
+  weekday: number;
+  /** 1–28. */
+  monthDay: number;
+  /** YYYY-MM-DD. Used when `every` is `once`. */
+  onceOn: string;
+  /** YYYY-MM-DD inclusive, or empty. */
+  endOn: string;
+  /** Human amount. Empty means no cap. */
+  cap: string;
+  /** YYYY-MM-DD of the payday this phone already ran or skipped. */
+  settledOn: string;
 }
 
 const NAME = new Set(["name", "person", "who"]);
@@ -180,6 +200,101 @@ export function firstUnpayable(notes: readonly bigint[], amounts: readonly bigin
     const change = sel.reduce((a, b) => a + b, 0n) - amounts[i];
     if (change > 0n) pool.push(change);
   }
+  return null;
+}
+
+const YMD = /^\d{4}-\d{2}-\d{2}$/;
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+export function normalizeSchedule(raw: unknown): PayrollSchedule | null {
+  if (!raw || typeof raw !== "object") return null;
+  const s = raw as Partial<PayrollSchedule>;
+  if (s.every !== "week" && s.every !== "two-weeks" && s.every !== "month" && s.every !== "once") return null;
+  const weekday = Number(s.weekday);
+  const monthDay = Number(s.monthDay);
+  return {
+    every: s.every,
+    weekday: Number.isInteger(weekday) && weekday >= 0 && weekday <= 6 ? weekday : 1,
+    monthDay: Number.isInteger(monthDay) && monthDay >= 1 && monthDay <= 28 ? monthDay : 1,
+    onceOn: typeof s.onceOn === "string" && YMD.test(s.onceOn) ? s.onceOn : "",
+    endOn: typeof s.endOn === "string" && YMD.test(s.endOn) ? s.endOn : "",
+    cap: typeof s.cap === "string" ? s.cap.slice(0, 40) : "",
+    settledOn: typeof s.settledOn === "string" && YMD.test(s.settledOn) ? s.settledOn : "",
+  };
+}
+
+export function localYmd(d = new Date()): string {
+  const z = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
+}
+
+function shiftDays(ymd: string, n: number): string {
+  const [y, m, day] = ymd.split("-").map(Number);
+  const d = new Date(y, (m ?? 1) - 1, day);
+  d.setDate(d.getDate() + n);
+  return localYmd(d);
+}
+
+/** The payday to mark done when the user pays or skips. Null when nothing is due. */
+export function duePayday(s: PayrollSchedule, today = new Date()): string | null {
+  const t = localYmd(today);
+  if (s.every === "once") {
+    if (!s.onceOn || (s.endOn && s.onceOn > s.endOn)) return null;
+    if (s.settledOn && s.settledOn >= s.onceOn) return null;
+    return t >= s.onceOn ? s.onceOn : null;
+  }
+  if (s.every === "month") {
+    const y = today.getFullYear();
+    const m = today.getMonth();
+    const thisOne = localYmd(new Date(y, m, s.monthDay));
+    if (today.getDate() >= s.monthDay) {
+      if (s.endOn && thisOne > s.endOn) return null;
+      return !s.settledOn || s.settledOn < thisOne ? thisOne : null;
+    }
+    if (!s.settledOn) return null;
+    const prev = localYmd(new Date(y, m - 1, s.monthDay));
+    if (s.endOn && prev > s.endOn) return null;
+    return s.settledOn < prev ? prev : null;
+  }
+  const delta = (today.getDay() - s.weekday + 7) % 7;
+  const occurrence = shiftDays(t, -delta);
+  if (s.endOn && occurrence > s.endOn) return null;
+  if (s.every === "week") return !s.settledOn || s.settledOn < occurrence ? occurrence : null;
+  if (!s.settledOn) return delta === 0 ? occurrence : null;
+  const next = shiftDays(s.settledOn, 14);
+  if (s.endOn && next > s.endOn) return null;
+  return t >= next ? next : null;
+}
+
+export function paydayText(s: PayrollSchedule, today = new Date()): string {
+  const due = duePayday(s, today);
+  if (due) return "Payday. Nothing is sent until you pay the list.";
+  const t = localYmd(today);
+  if (s.every === "once") {
+    if (!s.onceOn) return "Pick a date.";
+    if (s.settledOn && s.settledOn >= s.onceOn) return "This one-time payday is done.";
+    return `Next payday ${s.onceOn}.`;
+  }
+  if (s.endOn && t > s.endOn) return "This schedule has ended.";
+  if (s.every === "month") {
+    const y = today.getFullYear();
+    const m = today.getMonth();
+    const thisOne = localYmd(new Date(y, m, s.monthDay));
+    const next = today.getDate() >= s.monthDay ? localYmd(new Date(y, m + 1, s.monthDay)) : thisOne;
+    return `Next payday ${next}.`;
+  }
+  if (s.every === "two-weeks" && s.settledOn) return `Next payday ${shiftDays(s.settledOn, 14)}.`;
+  const ahead = (s.weekday - today.getDay() + 7) % 7;
+  const next = shiftDays(t, ahead === 0 ? 7 : ahead);
+  return `Next payday ${next}, ${WEEKDAYS[s.weekday]}.`;
+}
+
+/** Null when the cap is unset or the list fits. A bad cap is itself a block. */
+export function capBlock(cap: string, sum: bigint, decimals: number): string | null {
+  if (!cap.trim()) return null;
+  const max = parseAmount(cap, decimals);
+  if (max === null) return "The payday cap needs an amount above zero, like 1500.";
+  if (sum > max) return `This list is over the cap of ${cap.trim()}. Pay stays off, so a typo cannot send it.`;
   return null;
 }
 

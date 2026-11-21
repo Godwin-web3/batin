@@ -2,6 +2,7 @@
 // It holds names, amounts and claim links. Those links are cash. The chain does not have this file.
 import { b64url, fromB64url, randomBytes } from "@batin/sdk";
 import type { PayrollBook } from "./payroll";
+import { normalizeSchedule } from "./payroll";
 
 const KEY = "batin.v1.payroll";
 export const EMPTY_PAYROLL: PayrollBook = { draft: "", asset: 2, runs: [] };
@@ -18,7 +19,12 @@ export async function readPayroll(key: Uint8Array): Promise<PayrollBook> {
     const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB64url(iv) as BufferSource }, await aes(key), fromB64url(ct) as BufferSource);
     const book = JSON.parse(new TextDecoder().decode(pt)) as PayrollBook;
     if (!book || !Array.isArray(book.runs)) return EMPTY_PAYROLL;
-    return { draft: typeof book.draft === "string" ? book.draft : "", asset: book.asset === 1 ? 1 : 2, runs: book.runs.slice(0, 20) };
+    return {
+      draft: typeof book.draft === "string" ? book.draft : "",
+      asset: book.asset === 1 ? 1 : 2,
+      runs: book.runs.slice(0, 20),
+      schedule: normalizeSchedule(book.schedule),
+    };
   } catch { return EMPTY_PAYROLL; }
 }
 

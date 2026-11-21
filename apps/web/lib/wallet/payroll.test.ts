@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { firstUnpayable, editorLines, linesToCsv, parsePayroll, resultsCsv, type PayrollRun } from "./payroll.ts";
+import { capBlock, duePayday, firstUnpayable, editorLines, linesToCsv, parsePayroll, paydayText, resultsCsv, type PayrollRun, type PayrollSchedule } from "./payroll.ts";
 
 const ok = (a: string) => (a.startsWith("batin1") && a.length > 12 ? null : "That isn't a valid batin1 address.");
 
@@ -59,6 +59,24 @@ test("the table round-trips a list and keeps a blank row out of the file", () =>
   assert.equal(p.rows[0].base, 1_500_000_000n);
   assert.equal(editorLines("").length, 1);
   assert.equal(linesToCsv([{ name: "", address: "", amount: "" }]), "");
+});
+
+test("a weekly payday stays due until this phone runs or skips it", () => {
+  const monday = new Date(2026, 10, 16);
+  const s: PayrollSchedule = { every: "week", weekday: 1, monthDay: 1, onceOn: "", endOn: "", cap: "", settledOn: "" };
+  assert.equal(duePayday(s, monday), "2026-11-16");
+  assert.match(paydayText(s, monday), /Nothing is sent/);
+  const settled: PayrollSchedule = { ...s, settledOn: "2026-11-16" };
+  assert.equal(duePayday(settled, new Date(2026, 10, 18)), null);
+  assert.match(paydayText(settled, new Date(2026, 10, 18)), /2026-11-23/);
+  assert.equal(duePayday(settled, new Date(2026, 10, 23)), "2026-11-23");
+});
+
+test("a payday cap blocks a list that is larger than it", () => {
+  assert.equal(capBlock("", 10n, 6), null);
+  assert.equal(capBlock("2", 1_000_000n, 6), null);
+  assert.match(capBlock("1", 2_000_000n, 6) ?? "", /over the cap/);
+  assert.match(capBlock("0", 1n, 6) ?? "", /above zero/);
 });
 
 test("results file quotes links and keeps the status", () => {

@@ -103,6 +103,7 @@
 .sheet { background: var(--paper); border-top: 1px solid var(--ink); padding: var(--s5) var(--s5) calc(var(--s5) + env(safe-area-inset-bottom)); max-width: 30rem; width: 100%; margin: 0 auto; display: grid; gap: var(--s4); }
 .toast { position: fixed; left: 50%; bottom: calc(var(--s5) + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--ink); color: var(--paper); padding: var(--s3) var(--s4); border-radius: var(--radius); font-size: 0.9375rem; z-index: 50; max-width: calc(100vw - 32px); }
 details.more summary { cursor: pointer; color: var(--stone); font-size: 0.9375rem; padding: var(--s2) 0; }
+details.more .field { margin-top: var(--s3); }
 .check { display: flex; gap: var(--s3); align-items: flex-start; font-size: 0.9375rem; }
 .check input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--rubric); flex: none; }
 .has-vault .start-ssr { visibility: hidden; }

@@ -16,6 +16,8 @@ description: What is built, what has been tested, and what has not started.
 | Independent audit | Not started |
 | Public setup ceremony | Not started |
 | Mainnet | Not planned until the two above are done |
+| One-reader proof | Not started. A CSV total is not a proof. See [Proofs for one reader](/docs/proofs). |
+| Fees | Private transfers are free. A withdrawal pays the relayer fee. |
 
 ## Tested
 
@@ -31,4 +33,4 @@ description: What is built, what has been tested, and what has not started.
 
 ## Open before any real value
 
-Audit, public ceremony, a governed approval service (multisig or timelock), a shared-state relayer, an event indexer, Poseidon gas optimisation, reproducible app builds, and a licence for the contracts. The SDK is Apache-2.0.
+Audit, public ceremony, deposit caps on mainnet until both of those exist, a governed approval service (multisig or timelock), a shared-state relayer, an event indexer, Poseidon gas optimisation, reproducible app builds, and a licence for the contracts. The SDK is Apache-2.0. Testnet deposits are not capped.

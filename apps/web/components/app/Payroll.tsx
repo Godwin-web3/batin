@@ -8,9 +8,9 @@ import { Top, AssetSeg, useToast, short } from "./ui";
 import { ASSETS, txUrl, type AssetId } from "@/lib/config";
 import { combine, createLink, explain, fmt, hiddenBalance, noteCount, payAddress } from "@/lib/wallet/engine";
 import {
-  editorLines, firstUnpayable, linesToCsv, onPayrollRunning, parsePayroll, payrollCursor, payrollLiveId, payrollRunning, payrollStopRequested,
+  capBlock, duePayday, editorLines, firstUnpayable, linesToCsv, onPayrollRunning, parsePayroll, paydayText, payrollCursor, payrollLiveId, payrollRunning, payrollStopRequested,
   requestPayrollStop, resultsCsv, runTotal, setPayrollRun, PAYROLL_CAP,
-  type EditorLine, type PayrollBook, type PayrollRow, type PayrollRun, type StoredLine,
+  type EditorLine, type PayrollBook, type PayrollRow, type PayrollRun, type PayrollSchedule, type StoredLine,
 } from "@/lib/wallet/payroll";
 
 const EXAMPLE = "name,address,amount\nAda,,10\nBo,,10\n";
@@ -48,6 +48,7 @@ export function Payroll({ back }: { back: () => void }) {
   const [toast, say] = useToast();
   const [lines, setLines] = useState<EditorLine[]>(() => editorLines(w.payroll.draft));
   const [asset, setAsset] = useState<AssetId>(w.payroll.asset);
+  const [schedule, setSchedule] = useState<PayrollSchedule | null>(w.payroll.schedule ?? null);
   const [pub, setPub] = useState(false);
   const [combining, setCombining] = useState(false);
   const [, bump] = useState(0);
@@ -70,12 +71,16 @@ export function Payroll({ back }: { back: () => void }) {
   }, []);
 
   const csv = linesToCsv(lines);
+  const scheduleKey = JSON.stringify(schedule);
   useEffect(() => {
     const t = setTimeout(() => {
-      void persist((b) => (b.draft === csv && b.asset === asset ? b : { ...b, draft: csv, asset }));
+      void persist((b) => {
+        const same = b.draft === csv && b.asset === asset && JSON.stringify(b.schedule ?? null) === scheduleKey;
+        return same ? b : { ...b, draft: csv, asset, schedule };
+      });
     }, 400);
     return () => clearTimeout(t);
-  }, [csv, asset, persist]);
+  }, [csv, asset, schedule, scheduleKey, persist]);
 
   const parsed = parsePayroll(csv, ASSETS[asset].decimals, checkAddress);
   const rows = parsed.rows;
@@ -84,6 +89,8 @@ export function Payroll({ back }: { back: () => void }) {
   const notes = notesOf(w.state, asset);
   const have = notes.reduce((s, n) => s + n, 0n);
   const shortfall = rows.length > 0 && sum > have;
+  const overCap = schedule ? capBlock(schedule.cap, sum, ASSETS[asset].decimals) : null;
+  const dueOn = schedule ? duePayday(schedule) : null;
   const stuckAt = !parsed.fileError && !bad && !shortfall && rows.length ? firstUnpayable(notes, rows.map((r) => r.base)) : null;
   const sym = ASSETS[asset].symbol;
   const live = payrollLiveId();
@@ -155,7 +162,11 @@ export function Payroll({ back }: { back: () => void }) {
   };
 
   const start = () => {
-    if (parsed.fileError || bad || !rows.length || stuckAt !== null || sum > have) return;
+    if (parsed.fileError || bad || !rows.length || stuckAt !== null || sum > have || overCap) return;
+    if (schedule && dueOn) {
+      const settled: PayrollSchedule = { ...schedule, settledOn: dueOn };
+      setSchedule(settled);
+    }
     const run: PayrollRun = {
       id: crypto.randomUUID(),
       at: new Date().toISOString(),
@@ -238,11 +249,12 @@ export function Payroll({ back }: { back: () => void }) {
             })}
             onAdd={() => setLines((prev) => prev.length >= PAYROLL_CAP ? prev : [...prev, { name: "", address: "", amount: "" }])}
           />
-          <p className="help">One asset per run, up to {PAYROLL_CAP} people. A blank address is a claim link. The table stays on this phone.</p>
+          <p className="help">One asset per run, up to {PAYROLL_CAP} people. A blank address is a claim link. Each person is one proof on this phone, one after another. A desktop proof is about a second. A phone is slower, and this page has to stay open.</p>
         </div>
+        <Payday schedule={schedule} onChange={setSchedule} />
         {parsed.fileError && parsed.fileError !== "Add at least one person." ? <p className="field err" role="alert">{parsed.fileError}</p> : null}
         {rows.length ? (
-          <p className="tiny">{pub ? "The public sees a private transfer for each person. No names, no amounts." : `${rows.length} ${rows.length === 1 ? "person" : "people"} · ${fmt(sum, asset)} ${sym} from ${fmt(have, asset)} ${sym} hidden.`}</p>
+          <p className="tiny">{pub ? "The public sees a private transfer for each person. No names, no amounts." : `${rows.length} ${rows.length === 1 ? "person" : "people"} · ${rows.length} ${rows.length === 1 ? "proof" : "proofs"} · ${fmt(sum, asset)} ${sym} from ${fmt(have, asset)} ${sym} hidden.`}</p>
         ) : null}
         {stuckAt !== null ? (
           <p className="field err" role="alert">
@@ -253,10 +265,17 @@ export function Payroll({ back }: { back: () => void }) {
           <p className="field err" role="alert">This list is {fmt(sum, asset)} {sym}. Your hidden balance is {fmt(hiddenBalance(w.state ?? undefined, asset), asset)} {sym}.</p>
         ) : null}
         {bad ? <p className="field err" role="alert">Fix the rows marked above before paying.</p> : null}
+        {overCap ? <p className="field err" role="alert">{overCap}</p> : null}
+        {dueOn && schedule ? (
+          <div className="notice" role="status">
+            <p>{paydayText(schedule)}</p>
+            <div className="row"><button className="btn ghost" type="button" onClick={() => setSchedule({ ...schedule, settledOn: dueOn })}>Skip this payday</button></div>
+          </div>
+        ) : null}
         {stuckAt !== null && noteCount(w.state ?? undefined, asset) > 2
           ? <button className="btn block" type="button" onClick={doCombine} disabled={combining}>{combining ? "Combining two notes…" : "Combine notes"}</button>
-          : <button className="btn block" type="button" onClick={start} disabled={!!parsed.fileError || bad || !rows.length || stuckAt !== null || sum > have || !w.state || running}>Pay the list</button>}
-        <p className="tiny">What stays public is the deposit that filled this balance, and any amount someone later withdraws. Paying from a balance you already hold hides the total too. The results file is your record. It is not a proof an accountant can check on their own.</p>
+          : <button className="btn block" type="button" onClick={start} disabled={!!parsed.fileError || bad || !rows.length || stuckAt !== null || sum > have || !!overCap || !w.state || running}>{dueOn ? "Pay the list now" : "Pay the list"}</button>}
+        <p className="tiny">What stays public is the deposit that filled this balance, and any amount someone later withdraws. Paying from a balance you already hold hides the total too. There is no fee on a private payment. The results file is your record. It is not a proof someone else can check. <a href="/docs/proofs">A checked total is not built yet.</a></p>
         {finished && finished.lines.length ? <RunCard run={finished} onResume={() => resume(finished)} say={say} /> : null}
         {w.payroll.runs.length > 1 ? (
           <details className="more">
@@ -267,6 +286,71 @@ export function Payroll({ back }: { back: () => void }) {
       </div></div>
       {toast}
     </>
+  );
+}
+
+function Payday({ schedule, onChange }: { schedule: PayrollSchedule | null; onChange: (s: PayrollSchedule | null) => void }) {
+  const every = schedule?.every ?? "off";
+  const setEvery = (v: string) => {
+    if (v === "off") { onChange(null); return; }
+    onChange({
+      every: v as PayrollSchedule["every"],
+      weekday: schedule?.weekday ?? 1,
+      monthDay: schedule?.monthDay ?? 1,
+      onceOn: schedule?.onceOn ?? "",
+      endOn: schedule?.endOn ?? "",
+      cap: schedule?.cap ?? "",
+      settledOn: schedule?.settledOn ?? "",
+    });
+  };
+  return (
+    <details className="more">
+      <summary>Payday</summary>
+      <div className="field">
+        <label htmlFor="payday">Remind me</label>
+        <select id="payday" className="input" value={every} onChange={(e) => setEvery(e.target.value)}>
+          <option value="off">Don't remind me</option>
+          <option value="week">Every week</option>
+          <option value="two-weeks">Every two weeks</option>
+          <option value="month">Every month</option>
+          <option value="once">Once, on a date</option>
+        </select>
+        <p className="help">Saved on this phone only. Batin never pays by itself, because the key never leaves the phone. A missed payday stays here until you pay it or skip it.</p>
+        {schedule?.every === "week" || schedule?.every === "two-weeks" ? (
+          <select className="input" aria-label="Weekday" value={schedule.weekday} onChange={(e) => onChange({ ...schedule, settledOn: "", weekday: Number(e.target.value) })}>
+            {["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map((d, i) => <option key={d} value={i}>{d}</option>)}
+          </select>
+        ) : null}
+        {schedule?.every === "month" ? (
+          <label>Day of the month
+            <input className="input" inputMode="numeric" value={schedule.monthDay} aria-label="Day of the month"
+              onChange={(e) => {
+                const n = Number(e.target.value);
+                onChange({ ...schedule, settledOn: "", monthDay: Number.isInteger(n) ? Math.min(28, Math.max(1, n)) : 1 });
+              }} />
+          </label>
+        ) : null}
+        {schedule?.every === "once" ? (
+          <label>Date
+            <input className="input" type="date" value={schedule.onceOn} onChange={(e) => onChange({ ...schedule, settledOn: "", onceOn: e.target.value })} />
+          </label>
+        ) : null}
+        {schedule ? (
+          <>
+            <label>Cap for one run, optional
+              <input className="input" inputMode="decimal" placeholder="No cap" value={schedule.cap} aria-label="Cap for one run"
+                onChange={(e) => onChange({ ...schedule, cap: e.target.value })} />
+            </label>
+            {schedule.every !== "once" ? (
+              <label>End date, optional
+                <input className="input" type="date" value={schedule.endOn} onChange={(e) => onChange({ ...schedule, endOn: e.target.value })} />
+              </label>
+            ) : null}
+            <p className="help">{paydayText(schedule)} Paying the list a second time pays everyone on it again.</p>
+          </>
+        ) : null}
+      </div>
+    </details>
   );
 }
 

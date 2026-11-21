@@ -90,3 +90,28 @@ state.balances;                                    // { "1": bigint, "2": bigint
 ```
 
 The public RPC caps `eth_getLogs` at 2,000 blocks, so a full scan walks the chain from the deploy block in chunks. The app keeps an incremental cache; a hosted indexer is an open item.
+
+## When a payment arrives
+
+A server that should credit an account does not get a webhook. It scans with the view key, and it credits only after the new note is in the scan.
+
+```ts
+const before = new Set((await wallet.sync()).notes.map((n) => n.commitment.toString()));
+// later, on a timer of your own
+const after = await wallet.sync();
+const fresh = after.notes.filter((n) => n.kind === "note" && !n.spent && !before.has(n.commitment.toString()));
+```
+
+The sender still knows the commitment they created. Before you treat that money as yours to withdraw, spend it to your own address. That is an ordinary private payment, so it has no fee. The withdrawal fee applies only when the money leaves the pool.
+
+```ts
+const me = wallet.address;
+for (const n of fresh) {
+  const tx = await wallet.payAddress(n.note.tokenId, n.note.amount, me, info.relayer);
+  await submit(tx);
+}
+await wallet.sync();
+```
+
+Credit the account only after that second sync shows the new note. A payment request link is how the payer knows where to send it. See [Payment requests](/docs/payment-requests).
+

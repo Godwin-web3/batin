@@ -19,8 +19,8 @@ Bo,,800
 
 - **Address** is a batin1 address. That person sees the payment next time their app syncs.
 - **A blank address** becomes a [payment link](/docs/payment-links). The link is cash until someone claims it, and the sender can take it back from Activity while it is unclaimed.
-- **One asset per run**, SEI or USDC, and at most 40 people. Each payment is proved on the phone, one after another. Stopping waits for the proof already running. People already paid stay paid.
-- The list and the results file stay on the phone, encrypted with the same key as the activity log. The results file is the sender's record. It is not a proof an accountant can check without being shown the names.
+- **One asset per run**, SEI or USDC, and at most 40 people. Each payment is proved on the phone, one after another. A desktop proof is about a second. A phone is slower, and the page has to stay open for the whole run. Stopping waits for the proof already running. People already paid stay paid.
+- The list, the results file and any payday reminder stay on the phone, encrypted with the same key as the activity log. The results file is the sender's record. It is not a proof. See [Proofs for one reader](/docs/proofs).
 
 ## What the chain shows
 
@@ -30,6 +30,12 @@ What stays public is unchanged. The deposit that filled the balance shows the de
 
 One payment can spend two notes. A list walks in order and can use the change from earlier rows. If a row is still too big for two notes, combine first, or put the smaller payments above it.
 
+## Payday
+
+You can ask this phone to remind you every week, every two weeks, every month, or once. The reminder is encrypted with the list. Nothing is sent until you press pay. Batin cannot pay on a timer, because no server holds the key. An on-chain schedule would publish the wages, so there isn't one.
+
+A missed payday stays on the page until you pay that list or skip it. A cap, if you set one, turns Pay off when the list is larger than the cap, so a typo cannot send ten times the run. Paying the list a second time pays everyone on it again, including people the last run already paid. Use "Pay the rest" only for the rows that stopped.
+
 ## What this is not
 
-It is not a salary system. There is no employee directory, no tax form, and no on-chain schedule. An on-chain schedule would publish the wages. Run the same list again when you want to pay them again. Paying the list a second time pays everyone on it again, including people the last run already paid. Use "Pay the rest" only for the rows that stopped.
+It is not a salary system. There is no employee directory and no tax form.
