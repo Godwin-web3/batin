@@ -13,6 +13,7 @@ description: Live Atlantic-2 addresses, verification status, and the pool's inte
 | Groth16Verifier | [`0x7dd09F80AF704A475caaDB45cB723C1F944B44F1`](https://testnet.seiscan.io/address/0x7dd09F80AF704A475caaDB45cB723C1F944B44F1) | Sourcify exact match |
 | PoseidonT3 | [`0x7E2364aF14A317EdCc107ECbC64C6BeD10A62614`](https://testnet.seiscan.io/address/0x7E2364aF14A317EdCc107ECbC64C6BeD10A62614) | Sourcify exact match |
 | USDC (Circle, testnet) | [`0x4fCF1784B31630811181f670Aea7A7bEF803eaED`](https://testnet.seiscan.io/address/0x4fCF1784B31630811181f670Aea7A7bEF803eaED) | — |
+| BatinNames | [`0x77d98db7E14250E6E753B40DD2e0614725269687`](https://testnet.seiscan.io/address/0x77d98db7E14250E6E753B40DD2e0614725269687) | source in the repo; not yet on Sourcify |
 
 - Deploy block: 284163530. Pool deploy tx: [`0x26c3…f916`](https://testnet.seiscan.io/tx/0x26c382f196fcad1ece0ce6559b18a75334ce5bd800326b97ca7446f6ba6df916).
 - ASP poster: `0x0D95C73Fb35C8a42b4A812F7E9cc142cB9436D6c` (the deployer; testnet approves everything).
@@ -27,7 +28,7 @@ The contract does not store the Sei account that sent the transaction. The testn
 
 A tag link is the alternative that is not written on Sei. If the same name is listed, the chain wins.
 
-The address is `CONTRACTS.names` in the app. It is the zero address until the contract is on Atlantic-2.
+Address: [`0x77d98db7E14250E6E753B40DD2e0614725269687`](https://testnet.seiscan.io/address/0x77d98db7E14250E6E753B40DD2e0614725269687). Deploy tx: [`0x1e6c…d32a`](https://testnet.seiscan.io/tx/0x1e6cbaedc3f26da6e7255835650bfa54f38ea1a4e7ab324c1174df572a30d32a), block 284915289. The testnet sponsor broadcast it. The contract has no owner.
 
 Records: `deployments/atlantic-2.json` and `deployments/atlantic-2-verification.json`.
 

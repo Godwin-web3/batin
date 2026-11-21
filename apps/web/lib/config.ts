@@ -14,8 +14,8 @@ export const CONTRACTS = {
   poseidon: "0x7E2364aF14A317EdCc107ECbC64C6BeD10A62614",
   usdc: "0x4fCF1784B31630811181f670Aea7A7bEF803eaED",
   aspPoster: "0x0D95C73Fb35C8a42b4A812F7E9cc142cB9436D6c",
-  /** BatinNames. Zero until the contract is on Atlantic-2. */
-  names: "0x0000000000000000000000000000000000000000",
+  /** BatinNames on Atlantic-2. The name and the receive address are public. The sender is not stored. */
+  names: "0x77d98db7E14250E6E753B40DD2e0614725269687",
   deployBlock: 284163530,
 } as const;
 

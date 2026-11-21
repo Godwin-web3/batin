@@ -10,6 +10,7 @@
     "BatinPool": "0x5cCd205EED235d74f31A3c350Ece94AF11E07E72",
     "Groth16Verifier": "0x7dd09F80AF704A475caaDB45cB723C1F944B44F1",
     "PoseidonT3": "0x7E2364aF14A317EdCc107ECbC64C6BeD10A62614",
+    "BatinNames": "0x77d98db7E14250E6E753B40DD2e0614725269687",
     "levels": 20,
     "caps": {
       "maxDepositSei": "100 SEI",
@@ -38,6 +39,14 @@
         "tx": "0x26c382f196fcad1ece0ce6559b18a75334ce5bd800326b97ca7446f6ba6df916",
         "gasUsed": 2666235,
         "block": 284163530
+      },
+      {
+        "contract": "BatinNames",
+        "address": "0x77d98db7e14250e6e753b40dd2e0614725269687",
+        "tx": "0x1e6cbaedc3f26da6e7255835650bfa54f38ea1a4e7ab324c1174df572a30d32a",
+        "gasUsed": 751094,
+        "block": 284915289,
+        "note": "Broadcast by the testnet sponsor. The contract has no owner and does not store the sender."
       }
     ]
   },
