@@ -7,7 +7,7 @@ type Hit = { href: string; title: string; where: string; score: number };
 
 const href = (s: string, id?: string) => (s === "index" ? "/docs" : `/docs/${s}`) + (id ? `#${id}` : "");
 
-export function DocsSearch() {
+export function DocsSearch({ id = "docs-q", hotkey = true }: { id?: string; hotkey?: boolean }) {
   const [q, setQ] = useState("");
   const [idx, setIdx] = useState<Entry[] | null>(null);
   const loading = useRef(false);
@@ -17,15 +17,16 @@ export function DocsSearch() {
     fetch("/docs-index.json").then((r) => r.json()).then(setIdx).catch(() => { loading.current = false; });
   };
   useEffect(() => {
+    if (!hotkey) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "/" && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) {
         e.preventDefault();
-        document.getElementById("docs-q")?.focus();
+        document.getElementById(id)?.focus();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [id, hotkey]);
   const hits = useMemo<Hit[]>(() => {
     const terms = q.toLowerCase().split(/\s+/).filter((t) => t.length > 1);
     if (!idx || !terms.length) return [];
@@ -45,8 +46,8 @@ export function DocsSearch() {
   }, [q, idx]);
   return (
     <div className="search" role="search">
-      <label htmlFor="docs-q" className="sr-only">Search the docs</label>
-      <input id="docs-q" type="search" placeholder="Search docs  ( / )" value={q} onFocus={load} onChange={(e) => { load(); setQ(e.target.value); }} autoComplete="off" />
+      <label htmlFor={id} className="sr-only">Search the docs</label>
+      <input id={id} type="search" placeholder="Search docs  ( / )" value={q} onFocus={load} onChange={(e) => { load(); setQ(e.target.value); }} autoComplete="off" />
       {q.trim().length > 1 && (
         <ul className="results" aria-live="polite">
           {!idx && <li><span style={{ display: "block", padding: 12 }}>Loading…</span></li>}

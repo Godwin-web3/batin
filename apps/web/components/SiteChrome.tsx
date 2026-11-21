@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { Wordmark } from "./Brand";
 import { CONTRACTS, NETWORK, addr } from "@/lib/config";
+import { SiteMenu } from "./SiteMenu";
+import { NAV, NPM_URL } from "./nav-links";
 
 export function TestnetStrip() {
   return (
@@ -21,13 +23,15 @@ export function SiteHeader({ current }: { current?: "home" | "docs" | "brand" | 
           <Wordmark />
         </Link>
         <nav className="nav" aria-label="Main">
-          <Link href="/#how" className="hide-sm">How it works</Link>
-          <Link href="/#trust" className="hide-sm">Trust</Link>
-          <Link href="/docs" aria-current={current === "docs" ? "page" : undefined}>Docs</Link>
-          <Link href="/metrics" className="hide-sm" aria-current={current === "metrics" ? "page" : undefined}>Pool</Link>
-          <Link href="/brand" className="hide-sm" aria-current={current === "brand" ? "page" : undefined}>Brand</Link>
-          <Link href="/app" className="btn">Open app</Link>
+          {NAV.map((l) => (
+            <Link key={l.href} href={l.href} className="nav-l" aria-current={current === l.key ? "page" : undefined}>{l.label}</Link>
+          ))}
         </nav>
+        <div className="head-end">
+          <span className="net-pill" title={`${NETWORK.name}, chain ${NETWORK.chainId}`}>Testnet</span>
+          <Link href="/app" className="btn sm">Open app</Link>
+          <SiteMenu />
+        </div>
       </div>
     </header>
   );
@@ -38,45 +42,46 @@ export function SiteFooter() {
     <footer className="site-foot">
       <div className="wrap">
         <div className="cols">
-          <div>
+          <div className="foot-brand">
             <Wordmark className="foot-mark" />
-            <p style={{ maxWidth: "22rem", marginTop: 16 }}>
-              A private payments vault on Sei. Testnet software, unaudited, provided as is.
-            </p>
+            <p>A private payments vault on Sei. SEI and USDC in one shielded pool, paid by address, link or request.</p>
+            <p className="foot-warn"><span className="nq r" aria-hidden="true" />&nbsp; Testnet only ({NETWORK.name}, chain {NETWORK.chainId}). Not audited. Use test funds only.</p>
           </div>
           <div>
             <h2>Product</h2>
             <ul>
-              <li><Link href="/app">Testnet app</Link></li>
+              <li><Link href="/app">Open the app</Link></li>
               <li><Link href="/#how">How it works</Link></li>
-              <li><Link href="/#trust">What you trust</Link></li>
+              <li><Link href="/#security">Security</Link></li>
+              <li><Link href="/metrics">Pool metrics</Link></li>
               <li><Link href="/brand">Brand</Link></li>
-              <li><Link href="/metrics">Pool counts</Link></li>
             </ul>
           </div>
           <div>
-            <h2>Docs</h2>
+            <h2>Developers</h2>
             <ul>
-              <li><Link href="/docs/threat-model">Threat model</Link></li>
-              <li><Link href="/docs/spec">Protocol spec</Link></li>
-              <li><Link href="/docs/sdk-quickstart">SDK</Link></li>
+              <li><Link href="/docs/sdk-quickstart">SDK quickstart</Link></li>
+              <li><Link href="/docs/sdk-reference">SDK reference</Link></li>
+              <li><a href={NPM_URL} rel="noreferrer">batin-sdk on npm</a></li>
+              <li><Link href="/docs/relayer-api">Relayer API</Link></li>
               <li><Link href="/docs/contracts">Contracts</Link></li>
             </ul>
           </div>
           <div>
-            <h2>Record</h2>
+            <h2>Trust</h2>
             <ul>
+              <li><Link href="/docs/threat-model">Threat model</Link></li>
+              <li><Link href="/docs/privacy-limits">Privacy limits</Link></li>
+              <li><Link href="/docs/spec">Protocol spec</Link></li>
               <li><a href={addr(CONTRACTS.pool)} rel="noreferrer">BatinPool on Seiscan</a></li>
               <li><Link href="/docs/licences">Licences</Link></li>
-              <li><Link href="/docs/prior-art">Prior art</Link></li>
-              <li><Link href="/docs/faq">FAQ</Link></li>
             </ul>
           </div>
         </div>
-        <p className="fine">
-          bātin (باطن): the hidden, inner side. zāhir (ظاهر): the outward side.<br />
-          Contracts are verified on Sourcify. The repository is private during testnet; licence not yet chosen.
-        </p>
+        <div className="fine">
+          <p>The SDK is Apache-2.0. Contracts are verified on Sourcify. The source repository is private during testnet.</p>
+          <p>bātin (باطن): the hidden, inner side. zāhir (ظاهر): the outward side.</p>
+        </div>
       </div>
     </footer>
   );
