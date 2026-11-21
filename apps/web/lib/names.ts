@@ -49,6 +49,8 @@ export const NAMES_ABI = [
   },
 ] as const;
 
+const NAME_EVENTS = [NAMES_ABI[2], NAMES_ABI[3]] as const;
+
 export async function readName(client: PublicClient, raw: string): Promise<string | null> {
   const name = normalizeTag(raw);
   const out = await client.readContract({
@@ -69,7 +71,7 @@ export async function ownName(client: PublicClient, address: string): Promise<st
   for (let a = from; a <= latest; a += CHUNK) {
     const b = a + CHUNK - 1n > latest ? latest : a + CHUNK - 1n;
     const logs = await client.getLogs({
-      address: CONTRACTS.names, abi: NAMES_ABI, fromBlock: a, toBlock: b,
+      address: CONTRACTS.names, events: NAME_EVENTS, fromBlock: a, toBlock: b,
     });
     for (const log of logs) {
       if (log.eventName !== "NameClaimed" && log.eventName !== "NameMoved") continue;
