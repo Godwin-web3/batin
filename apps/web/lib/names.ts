@@ -29,10 +29,7 @@ export const NAMES_ABI = [
   },
 ] as const;
 
-export const namesLive = () => CONTRACTS.names !== "0x0000000000000000000000000000000000000000";
-
 export async function readName(client: PublicClient, raw: string): Promise<string | null> {
-  if (!namesLive()) return null;
   const name = normalizeTag(raw);
   const out = await client.readContract({
     address: CONTRACTS.names, abi: NAMES_ABI, functionName: "resolve", args: [name],
@@ -58,5 +55,5 @@ export async function resolvePayee(client: PublicClient, input: string): Promise
   } catch { /* the RPC failed; a tag already on this phone can still be paid */ }
   const saved = findTag(name);
   if (saved) return { address: saved.address, name, tag: null };
-  throw new Error(namesLive() ? "That name is not on Sei." : "Paste a batin1 address, or a tag this phone has opened.");
+  throw new Error("That name is not on Sei.");
 }

@@ -20,7 +20,7 @@ import { ASSETS, NETWORK, CONTRACTS, txUrl, addr, type AssetId } from "@/lib/con
 import type { Activity } from "@/lib/wallet/activity";
 import { parseLink, linkCommitment, formatRequest, requestFor, formatTag } from "@batin/sdk";
 import { findTag, myListedName, myTagName, rememberListed } from "@/lib/wallet/tags";
-import { namesLive, resolvePayee } from "@/lib/names";
+import { resolvePayee } from "@/lib/names";
 
 export type View = "home" | "receive" | "add" | "send" | "withdraw" | "activity" | "settings" | "payroll";
 type Go = (v: View) => void;
@@ -269,8 +269,7 @@ export function Receive({ back }: { back: () => void }) {
           <p className="help">3 to 16 letters or numbers, starting with a letter.</p>
         </div>
         {tagErr ? <p className="field err" role="alert">{tagErr}</p> : null}
-        <button className="btn block" type="button" onClick={listName} disabled={!w.address || !tagName.trim() || tagBusy || !namesLive()}>{tagBusy ? "Writing to Sei…" : "List this name"}</button>
-        {!namesLive() ? <p className="help">The name contract is not on Sei yet.</p> : null}
+        <button className="btn block" type="button" onClick={listName} disabled={!w.address || !tagName.trim() || tagBusy}>{tagBusy ? "Writing to Sei…" : "List this name"}</button>
 
         <div className="h-sec"><h3>Or a tag link</h3></div>
         <p className="intro">A tag link is not written on Sei. The other phone remembers the name after it opens the link. Two people can sign the same tag. A name already listed on Sei wins if someone types it.</p>

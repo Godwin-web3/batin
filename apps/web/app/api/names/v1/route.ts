@@ -13,7 +13,6 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 const j = (status: number, body: unknown) => NextResponse.json(body, { status, headers: { "cache-control": "no-store" } });
-const ZERO = "0x0000000000000000000000000000000000000000";
 
 function big(v: unknown): bigint {
   if (typeof v !== "string" && typeof v !== "number" && typeof v !== "bigint") throw new Error("bad field");
@@ -21,7 +20,6 @@ function big(v: unknown): bigint {
 }
 
 export async function POST(req: Request) {
-  if (CONTRACTS.names === ZERO) return j(503, { code: "NotDeployed", error: "The name contract is not on Sei yet." });
   const acct = relayerAccount();
   if (!acct) return j(503, { code: "NotConfigured", error: "The testnet sponsor is not configured." });
   const who = clientKey(req);
