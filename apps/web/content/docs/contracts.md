@@ -19,6 +19,16 @@ description: Live Atlantic-2 addresses, verification status, and the pool's inte
 - Tree depth 20. Caps: 100 SEI or 500 USDC per deposit; 10,000 SEI and 25,000 USDC in the pool.
 - A superseded first pool, `0x4C10…c24A`, holds 0.15 SEI and 1 USDC of smoke-test change and isn't used.
 
+## Names
+
+BatinNames is a separate contract. A name is 3–16 characters, a letter then letters or digits, and it points at one Batin receive address (`ownerPub`, viewing key). The first valid viewing-key signature keeps it. That key can later move it. There is no fee and no expiry.
+
+The contract does not store the Sei account that sent the transaction. The testnet sponsor may broadcast the claim and pay the gas; it learns the name and the receive address, which are public anyway, and it cannot spend the notes. Reads are a direct `eth_call` to Sei. Nothing about the list is stored on a server.
+
+A tag link is the alternative that is not written on Sei. If the same name is listed, the chain wins.
+
+The address is `CONTRACTS.names` in the app. It is the zero address until the contract is on Atlantic-2.
+
 Records: `deployments/atlantic-2.json` and `deployments/atlantic-2-verification.json`.
 
 ## Interface

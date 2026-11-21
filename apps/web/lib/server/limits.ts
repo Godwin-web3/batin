@@ -8,6 +8,7 @@ export const limits = (g.__batinLimits ??= {
   sponsored: new RateLimiter(DEFAULT_LIMITS.sponsoredPerClientPerHour, 3_600_000),
   paid: new RateLimiter(DEFAULT_LIMITS.paidPerClientPerHour, 3_600_000),
   asp: new RateLimiter(20, 3_600_000),
+  names: new RateLimiter(5, 3_600_000),
   budget: new DailyBudget(),
   inFlight: new Set<bigint>(),
   stats: { submitted: 0, refused: 0, approved: 0, startedAt: new Date().toISOString() },

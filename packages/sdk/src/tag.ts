@@ -1,8 +1,9 @@
 // A tag is a short name signed by the viewing key of one batin1 address.
-// There is no directory. The name, the address and the signature travel in a
-// link, and a phone that has opened that link can pay the name later.
-// The chain never sees the name. Two people can sign the same name; a phone
-// pays the one whose link it opened last.
+// The link is not a directory. The name, the address and the signature travel
+// in the link, and a phone that has opened it can pay the name later.
+// A name listed on Sei is a different record (BatinNames). This file does not write one.
+// Two people can sign the same tag; a phone pays the link it opened last,
+// unless that name is already listed, in which case the chain wins.
 //
 // Signature: BabyJubJub Schnorr. The nonce is derived from the view key and
 // the message, so the same tag always produces the same link.

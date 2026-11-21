@@ -8,6 +8,7 @@ export * from "./noteenc.ts";
 export * from "./keys.ts";
 export * from "./link.ts";
 export * from "./tag.ts";
+export * from "./name.ts";
 export * from "./request.ts";
 export * from "./scan.ts";
 export * from "./tx.ts";

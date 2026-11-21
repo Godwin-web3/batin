@@ -33,8 +33,20 @@ export function rememberMine(tag: Tag): void {
   localStorage.setItem(MINE, tag.name);
 }
 
+const LISTED = "batin.v1.listed-name";
+
+export function rememberListed(name: string): void {
+  localStorage.setItem(LISTED, name);
+}
+
+export function myListedName(): string | null {
+  try { return localStorage.getItem(LISTED); } catch { return null; }
+}
+
+export interface Payee { address: string; name: string | null; tag: import("@batin/sdk").Tag | null }
+
 /** A batin1 address, a tag link, or a name this phone already opened. */
-export function lookupPayee(input: string): { address: string; name: string | null; tag: Tag | null } {
+export function lookupPayee(input: string): Payee {
   const raw = input.trim();
   if (raw.startsWith("batin1")) {
     return { address: raw, name: null, tag: null };

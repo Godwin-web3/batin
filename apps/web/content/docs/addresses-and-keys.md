@@ -22,11 +22,17 @@ Keys are **never** derived from a wallet signature or from a passkey assertion. 
 
 A receiving address is `ownerPub ‖ pack(viewPub)` (64 bytes) plus a 4-byte keccak checksum, base64url-encoded behind the prefix `batin1`. It is one unit: a payer needs both halves to make a note you can find and spend. Sharing it reveals nothing about your balance.
 
+## Names
+
+A name on Sei is the name plus one Batin receive address, written in the BatinNames contract. Anyone can read it and pay that address. The Sei account that sent the claim is not stored. There is no fee and no expiry. The first valid viewing-key signature keeps the name. That same key can later point the name at a new Batin address. The contract owner cannot.
+
+What is public is the name and the receive address. A payment to the name is still an ordinary private transfer: the amount and the asset stay off the cleartext record.
+
 ## Tags
 
-A tag is a short name signed by the viewing key of that address. The link carries the name, the address and the signature. A phone that opens the link checks the signature and remembers the name, so the next payment can be addressed to `@ada` instead of the long string.
+A tag is the same kind of short name, signed by the viewing key, but it is not written on Sei. The link carries the name, the address and the signature. A phone that opens the link checks the signature and remembers the name.
 
-There is no name directory. Two people can sign the same name, and a phone pays whichever link it opened last. The name is not written on Sei. A tag is not a payment, and opening it reveals nothing about a balance. Someone who has the viewing key can sign a new tag for the same address.
+Two people can sign the same tag, and a phone pays whichever link it opened last, unless that name is already listed. A listed name wins. A tag is not a payment, and opening it reveals nothing about a balance.
 
 ## Passkeys (PRF)
 
