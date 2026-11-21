@@ -18,7 +18,8 @@ import {
 import { txIndex, depositCommitments } from "@/lib/wallet/events";
 import { ASSETS, NETWORK, CONTRACTS, txUrl, addr, type AssetId } from "@/lib/config";
 import type { Activity } from "@/lib/wallet/activity";
-import { parseLink, linkCommitment, formatRequest, requestFor } from "@batin/sdk";
+import { parseLink, linkCommitment, formatRequest, requestFor, formatTag } from "@batin/sdk";
+import { findTag, lookupPayee, myTagName, rememberTag } from "@/lib/wallet/tags";
 
 export type View = "home" | "receive" | "add" | "send" | "withdraw" | "activity" | "settings" | "payroll";
 type Go = (v: View) => void;
@@ -196,6 +197,21 @@ export function Receive({ back }: { back: () => void }) {
   const [label, setLabel] = useState("");
   const [url, setUrl] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [tagName, setTagName] = useState("");
+  const [tagErr, setTagErr] = useState<string | null>(null);
+  const [made, setMade] = useState(0);
+  const mineName = myTagName();
+  const mine = w.address && mineName ? findTag(mineName) : null;
+  const myTag = mine && mine.address === w.address ? mine : null;
+
+  const makeTag = () => {
+    setTagErr(null);
+    try {
+      w.makeTag(tagName);
+      setTagName("");
+      setMade((n) => n + 1);
+    } catch (e) { setTagErr(explain(e).message); }
+  };
 
   const make = () => {
     setErr(null);
@@ -225,6 +241,19 @@ export function Receive({ back }: { back: () => void }) {
         <p className="intro">Safe to share. Someone with a Batin wallet can pay it privately: neither the amount nor the asset appears on-chain, and they learn nothing about your balance.</p>
         {w.address ? <Address value={w.address} /> : null}
         {w.address ? <ShareCopy value={w.address} label="Share address" shareTitle="My Batin address" toast={say} /> : null}
+
+        <div className="h-sec"><h3>Tag</h3></div>
+        <p className="intro">A short name for this address, signed on this phone. Share the tag link and someone can pay the name instead of the long address. There is no directory: their phone remembers the tag after they open the link. The name is not written on Sei, and two people can sign the same one.</p>
+        {myTag ? <p className="intro">This phone's tag is @{myTag.name}.</p> : null}
+        {myTag ? <ShareCopy value={formatTag(myTag, location.origin)} label="Share tag" shareTitle={`Pay @${myTag.name} on Batin`} toast={say} /> : null}
+        <div className="field">
+          <label htmlFor="tag-name">Name</label>
+          <input id="tag-name" className="input" maxLength={16} placeholder="ada" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={tagName} onChange={(e) => setTagName(e.target.value)} />
+          <p className="help">3 to 16 letters or numbers, starting with a letter.</p>
+        </div>
+        {tagErr ? <p className="field err" role="alert">{tagErr}</p> : null}
+        <button className="btn block" type="button" onClick={makeTag} disabled={!w.address || !tagName.trim()}>Make a tag</button>
+        <span className="visually-hidden">{made}</span>
 
         <div className="h-sec"><h3>Ask to be paid</h3></div>
         <p className="intro">A request link holds no money and no secret. Whoever opens it can pay you, and only you can spend what arrives. Nothing moves until they do.</p>
@@ -424,13 +453,15 @@ export function Send({ back }: { back: () => void }) {
       if (splitBlocks(w.state ?? undefined, asset, v)) return setErr(`This amount is split across ${noteCount(w.state ?? undefined, asset)} notes. One payment can spend two.`);
       return setErr(max === 0n ? `You have no ${ASSETS[asset].symbol} in your hidden balance.` : `You can send up to ${fmt(max, asset)} ${ASSETS[asset].symbol} in one payment.`);
     }
-    if (mode === "address" && !to.trim().startsWith("batin1")) return setErr("Paste a batin1 address.");
     let relayer: Hex;
     try { relayer = (w.relayer ?? (await w.getRelayer())).relayer; } catch (e) { return setErr(explain(e).message); }
     const defs = [{ id: "sync", label: "Read the pool" }, { id: "prove", label: "Prove the payment on this phone" }, { id: "submit", label: "Submit through the testnet sponsor" }, { id: "final", label: "Update your balance" }];
     if (mode === "address") {
-      const r = await op.run(defs, (rep) => payAddress(w.wallet!, relayer, asset, v, to, rep));
-      if (r) { await w.log({ kind: "payment", asset, amount: v.toString(), hash: r.hash, to: short(to.trim(), 5) }); w.refresh(); setResult({ hash: r.hash }); }
+      let payee;
+      try { payee = lookupPayee(to); } catch (e) { return setErr(explain(e).message); }
+      if (payee.tag) rememberTag(payee.tag);
+      const r = await op.run(defs, (rep) => payAddress(w.wallet!, relayer, asset, v, payee.address, rep));
+      if (r) { await w.log({ kind: "payment", asset, amount: v.toString(), hash: r.hash, to: payee.name ? `@${payee.name}` : short(payee.address, 5) }); w.refresh(); setResult({ hash: r.hash }); }
     } else {
       const r = await op.run(defs, (rep) => createLink(w.wallet!, relayer, asset, v, rep));
       if (r) { await w.log({ kind: "link", asset, amount: v.toString(), hash: r.hash }); w.refresh(); setResult({ hash: r.hash, url: r.url }); }
@@ -479,14 +510,15 @@ export function Send({ back }: { back: () => void }) {
           <button type="button" aria-pressed={mode === "link"} onClick={() => setMode("link")}>As a link</button>
           <button type="button" aria-pressed={mode === "address"} onClick={() => setMode("address")}>To an address</button>
         </div>
-        <p className="intro">{mode === "link" ? "Make a link that holds the money. Send it on WhatsApp or anywhere; whoever opens it claims the payment. They don't need a wallet first." : "Pay a batin1 address. The amount and the asset stay hidden; the recipient finds it next time their app syncs."}</p>
+        <p className="intro">{mode === "link" ? "Make a link that holds the money. Send it on WhatsApp or anywhere; whoever opens it claims the payment. They don't need a wallet first." : "Pay a batin1 address, or a tag whose link this phone has opened. The amount stays hidden."}</p>
         <AssetSeg value={asset} onChange={(a) => { setAsset(a); setAmount(""); }} />
         <AmountField asset={asset} value={amount} onChange={setAmount} max={notes > 2 ? hiddenBalance(w.state ?? undefined, asset) : max} help={<>In your hidden balance: {fmt(w.state?.balances[String(asset)] ?? 0n, asset)} {ASSETS[asset].symbol}. Gas is paid by the testnet sponsor.</>} />
         {mode === "address" ? (
           <div className="field">
             <label htmlFor="to">Recipient</label>
-            <textarea id="to" className="textarea" placeholder="batin1…" value={to} onChange={(e) => setTo(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+            <textarea id="to" className="textarea" placeholder="batin1… or @ada" value={to} onChange={(e) => setTo(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
             <div className="chips"><button className="chip" type="button" onClick={async () => { try { setTo(await navigator.clipboard.readText()); } catch { say("Paste isn't allowed here. Long-press the box instead."); } }}>Paste</button></div>
+            {to.trim() ? <PayeeLine input={to} /> : null}
           </div>
         ) : null}
         {notes > 2 && !blocked ? <p className="tiny">Your {ASSETS[asset].symbol} is split across {notes} notes. One payment can use two. A larger amount asks you to combine them first.</p> : null}
@@ -498,6 +530,15 @@ export function Send({ back }: { back: () => void }) {
       {toast}
     </>
   );
+}
+
+function PayeeLine({ input }: { input: string }) {
+  try {
+    const p = lookupPayee(input);
+    return <p className="tiny">Pays {p.name ? `@${p.name} · ` : ""}{short(p.address, 8)}</p>;
+  } catch (e) {
+    return <p className="field err">{explain(e).message}</p>;
+  }
 }
 
 // ------------------------------------------------------------------ withdraw

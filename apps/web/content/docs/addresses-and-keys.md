@@ -22,6 +22,12 @@ Keys are **never** derived from a wallet signature or from a passkey assertion. 
 
 A receiving address is `ownerPub ‖ pack(viewPub)` (64 bytes) plus a 4-byte keccak checksum, base64url-encoded behind the prefix `batin1`. It is one unit: a payer needs both halves to make a note you can find and spend. Sharing it reveals nothing about your balance.
 
+## Tags
+
+A tag is a short name signed by the viewing key of that address. The link carries the name, the address and the signature. A phone that opens the link checks the signature and remembers the name, so the next payment can be addressed to `@ada` instead of the long string.
+
+There is no name directory. Two people can sign the same name, and a phone pays whichever link it opened last. The name is not written on Sei. A tag is not a payment, and opening it reveals nothing about a balance. Someone who has the viewing key can sign a new tag for the same address.
+
 ## Passkeys (PRF)
 
 Where the browser supports the WebAuthn PRF extension, the app creates a platform passkey and asks it for a 32-byte secret bound to a fixed salt. That secret, through HKDF, becomes an AES-256-GCM key that seals the seed on the device. Unlocking asks the passkey for the same secret.

@@ -1,8 +1,10 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Hex, PublicClient, Account } from "viem";
-import type { ScanResult } from "@batin/sdk";
+import type { ScanResult, Tag } from "@batin/sdk";
+import { deriveKeys, signTag } from "@batin/sdk";
 import { loadVault, saveVault, createVault, unlockWithPasskey, unlockWithPassphrase, importBackup, entryAccount, localKey, forgetDevice, setPassphrase as sealWithPassphrase, addPasskey as sealWithPasskey, type StoredVault, type NewWallet } from "@/lib/wallet/vault";
+import { rememberMine } from "@/lib/wallet/tags";
 import { makeClient, openWallet, relayerInfo, explain, type AppWallet, type RelayerInfo } from "@/lib/wallet/engine";
 import { readActivity, appendActivity, type Activity } from "@/lib/wallet/activity";
 import { readAsks, writeAsks, applyMatch, ownNotes, leafHigh, type PaymentAsk, type AmbiguousPayment } from "@/lib/wallet/asks";
@@ -53,6 +55,7 @@ interface Ctx {
   forget: () => void;
   getRelayer: () => Promise<RelayerInfo>;
   resetProve: () => void;
+  makeTag: (name: string) => Tag;
 }
 const C = createContext<Ctx | null>(null);
 export const useWallet = () => { const c = useContext(C); if (!c) throw new Error("WalletProvider missing"); return c; };
@@ -235,6 +238,12 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     forget: () => { forgetDevice(); document.documentElement.classList.remove("has-vault"); lock(); setVault(null); setPhase("none"); },
     getRelayer,
     resetProve: () => setProve(null),
+    makeTag: (name) => {
+      if (!seedRef.current || !address) throw new Error("Unlock the wallet first.");
+      const tag = signTag(deriveKeys(seedRef.current).viewKey, name, address);
+      rememberMine(tag);
+      return tag;
+    },
   };
   return <C.Provider value={ctx}>{children}</C.Provider>;
 }
