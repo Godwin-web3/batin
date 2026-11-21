@@ -43,7 +43,7 @@ function lineLabel(l: StoredLine, active: boolean, prove: string | null): string
   return "Not sent";
 }
 
-export function Payroll({ back }: { back: () => void }) {
+export function Payroll() {
   const w = useWallet();
   const [toast, say] = useToast();
   const [lines, setLines] = useState<EditorLine[]>(() => editorLines(w.payroll.draft));
@@ -202,7 +202,7 @@ export function Payroll({ back }: { back: () => void }) {
     const done = liveRun.lines.filter((l) => l.status === "paid" || l.status === "link").length;
     return (
       <>
-        <Top title="Pay a team" />
+        <Top title="Team" />
         <div className="app-col"><div className="screen">
           <h2>Paying {done} of {liveRun.lines.length}</h2>
           <p className="intro">Each person is a private transfer. Stay on this page until it finishes. Stopping waits for the payment already proving.</p>
@@ -219,7 +219,7 @@ export function Payroll({ back }: { back: () => void }) {
   const finished = w.payroll.runs[0];
   return (
     <>
-      <Top title="Pay a team" onBack={back} />
+      <Top title="Team" />
       <div className="app-col"><div className="screen">
         <p className="intro">Fill in the table. Batin pays each person from your hidden balance, one at a time. The chain shows a private transfer for each, with no name and no amount. Leave the address blank and that person gets a claim link.</p>
         <AssetSeg value={asset} onChange={setAsset} />

@@ -5,7 +5,7 @@ import type { Hex } from "viem";
 import { useWallet } from "./WalletProvider";
 import { useOp } from "./op";
 import { Top, AssetSeg, AmountField, ShareCopy, Address, useToast, shareText, short } from "./ui";
-import { IconIn, IconOut, IconSend, IconReceive, IconGear, IconEye, IconConceal, IconSync, IconShare, IconLink } from "./icons";
+import { IconIn, IconOut, IconSend, IconReceive, IconEye, IconConceal, IconSync, IconShare, IconLink } from "./icons";
 import { Wordmark } from "@/components/Brand";
 import { FundingCard, BackupNudge, BackupFlow } from "./Funding";
 import { useAuto } from "./AutoShield";
@@ -38,7 +38,7 @@ function SyncLine() {
       <span>
         {w.syncing ? (w.syncProgress ? `Reading the pool… ${w.syncProgress.done}/${w.syncProgress.total}` : "Reading the pool…")
           : w.syncError ? <span style={{ color: "var(--rubric)" }}>{w.syncError}</span>
-          : w.info ? <>Block {w.info.latest.toLocaleString("en-US")} · {w.info.leaves} notes. A private payment hides you only among those. <a href="/metrics">Counts</a></> : "Not synced yet"}
+          : w.info ? <>{w.info.leaves} notes in the pool · block {w.info.latest.toLocaleString("en-US")} · <a href="/metrics">Counts</a></> : "Not synced yet"}
       </span>
       <button onClick={() => w.sync()} disabled={w.syncing}>{w.syncing ? "Syncing" : "Sync"}</button>
     </div>
@@ -46,7 +46,7 @@ function SyncLine() {
 }
 
 // ------------------------------------------------------------------ home
-export function Home({ go }: { go: Go }) {
+export function Home({ go, tab }: { go: Go; tab: Go }) {
   const w = useWallet();
   const st = w.state;
   const bal = (a: AssetId) => st?.balances[String(a)] ?? 0n;
@@ -64,7 +64,6 @@ export function Home({ go }: { go: Go }) {
           <span className="grow" />
           <span className="net">Testnet</span>
           <button className="iconbtn" aria-label={w.conceal ? "Show balances" : "Hide balances"} onClick={() => w.setConceal(!w.conceal)}>{w.conceal ? <IconEye /> : <IconConceal />}</button>
-          <button className="iconbtn" aria-label="Settings" onClick={() => go("settings")}><IconGear /></button>
         </div>
       </header>
       <div className="app-col"><div className="screen">
@@ -80,13 +79,12 @@ export function Home({ go }: { go: Go }) {
         </section>
         <SyncLine />
         {showFund && empty ? <FundingCard say={say} /> : null}
-        <nav className="actions" aria-label="Actions">
-          <button className="action" onClick={() => go("add")}><IconIn />Add</button>
-          <button className="action" onClick={() => go("send")}><IconSend />Send</button>
-          <button className="action" onClick={() => go("receive")}><IconReceive />Receive</button>
-          <button className="action" onClick={() => go("withdraw")}><IconOut />Withdraw</button>
+        <nav className="menu" aria-label="Move money">
+          <button type="button" onClick={() => go("add")}><IconIn /><span><b>Add</b><small>From a Sei account. The deposit is public.</small></span></button>
+          <button type="button" onClick={() => go("send")}><IconSend /><span><b>Send</b><small>A private payment to a Batin address or a link.</small></span></button>
+          <button type="button" onClick={() => go("receive")}><IconReceive /><span><b>Receive</b><small>Your address, or a request for a set amount.</small></span></button>
+          <button type="button" onClick={() => go("withdraw")}><IconOut /><span><b>Withdraw</b><small>Leave the pool. This one is public.</small></span></button>
         </nav>
-        <button className="btn ghost block" type="button" onClick={() => go("payroll")}>Pay a team</button>
         <BackupNudge say={say} />
         {w.ambiguous.map((a) => (
           <div className="notice" role="status" key={`${a.asset}:${a.amount}`}>
@@ -97,14 +95,14 @@ export function Home({ go }: { go: Go }) {
         <AddPasskeyNotice say={say} />
         {pending.length ? (
           <div className="notice"><p>{pending.length === 1 ? "A deposit is" : `${pending.length} deposits are`} waiting for approval. It isn&apos;t spendable until approved; you can refund it any time.</p>
-            <div className="row"><button className="btn ghost" onClick={() => go("activity")}>See deposits</button></div></div>
+            <div className="row"><button className="btn ghost" onClick={() => tab("activity")}>See deposits</button></div></div>
         ) : null}
         {openLinks.length ? (
           <div className="notice"><p>{openLinks.length === 1 ? "One link you sent hasn't" : `${openLinks.length} links you sent haven't`} been claimed. Whoever holds the link can still claim it, and so can you.</p>
-            <div className="row"><button className="btn ghost" onClick={() => go("activity")}>Manage links</button></div></div>
+            <div className="row"><button className="btn ghost" onClick={() => tab("activity")}>Manage links</button></div></div>
         ) : null}
-        <div className="h-sec"><h3>Recent on this device</h3><button className="chip" onClick={() => go("activity")}>All activity</button></div>
-        <ActivityList items={w.activity.slice(0, 5)} />
+        <div className="h-sec"><h3>Recent</h3><button className="chip" onClick={() => tab("activity")}>Activity</button></div>
+        <ActivityList items={w.activity.slice(0, 3)} />
       </div></div>
       {toast}
     </>
@@ -529,7 +527,7 @@ export function Withdraw({ back }: { back: () => void }) {
 }
 
 // ------------------------------------------------------------------ activity
-export function ActivityScreen({ back }: { back: () => void }) {
+export function ActivityScreen() {
   const w = useWallet();
   const op = useOp();
   const [toast, say] = useToast();
@@ -573,7 +571,7 @@ export function ActivityScreen({ back }: { back: () => void }) {
 
   return (
     <>
-      <Top title="Activity" onBack={back} right={<button className="iconbtn" aria-label="Sync" onClick={() => w.sync()}><IconSync /></button>} />
+      <Top title="Activity" right={<button className="iconbtn" aria-label="Sync" onClick={() => w.sync()}><IconSync /></button>} />
       <div className="app-col"><div className="screen">
         {op.steps && op.running ? op.view : op.error ? op.view : null}
         <div className="h-sec"><h3>Your deposits</h3></div>
@@ -650,7 +648,7 @@ export function ActivityScreen({ back }: { back: () => void }) {
 }
 
 // ------------------------------------------------------------------ settings
-export function Settings({ back }: { back: () => void }) {
+export function Settings() {
   const w = useWallet();
   const op = useOp();
   const [toast, say] = useToast();
@@ -666,7 +664,7 @@ export function Settings({ back }: { back: () => void }) {
   };
   return (
     <>
-      <Top title="Settings" onBack={back} />
+      <Top title="Settings" />
       <div className="app-col"><div className="screen">
         {op.steps ? op.view : null}
         <section className="field">

@@ -7,12 +7,36 @@ import { StartFlow, type NewWalletHow } from "./Start";
 import { Home, Receive, Add, Send, Withdraw, ActivityScreen, Settings, type View } from "./Screens";
 import { Payroll } from "./Payroll";
 import { Top } from "./ui";
+import { IconHome, IconList, IconTeam, IconGear } from "./icons";
+
+const ROOTS: View[] = ["home", "activity", "payroll", "settings"];
+
+function TabBar({ view, tab }: { view: View; tab: (v: View) => void }) {
+  const items: { id: View; label: string; icon: React.ReactNode }[] = [
+    { id: "home", label: "Home", icon: <IconHome /> },
+    { id: "activity", label: "Activity", icon: <IconList /> },
+    { id: "payroll", label: "Team", icon: <IconTeam /> },
+    { id: "settings", label: "Settings", icon: <IconGear /> },
+  ];
+  return (
+    <div className="tabbar">
+      <nav aria-label="Wallet">
+        {items.map((it) => (
+          <button key={it.id} type="button" aria-current={view === it.id ? "page" : undefined} onClick={() => tab(it.id)}>
+            {it.icon}
+            {it.label}
+          </button>
+        ))}
+      </nav>
+    </div>
+  );
+}
 
 export type Intent = { kind: "open" } | { kind: "new"; how: NewWalletHow; done: () => void; fail: (e: unknown) => void } | { kind: "restore" };
 
 export function AppShell({ intent, onExit }: { intent: Intent; onExit: () => void }) {
   const w = useWallet();
-  const { view, go, back, reset } = useViews<View>("home");
+  const { view, go, back, tab, reset } = useViews<View>("home");
   // unlocking always lands on the balance, not on whatever screen was open when it locked
   useEffect(() => { if (w.phase === "locked") reset(); }, [w.phase, reset]);
   const [ob, setOb] = useState<"none" | "restore">(intent.kind === "restore" ? "restore" : "none");
@@ -35,10 +59,16 @@ export function AppShell({ intent, onExit }: { intent: Intent; onExit: () => voi
       : view === "add" ? <Add back={back} />
       : view === "send" ? <Send back={back} />
       : view === "withdraw" ? <Withdraw back={back} />
-      : view === "activity" ? <ActivityScreen back={back} />
-      : view === "settings" ? <Settings back={back} />
-      : view === "payroll" ? <Payroll back={back} />
-      : <Home go={go} />;
+      : view === "activity" ? <ActivityScreen />
+      : view === "settings" ? <Settings />
+      : view === "payroll" ? <Payroll />
+      : <Home go={go} tab={tab} />;
   }
-  return <div className="app"><main id="main">{body}</main></div>;
+  const rooted = w.phase === "ready" && ob !== "restore" && ROOTS.includes(view);
+  return (
+    <div className={rooted ? "app has-nav" : "app"}>
+      <main id="main">{body}</main>
+      {rooted ? <TabBar view={view} tab={tab} /> : null}
+    </div>
+  );
 }
