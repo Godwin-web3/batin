@@ -27,3 +27,7 @@ export const IconUndo = (p: I) => (<svg {...P(p)}><path d="M9 14 4.5 9.5 9 5" />
 export const IconMerge = (p: I) => (<svg {...P(p)}><path d="M6 4v5l6 5v6" /><path d="M18 4v5l-6 5" /></svg>);
 export const IconCheck = (p: I) => (<svg {...P(p)}><path d="M5 12.5 10 17.5 19 7" /></svg>);
 export const IconWarn = (p: I) => (<svg {...P(p)}><path d="M12 3.5 21 19.5H3z" /><path d="M12 9.5v4.5M12 16.2v1.3" /></svg>);
+export const IconPlus = (p: I) => (<svg {...P(p)}><path d="M12 5v14M5 12h14" /></svg>);
+export const IconX = (p: I) => (<svg {...P(p)}><path d="m6.5 6.5 11 11M17.5 6.5l-11 11" /></svg>);
+export const IconFile = (p: I) => (<svg {...P(p)}><path d="M6 3.5h8l4 4v13H6z" /><path d="M14 3.5v4h4M9 12.5h6M9 16h6" /></svg>);
+export const IconDownload = (p: I) => (<svg {...P(p)}><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14" /></svg>);
