@@ -3,7 +3,7 @@ import Link from "next/link";
 import { SiteHeader } from "@/components/SiteChrome";
 import { Wordmark, Mark } from "@/components/Brand";
 import paths from "@/lib/brand-paths.json";
-import { IconIn, IconOut, IconSend, IconReceive, IconLink, IconShare, IconLock, IconSync, IconConceal, IconList } from "@/components/app/icons";
+import { IconIn, IconOut, IconSend, IconReceive, IconLink, IconShare, IconLock, IconSync, IconConceal, IconList, IconTeam, IconShield, IconUndo, IconMerge, IconCheck, IconWarn } from "@/components/app/icons";
 
 export const metadata: Metadata = {
   title: "Brand",
@@ -28,6 +28,13 @@ const DARK = [
   { name: "Verdigris", hex: "#6FB8A5", use: "Done, approved", cr: "8.2" },
   { name: "Amber", hex: "#E0A84A", use: "Pending, caution", cr: "8.9" },
   { name: "Rule", hex: "#34312B", use: "Hairlines only, never text", cr: "1.5" },
+];
+
+const APP: [string, string, string, string, string][] = [
+  ["Vault", "#1C1915", "#F6F1E7", "15.6", "The balance and name cards: the side the chain can't see"],
+  ["Surface", "#FBFAF6", "#16140F", "17.6", "Cards, sheets and lists on paper"],
+  ["Verdigris wash", "#E0EFE8", "#23715D", "4.9", "Money in, a name that checks out"],
+  ["Rubric wash", "#F6E5DC", "#A8361C", "5.3", "Warnings, one per view"],
 ];
 
 const DOWNLOADS: [string, string, string][] = [
@@ -90,7 +97,7 @@ function Swatches({ set, dark }: { set: typeof LIGHT; dark?: boolean }) {
 }
 
 export default function BrandPage() {
-  const icons = [IconIn, IconOut, IconSend, IconReceive, IconLink, IconShare, IconLock, IconSync, IconConceal, IconList];
+  const icons = [IconIn, IconOut, IconSend, IconReceive, IconLink, IconShare, IconLock, IconSync, IconConceal, IconList, IconTeam, IconShield, IconUndo, IconMerge, IconCheck, IconWarn];
   return (
     <>
       <SiteHeader current="brand" />
@@ -142,6 +149,16 @@ export default function BrandPage() {
           <div style={{ background: "#F4F1EA", padding: 16, border: "1px solid var(--rule)" }}><Swatches set={LIGHT} /></div>
           <h3 style={{ marginTop: 32 }}>Night (dark)</h3>
           <div style={{ background: "#121110", padding: 16, ["--rule" as any]: "#34312B", ["--stone" as any]: "#A39D90" }}><div style={{ color: "#ECE7DC" }}><Swatches set={DARK} dark /></div></div>
+          <h3 style={{ marginTop: 32 }}>In the app</h3>
+          <p style={{ maxWidth: "38rem" }}>The wallet adds a few surfaces to the same palette. Corners round only where a thumb presses: 10 px on fields, 14 px on buttons and rows, 22 px on cards. The marks stay square.</p>
+          <div className="swatches">
+            {APP.map(([name, bg, fg, cr, use]) => (
+              <div className="swatch" key={name}>
+                <div className="chip" style={{ background: bg, borderRadius: 14, border: "1px solid var(--rule)", display: "flex", alignItems: "flex-end", padding: 10, fontFamily: "var(--mono)", fontSize: 12, color: fg }}>Aa {cr}:1</div>
+                <div className="meta"><b>{name}</b>{bg}<br /><span style={{ color: "var(--stone)" }}>{use}</span></div>
+              </div>
+            ))}
+          </div>
           <h3 style={{ marginTop: 32 }}>Hidden data</h3>
           <p style={{ maxWidth: "38rem" }}>Anything the chain can&rsquo;t see is drawn on a 135° hatch at 7 px pitch, in the current text colour at low opacity. It is a texture, not a decoration: use it only where information is actually hidden.</p>
           <div className="hatch" style={{ height: 72, border: "1px solid var(--rule)", marginTop: 12, display: "grid", placeItems: "center", fontFamily: "var(--mono)", fontSize: 13, color: "var(--stone)" }}><span style={{ background: "var(--paper)", padding: "2px 8px" }}>amount · asset · recipient</span></div>

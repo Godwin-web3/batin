@@ -54,51 +54,54 @@ export default async function MetricsPage() {
                   <p className="callout" role="status">The sponsor is low. About {left} private payment{left === 1 ? "" : "s"} left at the recent gas price, then sends fail.</p>
                 ) : null}
 
-                <div className="scroll-x">
-                  <table className="plain">
-                    <thead><tr><th scope="col">Count</th><th scope="col">What it is</th></tr></thead>
-                    <tbody>
-                      <tr>
-                        <td className="mono">{m.deposits}</td>
-                        <td>Deposits. {m.approved} approved, {m.refunded} refunded, {m.pending} still pending. The amount of a deposit is public, and it is not listed here.</td>
-                      </tr>
-                      <tr>
-                        <td className="mono">{m.privateTxs}</td>
-                        <td>Private transactions. A payment, a claim and a combine look the same. A claim is a second transaction for a payment already made.</td>
-                      </tr>
-                      <tr>
-                        <td className="mono">{m.withdrawals}</td>
-                        <td>Withdrawals. The recipient and the amount are public on the transaction. They are not repeated here.</td>
-                      </tr>
-                    </tbody>
-                  </table>
+                <div className="stats">
+                  <article className="stat">
+                    <p className="label">Deposits</p>
+                    <p className="stat-n">{m.deposits}</p>
+                    {m.deposits > 0 ? (
+                      <div className="stat-bar" role="img" aria-label={`${m.approved} approved, ${m.refunded} refunded, ${m.pending} pending`}>
+                        <i className="ok" style={{ flexGrow: m.approved }} />
+                        <i className="back" style={{ flexGrow: m.refunded }} />
+                        <i className="wait" style={{ flexGrow: m.pending }} />
+                      </div>
+                    ) : null}
+                    <ul className="stat-key">
+                      <li><i className="ok" />{m.approved} approved</li>
+                      <li><i className="back" />{m.refunded} refunded</li>
+                      <li><i className="wait" />{m.pending} pending</li>
+                    </ul>
+                    <p>The amount of a deposit is public, and it is not listed here.</p>
+                  </article>
+                  <article className="stat">
+                    <p className="label">Private transactions</p>
+                    <p className="stat-n">{m.privateTxs}</p>
+                    <p>A payment, a claim and a combine look the same. A claim is a second transaction for a payment already made.</p>
+                  </article>
+                  <article className="stat">
+                    <p className="label">Withdrawals</p>
+                    <p className="stat-n">{m.withdrawals}</p>
+                    <p>The recipient and the amount are public on the transaction. They are not repeated here.</p>
+                  </article>
                 </div>
 
-                <h3 style={{ marginTop: "var(--s7)" }}>Sponsor</h3>
-                <p style={{ color: "var(--stone)", maxWidth: "36rem" }}>
-                  Pays the gas for a private payment, a claim or a withdrawal. It learns nothing about the amount.
-                  One payment has been costing about 0.07 SEI.
-                </p>
-                {m.sponsor && balance !== null ? (
-                  <div className="scroll-x">
-                    <table className="plain">
-                      <tbody>
-                        <tr>
-                          <th scope="row">Balance</th>
-                          <td>
-                            <span className="mono">{sei(balance)} SEI</span>
-                            {" "}
-                            <span className={state === "ok" ? "status ok" : "status wait"}>{state === "ok" ? "Funded" : state === "low" ? "Low" : "Empty"}</span>
-                          </td>
-                        </tr>
-                        <tr>
-                          <th scope="row">Address</th>
-                          <td className="mono"><a href={addr(m.sponsor.address)}>{m.sponsor.address}</a></td>
-                        </tr>
-                      </tbody>
-                    </table>
+                <div className="sponsor">
+                  <div>
+                    <h3>Sponsor</h3>
+                    <p>
+                      Pays the gas for a private payment, a claim or a withdrawal. It learns nothing about the amount.
+                      One payment has been costing about 0.07 SEI.
+                    </p>
                   </div>
-                ) : <p>The sponsor address is not configured on this server.</p>}
+                  {m.sponsor && balance !== null ? (
+                    <div className="sponsor-card">
+                      <p className="label">Balance</p>
+                      <p className="stat-n sm"><span className="mono-num">{sei(balance)}</span> <small>SEI</small></p>
+                      <p><span className={state === "ok" ? "status ok" : "status wait"}>{state === "ok" ? "Funded" : state === "low" ? "Low" : "Empty"}</span>{left !== null && state !== "empty" ? <span className="fine"> About {left} payments of gas</span> : null}</p>
+                      <p className="label" style={{ marginTop: "var(--s4)" }}>Address</p>
+                      <p className="mono addr-wrap"><a href={addr(m.sponsor.address)}>{m.sponsor.address}</a></p>
+                    </div>
+                  ) : <p>The sponsor address is not configured on this server.</p>}
+                </div>
 
                 <p className="fine" style={{ marginTop: "var(--s6)" }}>
                   Read at block {m.block}. <a href={addr(POOL)}>The pool on Seiscan</a>. Counts refresh about once a minute.
