@@ -480,3 +480,4 @@ table.plain td.mono, table.plain .mono { font-family: var(--mono); font-size: 0.
 .addr-wrap { word-break: break-all; font-size: 0.875rem; }
 @media (min-width: 900px) { .sponsor { grid-template-columns: 1fr 1fr; align-items: start; } }
 .sponsor-card .fine { font: 400 0.8125rem/1.4 var(--sans); color: var(--stone); margin-left: 8px; }
+.stat .label, .sponsor-card .label { color: var(--stone); }
