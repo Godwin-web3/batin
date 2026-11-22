@@ -1,6 +1,6 @@
 /* Batin service worker: makes the app installable and keeps the shell and static assets available.
    Never caches API responses or anything with a link secret (fragments never reach the network anyway). */
-const SHELL = "batin-shell-v3";
+const SHELL = "batin-shell-v4";
 const PRECACHE = ["/app", "/manifest.webmanifest", "/icons/icon-192.png", "/fonts/plex-sans-400.woff2", "/fonts/newsreader-400.woff2"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(SHELL).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", (e) => {
