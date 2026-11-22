@@ -90,7 +90,7 @@ export function RequestEntry() {
         <h2>{problem === "gone" ? "Open the request again" : "Can't use this request"}</h2>
         {problem === "gone"
           ? <p className="intro">The app takes the request out of the address bar as soon as it opens, so reloading this page loses it. Open the original link from your message.</p>
-          : <div className="notice rubric ic" role="alert"><IconWarn width={20} height={20} aria-hidden="true" /><p>{problem}</p></div>}
+          : <div className="notice rubric withicon" role="alert"><IconWarn width={20} height={20} aria-hidden="true" /><p>{problem}</p></div>}
         <Link href="/app" className="btn ghost block">Go to the wallet</Link>
       </div></div></main></div>
     );
