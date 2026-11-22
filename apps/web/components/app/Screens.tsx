@@ -5,7 +5,7 @@ import type { Hex } from "viem";
 import { useWallet } from "./WalletProvider";
 import { useOp } from "./op";
 import { Top, AssetSeg, AmountField, ShareCopy, Address, useToast, shareText, short, haptic, TokenLogo, CountUp, Skeleton, Success } from "./ui";
-import { IconIn, IconOut, IconSend, IconReceive, IconGear, IconEye, IconConceal, IconSync, IconShare, IconLink, IconMenu, IconTeam, IconChevron, IconShield, IconUndo, IconMerge } from "./icons";
+import { IconIn, IconOut, IconSend, IconReceive, IconGear, IconEye, IconConceal, IconSync, IconShare, IconLink, IconMenu, IconTeam, IconChevron, IconShield, IconUndo, IconMerge, IconCheck } from "./icons";
 import { useMenu } from "./Sidebar";
 import { Wordmark } from "@/components/Brand";
 import { FundingCard, BackupNudge, BackupFlow } from "./Funding";
@@ -297,7 +297,13 @@ export function Receive({ back }: { back: () => void }) {
         <div className="h-sec"><h3>{shown ? "Your name" : "Name"}</h3></div>
         {shown ? (
           <>
-            <p className="your-name">@{shown}</p>
+            <div className="namecard">
+              <span className="nc-av" aria-hidden="true">{shown.slice(0, 1).toUpperCase()}</span>
+              <div className="nc-body">
+                <p className="your-name">@{shown}</p>
+                <p className="nc-sub"><IconCheck width={14} height={14} aria-hidden="true" /> Listed on Sei{w.address ? <> · <span className="mono">{short(w.address, 6)}</span></> : null}</p>
+              </div>
+            </div>
             <p className="intro">Anyone can type this and pay you. This address keeps this one name.</p>
             {listed?.hash ? <p className="tiny"><a href={txUrl(listed.hash)}>View the transaction</a></p> : null}
             <ShareCopy value={`@${shown}`} label="Share name" shareTitle={`Pay @${shown} on Batin`} toast={say} />
@@ -306,18 +312,23 @@ export function Receive({ back }: { back: () => void }) {
           <>
             <p className="intro">List a short name on Sei. Anyone can type it and pay this address. The name and this Batin address are public. Your Sei funding account is not. There is no fee. You list one name.</p>
             <div className="field">
-              <label htmlFor="tag-name">Name</label>
-              <input id="tag-name" className="input" maxLength={16} placeholder="ada" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={tagName} onChange={(e) => setTagName(e.target.value)} />
+              <label htmlFor="tag-name" className="visually-hidden">Name</label>
+              <div className="input-at">
+                <span aria-hidden="true">@</span>
+                <input id="tag-name" className="input" maxLength={16} placeholder="ada" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={tagName} onChange={(e) => setTagName(e.target.value)} />
+              </div>
               <p className="help">3 to 16 letters or numbers, starting with a letter.</p>
             </div>
             {tagErr ? <p className="field err" role="alert">{tagErr}</p> : null}
             <button className="btn block" type="button" onClick={listName} disabled={!w.address || !tagName.trim() || tagBusy}>{tagBusy ? "Writing to Sei…" : "List this name"}</button>
 
-            <div className="h-sec"><h3>Or a tag link</h3></div>
+            <div className="panel tagpanel">
+            <div className="h-sec"><h3><IconLink width={18} height={18} aria-hidden="true" /> Or a tag link</h3></div>
             <p className="intro">A tag link is not written on Sei. The other phone remembers the name after it opens the link. Two people can sign the same tag. A name already listed on Sei wins if someone types it.</p>
             {myTag ? <p className="intro">This phone's tag is @{myTag.name}.</p> : null}
             {myTag ? <ShareCopy value={formatTag(myTag, location.origin)} label="Share tag" shareTitle={`Pay @${myTag.name} on Batin`} toast={say} /> : null}
             <button className="btn ghost block" type="button" onClick={makeTag} disabled={!w.address || !tagName.trim() || tagBusy}>Make a tag link</button>
+            </div>
           </>
         )}
 
@@ -598,7 +609,7 @@ export function Send({ back }: { back: () => void }) {
 }
 
 function PayeeLine({ input, client }: { input: string; client: ReturnType<typeof useWallet>["client"] }) {
-  const [line, setLine] = useState<string | null>(null);
+  const [line, setLine] = useState<{ name?: string; address: string } | null>(null);
   const [bad, setBad] = useState<string | null>(null);
   useEffect(() => {
     let gone = false;
@@ -606,15 +617,21 @@ function PayeeLine({ input, client }: { input: string; client: ReturnType<typeof
       setLine(null);
       setBad(null);
       resolvePayee(client, input).then(
-        (p) => { if (!gone) setLine(`Pays ${p.name ? `@${p.name} · ` : ""}${short(p.address, 8)}`); },
+        (p) => { if (!gone) setLine({ name: p.name ?? undefined, address: p.address }); },
         (e) => { if (!gone) setBad(explain(e).message); },
       );
     }, 250);
     return () => { gone = true; clearTimeout(t); };
   }, [input, client]);
   if (bad) return <p className="field err">{bad}</p>;
-  if (!line) return <p className="tiny">Checking that name…</p>;
-  return <p className="tiny">{line}</p>;
+  if (!line) return <p className="payee wait" role="status"><span className="nc-av skel" aria-hidden="true" /><span>Checking that name…</span></p>;
+  return (
+    <p className="payee" role="status">
+      <span className="nc-av" aria-hidden="true">{(line.name ?? "b").slice(0, 1).toUpperCase()}</span>
+      <span>Pays {line.name ? <b>@{line.name}</b> : null}<span className="mono">{line.name ? " · " : ""}{short(line.address, 8)}</span></span>
+      <IconCheck width={16} height={16} aria-hidden="true" />
+    </p>
+  );
 }
 
 // ------------------------------------------------------------------ withdraw
