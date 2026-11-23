@@ -10,6 +10,7 @@ import { makeDeps, addressOf, invoice, loadSeed } from "./service.js";
 import { newAgent, revokeAgent, parseAmount, formatAmount, ASSETS } from "./policy.js";
 import { loadPolicy, savePolicy, home } from "./store.js";
 import { watch, loadInvoices, saveInvoices } from "./watch.js";
+import { runPayroll } from "./payroll.js";
 const out = (s) => process.stdout.write(s + "\n");
 const err = (s) => process.stderr.write(s + "\n");
 const HELP = `batin-mcp ${VERSION}: private payments for AI agents on Sei Atlantic-2 (testnet only, not audited)
@@ -28,6 +29,9 @@ Agents (keys are shown once; only a hash is stored in ${"$"}BATIN_MCP_HOME/agent
                       [--to batin1...]... [--host api.example.com]... [--links] [--days 30]
   batin-mcp agent list
   batin-mcp agent revoke <id or name>
+
+Payroll (put it in cron for a recurring run; reruns skip rows already paid today)
+  batin-mcp payroll --csv people.csv [--asset USDC] [--out results.csv] [--dry-run]
 
 Invoices and webhooks
   batin-mcp invoice new --ref INV-1 --asset USDC --amount 5 [--due 2026-12-01]
@@ -135,6 +139,13 @@ async function main() {
         if (!v.webhook || !secret)
             throw new Error("usage: BATIN_WEBHOOK_SECRET=... batin-mcp watch --webhook <url>");
         return watch(await makeDeps(), { webhook: v.webhook, secret, intervalS: Number(v.interval ?? 30), once: v.once });
+    }
+    if (cmd === "payroll") {
+        const { values: v } = parseArgs({ args: [sub, ...rest].filter(Boolean), options: { csv: { type: "string" }, asset: { type: "string" }, out: { type: "string" }, "dry-run": { type: "boolean" } } });
+        if (!v.csv)
+            throw new Error("usage: batin-mcp payroll --csv people.csv [--asset USDC] [--out results.csv] [--dry-run]");
+        const asset = (v.asset ?? "USDC").toUpperCase();
+        return runPayroll(await makeDeps(), { csv: v.csv, asset, out: v.out ?? v.csv.replace(/\.csv$/i, "") + "-results.csv", dryRun: v["dry-run"] });
     }
     if (cmd === "http") {
         const { values: v } = parseArgs({ args: [sub, ...rest].filter(Boolean), options: { port: { type: "string" } } });
