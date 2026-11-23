@@ -469,9 +469,9 @@ table.plain td.mono, table.plain .mono { font-family: var(--mono); font-size: 0.
 .stat-key { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font: 400 0.8125rem/1.4 var(--mono); color: var(--stone); }
 .stat-key li { display: flex; align-items: center; gap: 6px; }
 .stat-key i { width: 8px; height: 8px; display: block; }
-.stat .ok { background: var(--verdigris); }
+.stat-bar .ok, .stat-key .ok { background: var(--verdigris); }
 .stat .back { background: var(--rule-strong); }
-.stat .wait { background: var(--amber); }
+.stat-bar .wait, .stat-key .wait { background: var(--amber); }
 .sponsor { display: grid; gap: var(--s5); margin-top: var(--s7); padding-top: var(--s6); border-top: 1px solid var(--ink); }
 .sponsor p { color: var(--stone); max-width: 36rem; }
 .sponsor-card { border: 1px solid var(--rule); background: var(--mock-card); padding: var(--s5); }
