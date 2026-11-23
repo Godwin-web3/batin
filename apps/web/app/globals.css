@@ -492,3 +492,8 @@ table.plain td.mono, table.plain .mono { font-family: var(--mono); font-size: 0.
 .status-kv dd { font-variant-numeric: tabular-nums; min-width: 0; }
 .wrap-any { word-break: break-all; font-size: 0.8125rem; }
 @media (max-width: 480px) { .status-kv { grid-template-columns: 1fr; } .status-kv dt { border-bottom: 0; padding-bottom: 0; } }
+.health { display: inline-flex; align-items: center; gap: 8px; margin: 0; font: 500 0.75rem/1 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; }
+.health span { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.health.ok { color: var(--verdigris); }
+.health.wait { color: var(--amber); }
+.health.bad { color: var(--rubric); }

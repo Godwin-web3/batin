@@ -12,6 +12,7 @@ export const metadata: Metadata = {
 
 const LABEL: Record<Health, string> = { ok: "Working", low: "Running low", down: "Not working", off: "Not configured" };
 const tone = (h: Health) => (h === "ok" ? "ok" : h === "low" ? "wait" : "bad");
+const Pill = ({ t, children }: { t: string; children: React.ReactNode }) => <p className={`health ${t}`}><span aria-hidden="true" />{children}</p>;
 const num = (s: string | null, max = 4) => (s === null ? "—" : Number(s).toLocaleString("en-US", { maximumFractionDigits: max }));
 
 export default async function StatusPage() {
@@ -35,19 +36,19 @@ export default async function StatusPage() {
             <div className="stats">
               <article className="stat">
                 <p className="label">Relayer and gas sponsor</p>
-                <p><span className={`status ${tone(s.relayer.health)}`}>{LABEL[s.relayer.health]}</span></p>
+                <Pill t={tone(s.relayer.health)}>{LABEL[s.relayer.health]}</Pill>
                 <p className="stat-n sm">{num(s.relayer.balanceSei, 3)} <small>SEI</small></p>
                 <p>Submits private payments and pays their gas. It never sees amounts or recipients.{s.relayer.address ? <> <a href={addr(s.relayer.address)}>Seiscan</a></> : null}</p>
               </article>
               <article className="stat">
                 <p className="label">Approval service (ASP)</p>
-                <p><span className={`status ${tone(s.asp.health)}`}>{LABEL[s.asp.health]}</span></p>
-                <p className="stat-n sm">{s.asp.pending ?? "—"} <small>pending</small></p>
-                <p>Admits deposits to the private set. On testnet it approves every valid deposit. {s.asp.matches ? "Its key matches the poster set in the pool." : "Its key does not match the poster set in the pool."}</p>
+                <Pill t={tone(s.asp.health)}>{LABEL[s.asp.health]}</Pill>
+                <p className="stat-n sm">{num(s.asp.balanceSei, 3)} <small>SEI</small></p>
+                <p>Admits deposits to the private set. On testnet it approves every valid deposit{s.asp.pending !== null ? `; ${s.asp.pending} waiting now` : ""}. {s.asp.matches ? "Its key matches the poster set in the pool." : "Its key does not match the poster set in the pool."}</p>
               </article>
               <article className="stat">
                 <p className="label">Sei Atlantic-2</p>
-                <p><span className={`status ${s.chain.ok ? "ok" : "bad"}`}>{s.chain.ok ? "Reachable" : "Unreachable"}</span></p>
+                <Pill t={s.chain.ok ? "ok" : "bad"}>{s.chain.ok ? "Reachable" : "Unreachable"}</Pill>
                 <p className="stat-n sm">{s.chain.head ? Number(s.chain.head).toLocaleString("en-US") : "—"}</p>
                 <p>Chain head{s.chain.headTime ? `, produced ${new Date(s.chain.headTime).toUTCString().replace(" GMT", " UTC")}` : ""}.</p>
               </article>
@@ -55,7 +56,7 @@ export default async function StatusPage() {
 
             <h3 className="status-h">Pool</h3>
             <dl className="status-kv">
-              <dt>Contract</dt><dd className="mono"><a href={addr(s.pool.address)}>{s.pool.address}</a></dd>
+              <dt>Contract</dt><dd className="mono wrap-any"><a href={addr(s.pool.address)}>{s.pool.address}</a></dd>
               <dt>Notes in the tree</dt><dd>{num(s.pool.leaves)}</dd>
               <dt>Deposits made</dt><dd>{num(s.pool.deposits)}</dd>
               <dt>Held</dt><dd>{num(s.pool.sei)} SEI · {num(s.pool.usdc, 2)} USDC</dd>
