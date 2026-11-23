@@ -1,0 +1,33 @@
+{
+  "name": "batin-mcp",
+  "version": "0.1.0",
+  "description": "MCP server that lets AI agents pay privately from a Batin hidden balance on Sei Atlantic-2, with per-agent keys, limits, allowlists, expiry and revocation. Testnet only. Not audited.",
+  "keywords": ["mcp", "model-context-protocol", "sei", "privacy", "payments", "x402", "agents", "testnet"],
+  "homepage": "https://batin.vercel.app/docs/mcp",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": { "batin-mcp": "./dist/cli.js" },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
+  "files": ["dist", "README.md", "LICENSE", "SKILL.md"],
+  "engines": { "node": ">=22.18" },
+  "publishConfig": { "access": "public" },
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/cli.js",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "batin-sdk": "file:../sdk",
+    "snarkjs": "0.7.6",
+    "viem": "2.58.0",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "7.0.2"
+  }
+}

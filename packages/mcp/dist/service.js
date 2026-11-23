@@ -1,0 +1,148 @@
+// The money side of the server: one Batin wallet (the operator's seed), the agent rules, and the
+// spend ledger. Tools call these functions; nothing here trusts the agent's word about limits.
+import { readFileSync } from "node:fs";
+import { BatinWallet, PoolEventCache, batinSubmitter, decodeAddress, deriveKeys, encodeAddress, publicClient, restoreBackup, pickRequirements, payRequirements, invoiceLabel, invoiceKeys, requestFor, formatRequest, DEPLOYMENT, } from "batin-sdk";
+import { check, record, spentToday, formatAmount, parseAmount, ASSETS } from "./policy.js";
+import { loadPolicy, savePolicy, exclusive, readJson, writeJson } from "./store.js";
+import { nodeProver } from "./prover.js";
+export const APP_ORIGIN = "https://batin.vercel.app";
+export async function loadSeed(env = process.env) {
+    if (env.BATIN_SEED) {
+        const h = env.BATIN_SEED.replace(/^0x/, "");
+        if (!/^[0-9a-fA-F]{64}$/.test(h))
+            throw new Error("BATIN_SEED must be 32 bytes of hex");
+        return Uint8Array.from(Buffer.from(h, "hex"));
+    }
+    if (env.BATIN_BACKUP_FILE && env.BATIN_PASSPHRASE) {
+        return restoreBackup(JSON.parse(readFileSync(env.BATIN_BACKUP_FILE, "utf8")), { passphrase: env.BATIN_PASSPHRASE });
+    }
+    throw new Error("Set BATIN_SEED, or BATIN_BACKUP_FILE and BATIN_PASSPHRASE (a Batin backup file and its passphrase).");
+}
+export async function makeDeps() {
+    const seed = await loadSeed();
+    const client = publicClient(process.env.BATIN_RPC || undefined);
+    let cache;
+    try {
+        const raw = readJson("events.json", () => null);
+        if (raw)
+            cache = PoolEventCache.fromJSON(raw);
+    }
+    catch {
+        cache = undefined;
+    }
+    const prover = await nodeProver();
+    const wallet = new BatinWallet(deriveKeys(seed), { client, prover, cache });
+    return {
+        wallet, seed, submit: batinSubmitter(), fetch: globalThis.fetch,
+        persist: () => { if (wallet.cache)
+            writeJson("events.json", wallet.cache.toJSON()); },
+        policy: loadPolicy, save: savePolicy,
+    };
+}
+export const addressOf = (k) => encodeAddress({ ownerPub: k.ownerPub, viewPub: k.viewPub });
+const assetOf = (tokenId) => (tokenId === 1n ? "SEI" : "USDC");
+export async function balances(d) {
+    await d.wallet.sync();
+    d.persist();
+    return { address: addressOf(d.wallet.keys), SEI: formatAmount(d.wallet.balance(1n), "SEI"), USDC: formatAmount(d.wallet.balance(2n), "USDC") };
+}
+/** Check, reserve, run, record. The reservation stops two calls from both fitting under a limit. */
+async function spend(d, agent, r, run) {
+    return exclusive(async () => {
+        const p = d.policy();
+        const fresh = p.agents.find((a) => a.id === agent.id) ?? agent;
+        const why = check(p, fresh, r);
+        if (why)
+            throw new Error(why);
+        record(p, fresh, r, "pending");
+        d.save(p);
+        try {
+            const out = await run();
+            const q = d.policy();
+            const s = q.ledger.findLast((x) => x.agentId === agent.id && x.tx === "pending");
+            if (s)
+                s.tx = out.hash;
+            d.save(q);
+            return out;
+        }
+        catch (e) {
+            const q = d.policy();
+            const i = q.ledger.findLastIndex((x) => x.agentId === agent.id && x.tx === "pending");
+            if (i >= 0)
+                q.ledger.splice(i, 1);
+            d.save(q);
+            throw e;
+        }
+    });
+}
+async function submitAndWait(d, tx) {
+    const { hash } = await d.submit(tx);
+    const rc = await d.wallet.client.waitForTransactionReceipt({ hash });
+    if (rc.status !== "success")
+        throw new Error(`transaction reverted: ${hash}`);
+    await d.wallet.sync(rc.blockNumber);
+    d.persist();
+    return hash;
+}
+export async function pay(d, agent, o) {
+    const to = o.to.trim();
+    decodeAddress(to);
+    const amount = parseAmount(o.amount, o.asset);
+    return spend(d, agent, { kind: "pay", asset: o.asset, amount, to }, async () => {
+        await d.wallet.sync();
+        const tx = await d.wallet.payAddress(ASSETS[o.asset].tokenId, amount, decodeAddress(to));
+        return { hash: await submitAndWait(d, tx) };
+    });
+}
+export async function createLink(d, agent, o) {
+    const amount = parseAmount(o.amount, o.asset);
+    return spend(d, agent, { kind: "link", asset: o.asset, amount }, async () => {
+        await d.wallet.sync();
+        const { url, tx } = await d.wallet.createPaymentLink(ASSETS[o.asset].tokenId, amount, undefined, APP_ORIGIN);
+        return { hash: await submitAndWait(d, tx), url };
+    });
+}
+/** Receiving only: an invoice link to this wallet, or to the invoice's own address with `own`. */
+export function invoice(d, o) {
+    const label = invoiceLabel({ ref: o.ref, due: o.due });
+    const keys = o.own ? invoiceKeys(d.seed, o.ref) : d.wallet.keys;
+    const r = requestFor({ ownerPub: keys.ownerPub, viewPub: keys.viewPub }, DEPLOYMENT.chainId, DEPLOYMENT.pool, { tokenId: ASSETS[o.asset].tokenId, amount: parseAmount(o.amount, o.asset), label });
+    return { url: formatRequest(r, APP_ORIGIN), address: addressOf(keys), label };
+}
+export function report(d, agent) {
+    const p = d.policy();
+    const today = (a) => formatAmount(spentToday(p, agent.id, a), a);
+    const lim = (v, a) => (v === undefined ? "not allowed" : formatAmount(BigInt(v), a));
+    return {
+        agent: agent.name, expiresAt: agent.expiresAt,
+        SEI: { spentToday: today("SEI"), dailyLimit: lim(agent.rules.daily.SEI, "SEI"), perPayment: lim(agent.rules.perPayment.SEI, "SEI") },
+        USDC: { spentToday: today("USDC"), dailyLimit: lim(agent.rules.daily.USDC, "USDC"), perPayment: lim(agent.rules.perPayment.USDC, "USDC") },
+        recipients: agent.rules.recipients, hosts: agent.rules.hosts, links: agent.rules.links,
+        recent: p.ledger.filter((s) => s.agentId === agent.id).slice(-10).map((s) => ({ at: s.at, kind: s.kind, asset: s.asset, amount: formatAmount(BigInt(s.amount), s.asset), to: s.to, tx: s.tx })),
+    };
+}
+/** x402-style fetch: if the URL answers 402 with a Batin requirement, pay within the rules and retry. */
+export async function paidFetch(d, agent, o) {
+    const u = new URL(o.url);
+    if (u.protocol !== "https:" && !(u.hostname === "localhost" || u.hostname === "127.0.0.1"))
+        throw new Error("only https URLs");
+    const init = { method: o.method ?? "GET", body: o.body, headers: o.body ? { "content-type": "application/json" } : undefined };
+    const first = await d.fetch(u, init);
+    if (first.status !== 402)
+        return { status: first.status, paid: null, body: (await first.text()).slice(0, 20_000) };
+    const req = pickRequirements(await first.json().catch(() => null));
+    if (!req)
+        throw new Error("the server asked for payment, but not in a way Batin can pay");
+    const asset = assetOf(BigInt(req.tokenId));
+    const amount = BigInt(req.maxAmountRequired);
+    if (o.maxAmount !== undefined && amount > parseAmount(o.maxAmount, asset))
+        throw new Error(`the price, ${formatAmount(amount, asset)} ${asset}, is above the most you said to pay`);
+    const paid = await spend(d, agent, { kind: "x402", asset, amount, host: u.hostname.toLowerCase() }, async () => {
+        await d.wallet.sync();
+        const r = await payRequirements(d.wallet, d.submit, req, { origin: APP_ORIGIN });
+        d.persist();
+        return r;
+    });
+    const second = await d.fetch(u, { ...init, headers: { ...init.headers, "x-payment": paid.header } });
+    return { status: second.status, paid: { asset, amount: formatAmount(amount, asset), tx: paid.hash, receipt: paid.link }, body: (await second.text()).slice(0, 20_000) };
+}

@@ -26,6 +26,8 @@ const config: NextConfig = {
   env: { BATIN_COMMIT: commit(), BATIN_APP_VERSION: pkg.version, BATIN_BUILT_AT: new Date().toISOString() },
   reactStrictMode: true,
   poweredByHeader: false,
+  // snarkjs proves on the server only for the x402 demo seller; keep it out of the bundler.
+  serverExternalPackages: ["snarkjs"],
   outputFileTracingRoot: repoRoot,
   turbopack: {
     root: repoRoot,
