@@ -5,6 +5,7 @@ import { parseAbiItem, type Hex } from "viem";
 import { client, approveDeposits, aspAccount, POOL } from "@/lib/server/chain";
 import { CONTRACTS } from "@/lib/config";
 import { DEPOSIT_CAP } from "@/lib/wallet/caps";
+import { extendFromRpc, archiveConfigured } from "@/lib/server/archive";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -18,6 +19,8 @@ export async function GET(req: Request) {
   const secret = process.env.CRON_SECRET;
   if (!secret || req.headers.get("authorization") !== `Bearer ${secret}`) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   if (!aspAccount()) return NextResponse.json({ error: "not configured" }, { status: 503 });
+  // Keep the event archive ahead of RPC pruning (public nodes keep only a few days of logs).
+  const archive = archiveConfigured() ? await extendFromRpc(150).catch((e) => ({ ok: false, reason: String(e?.message ?? e).slice(0, 160) })) : null;
   const c = client();
   const latest = await c.getBlockNumber();
   let from = latest - 3n * 86_400n * 2n; // ~2.5 blocks/s upper bound, 3 days
@@ -35,7 +38,7 @@ export async function GET(req: Request) {
     .filter((l) => { const a = Number(l.args.assetId); return (a === 1 || a === 2) && (l.args.amount as bigint) <= DEPOSIT_CAP[a]; })
     .slice(0, 10)
     .map((l) => ({ id: l.args.id as bigint, c0: l.args.commitment0 as Hex, c1: l.args.commitment1 as Hex }));
-  if (!pending.length) return NextResponse.json({ approved: [], scannedRanges: ranges.length });
+  if (!pending.length) return NextResponse.json({ approved: [], scannedRanges: ranges.length, archive });
   const hash = await approveDeposits(pending);
-  return NextResponse.json({ approved: pending.map((p) => p.id.toString()), hash, scannedRanges: ranges.length });
+  return NextResponse.json({ approved: pending.map((p) => p.id.toString()), hash, scannedRanges: ranges.length, archive });
 }

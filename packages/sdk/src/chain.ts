@@ -36,9 +36,9 @@ const EV = {
 
 /** Reads every pool event from fromBlock to latest in chunks. */
 export async function fetchPoolEvents(
-  client: PublicClient, pool: Hex = DEPLOYMENT.pool, fromBlock: bigint = DEPLOYMENT.deployBlock, chunk = 2000n, minBlock = 0n,
+  client: PublicClient, pool: Hex = DEPLOYMENT.pool, fromBlock: bigint = DEPLOYMENT.deployBlock, chunk = 2000n, minBlock = 0n, toBlock?: bigint,
 ): Promise<PoolEvents> {
-  let latest = await client.getBlockNumber();
+  let latest = toBlock ?? (await client.getBlockNumber());
   for (let i = 0; latest < minBlock && i < 60; i++) {
     await new Promise((r) => setTimeout(r, 500));
     latest = await client.getBlockNumber();
@@ -60,7 +60,7 @@ export async function fetchPoolEvents(
           ev.refunded.push({ id: x.id });
           break;
         case "NewCommitment":
-          ev.commitments.push({ cm: BigInt(x.commitment), leafIndex: Number(x.leafIndex), enc: from0x(x.encryptedOutput) });
+          ev.commitments.push({ cm: BigInt(x.commitment), leafIndex: Number(x.leafIndex), enc: from0x(x.encryptedOutput), block: l.blockNumber });
           break;
         case "NewNullifier":
           ev.nullifiers.push(BigInt(x.nullifier));

@@ -14,4 +14,8 @@ export * from "./scan.ts";
 export * from "./tx.ts";
 export * from "./chain.ts";
 export * from "./client.ts";
+export * from "./cache.ts";
+export * from "./invoice.ts";
+export * from "./disclosure.ts";
+export * from "./x402.ts";
 export { BATIN_POOL_ABI } from "./abi.ts";

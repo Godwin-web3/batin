@@ -16,3 +16,4 @@ packages/circuits/build/*.sym
 .vercel/
 .next/
 packages/sdk/dist/
+.env*

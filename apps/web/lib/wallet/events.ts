@@ -2,7 +2,7 @@
 // Pool events are public chain data; caching them locally reveals only that this device uses Batin.
 // The RPC caps eth_getLogs at 2,000 blocks, so ranges are chunked and fetched 4 at a time.
 import { parseAbiItem, type PublicClient, type Hex } from "viem";
-import { BATIN_POOL_ABI, type PoolEvents } from "@batin/sdk";
+import { BATIN_POOL_ABI, fullTreeRoot, TREE_DEPTH, type PoolEvents } from "@batin/sdk";
 
 const EV = [
   parseAbiItem("event DepositPending(uint256 indexed id, address indexed depositor, uint256 assetId, uint256 amount, bytes32 commitment0, bytes32 commitment1, bytes encryptedOutput0, bytes encryptedOutput1)"),
@@ -54,11 +54,64 @@ async function getLogsRetry(client: PublicClient, address: Hex, fromBlock: bigin
   for (let attempt = 0; ; attempt++) {
     try {
       return await client.getLogs({ address, events: EV as any, fromBlock, toBlock, strict: true });
-    } catch (e) {
+    } catch (e: any) {
+      if (/earliest available block/i.test(String(e?.details ?? e?.message ?? ""))) {
+        if (attempt >= 6) throw new Error("This phone needs the pool's older history, which the public Sei nodes no longer keep, and the Batin archive doesn't have it yet. Try again later.");
+        await new Promise((r) => setTimeout(r, 300)); // load-balanced nodes keep different amounts of history
+        continue;
+      }
       if (attempt >= 3) throw e;
       await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
     }
   }
+}
+
+// ---- archive (public RPC nodes prune logs after a few days; see lib/server/archive.ts)
+const ARCHIVE = "/api/events/v1";
+/** Older than this and the public RPC may no longer have the blocks: start from the archive. */
+const PRUNE_RISK = 300_000n;
+let contributed = false;
+
+function leavesOf(logs: RawLog[]): bigint[] | null {
+  const leaves: bigint[] = [];
+  for (const l of logs) if (l.e === "NewCommitment") leaves[Number(l.a.leafIndex)] = BigInt(l.a.commitment);
+  for (let i = 0; i < leaves.length; i++) if (leaves[i] === undefined) return null;
+  return leaves;
+}
+const h32 = (x: bigint) => ("0x" + x.toString(16).padStart(64, "0")) as Hex;
+
+/** Loads the server's copy and keeps it only if its leaves hash to a root the pool knows. */
+async function adoptArchive(client: PublicClient, address: Hex, cache: Cache): Promise<boolean> {
+  try {
+    const r = await fetch(ARCHIVE, { cache: "no-store" });
+    if (!r.ok) return false;
+    const a = (await r.json()) as Cache;
+    if (a.v !== 1 || a.pool !== cache.pool || a.to <= cache.to) return false;
+    const merged = mergeLogs(cache.logs, a.logs);
+    const leaves = leavesOf(merged);
+    if (!leaves?.length) return false;
+    const known = (await client.readContract({ address, abi: BATIN_POOL_ABI, functionName: "isKnownRoot", args: [h32(fullTreeRoot(leaves, TREE_DEPTH))] })) as boolean;
+    if (!known) return false;
+    cache.logs = merged;
+    cache.to = a.to;
+    return true;
+  } catch { return false; }
+}
+
+/** Shares this phone's copy when it holds more of the history than the server (public data only). */
+function maybeContribute(cache: Cache, leaves: number) {
+  if (contributed || typeof fetch === "undefined") return;
+  contributed = true;
+  fetch(ARCHIVE + "?meta=1", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((m) => {
+    if (!m || (m.leaves >= leaves && (m.to ?? 0) >= cache.to - 100_000)) return;
+    return fetch(ARCHIVE, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(cache) });
+  }).catch(() => {});
+}
+
+function mergeLogs(a: RawLog[], b: RawLog[]): RawLog[] {
+  const m = new Map<string, RawLog>();
+  for (const l of [...a, ...b]) if (!m.has(l.k)) m.set(l.k, l);
+  return [...m.values()].sort((x, y) => x.b - y.b || x.i - y.i);
 }
 
 export interface SyncInfo { latest: bigint; leaves: number; fetchedRanges: number; ms: number }
@@ -73,6 +126,7 @@ export async function syncPoolEvents(
   for (let attempt = 0; ; attempt++) {
     let latest = await client.getBlockNumber();
     for (let i = 0; latest < minBlock && i < 40; i++) { await new Promise((r) => setTimeout(r, 500)); latest = await client.getBlockNumber(); }
+    if (attempt === 0 && latest - BigInt(cache.to) > PRUNE_RISK) await adoptArchive(client, address, cache);
     let from = BigInt(cache.to) + 1n - (attempt === 0 ? OVERLAP : 400n);
     if (from < deployBlock) from = deployBlock;
     const jobs: (() => Promise<any[]>)[] = [];
@@ -98,6 +152,7 @@ export async function syncPoolEvents(
     const nextIndex = (await client.readContract({ address, abi: BATIN_POOL_ABI, functionName: "nextIndex" })) as bigint;
     if (BigInt(events.commitments.length) >= nextIndex) {
       save(cache);
+      maybeContribute(cache, events.commitments.length);
       return { events, info: { latest, leaves: events.commitments.length, fetchedRanges: ranges, ms: Math.round(performance.now() - t0) } };
     }
     if (attempt >= 8) throw new Error("The RPC node is behind the pool. Try syncing again in a few seconds.");
