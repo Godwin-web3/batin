@@ -10,6 +10,7 @@ import { makeDeps, addressOf, invoice, loadSeed } from "./service.ts";
 import { newAgent, revokeAgent, parseAmount, formatAmount, ASSETS, type AgentRules, type Asset } from "./policy.ts";
 import { loadPolicy, savePolicy, home } from "./store.ts";
 import { watch, loadInvoices, saveInvoices } from "./watch.ts";
+import { runPayroll } from "./payroll.ts";
 
 const out = (s: string) => process.stdout.write(s + "\n");
 const err = (s: string) => process.stderr.write(s + "\n");
@@ -29,6 +30,9 @@ Agents (keys are shown once; only a hash is stored in ${"$"}BATIN_MCP_HOME/agent
                       [--to batin1...]... [--host api.example.com]... [--links] [--days 30]
   batin-mcp agent list
   batin-mcp agent revoke <id or name>
+
+Payroll (put it in cron for a recurring run; reruns skip rows already paid today)
+  batin-mcp payroll --csv people.csv [--asset USDC] [--out results.csv] [--dry-run]
 
 Invoices and webhooks
   batin-mcp invoice new --ref INV-1 --asset USDC --amount 5 [--due 2026-12-01]
@@ -128,6 +132,13 @@ async function main() {
     const secret = process.env.BATIN_WEBHOOK_SECRET;
     if (!v.webhook || !secret) throw new Error("usage: BATIN_WEBHOOK_SECRET=... batin-mcp watch --webhook <url>");
     return watch(await makeDeps(), { webhook: v.webhook, secret, intervalS: Number(v.interval ?? 30), once: v.once });
+  }
+
+  if (cmd === "payroll") {
+    const { values: v } = parseArgs({ args: [sub, ...rest].filter(Boolean) as string[], options: { csv: { type: "string" }, asset: { type: "string" }, out: { type: "string" }, "dry-run": { type: "boolean" } } });
+    if (!v.csv) throw new Error("usage: batin-mcp payroll --csv people.csv [--asset USDC] [--out results.csv] [--dry-run]");
+    const asset = (v.asset ?? "USDC").toUpperCase() as Asset;
+    return runPayroll(await makeDeps(), { csv: v.csv, asset, out: v.out ?? v.csv.replace(/\.csv$/i, "") + "-results.csv", dryRun: v["dry-run"] });
   }
 
   if (cmd === "http") {

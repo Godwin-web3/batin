@@ -646,3 +646,9 @@ details.more .field { margin-top: var(--s3); }
 .app .tc-addr { font-size: 0.75rem; color: var(--vault-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app .tagcard .kept { flex: none; white-space: nowrap; }
 .app a.btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+
+/* ---- invoices ---- */
+.app .inv-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.app .inv-fields .field { margin: 0; }
+@media (max-width: 360px) { .app .inv-fields { grid-template-columns: 1fr; } }
+.app .list .s.late, .app .late { color: var(--rubric); }

@@ -20,6 +20,8 @@ description: What is built, what has been tested, and what has not started.
 | Fees | Private transfers are free. A withdrawal pays the relayer fee. |
 | Deposit caps | 100 SEI or 500 USDC per deposit; 10,000 SEI and 25,000 USDC for the whole pool. Fixed in the contract. |
 | Live health | [/status](/status) |
+| Event archive | Verified copy of pool events, because public RPC nodes prune old logs. See [Event archive](/docs/archive). |
+| Agents | [batin-mcp](/docs/mcp): per-agent keys and limits, enforced in the server |
 
 ## Tested
 

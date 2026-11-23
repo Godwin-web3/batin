@@ -3,6 +3,7 @@
 // It is not a secret (it cannot spend anything) but it does name who gets paid,
 // so it should not sit in a server log. Nothing is sent until the payer confirms.
 import { useEffect, useRef, useState } from "react";
+import { asInvoice, invoiceStatus, dueText } from "@/lib/wallet/invoice";
 import Link from "next/link";
 import type { Hex } from "viem";
 import { encodeAddress, parseRequest, type PaymentRequest } from "@batin/sdk";
@@ -215,11 +216,17 @@ function RequestSummary({ req }: { req: PaymentRequest }) {
   const named = req.tokenId === 1n || req.tokenId === 2n;
   const a = (named ? Number(req.tokenId) : 2) as AssetId;
   const amountText = named && req.amount > 0n ? `${fmt(req.amount, a)} ${ASSETS[a].symbol}` : null;
+  const iv = asInvoice(req.label);
   return (
     <>
-      <p className="label">Payment request</p>
+      <p className="label">{iv ? "Invoice" : "Payment request"}</p>
       <h2>{amountText ?? "Pay them privately"}</h2>
-      {req.label ? <p className="intro" style={{ marginTop: 0 }}>{req.label}</p> : null}
+      {iv ? (
+        <dl className="kv">
+          <dt>Reference</dt><dd className="mono">{iv.ref}</dd>
+          {iv.due ? <><dt>Due</dt><dd>{dueText(iv.due)}{invoiceStatus(iv).late ? <span className="late"> · {invoiceStatus(iv).text.toLowerCase()}</span> : null}</dd></> : null}
+        </dl>
+      ) : req.label ? <p className="intro" style={{ marginTop: 0 }}>{req.label}</p> : null}
       {req.label ? <p className="tiny">That note is theirs, written into the link. Sei never sees it, and the app doesn't check that they really wrote it.</p> : null}
       <p className="tiny">Paying <span className="mono">{short(encodeAddress(req.address), 8)}</span>. A request holds no money. Only they can spend what you send.</p>
     </>

@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { CAP_TEXT, capProblem } from "@/lib/wallet/caps";
+import { duePayday } from "@/lib/wallet/payroll";
+import { invoiceLabel, asInvoice, invoiceStatus, dueText } from "@/lib/wallet/invoice";
 import Link from "next/link";
 import type { Hex } from "viem";
 import { useWallet } from "./WalletProvider";
@@ -11,6 +13,7 @@ import { useMenu } from "./Sidebar";
 import { Wordmark } from "@/components/Brand";
 import { FundingCard, BackupNudge, BackupFlow } from "./Funding";
 import { useAuto } from "./AutoShield";
+import { Records } from "./Records";
 import { AddPasskeyNotice, AddPasskeyButton } from "./Onboarding";
 import {
   fmt, parseAmount, maxSpendable, noteCount, splitBlocks, hiddenBalance, deposit, payAddress, createLink, withdraw, refund, combine, claimLink, requestApproval,
@@ -72,6 +75,7 @@ export function Home({ go }: { go: Go }) {
   // the larger holding leads; with nothing yet, USDC leads because a dollar figure reads at a glance
   const order: AssetId[] = st && bal(1) > 0n && bal(2) === 0n ? [1, 2] : [2, 1];
   const act = (v: View) => () => { haptic(); go(v); };
+  const payday = w.payroll.schedule && w.payroll.draft?.trim() ? duePayday(w.payroll.schedule) : null;
   return (
     <>
       <header className="app-top">
@@ -108,7 +112,7 @@ export function Home({ go }: { go: Go }) {
         </nav>
         <button className="rowlink" type="button" onClick={act("payroll")}>
           <span className="rl-i"><IconTeam /></span>
-          <span className="rl-t"><b>Pay a team</b><small>Several people in one go, each paid privately</small></span>
+          <span className="rl-t"><b>Pay a team</b><small>{payday ? `Payday is due, ${dueText(payday)}` : "Several people in one go, each paid privately"}</small></span>
           <IconChevron className="rl-c" />
         </button>
         <BackupNudge say={say} />
@@ -198,6 +202,9 @@ export function Receive({ back }: { back: () => void }) {
   const [asset, setAsset] = useState<AssetId | 0>(0);
   const [amount, setAmount] = useState("");
   const [label, setLabel] = useState("");
+  const [inv, setInv] = useState(false);
+  const [ref, setRef] = useState("");
+  const [due, setDue] = useState("");
   const [url, setUrl] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [tagName, setTagName] = useState("");
@@ -280,8 +287,13 @@ export function Receive({ back }: { back: () => void }) {
     } else if (amount.trim()) {
       return setErr("Choose SEI or USDC if you want to ask for an amount.");
     }
+    let text = label;
+    if (inv) {
+      if (asset === 0 || amt === 0n) return setErr("An invoice needs an asset and an amount, so this phone can tell when it's paid.");
+      try { text = invoiceLabel({ ref, due: due || undefined }); } catch (e) { return setErr(explain(e).message.replace(/^reference:/, "Reference:")); }
+    }
     try {
-      const req = requestFor(w.address, BigInt(NETWORK.chainId), CONTRACTS.pool, { tokenId: token, amount: amt, label });
+      const req = requestFor(w.address, BigInt(NETWORK.chainId), CONTRACTS.pool, { tokenId: token, amount: amt, label: text });
       setUrl(formatRequest(req, location.origin));
       void w.saveAsk({ asset, amount: amt.toString(), label: req.label });
     } catch (e) { setErr(explain(e).message); }
@@ -345,21 +357,35 @@ export function Receive({ back }: { back: () => void }) {
         {asset !== 0 ? (
           <AmountField asset={asset} value={amount} onChange={(v) => { setAmount(v); setUrl(null); }} label="Amount, if you want one" help="Leave this empty and they choose the amount." />
         ) : <p className="help">They choose the asset and the amount.</p>}
+        <label className="check"><input type="checkbox" checked={inv} onChange={(e) => { setInv(e.target.checked); setUrl(null); if (e.target.checked && asset === 0) setAsset(2); }} /> This is an invoice (a reference and a due date)</label>
+        {inv ? (
+          <div className="inv-fields">
+            <div className="field">
+              <label htmlFor="inv-ref">Reference</label>
+              <input id="inv-ref" className="input" maxLength={24} placeholder="INV-0042" autoCapitalize="characters" autoCorrect="off" spellCheck={false} value={ref} onChange={(e) => { setRef(e.target.value); setUrl(null); }} />
+            </div>
+            <div className="field">
+              <label htmlFor="inv-due">Due date</label>
+              <input id="inv-due" className="input" type="date" value={due} onChange={(e) => { setDue(e.target.value); setUrl(null); }} />
+            </div>
+          </div>
+        ) : (
         <div className="field">
           <label htmlFor="req-note">Note, optional</label>
           <input id="req-note" className="input" maxLength={48} placeholder="Dinner, invoice 14…" value={label} onChange={(e) => { setLabel(e.target.value); setUrl(null); }} />
           <p className="help">Stays in the link, for the person paying. It is not written on Sei, and it is not proof that you wrote it.</p>
         </div>
+        )}
         {err ? <p className="field err" role="alert">{err}</p> : null}
         {url ? (
           <>
-            <ShareCopy value={url} label="Share request" shareTitle="Pay me privately on Batin" toast={say} copyWarning="Copied. Anyone with the link can pay you. They cannot spend your money." />
+            <ShareCopy value={url} label={inv ? "Share invoice" : "Share request"} shareTitle={inv ? `Invoice ${ref.trim()}` : "Pay me privately on Batin"} toast={say} copyWarning="Copied. Anyone with the link can pay you. They cannot spend your money." />
             <ul className="ticks" style={{ fontSize: "0.9375rem" }}>
               <li>Every request from this wallet uses the same address. People who see two of them can tell they are both you. The chain still can't.</li>
               <li>If you set an asset and an amount, this phone marks the request paid when a new note of that size arrives. Your own deposits and change do not count. Two open requests for the same amount are left unmarked.</li>
             </ul>
           </>
-        ) : <button className="btn block" type="button" onClick={make} disabled={!w.address}>Make a request link</button>}
+        ) : <button className="btn block" type="button" onClick={make} disabled={!w.address}>{inv ? "Make an invoice link" : "Make a request link"}</button>}
 
         {w.asks.length ? (
           <>
@@ -368,11 +394,13 @@ export function Receive({ back }: { back: () => void }) {
               {w.asks.map((a) => {
                 const fixed = (a.asset === 1 || a.asset === 2) && a.amount !== "0";
                 const amb = fixed && w.ambiguous.some((x) => x.asset === a.asset && x.amount === a.amount);
+                const iv = asInvoice(a.label);
+                const st = iv && !a.paidCommitment ? invoiceStatus(iv) : null;
                 return (
                   <li key={a.id}>
-                    <span className="t">{a.label || "Request"}</span>
+                    <span className="t">{iv ? `Invoice ${iv.ref}` : a.label || "Request"}</span>
                     <span className="v">{fixed ? <Amount v={BigInt(a.amount)} a={a.asset as AssetId} /> : "Any amount"}</span>
-                    <span className="s">{a.paidCommitment ? "Paid" : amb ? "A matching payment arrived, but another request asks for the same amount." : fixed ? (a.anchored ? "Waiting for a payment" : "Waiting for the next sync") : "The amount wasn't fixed, so a payment can't be tied to this."}</span>
+                    <span className={`s${st?.late ? " late" : ""}`}>{st ? `${st.text}. ` : ""}{a.paidCommitment ? "Paid" : amb ? "A matching payment arrived, but another request asks for the same amount." : fixed ? (a.anchored ? "Waiting for a payment" : "Waiting for the next sync") : "The amount wasn't fixed, so a payment can't be tied to this."}</span>
                     {!a.paidCommitment ? <span className="x"><button className="btn ghost" type="button" onClick={() => w.cancelAsk(a.id)}>Cancel</button></span> : null}
                   </li>
                 );
@@ -902,6 +930,7 @@ export function Settings({ back }: { back: () => void }) {
             ))}
           </section>
         ) : null}
+        <Records say={say} />
         <section className="field">
           <div className="h-sec"><h3>Network</h3></div>
           <dl className="kv">

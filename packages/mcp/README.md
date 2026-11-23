@@ -67,6 +67,15 @@ claude mcp add batin --env BATIN_AGENT_KEY=bak_… --env BATIN_BACKUP_FILE=/path
 
 `batin_paid_fetch` speaks the `batin-link` scheme: the server answers `402` with what it wants, the agent funds a one-time claim link and retries with it in the `X-PAYMENT` header, and the server claims the link before it answers. The seller learns the price and nothing about who paid. It still sees the request itself and the IP address it came from. Demo: `https://batin.vercel.app/api/x402/v1/quote`.
 
+## Payroll from a server
+
+```sh
+npx batin-mcp payroll --csv team.csv --asset USDC --dry-run
+npx batin-mcp payroll --csv team.csv --asset USDC        # e.g. from cron on the 1st
+```
+
+`team.csv` has `name,address,amount` rows. Each person gets their own private payment. A results file records every transaction, and a rerun on the same day skips the rows that were already paid. Payroll uses the operator's wallet directly, not an agent key.
+
 ## Invoices and webhooks
 
 ```sh

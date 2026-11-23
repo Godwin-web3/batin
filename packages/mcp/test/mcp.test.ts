@@ -162,3 +162,10 @@ test("watcher announces each new note once and pays out invoices it can see", as
   assert.equal(detect({ wallet, seed: generateSeed() }, inv, state).length, 0, "not announced twice");
   assert.equal(inv[0].hasOwnProperty("paidAt"), false, "an invoice is paid only by a note at its own address");
 });
+
+test("payroll CSV: header, rows and errors", async () => {
+  const { parseCsv } = await import("../src/payroll.ts");
+  const r = parseCsv(`name,address,amount\nAda,${ADA},12.5\n# comment\nBob,batin1nope,1\nCy,${ADA},x`, "USDC");
+  assert.deepEqual(r.rows.map((x) => [x.name, x.amount]), [["Ada", 12_500_000n]]);
+  assert.deepEqual(r.errors, ["line 4: not a batin1 address", "line 5: bad amount"]);
+});
