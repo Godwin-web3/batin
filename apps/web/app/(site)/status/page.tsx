@@ -1,0 +1,95 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { SiteHeader } from "@/components/SiteChrome";
+import { addr } from "@/lib/config";
+import { readStatus, type Health } from "@/lib/server/status";
+
+export const dynamic = "force-dynamic";
+export const metadata: Metadata = {
+  title: "Status",
+  description: "Live health of the Batin testnet deployment: pool, relayer, approval service, deposit caps and version.",
+};
+
+const LABEL: Record<Health, string> = { ok: "Working", low: "Running low", down: "Not working", off: "Not configured" };
+const tone = (h: Health) => (h === "ok" ? "ok" : h === "low" ? "wait" : "bad");
+const num = (s: string | null, max = 4) => (s === null ? "—" : Number(s).toLocaleString("en-US", { maximumFractionDigits: max }));
+
+export default async function StatusPage() {
+  const s = await readStatus();
+  const all: Health[] = [s.chain.ok ? "ok" : "down", s.relayer.health, s.asp.health];
+  const overall: Health = all.includes("down") || all.includes("off") ? "down" : all.includes("low") ? "low" : "ok";
+  return (
+    <>
+      <SiteHeader current="status" />
+      <main id="main">
+        <section className="section">
+          <div className="wrap">
+            <div className="section-head">
+              <div>
+                <p className="label">Testnet status</p>
+                <h2>{overall === "ok" ? "Everything is working." : overall === "low" ? "Working, with a warning." : "Something needs attention."}</h2>
+              </div>
+              <p>Read from Sei Atlantic-2 when you opened this page, at block {s.chain.head || "—"}. Testnet only. Not audited. The proving key comes from a single-operator setup.</p>
+            </div>
+
+            <div className="stats">
+              <article className="stat">
+                <p className="label">Relayer and gas sponsor</p>
+                <p><span className={`status ${tone(s.relayer.health)}`}>{LABEL[s.relayer.health]}</span></p>
+                <p className="stat-n sm">{num(s.relayer.balanceSei, 3)} <small>SEI</small></p>
+                <p>Submits private payments and pays their gas. It never sees amounts or recipients.{s.relayer.address ? <> <a href={addr(s.relayer.address)}>Seiscan</a></> : null}</p>
+              </article>
+              <article className="stat">
+                <p className="label">Approval service (ASP)</p>
+                <p><span className={`status ${tone(s.asp.health)}`}>{LABEL[s.asp.health]}</span></p>
+                <p className="stat-n sm">{s.asp.pending ?? "—"} <small>pending</small></p>
+                <p>Admits deposits to the private set. On testnet it approves every valid deposit. {s.asp.matches ? "Its key matches the poster set in the pool." : "Its key does not match the poster set in the pool."}</p>
+              </article>
+              <article className="stat">
+                <p className="label">Sei Atlantic-2</p>
+                <p><span className={`status ${s.chain.ok ? "ok" : "bad"}`}>{s.chain.ok ? "Reachable" : "Unreachable"}</span></p>
+                <p className="stat-n sm">{s.chain.head ? Number(s.chain.head).toLocaleString("en-US") : "—"}</p>
+                <p>Chain head{s.chain.headTime ? `, produced ${new Date(s.chain.headTime).toUTCString().replace(" GMT", " UTC")}` : ""}.</p>
+              </article>
+            </div>
+
+            <h3 className="status-h">Pool</h3>
+            <dl className="status-kv">
+              <dt>Contract</dt><dd className="mono"><a href={addr(s.pool.address)}>{s.pool.address}</a></dd>
+              <dt>Notes in the tree</dt><dd>{num(s.pool.leaves)}</dd>
+              <dt>Deposits made</dt><dd>{num(s.pool.deposits)}</dd>
+              <dt>Held</dt><dd>{num(s.pool.sei)} SEI · {num(s.pool.usdc, 2)} USDC</dd>
+              <dt>Latest root</dt><dd className="mono wrap-any">{s.pool.root ?? "—"}</dd>
+            </dl>
+
+            <h3 className="status-h">Deposit caps</h3>
+            {s.caps ? (
+              <>
+                <p className="status-note">Fixed in the pool contract when it was deployed. Nobody can raise them, including us. A deposit over a cap is refused on-chain.</p>
+                <dl className="status-kv">
+                  <dt>Per deposit</dt><dd>{num(s.caps.perDepositSei)} SEI · {num(s.caps.perDepositUsdc, 2)} USDC</dd>
+                  <dt>Whole pool</dt><dd>{num(s.caps.totalSei)} SEI · {num(s.caps.totalUsdc, 2)} USDC</dd>
+                  <dt>Used</dt><dd>{s.caps.usedSei ?? "—"}% of the SEI cap · {s.caps.usedUsdc ?? "—"}% of the USDC cap</dd>
+                </dl>
+              </>
+            ) : <p className="status-note">Couldn't read the caps from the pool just now.</p>}
+
+            <h3 className="status-h">Trust</h3>
+            <dl className="status-kv">
+              <dt>Audit</dt><dd>Not started</dd>
+              <dt>Trusted setup</dt><dd>Single operator, testnet only. <Link href="/docs/trusted-setup">How it was made</Link></dd>
+              <dt>Phone test</dt><dd>Passkey wallet tested end to end on a real phone</dd>
+            </dl>
+
+            <h3 className="status-h">Version</h3>
+            <dl className="status-kv">
+              <dt>App</dt><dd>{s.version.app} · commit <span className="mono">{s.version.commit}</span></dd>
+              <dt>Built</dt><dd>{s.version.builtAt === "unknown" ? "—" : new Date(s.version.builtAt).toUTCString().replace(" GMT", " UTC")}</dd>
+            </dl>
+            <p className="fine" style={{ marginTop: "var(--s6)" }}>The same data as JSON: <a href="/api/status">/api/status</a>. <Link href="/metrics">Pool counts</Link>.</p>
+          </div>
+        </section>
+      </main>
+    </>
+  );
+}

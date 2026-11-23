@@ -481,3 +481,14 @@ table.plain td.mono, table.plain .mono { font-family: var(--mono); font-size: 0.
 @media (min-width: 900px) { .sponsor { grid-template-columns: 1fr 1fr; align-items: start; } }
 .sponsor-card .fine { font: 400 0.8125rem/1.4 var(--sans); color: var(--stone); margin-left: 8px; }
 .stat .label, .sponsor-card .label { color: var(--stone); }
+
+/* ---- status ---- */
+.status.bad { color: var(--rubric); border-color: currentColor; }
+.status-h { margin-top: var(--s7); }
+.status-note { color: var(--stone); max-width: 38rem; }
+.status-kv { display: grid; grid-template-columns: minmax(8rem, 12rem) 1fr; margin: var(--s3) 0 0; border-top: 1px solid var(--rule); }
+.status-kv dt, .status-kv dd { margin: 0; padding: 10px 0; border-bottom: 1px solid var(--rule); }
+.status-kv dt { color: var(--stone); font-size: 0.9375rem; padding-right: var(--s3); }
+.status-kv dd { font-variant-numeric: tabular-nums; min-width: 0; }
+.wrap-any { word-break: break-all; font-size: 0.8125rem; }
+@media (max-width: 480px) { .status-kv { grid-template-columns: 1fr; } .status-kv dt { border-bottom: 0; padding-bottom: 0; } }

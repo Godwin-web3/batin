@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
+import { CAP_TEXT, capProblem } from "@/lib/wallet/caps";
 import Link from "next/link";
 import type { Hex } from "viem";
 import { useWallet } from "./WalletProvider";
@@ -414,6 +415,8 @@ export function Add({ back }: { back: () => void }) {
     setErr(null);
     let v: bigint;
     try { v = parseAmount(amount, asset); } catch (e) { return setErr(explain(e).message); }
+    const over = capProblem(asset, v);
+    if (over) return setErr(over);
     const f: Funder | null = src === "entry" ? (w.entry ? { kind: "entry", account: w.entry } : null) : injected;
     if (!f) return setErr(src === "injected" ? "Connect your browser wallet first." : "Unlock the wallet first.");
     const defs = [
@@ -482,7 +485,7 @@ export function Add({ back }: { back: () => void }) {
         {pub ? <dl className="kv"><dt>Available SEI</dt><dd>{fmt(pub.sei, 1)}</dd><dt>Available USDC</dt><dd>{fmt(pub.usdc, 2)}</dd></dl> : null}
         <AssetSeg value={asset} onChange={(a) => { setAsset(a); setAmount(""); }} />
         <AmountField asset={asset} value={amount} onChange={setAmount}
-          help={<>Round amounts are harder to trace. Testnet limit: {asset === 1 ? "100 SEI" : "500 USDC"} per deposit. Gas is about 0.05 SEI{asset === 2 ? " plus a one-time USDC approval" : ""}.</>} />
+          help={<>Round amounts are harder to trace. Testnet limits: {CAP_TEXT[asset].deposit} per deposit, {CAP_TEXT[asset].pool} in the whole pool. Gas is about 0.05 SEI{asset === 2 ? " plus a one-time USDC approval" : ""}.</>} />
         <details className="more">
           <summary>Testnet options</summary>
           <label className="check" style={{ marginTop: 8 }}><input type="checkbox" checked={hold} onChange={(e) => setHold(e.target.checked)} /> Don&apos;t ask for approval yet. The deposit stays pending so you can try a refund. (A daily sweep approves leftovers.)</label>

@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { parseAbiItem, type Hex } from "viem";
 import { client, approveDeposits, aspAccount, POOL } from "@/lib/server/chain";
 import { CONTRACTS } from "@/lib/config";
+import { DEPOSIT_CAP } from "@/lib/wallet/caps";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -29,7 +30,10 @@ export async function GET(req: Request) {
     for (const p of part) logs.push(...p);
   }
   const done = new Set(logs.filter((l) => l.eventName !== "DepositPending").map((l) => String(l.args.id)));
-  const pending = logs.filter((l) => l.eventName === "DepositPending" && !done.has(String(l.args.id))).slice(0, 10)
+  const pending = logs.filter((l) => l.eventName === "DepositPending" && !done.has(String(l.args.id)))
+    // Defence in depth: the pool already refuses over-cap deposits; never approve one if it somehow exists.
+    .filter((l) => { const a = Number(l.args.assetId); return (a === 1 || a === 2) && (l.args.amount as bigint) <= DEPOSIT_CAP[a]; })
+    .slice(0, 10)
     .map((l) => ({ id: l.args.id as bigint, c0: l.args.commitment0 as Hex, c1: l.args.commitment1 as Hex }));
   if (!pending.length) return NextResponse.json({ approved: [], scannedRanges: ranges.length });
   const hash = await approveDeposits(pending);

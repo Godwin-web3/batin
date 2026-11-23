@@ -39,18 +39,40 @@ jobs:
         run: forge test --nmt invariant
 
   deploy:
+    # Production deploys from CI with the Vercel CLI (the same commands as a manual deploy).
+    # Needs one repository secret: VERCEL_TOKEN (a Vercel access token scoped to the team).
+    # Without it the job fails loudly instead of skipping, so a missing deploy is never silent.
     needs: test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
     env:
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: team_6H3ZldkO0v0t7URJWzU86x7t
+      VERCEL_PROJECT_ID: prj_wX5S0i1D5aMwWjhmDcWHGBjcFAh5
     steps:
-      - name: Deploy production from this commit
-        if: env.VERCEL_TOKEN != ''
+      - name: Require the deploy token
         run: |
-          curl -fsS -X POST \
-            "https://api.vercel.com/v13/deployments?teamId=team_6H3ZldkO0v0t7URJWzU86x7t&forceNew=1&skipAutoDetectionConfirmation=1" \
-            -H "Authorization: Bearer $VERCEL_TOKEN" \
-            -H "Content-Type: application/json" \
-            -d "{\"name\":\"batin\",\"project\":\"prj_wX5S0i1D5aMwWjhmDcWHGBjcFAh5\",\"target\":\"production\",\"gitSource\":{\"type\":\"github\",\"org\":\"Godwin-web3\",\"repo\":\"batin\",\"ref\":\"main\",\"sha\":\"${GITHUB_SHA}\"},\"projectSettings\":{\"framework\":\"nextjs\",\"rootDirectory\":\"apps/web\",\"sourceFilesOutsideRootDirectory\":true}}"
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo "::error::Repository secret VERCEL_TOKEN is not set, so this push was not deployed."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install the Vercel CLI
+        run: npm i -g vercel@latest
+      - name: Pull production settings
+        run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+      - name: Build
+        run: vercel build --prod --token="$VERCEL_TOKEN"
+      - name: Deploy
+        run: |
+          url=$(vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN")
+          echo "Deployed $url" >> "$GITHUB_STEP_SUMMARY"

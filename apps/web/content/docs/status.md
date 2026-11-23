@@ -18,6 +18,8 @@ description: What is built, what has been tested, and what has not started.
 | Mainnet | Not planned until the two above are done |
 | One-reader proof | Not started. A CSV total is not a proof. See [Proofs for one reader](/docs/proofs). |
 | Fees | Private transfers are free. A withdrawal pays the relayer fee. |
+| Deposit caps | 100 SEI or 500 USDC per deposit; 10,000 SEI and 25,000 USDC for the whole pool. Fixed in the contract. |
+| Live health | [/status](/status) |
 
 ## Tested
 
@@ -27,10 +29,10 @@ description: What is built, what has been tested, and what has not started.
 
 ## Not yet tested
 
-- Proving time on a mid-range phone. On a desktop it is about 1 second; expect several times that on a phone.
+- A measured proving time on a mid-range phone. On a desktop it is about 1 second; expect several times that on a phone.
 - WalletConnect. Not built; money comes in through the wallet's own Sei address (automatic deposit) or an in-app browser wallet.
 - Automatic deposits run only while the app is open. Nothing watches your address in the background, by design: the server never holds keys that can move your money.
 
 ## Open before any real value
 
-Audit, public ceremony, deposit caps on mainnet until both of those exist, a governed approval service (multisig or timelock), a shared-state relayer, an event indexer, Poseidon gas optimisation, reproducible app builds, and a licence for the contracts. The SDK is Apache-2.0. Testnet deposits are not capped.
+Audit, public ceremony, deposit caps on mainnet until both of those exist, a governed approval service (multisig or timelock), a shared-state relayer, an event indexer, Poseidon gas optimisation, reproducible app builds, and a licence for the contracts. The SDK is Apache-2.0. Testnet deposits are capped in the pool contract itself (see the table above); the caps are immutable, so raising them means a new pool.
