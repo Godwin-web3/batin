@@ -1,15 +1,19 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
+import { CAP_TEXT, capProblem } from "@/lib/wallet/caps";
+import { duePayday } from "@/lib/wallet/payroll";
+import { invoiceLabel, asInvoice, invoiceStatus, dueText } from "@/lib/wallet/invoice";
 import Link from "next/link";
 import type { Hex } from "viem";
 import { useWallet } from "./WalletProvider";
 import { useOp } from "./op";
 import { Top, AssetSeg, AmountField, ShareCopy, Address, useToast, shareText, short, haptic, TokenLogo, CountUp, Skeleton, Success } from "./ui";
-import { IconIn, IconOut, IconSend, IconReceive, IconGear, IconEye, IconConceal, IconSync, IconShare, IconLink, IconMenu, IconTeam, IconChevron, IconShield, IconUndo, IconMerge } from "./icons";
+import { IconIn, IconOut, IconSend, IconReceive, IconGear, IconEye, IconConceal, IconSync, IconShare, IconLink, IconMenu, IconTeam, IconChevron, IconShield, IconUndo, IconMerge, IconCheck } from "./icons";
 import { useMenu } from "./Sidebar";
 import { Wordmark } from "@/components/Brand";
 import { FundingCard, BackupNudge, BackupFlow } from "./Funding";
 import { useAuto } from "./AutoShield";
+import { Records } from "./Records";
 import { AddPasskeyNotice, AddPasskeyButton } from "./Onboarding";
 import {
   fmt, parseAmount, maxSpendable, noteCount, splitBlocks, hiddenBalance, deposit, payAddress, createLink, withdraw, refund, combine, claimLink, requestApproval,
@@ -71,6 +75,7 @@ export function Home({ go }: { go: Go }) {
   // the larger holding leads; with nothing yet, USDC leads because a dollar figure reads at a glance
   const order: AssetId[] = st && bal(1) > 0n && bal(2) === 0n ? [1, 2] : [2, 1];
   const act = (v: View) => () => { haptic(); go(v); };
+  const payday = w.payroll.schedule && w.payroll.draft?.trim() ? duePayday(w.payroll.schedule) : null;
   return (
     <>
       <header className="app-top">
@@ -92,7 +97,7 @@ export function Home({ go }: { go: Go }) {
           {order.map((a, i) => (
             <div className={i === 0 ? "row lead" : "row"} key={a}>
               <TokenLogo a={a} size={i === 0 ? 36 : 32} />
-              <span className="amt">{w.conceal ? <span className="concealed" aria-label="hidden" /> : st ? <CountUp v={bal(a)} a={a} /> : <Skeleton w={i === 0 ? "9rem" : "5rem"} h={i === 0 ? 34 : 22} r={8} />}</span>
+              <span className="amt" style={st && !w.conceal ? { ["--n" as string]: fmt(bal(a), a).length } : undefined}>{w.conceal ? <span className="concealed" aria-label="hidden" /> : st ? <CountUp v={bal(a)} a={a} /> : <Skeleton w={i === 0 ? "9rem" : "5rem"} h={i === 0 ? 34 : 22} r={8} />}</span>
               <span className="sym">{ASSETS[a].symbol}</span>
             </div>
           ))}
@@ -107,7 +112,7 @@ export function Home({ go }: { go: Go }) {
         </nav>
         <button className="rowlink" type="button" onClick={act("payroll")}>
           <span className="rl-i"><IconTeam /></span>
-          <span className="rl-t"><b>Pay a team</b><small>Several people in one go, each paid privately</small></span>
+          <span className="rl-t"><b>Pay a team</b><small>{payday ? `Payday is due, ${dueText(payday)}` : "Several people in one go, each paid privately"}</small></span>
           <IconChevron className="rl-c" />
         </button>
         <BackupNudge say={say} />
@@ -175,8 +180,9 @@ function ActivityList({ items }: { items: Activity[] }) {
           <li key={a.at + i}>
             <span className={`fi ${dir}`} aria-hidden="true"><Icon /></span>
             <span className="ft">
-              <b>{KIND_LABEL[a.kind]}{a.to ? <span className="fto"> · {a.to}</span> : null}</b>
-              <small>{when(a.at)}{a.note ? ` · ${a.note}` : ""}{a.hash ? <> · <a href={txUrl(a.hash)} rel="noreferrer">Seiscan</a></> : null}</small>
+              <b>{KIND_LABEL[a.kind]}</b>
+              {a.note || a.to ? <small className="fsub">{a.note ? a.note.replace(/^payroll: /, "Team · ") : `${dir === "in" ? "From" : "To"} ${a.to}`}</small> : null}
+              <small>{when(a.at)}{a.hash ? <> · <a href={txUrl(a.hash)} rel="noreferrer">Seiscan</a></> : null}</small>
             </span>
             <span className="fv">
               {a.asset && a.amount ? <span className={`fa ${dir}`}>{dir === "in" ? "+" : dir === "out" ? "−" : ""}{fmt(BigInt(a.amount), a.asset)} <span className="sym">{ASSETS[a.asset].symbol}</span></span> : null}
@@ -196,6 +202,9 @@ export function Receive({ back }: { back: () => void }) {
   const [asset, setAsset] = useState<AssetId | 0>(0);
   const [amount, setAmount] = useState("");
   const [label, setLabel] = useState("");
+  const [inv, setInv] = useState(false);
+  const [ref, setRef] = useState("");
+  const [due, setDue] = useState("");
   const [url, setUrl] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [tagName, setTagName] = useState("");
@@ -278,8 +287,13 @@ export function Receive({ back }: { back: () => void }) {
     } else if (amount.trim()) {
       return setErr("Choose SEI or USDC if you want to ask for an amount.");
     }
+    let text = label;
+    if (inv) {
+      if (asset === 0 || amt === 0n) return setErr("An invoice needs an asset and an amount, so this phone can tell when it's paid.");
+      try { text = invoiceLabel({ ref, due: due || undefined }); } catch (e) { return setErr(explain(e).message.replace(/^reference:/, "Reference:")); }
+    }
     try {
-      const req = requestFor(w.address, BigInt(NETWORK.chainId), CONTRACTS.pool, { tokenId: token, amount: amt, label });
+      const req = requestFor(w.address, BigInt(NETWORK.chainId), CONTRACTS.pool, { tokenId: token, amount: amt, label: text });
       setUrl(formatRequest(req, location.origin));
       void w.saveAsk({ asset, amount: amt.toString(), label: req.label });
     } catch (e) { setErr(explain(e).message); }
@@ -297,27 +311,39 @@ export function Receive({ back }: { back: () => void }) {
         <div className="h-sec"><h3>{shown ? "Your name" : "Name"}</h3></div>
         {shown ? (
           <>
-            <p className="your-name">@{shown}</p>
-            <p className="intro">Anyone can type this and pay you. This address keeps this one name.</p>
-            {listed?.hash ? <p className="tiny"><a href={txUrl(listed.hash)}>View the transaction</a></p> : null}
-            <ShareCopy value={`@${shown}`} label="Share name" shareTitle={`Pay @${shown} on Batin`} toast={say} />
+            <div className="namecard">
+              <div className="nc-top">
+                <span className="nc-av" aria-hidden="true">{shown.slice(0, 1).toUpperCase()}</span>
+                <div className="nc-body">
+                  <p className="your-name" style={{ ["--n" as string]: shown.length + 1 }} title={`@${shown}`}>@{shown}</p>
+                  <p className="nc-sub"><IconCheck width={14} height={14} aria-hidden="true" /> <span>Listed on Sei</span>{w.address ? <span className="mono nc-addr">{short(w.address, 4)}</span> : null}</p>
+                </div>
+              </div>
+              <ShareCopy value={`@${shown}`} label="Share name" shareTitle={`Pay @${shown} on Batin`} toast={say} tone="vault" />
+            </div>
+            <p className="tiny">Anyone can type this and pay you. This address keeps this one name.{listed?.hash ? <> <a href={txUrl(listed.hash)}>View the transaction</a></> : null}</p>
           </>
         ) : (
           <>
             <p className="intro">List a short name on Sei. Anyone can type it and pay this address. The name and this Batin address are public. Your Sei funding account is not. There is no fee. You list one name.</p>
             <div className="field">
-              <label htmlFor="tag-name">Name</label>
-              <input id="tag-name" className="input" maxLength={16} placeholder="ada" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={tagName} onChange={(e) => setTagName(e.target.value)} />
+              <label htmlFor="tag-name" className="visually-hidden">Name</label>
+              <div className="input-at">
+                <span aria-hidden="true">@</span>
+                <input id="tag-name" className="input" maxLength={16} placeholder="ada" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={tagName} onChange={(e) => setTagName(e.target.value)} />
+              </div>
               <p className="help">3 to 16 letters or numbers, starting with a letter.</p>
             </div>
             {tagErr ? <p className="field err" role="alert">{tagErr}</p> : null}
             <button className="btn block" type="button" onClick={listName} disabled={!w.address || !tagName.trim() || tagBusy}>{tagBusy ? "Writing to Sei…" : "List this name"}</button>
 
-            <div className="h-sec"><h3>Or a tag link</h3></div>
+            <div className="panel tagpanel">
+            <div className="h-sec"><h3><IconLink width={18} height={18} aria-hidden="true" /> Or a tag link</h3></div>
             <p className="intro">A tag link is not written on Sei. The other phone remembers the name after it opens the link. Two people can sign the same tag. A name already listed on Sei wins if someone types it.</p>
             {myTag ? <p className="intro">This phone's tag is @{myTag.name}.</p> : null}
             {myTag ? <ShareCopy value={formatTag(myTag, location.origin)} label="Share tag" shareTitle={`Pay @${myTag.name} on Batin`} toast={say} /> : null}
             <button className="btn ghost block" type="button" onClick={makeTag} disabled={!w.address || !tagName.trim() || tagBusy}>Make a tag link</button>
+            </div>
           </>
         )}
 
@@ -331,21 +357,35 @@ export function Receive({ back }: { back: () => void }) {
         {asset !== 0 ? (
           <AmountField asset={asset} value={amount} onChange={(v) => { setAmount(v); setUrl(null); }} label="Amount, if you want one" help="Leave this empty and they choose the amount." />
         ) : <p className="help">They choose the asset and the amount.</p>}
+        <label className="check"><input type="checkbox" checked={inv} onChange={(e) => { setInv(e.target.checked); setUrl(null); if (e.target.checked && asset === 0) setAsset(2); }} /> This is an invoice (a reference and a due date)</label>
+        {inv ? (
+          <div className="inv-fields">
+            <div className="field">
+              <label htmlFor="inv-ref">Reference</label>
+              <input id="inv-ref" className="input" maxLength={24} placeholder="INV-0042" autoCapitalize="characters" autoCorrect="off" spellCheck={false} value={ref} onChange={(e) => { setRef(e.target.value); setUrl(null); }} />
+            </div>
+            <div className="field">
+              <label htmlFor="inv-due">Due date</label>
+              <input id="inv-due" className="input" type="date" value={due} onChange={(e) => { setDue(e.target.value); setUrl(null); }} />
+            </div>
+          </div>
+        ) : (
         <div className="field">
           <label htmlFor="req-note">Note, optional</label>
           <input id="req-note" className="input" maxLength={48} placeholder="Dinner, invoice 14…" value={label} onChange={(e) => { setLabel(e.target.value); setUrl(null); }} />
           <p className="help">Stays in the link, for the person paying. It is not written on Sei, and it is not proof that you wrote it.</p>
         </div>
+        )}
         {err ? <p className="field err" role="alert">{err}</p> : null}
         {url ? (
           <>
-            <ShareCopy value={url} label="Share request" shareTitle="Pay me privately on Batin" toast={say} copyWarning="Copied. Anyone with the link can pay you. They cannot spend your money." />
+            <ShareCopy value={url} label={inv ? "Share invoice" : "Share request"} shareTitle={inv ? `Invoice ${ref.trim()}` : "Pay me privately on Batin"} toast={say} copyWarning="Copied. Anyone with the link can pay you. They cannot spend your money." />
             <ul className="ticks" style={{ fontSize: "0.9375rem" }}>
               <li>Every request from this wallet uses the same address. People who see two of them can tell they are both you. The chain still can't.</li>
               <li>If you set an asset and an amount, this phone marks the request paid when a new note of that size arrives. Your own deposits and change do not count. Two open requests for the same amount are left unmarked.</li>
             </ul>
           </>
-        ) : <button className="btn block" type="button" onClick={make} disabled={!w.address}>Make a request link</button>}
+        ) : <button className="btn block" type="button" onClick={make} disabled={!w.address}>{inv ? "Make an invoice link" : "Make a request link"}</button>}
 
         {w.asks.length ? (
           <>
@@ -354,11 +394,13 @@ export function Receive({ back }: { back: () => void }) {
               {w.asks.map((a) => {
                 const fixed = (a.asset === 1 || a.asset === 2) && a.amount !== "0";
                 const amb = fixed && w.ambiguous.some((x) => x.asset === a.asset && x.amount === a.amount);
+                const iv = asInvoice(a.label);
+                const st = iv && !a.paidCommitment ? invoiceStatus(iv) : null;
                 return (
                   <li key={a.id}>
-                    <span className="t">{a.label || "Request"}</span>
+                    <span className="t">{iv ? `Invoice ${iv.ref}` : a.label || "Request"}</span>
                     <span className="v">{fixed ? <Amount v={BigInt(a.amount)} a={a.asset as AssetId} /> : "Any amount"}</span>
-                    <span className="s">{a.paidCommitment ? "Paid" : amb ? "A matching payment arrived, but another request asks for the same amount." : fixed ? (a.anchored ? "Waiting for a payment" : "Waiting for the next sync") : "The amount wasn't fixed, so a payment can't be tied to this."}</span>
+                    <span className={`s${st?.late ? " late" : ""}`}>{st ? `${st.text}. ` : ""}{a.paidCommitment ? "Paid" : amb ? "A matching payment arrived, but another request asks for the same amount." : fixed ? (a.anchored ? "Waiting for a payment" : "Waiting for the next sync") : "The amount wasn't fixed, so a payment can't be tied to this."}</span>
                     {!a.paidCommitment ? <span className="x"><button className="btn ghost" type="button" onClick={() => w.cancelAsk(a.id)}>Cancel</button></span> : null}
                   </li>
                 );
@@ -401,6 +443,8 @@ export function Add({ back }: { back: () => void }) {
     setErr(null);
     let v: bigint;
     try { v = parseAmount(amount, asset); } catch (e) { return setErr(explain(e).message); }
+    const over = capProblem(asset, v);
+    if (over) return setErr(over);
     const f: Funder | null = src === "entry" ? (w.entry ? { kind: "entry", account: w.entry } : null) : injected;
     if (!f) return setErr(src === "injected" ? "Connect your browser wallet first." : "Unlock the wallet first.");
     const defs = [
@@ -469,7 +513,7 @@ export function Add({ back }: { back: () => void }) {
         {pub ? <dl className="kv"><dt>Available SEI</dt><dd>{fmt(pub.sei, 1)}</dd><dt>Available USDC</dt><dd>{fmt(pub.usdc, 2)}</dd></dl> : null}
         <AssetSeg value={asset} onChange={(a) => { setAsset(a); setAmount(""); }} />
         <AmountField asset={asset} value={amount} onChange={setAmount}
-          help={<>Round amounts are harder to trace. Testnet limit: {asset === 1 ? "100 SEI" : "500 USDC"} per deposit. Gas is about 0.05 SEI{asset === 2 ? " plus a one-time USDC approval" : ""}.</>} />
+          help={<>Round amounts are harder to trace. Testnet limits: {CAP_TEXT[asset].deposit} per deposit, {CAP_TEXT[asset].pool} in the whole pool. Gas is about 0.05 SEI{asset === 2 ? " plus a one-time USDC approval" : ""}.</>} />
         <details className="more">
           <summary>Testnet options</summary>
           <label className="check" style={{ marginTop: 8 }}><input type="checkbox" checked={hold} onChange={(e) => setHold(e.target.checked)} /> Don&apos;t ask for approval yet. The deposit stays pending so you can try a refund. (A daily sweep approves leftovers.)</label>
@@ -598,7 +642,7 @@ export function Send({ back }: { back: () => void }) {
 }
 
 function PayeeLine({ input, client }: { input: string; client: ReturnType<typeof useWallet>["client"] }) {
-  const [line, setLine] = useState<string | null>(null);
+  const [line, setLine] = useState<{ name?: string; address: string } | null>(null);
   const [bad, setBad] = useState<string | null>(null);
   useEffect(() => {
     let gone = false;
@@ -606,15 +650,21 @@ function PayeeLine({ input, client }: { input: string; client: ReturnType<typeof
       setLine(null);
       setBad(null);
       resolvePayee(client, input).then(
-        (p) => { if (!gone) setLine(`Pays ${p.name ? `@${p.name} · ` : ""}${short(p.address, 8)}`); },
+        (p) => { if (!gone) setLine({ name: p.name ?? undefined, address: p.address }); },
         (e) => { if (!gone) setBad(explain(e).message); },
       );
     }, 250);
     return () => { gone = true; clearTimeout(t); };
   }, [input, client]);
   if (bad) return <p className="field err">{bad}</p>;
-  if (!line) return <p className="tiny">Checking that name…</p>;
-  return <p className="tiny">{line}</p>;
+  if (!line) return <p className="payee wait" role="status"><span className="nc-av skel" aria-hidden="true" /><span>Checking that name…</span></p>;
+  return (
+    <p className="payee" role="status">
+      <span className="nc-av" aria-hidden="true">{line.name ? line.name.slice(0, 1).toUpperCase() : <IconShield width={16} height={16} />}</span>
+      <span>Pays {line.name ? <b>@{line.name}</b> : null}<span className="mono">{line.name ? " · " : ""}{short(line.address, 8)}</span></span>
+      <IconCheck width={16} height={16} aria-hidden="true" />
+    </p>
+  );
 }
 
 // ------------------------------------------------------------------ withdraw
@@ -757,7 +807,10 @@ export function ActivityScreen({ back }: { back: () => void }) {
       <Top title="Activity" onBack={back} right={<button className="iconbtn" aria-label="Sync" onClick={() => w.sync()}><IconSync /></button>} />
       <div className="app-col"><div className="screen">
         {op.steps && op.running ? op.view : op.error ? op.view : null}
-        <div className="h-sec"><h3>Your deposits</h3></div>
+        <div className="h-sec"><h3>On this phone</h3></div>
+        <ActivityList items={w.activity} />
+
+        <div className="h-sec"><h3>Deposits</h3>{mine.length ? <span className="count">{mine.length}</span> : null}</div>
         {mine.length ? (
           <ul className="list">
             {[...mine].reverse().map((d) => {
@@ -768,14 +821,14 @@ export function ActivityScreen({ back }: { back: () => void }) {
                   <span className="t">Deposit #{String(d.id)}</span>
                   <span className="v"><Amount v={d.amount} a={a} /></span>
                   <span className="s">
-                    <span className={`status ${d.state === "approved" ? "ok" : d.state === "pending" ? "wait" : "no"}`}>{d.state}</span>
-                    {h ? <> · <a href={txUrl(h)}>tx</a></> : null}
+                    <span className={`pill ${d.state === "approved" ? "ok" : d.state === "pending" ? "wait" : ""}`}>{d.state === "approved" ? "Approved" : d.state === "pending" ? "Waiting for approval" : d.state === "refunded" ? "Refunded" : d.state}</span>
+                    {h ? <> · <a href={txUrl(h)}>Seiscan</a></> : null}
                   </span>
                   {d.state === "pending" ? (
                     <span className="x">
-                      <button className="btn ghost" disabled={!!busy} onClick={() => doApprove(d.id)}>{busy === "a" + d.id ? "Asking…" : "Ask for approval"}</button>
+                      <button className="btn ghost sm" disabled={!!busy} onClick={() => doApprove(d.id)}>{busy === "a" + d.id ? "Asking…" : "Ask for approval"}</button>
                       {w.entry && d.depositor.toLowerCase() === w.entry.address.toLowerCase()
-                        ? <button className="btn danger" disabled={!!busy} onClick={() => doRefund(d.id)}>{busy === "r" + d.id ? "Refunding…" : "Refund"}</button>
+                        ? <button className="btn danger sm" disabled={!!busy} onClick={() => doRefund(d.id)}>{busy === "r" + d.id ? "Refunding…" : "Refund"}</button>
                         : <span className="tiny">Refund from {short(d.depositor)} (the wallet that deposited).</span>}
                     </span>
                   ) : null}
@@ -783,9 +836,9 @@ export function ActivityScreen({ back }: { back: () => void }) {
               );
             })}
           </ul>
-        ) : <p className="empty">No deposits from this wallet.</p>}
+        ) : <p className="empty">No deposits from this wallet yet.</p>}
 
-        <div className="h-sec"><h3>Links you sent</h3></div>
+        <div className="h-sec"><h3>Links you sent</h3>{links.length ? <span className="count">{links.length}</span> : null}</div>
         {links.length ? (
           <ul className="list">
             {[...links].reverse().map((n) => {
@@ -793,13 +846,13 @@ export function ActivityScreen({ back }: { back: () => void }) {
               const url = linkUrlFor(n);
               return (
                 <li key={n.leafIndex}>
-                  <span className="t"><IconLink className="ic" style={{ display: "inline", verticalAlign: "-4px", marginRight: 6 }} />Link</span>
+                  <span className="t">Payment link</span>
                   <span className="v"><Amount v={n.note.amount} a={a} /></span>
-                  <span className="s"><span className={`status ${n.spent ? "ok" : "wait"}`}>{n.spent ? "claimed" : "not claimed"}</span></span>
+                  <span className="s"><span className={`pill ${n.spent ? "ok" : "wait"}`}>{n.spent ? "Claimed" : "Not claimed yet"}</span></span>
                   {!n.spent && url ? (
                     <span className="x">
-                      <button className="btn ghost" onClick={async () => { const r = await shareText({ url, title: "A private payment for you" }); if (r === "copied") say("Copied"); }}><IconShare className="ic" /> Share again</button>
-                      <button className="btn ghost" disabled={!!busy} onClick={() => reclaim(n)}>{busy === "l" + n.leafIndex ? "Taking back…" : "Take back"}</button>
+                      <button className="btn ghost sm" onClick={async () => { const r = await shareText({ url, title: "A private payment for you" }); if (r === "copied") say("Copied"); }}><IconShare className="ic" /> Share again</button>
+                      <button className="btn ghost sm" disabled={!!busy} onClick={() => reclaim(n)}>{busy === "l" + n.leafIndex ? "Taking back…" : "Take back"}</button>
                     </span>
                   ) : null}
                 </li>
@@ -808,22 +861,18 @@ export function ActivityScreen({ back }: { back: () => void }) {
           </ul>
         ) : <p className="empty">No links yet.</p>}
 
-        <div className="h-sec"><h3>What your balance is made of</h3></div>
+        <div className="h-sec"><h3>What your balance is made of</h3>{notes.length ? <span className="count">{notes.length}</span> : null}</div>
         {notes.length ? (
-          <ul className="list">
+          <ul className="list notes">
             {notes.map((n) => (
               <li key={n.leafIndex}>
-                <span className="t">Note {n.leafIndex}</span>
+                <span className="t">Note <span className="mono">#{n.leafIndex}</span></span>
                 <span className="v"><Amount v={n.note.amount} a={Number(n.note.tokenId) as AssetId} /></span>
-                <span className="s">Readable only with your view key.</span>
               </li>
             ))}
           </ul>
         ) : <p className="empty">No unspent notes.</p>}
-
-        <div className="h-sec"><h3>On this device</h3></div>
-        <ActivityList items={w.activity} />
-        <p className="tiny">The device log is encrypted with a key from your seed and isn&apos;t in the backup. After a restore, the chain scan above is the full record.</p>
+        <p className="tiny">Each note is readable only with your view key. The device log is encrypted with a key from your seed and isn&apos;t in the backup. After a restore, the chain scan above is the full record.</p>
       </div></div>
       {toast}
     </>
@@ -881,6 +930,7 @@ export function Settings({ back }: { back: () => void }) {
             ))}
           </section>
         ) : null}
+        <Records say={say} />
         <section className="field">
           <div className="h-sec"><h3>Network</h3></div>
           <dl className="kv">
@@ -891,11 +941,11 @@ export function Settings({ back }: { back: () => void }) {
           </dl>
           <p className="tiny"><Link href="/docs/threat-model">What the relayer and approval service can and can&apos;t do</Link></p>
         </section>
-        <section className="field">
+        <section className="field danger-zone">
           <div className="h-sec"><h3>Remove from this device</h3></div>
           <p className="help">Deletes the sealed seed and local caches from this browser. Your money stays in the pool; you can restore it only with your backup file and passphrase. Type <strong>remove</strong> to confirm.</p>
           <input className="input" value={confirm} onChange={(e) => setConfirm(e.target.value)} aria-label="Type remove to confirm" autoCapitalize="off" />
-          <button className="btn danger block" disabled={confirm.trim().toLowerCase() !== "remove"} onClick={() => w.forget()}>Remove wallet from this device</button>
+          <button className="btn danger block" disabled={confirm.trim().toLowerCase() !== "remove"} onClick={() => w.forget()}>Remove wallet</button>
         </section>
         <p className="tiny">Batin testnet app. Unaudited. The proving key comes from a single-operator test setup. <Link href="/docs">Docs</Link> · <Link href="/docs/licences">Licences</Link></p>
         <p className="tiny">The SEI and USDC token logos belong to the Sei Foundation and Circle. Batin uses them only to name the two assets; neither endorses Batin.</p>

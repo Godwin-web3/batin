@@ -4,7 +4,8 @@ import type { Hex } from "viem";
 import type { ScanResult } from "@batin/sdk";
 import { decodeAddress } from "@batin/sdk";
 import { useWallet } from "./WalletProvider";
-import { Top, AssetSeg, useToast, short } from "./ui";
+import { Top, AssetSeg, useToast, short, TokenLogo } from "./ui";
+import { IconCheck, IconDownload, IconEye, IconFile, IconLink, IconPlus, IconWarn, IconX } from "./icons";
 import { ASSETS, txUrl, type AssetId } from "@/lib/config";
 import { combine, createLink, explain, fmt, hiddenBalance, noteCount, payAddress } from "@/lib/wallet/engine";
 import {
@@ -51,6 +52,7 @@ export function Payroll({ back }: { back: () => void }) {
   const [schedule, setSchedule] = useState<PayrollSchedule | null>(w.payroll.schedule ?? null);
   const [pub, setPub] = useState(false);
   const [combining, setCombining] = useState(false);
+  const [review, setReview] = useState(false);
   const [, bump] = useState(0);
   const bookRef = useRef(w.payroll);
   const saveRef = useRef(w.savePayroll);
@@ -200,16 +202,24 @@ export function Payroll({ back }: { back: () => void }) {
 
   if (running && liveRun) {
     const done = liveRun.lines.filter((l) => l.status === "paid" || l.status === "link").length;
+    const total = liveRun.lines.length;
     return (
       <>
         <Top title="Pay a team" />
-        <div className="app-col"><div className="screen">
-          <h2>Paying {done} of {liveRun.lines.length}</h2>
-          <p className="intro">Each person is a private transfer. Stay on this page until it finishes. Stopping waits for the payment already proving.</p>
+        <div className="app-col"><div className="screen pay">
+          <section className="pay-run" aria-live="polite">
+            <p className="label">Paying privately</p>
+            <p className="pay-run-n"><b>{done}</b> of {total} paid</p>
+            <span className="meter big" role="progressbar" aria-label="People paid" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
+              <i style={{ width: `${Math.max(4, Math.round((done / Math.max(1, total)) * 100))}%` }} />
+            </span>
+            <p className="pay-run-note">Each person is one proof on this phone. Keep this page open until it finishes.</p>
+          </section>
           <People lines={liveRun.lines} asset={liveRun.asset} pub={false} active={cursor} prove={w.prove?.label ?? null} say={say} />
           <button className="btn ghost block" type="button" onClick={() => requestPayrollStop()} disabled={payrollStopRequested()}>
             {payrollStopRequested() ? "Stopping after this payment" : "Stop after this payment"}
           </button>
+          <p className="tiny">Stopping waits for the payment already proving. People already paid stay paid.</p>
         </div></div>
         {toast}
       </>
@@ -217,26 +227,76 @@ export function Payroll({ back }: { back: () => void }) {
   }
 
   const finished = w.payroll.runs[0];
+  const blockers = [
+    parsed.fileError && parsed.fileError !== "Add at least one person." ? parsed.fileError : null,
+    bad ? "Fix the rows marked in red before paying." : null,
+    !parsed.fileError && !bad && shortfall ? `This list is ${fmt(sum, asset)} ${sym}. Your hidden balance is ${fmt(hiddenBalance(w.state ?? undefined, asset), asset)} ${sym}.` : null,
+    stuckAt !== null ? `${rows[stuckAt].name || "One person"} needs more than one payment can spend at that point in the list. Put smaller payments first, or combine notes so the balance sits in fewer notes.` : null,
+    overCap,
+  ].filter(Boolean) as string[];
+  const canPay = !parsed.fileError && !bad && !!rows.length && stuckAt === null && sum <= have && !overCap && !!w.state && !running;
+  const links = rows.filter((r) => !r.error && !r.address).length;
+
+  if (review && canPay) {
+    return (
+      <>
+        <Top title="Review" onBack={() => setReview(false)} />
+        <div className="app-col"><div className="screen pay">
+          <section className="pay-total vault">
+            <p className="label">You're paying</p>
+            <p className="pay-total-n"><TokenLogo a={asset} size={32} /><span>{fmt(sum, asset)}</span><small>{sym}</small></p>
+            <dl className="pay-kv">
+              <div><dt>People</dt><dd>{rows.length}</dd></div>
+              <div><dt>By address</dt><dd>{rows.length - links}</dd></div>
+              <div><dt>By claim link</dt><dd>{links}</dd></div>
+              <div className="wide"><dt>Left in your hidden balance</dt><dd>{fmt(have - sum, asset)} {sym}</dd></div>
+            </dl>
+          </section>
+          <ul className="people">
+            {rows.map((r, i) => (
+              <li key={`${r.line}-${i}`}>
+                <span className="pp-av" aria-hidden="true">{(r.name || "?").slice(0, 1).toUpperCase()}</span>
+                <span className="pp-t"><b>{r.name || "No name"}</b><small className={r.address ? "mono" : undefined}>{r.address ? short(r.address, 6) : "Gets a claim link"}</small></span>
+                <span className="pp-v">{r.amount} <small>{sym}</small></span>
+              </li>
+            ))}
+          </ul>
+          <p className="tiny">On Sei, each person is a private transfer with no name and no amount. A claim link is cash: share it only with that person.</p>
+          <div className="pay-cta">
+            <button className="btn block" type="button" onClick={() => { setReview(false); start(); }}>Pay {rows.length} {rows.length === 1 ? "person" : "people"}</button>
+          </div>
+        </div></div>
+        {toast}
+      </>
+    );
+  }
+
   return (
     <>
       <Top title="Pay a team" onBack={back} />
-      <div className="app-col"><div className="screen">
-        <p className="intro">Add a row per person and Batin pays each one from your hidden balance. On-chain each payment is a private transfer with no name and no amount. Leave an address blank and that person gets a claim link instead.</p>
+      <div className="app-col"><div className="screen pay">
+        <p className="intro">Pay several people from your hidden balance. On Sei each payment is a private transfer with no name and no amount. Leave an address blank and that person gets a claim link.</p>
         <AssetSeg value={asset} onChange={setAsset} />
-        <div className="field">
-          <span className="lab">People</span>
-          <div className="chips">
-            <label className="chip">Upload CSV
-              <input className="visually-hidden" type="file" accept=".csv,text/csv,text/plain" onChange={async (e) => {
-                const f = e.target.files?.[0];
-                e.target.value = "";
-                if (!f) return;
-                setLines(editorLines(await f.text()));
-              }} />
-            </label>
-            <button type="button" className="chip" onClick={() => setLines(editorLines(EXAMPLE))}>Example</button>
-            {rows.length ? <button type="button" className="chip" aria-pressed={pub} onClick={() => setPub((v) => !v)}>{pub ? "Showing the public view" : "What the public sees"}</button> : null}
+
+        <section className="pay-sec" aria-labelledby="people-h">
+          <div className="pay-head">
+            <h3 id="people-h">People <span className="count">{rows.length}/{PAYROLL_CAP}</span></h3>
+            <div className="pay-tools">
+              <label className="tool">
+                <IconFile aria-hidden="true" /> Import CSV
+                <input className="visually-hidden" type="file" accept=".csv,text/csv,text/plain" onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!f) return;
+                  setLines(editorLines(await f.text()));
+                }} />
+              </label>
+              {rows.length ? (
+                <button type="button" className="tool" aria-pressed={pub} onClick={() => setPub((v) => !v)}><IconEye aria-hidden="true" /> {pub ? "My view" : "Public view"}</button>
+              ) : <button type="button" className="tool" onClick={() => setLines(editorLines(EXAMPLE))}>Example</button>}
+            </div>
           </div>
+          {pub ? <p className="pay-pubnote" role="status">This is what anyone sees on Sei: a private transfer for each person. No names, no amounts.</p> : null}
           <PayTable
             lines={lines}
             rows={rows}
@@ -249,40 +309,48 @@ export function Payroll({ back }: { back: () => void }) {
             })}
             onAdd={() => setLines((prev) => prev.length >= PAYROLL_CAP ? prev : [...prev, { name: "", address: "", amount: "" }])}
           />
-          <p className="help">One asset per run, up to {PAYROLL_CAP} people. A blank address is a claim link. Each person is one proof on this phone, one after another. A desktop proof is about a second. A phone is slower, and this page has to stay open.</p>
-        </div>
-        <Payday schedule={schedule} onChange={setSchedule} />
-        {parsed.fileError && parsed.fileError !== "Add at least one person." ? <p className="field err" role="alert">{parsed.fileError}</p> : null}
-        {rows.length ? (
-          <p className="tiny">{pub ? "The public sees a private transfer for each person. No names, no amounts." : `${rows.length} ${rows.length === 1 ? "person" : "people"} · ${rows.length} ${rows.length === 1 ? "proof" : "proofs"} · ${fmt(sum, asset)} ${sym} from ${fmt(have, asset)} ${sym} hidden.`}</p>
+          <p className="help">CSV columns: name, address, amount. One asset per run. A blank address becomes a claim link.</p>
+        </section>
+
+        <section className="pay-sum" aria-label="Summary">
+          <div><span>Total</span><b>{fmt(sum, asset)} <small>{sym}</small></b></div>
+          <div><span>Hidden balance</span><b>{fmt(have, asset)} <small>{sym}</small></b></div>
+          <div><span>Proofs on this phone</span><b>{rows.length}</b></div>
+        </section>
+
+        {blockers.length ? (
+          <div className="notice rubric withicon" role="alert">
+            <IconWarn width={20} height={20} aria-hidden="true" />
+            <div className="blockers">{blockers.map((b) => <p key={b}>{b}</p>)}</div>
+          </div>
         ) : null}
-        {stuckAt !== null ? (
-          <p className="field err" role="alert">
-            {rows[stuckAt].name} needs more than one payment can spend at that point in the list. Put smaller payments first, or combine notes so the balance sits in fewer notes.
-          </p>
-        ) : null}
-        {!parsed.fileError && !bad && shortfall ? (
-          <p className="field err" role="alert">This list is {fmt(sum, asset)} {sym}. Your hidden balance is {fmt(hiddenBalance(w.state ?? undefined, asset), asset)} {sym}.</p>
-        ) : null}
-        {bad ? <p className="field err" role="alert">Fix the rows marked above before paying.</p> : null}
-        {overCap ? <p className="field err" role="alert">{overCap}</p> : null}
+
         {dueOn && schedule ? (
           <div className="notice" role="status">
             <p>{paydayText(schedule)}</p>
             <div className="row"><button className="btn ghost" type="button" onClick={() => setSchedule({ ...schedule, settledOn: dueOn })}>Skip this payday</button></div>
           </div>
         ) : null}
+
         {stuckAt !== null && noteCount(w.state ?? undefined, asset) > 2
           ? <button className="btn block" type="button" onClick={doCombine} disabled={combining}>{combining ? "Combining two notes…" : "Combine notes"}</button>
-          : <button className="btn block" type="button" onClick={start} disabled={!!parsed.fileError || bad || !rows.length || stuckAt !== null || sum > have || !!overCap || !w.state || running}>{dueOn ? "Pay the list now" : "Pay the list"}</button>}
-        <p className="tiny">What stays public is the deposit that filled this balance, and any amount someone later withdraws. Paying from a balance you already hold hides the total too. There is no fee on a private payment. The results file is your record. It is not a proof someone else can check. <a href="/docs/proofs">A checked total is not built yet.</a></p>
-        {finished && finished.lines.length ? <RunCard run={finished} onResume={() => resume(finished)} say={say} /> : null}
+          : <button className="btn block" type="button" onClick={() => setReview(true)} disabled={!canPay}>{rows.length ? `Review ${rows.length} ${rows.length === 1 ? "payment" : "payments"}` : "Review"}</button>}
+
+        <Payday schedule={schedule} onChange={setSchedule} />
+
+        {finished && finished.lines.length ? (
+          <>
+            <div className="h-sec"><h3>Last run</h3></div>
+            <RunCard run={finished} onResume={() => resume(finished)} say={say} />
+          </>
+        ) : null}
         {w.payroll.runs.length > 1 ? (
-          <details className="more">
+          <details className="more card-details">
             <summary>Earlier runs</summary>
             {w.payroll.runs.slice(1, 4).map((r) => <RunCard key={r.id} run={r} say={say} />)}
           </details>
         ) : null}
+        <p className="tiny">What stays public is the deposit that filled this balance, and any amount someone later withdraws. Paying from a balance you already hold hides the total too. There is no fee on a private payment. A desktop proof takes about a second; a phone is slower. The results file is your record, not a proof someone else can check. <a href="/docs/proofs">A checked total is not built yet.</a></p>
       </div></div>
       {toast}
     </>
@@ -377,92 +445,85 @@ function PayTable({ lines, rows, asset, pub, onChange, onRemove, onAdd }: {
 }) {
   const sym = ASSETS[asset].symbol;
   return (
-    <table className="paytable">
-      <thead>
-        <tr>
-          <th className="c-name" scope="col">{pub ? "On chain" : "Name"}</th>
-          <th scope="col">{pub ? "Detail" : "Address"}</th>
-          <th className="c-amt num" scope="col">{pub ? "Amount" : `Amount · ${sym}`}</th>
-          {pub ? null : <th className="c-x"><span className="visually-hidden">Remove</span></th>}
-        </tr>
-      </thead>
-      <tbody>
-        {lines.map((line, i) => {
-          const err = rowError(lines, rows, i);
-          const filled = !!(line.name.trim() || line.address.trim() || line.amount.trim());
-          if (pub && !filled) return null;
-          return (
-            <tr key={i} className={err ? "bad" : undefined}>
-              {pub ? (
-                <>
-                  <td><span className="cell">Private transfer</span></td>
-                  <td><span className="cell stone">No name</span></td>
-                  <td><span className="cell num stone">Hidden</span></td>
-                </>
-              ) : (
-                <>
-                  <td>
-                    <input aria-label={`Name for row ${i + 1}`} value={line.name} autoCapitalize="words" autoCorrect="off"
-                      placeholder="Name" onChange={(e) => onChange(i, { name: e.target.value })} />
-                    {err ? <span className="why">{err}</span> : null}
-                  </td>
-                  <td>
-                    <input className="mono" aria-label={`Address for row ${i + 1}`} value={line.address} placeholder="batin1… or blank"
-                      autoCapitalize="off" autoCorrect="off" spellCheck={false}
-                      onChange={(e) => onChange(i, { address: e.target.value })} />
-                  </td>
-                  <td>
-                    <input className="num" inputMode="decimal" aria-label={`Amount for row ${i + 1}`} value={line.amount} placeholder="0"
-                      onChange={(e) => onChange(i, { amount: e.target.value })} />
-                  </td>
-                  <td>
-                    <button className="x" type="button" aria-label={`Remove row ${i + 1}`} onClick={() => onRemove(i)}>×</button>
-                  </td>
-                </>
-              )}
-            </tr>
-          );
-        })}
-        {pub ? null : (
-          <tr>
-            <td colSpan={4}>
-              <button className="paytable-add" type="button" onClick={onAdd} disabled={lines.length >= PAYROLL_CAP}>Add a person</button>
-            </td>
-          </tr>
-        )}
-      </tbody>
-    </table>
+    <ol className="payrows">
+      {lines.map((line, i) => {
+        const err = rowError(lines, rows, i);
+        const filled = !!(line.name.trim() || line.address.trim() || line.amount.trim());
+        if (pub && !filled) return null;
+        if (pub) return (
+          <li key={i} className="payrow pub">
+            <span className="pr-n" aria-hidden="true">{i + 1}</span>
+            <span className="pr-pub"><b>Private transfer</b><small>No name · no address</small></span>
+            <span className="pr-hidden">Hidden</span>
+          </li>
+        );
+        return (
+          <li key={i} className={err ? "payrow bad" : "payrow"}>
+            <span className="pr-n" aria-hidden="true">{i + 1}</span>
+            <div className="pr-grid">
+              <input className="pr-name" aria-label={`Name for row ${i + 1}`} value={line.name} autoCapitalize="words" autoCorrect="off"
+                placeholder="Name" onChange={(e) => onChange(i, { name: e.target.value })} />
+              <label className="pr-amt">
+                <input className="num" inputMode="decimal" aria-label={`Amount for row ${i + 1}`} value={line.amount} placeholder="0"
+                  onChange={(e) => onChange(i, { amount: e.target.value })} />
+                <span aria-hidden="true">{sym}</span>
+              </label>
+              <input className="pr-addr mono" aria-label={`Address for row ${i + 1}`} value={line.address} placeholder="batin1… or blank for a link"
+                autoCapitalize="off" autoCorrect="off" spellCheck={false}
+                onChange={(e) => onChange(i, { address: e.target.value })} />
+              {err ? <p className="pr-why" role="alert"><IconWarn width={14} height={14} aria-hidden="true" /> {err}</p> : null}
+            </div>
+            <button className="pr-x" type="button" aria-label={`Remove row ${i + 1}`} onClick={() => onRemove(i)}><IconX width={18} height={18} /></button>
+          </li>
+        );
+      })}
+      {pub ? null : (
+        <li className="payrow add">
+          <button className="pr-add" type="button" onClick={onAdd} disabled={lines.length >= PAYROLL_CAP}><IconPlus width={18} height={18} aria-hidden="true" /> Add a person</button>
+        </li>
+      )}
+    </ol>
   );
 }
 
+const STATUS_TONE: Record<string, "ok" | "wait" | "bad" | "mute" | "live"> = { paid: "ok", link: "wait", failed: "bad", pending: "mute", skipped: "mute" };
+
 function People({ lines, asset, pub, active, prove, say }: { lines: StoredLine[]; asset: AssetId; pub: boolean; active: number; prove: string | null; say: (m: string) => void }) {
   return (
-    <ul className="list" aria-live="polite">
-      {lines.map((l, i) => (
-        <li key={`${l.line}-${i}`}>
-          <span className="t">{pub ? "Private transfer" : l.name}</span>
-          <span className="v">{pub ? "Hidden" : `${l.amount} ${ASSETS[asset].symbol}`}</span>
-          <span className={l.status === "failed" ? "s bad" : "s"}>
-            {lineLabel(l, active === i, prove)}
-            {l.hash ? <> · <a href={txUrl(l.hash)}>Transaction</a></> : null}
-          </span>
-          {l.url ? <span className="x"><LinkShare url={l.url} name={l.name} say={say} /></span> : null}
-        </li>
-      ))}
+    <ul className="people" aria-live="polite">
+      {lines.map((l, i) => {
+        const live = active === i;
+        const tone = live ? "live" : STATUS_TONE[l.status] ?? "mute";
+        return (
+          <li key={`${l.line}-${i}`} className={live ? "live" : undefined}>
+            <span className={`pp-av ${tone}`} aria-hidden="true">{l.status === "paid" ? <IconCheck width={16} height={16} /> : live ? <i className="spin-dot" /> : (pub ? "·" : (l.name || "?").slice(0, 1).toUpperCase())}</span>
+            <span className="pp-t">
+              <b>{pub ? "Private transfer" : l.name || "No name"}</b>
+              <small>
+                {tone === "bad" ? "Not paid" : lineLabel(l, live, prove)}
+                {l.hash ? <> · <a href={txUrl(l.hash)}>Seiscan</a></> : null}
+              </small>
+            </span>
+            <span className="pp-v">{pub ? "Hidden" : <>{l.amount} <small>{ASSETS[asset].symbol}</small></>}</span>
+            {tone === "bad" && l.error ? <span className="pp-err">{l.error}</span> : null}
+            {l.url ? <span className="pp-x"><LinkShare url={l.url} name={l.name} say={say} /></span> : null}
+          </li>
+        );
+      })}
     </ul>
   );
 }
 
 function LinkShare({ url, name, say }: { url: string; name: string; say: (m: string) => void }) {
   return (
-    <button className="btn ghost" type="button" onClick={async () => {
+    <button className="btn ghost sm" type="button" onClick={async () => {
       const nav: Navigator & { share?: (d: ShareData) => Promise<void> } = navigator;
       if (nav.share) {
         try { await nav.share({ url, title: `Pay for ${name}` }); return; } catch { /* copy below */ }
       }
       try { await navigator.clipboard.writeText(url); say("Copied. This link is cash. Send it only to them."); }
       catch { say("Couldn't copy. The results file has the link."); }
-    }}>Share link</button>
+    }}><IconLink width={16} height={16} aria-hidden="true" /> Share claim link</button>
   );
 }
 
@@ -470,16 +531,23 @@ function RunCard({ run, onResume, say }: { run: PayrollRun; onResume?: () => voi
   const { paid, count } = runTotal(run.lines);
   const rest = run.lines.some((l) => l.status === "failed" || l.status === "skipped");
   const when = new Date(run.at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const all = count === run.lines.length;
   return (
-    <div className="notice">
-      <p><strong>{when}</strong> · {count} of {run.lines.length} paid · {fmt(paid, run.asset)} {ASSETS[run.asset].symbol}</p>
-      {run.stopped ? <p>{run.stopped}</p> : null}
-      {run.lines.some((l) => l.url) ? <p>Unclaimed links in this run are still cash. Share each one, or take it back from Activity.</p> : null}
-      <div className="row">
-        <button className="btn ghost" type="button" onClick={() => { download(`batin-payroll-${run.id.slice(0, 8)}.csv`, resultsCsv(run)); say("Saved on this phone. Links in that file can be claimed by anyone who reads it."); }}>Results file</button>
-        {rest && onResume ? <button className="btn ghost" type="button" onClick={onResume}>Pay the rest</button> : null}
+    <section className="runcard">
+      <div className="rc-head">
+        <div>
+          <p className="rc-when">{when}</p>
+          <p className="rc-total">{fmt(paid, run.asset)} <small>{ASSETS[run.asset].symbol}</small></p>
+        </div>
+        <span className={`pill ${all ? "ok" : "wait"}`}>{count} of {run.lines.length} paid</span>
       </div>
+      {run.stopped ? <p className="rc-stop"><IconWarn width={16} height={16} aria-hidden="true" /> {run.stopped}</p> : null}
       <People lines={run.lines} asset={run.asset} pub={false} active={-1} prove={null} say={say} />
-    </div>
+      {run.lines.some((l) => l.url) ? <p className="tiny">Unclaimed links in this run are still cash. Share each one only with that person, or take it back from Activity.</p> : null}
+      <div className="rc-actions">
+        {rest && onResume ? <button className="btn sm" type="button" onClick={onResume}>Pay the rest</button> : null}
+        <button className="btn ghost sm" type="button" onClick={() => { download(`batin-payroll-${run.id.slice(0, 8)}.csv`, resultsCsv(run)); say("Saved on this phone. Links in that file can be claimed by anyone who reads it."); }}><IconDownload width={16} height={16} aria-hidden="true" /> Results file</button>
+      </div>
+    </section>
   );
 }

@@ -3,5 +3,6 @@ export const NAV = [
   { href: "/docs", label: "Docs", key: "docs" },
   { href: "/docs/sdk-quickstart", label: "SDK", key: "sdk" },
   { href: "/metrics", label: "Metrics", key: "metrics" },
+  { href: "/status", label: "Status", key: "status" },
 ] as const;
 export const NPM_URL = "https://www.npmjs.com/package/batin-sdk";

@@ -6,14 +6,11 @@ const P = JSON.parse(readFileSync(new URL("../lib/brand-paths.json", import.meta
 const PUB = new URL("../public/", import.meta.url).pathname;
 mkdirSync(PUB + "icons", { recursive: true }); mkdirSync(PUB + "splash", { recursive: true });
 const [vx, vy, vw, vh] = P.mark.viewBox.split(/\s+/).map(Number);
-const C = { top: "#2A241E", bottom: "#141210", bone: "#F2ECE0", ember: "#E06A48", hatch: "rgba(255,255,255,0.045)" };
+const C = { vault: "#1C1915", bone: "#ECE7DC", ember: "#E06A48" };
 
-// the vault: a warm night ground with the hatch used for hidden things, lit faintly from above
+// the vault colour, flat: the brand rules keep the mark off gradients and keep the hatch for hidden data
 function ground(w, h, rx = 0) {
-  return `<defs>
-    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${C.top}"/><stop offset="1" stop-color="${C.bottom}"/></linearGradient>
-    <pattern id="h" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="1.2" height="10" fill="${C.hatch}"/></pattern>
-  </defs><rect width="${w}" height="${h}" rx="${rx}" fill="url(#g)"/><rect width="${w}" height="${h}" rx="${rx}" fill="url(#h)"/>`;
+  return `<rect width="${w}" height="${h}" rx="${rx}" fill="${C.vault}"/>`;
 }
 function mark(cx, cy, size) {
   const s = size / vw;

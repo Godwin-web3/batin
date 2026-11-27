@@ -2,6 +2,7 @@ import Link from "next/link";
 import { SiteHeader } from "@/components/SiteChrome";
 import { CONTRACTS, NETWORK, addr } from "@/lib/config";
 import { NPM_URL } from "@/components/nav-links";
+import { IconIn, IconOut, IconSend, IconReceive } from "@/components/app/icons";
 
 const steps = [
   {
@@ -46,23 +47,34 @@ const features = [
 ];
 
 function PhoneMock() {
+  const Row = ({ dir, title, amt, asset }: { dir: "in" | "out"; title: string; amt: string; asset: string }) => (
+    <li>
+      <span className={`mock-ic ${dir}`}>{dir === "in" ? <IconIn width={14} height={14} /> : <IconOut width={14} height={14} />}</span>
+      <span className="mock-t"><b>{title}</b><small>Private · Done</small></span>
+      <i className={dir}>{dir === "in" ? "+" : "−"}{amt} <small>{asset}</small></i>
+    </li>
+  );
   return (
     <div className="mock" aria-hidden="true">
       <div className="mock-screen">
         <div className="mock-top"><span className="mock-burger" /><span className="mock-wm">Batin</span><span className="mock-net">Testnet</span></div>
         <div className="mock-body">
-          <p className="label">Hidden balance</p>
-          <div className="mock-bal"><span>148.20</span><small>USDC</small></div>
-          <div className="mock-bal sm"><span>12.5</span><small>SEI</small></div>
-          <p className="mock-sync">Synced just now</p>
-          <div className="mock-actions">
-            <span>Add</span><span>Send</span><span>Receive</span><span>Withdraw</span>
+          <div className="mock-vault">
+            <p className="mock-lab">Hidden balance</p>
+            <div className="mock-bal"><img src="/tokens/usdc.svg" alt="" width={32} height={32} /><span>148.20</span><small>USDC</small></div>
+            <div className="mock-bal"><img src="/tokens/sei.svg" alt="" width={32} height={32} /><span>12.50</span><small>SEI</small></div>
+            <p className="mock-sync"><i /> Up to date</p>
           </div>
-          <p className="mock-h">Recent on this device</p>
+          <div className="mock-actions">
+            {([["Add", IconIn], ["Send", IconSend], ["Receive", IconReceive], ["Withdraw", IconOut]] as const).map(([t, I]) => (
+              <span key={t}><em><I width={16} height={16} /></em>{t}</span>
+            ))}
+          </div>
+          <p className="mock-h">Recent</p>
           <ul className="mock-list">
-            <li><b>Paid by link</b><i>25 USDC</i></li>
-            <li><b>Request paid</b><i>40 USDC</i></li>
-            <li><b>Sent privately</b><i>2 SEI</i></li>
+            <Row dir="in" title="Paid by link" amt="25.00" asset="USDC" />
+            <Row dir="in" title="Request paid" amt="40.00" asset="USDC" />
+            <Row dir="out" title="Sent privately" amt="2.00" asset="SEI" />
           </ul>
         </div>
       </div>

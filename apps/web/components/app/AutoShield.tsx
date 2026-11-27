@@ -6,13 +6,14 @@
 //   SEI  : gas comes out of the SEI that arrived.
 //   USDC : if the account has no SEI for gas, the testnet sponsor sends just enough for one deposit.
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { DEPOSIT_CAP } from "@/lib/wallet/caps";
 import type { Hex } from "viem";
 import { useWallet } from "./WalletProvider";
 import { deposit, publicBalances, explain, fmt } from "@/lib/wallet/engine";
 import type { AssetId } from "@/lib/config";
 
 const MIN_USDC = 500_000n;                 // 0.5 USDC
-const MAX = { 1: 100n * 10n ** 18n, 2: 500n * 10n ** 6n } as const; // pool caps per deposit
+const MAX = DEPOSIT_CAP; // pool caps per deposit
 const KEEP_SEI = 10n ** 16n;               // 0.01 SEI left behind so a refund can always pay its gas
 const MIN_SEI_DEPOSIT = 5n * 10n ** 16n;   // 0.05 SEI
 const SHOW_SMALL_SEI = 4n * 10n ** 16n;    // dust after a deposit stays quiet below this

@@ -11,7 +11,7 @@ export interface PoolEvents {
   deposits: { id: bigint; depositor: string; assetId: bigint; amount: bigint; c0: bigint; c1: bigint; enc0: Uint8Array; enc1: Uint8Array }[];
   approved: { id: bigint; firstLeafIndex: bigint }[];
   refunded: { id: bigint }[];
-  commitments: { cm: bigint; leafIndex: number; enc: Uint8Array }[];
+  commitments: { cm: bigint; leafIndex: number; enc: Uint8Array; block?: bigint }[];
   nullifiers: bigint[];
 }
 

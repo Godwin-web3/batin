@@ -567,7 +567,7 @@ blinding        = OS2IP(HKDF-SHA256(linkSecret, salt="sei-private-pay/v1/link", 
 | 2 (hasher and tree) | **Passed** | Below |
 | 3 (circuit) | **Passed** | Below |
 | 4 (vault on 1328) | **Passed (testnet)** | Below; `deployments/atlantic-2.json` |
-| 5 (SDK, links, recovery) | **Passed (testnet)**. Phone PRF confirmed; proving time still open | Below |
+| 5 (SDK, links, recovery) | **Passed (testnet)**. Real-phone passkey test passed by Godwin (23 Nov 2026); a proving-time number is still unrecorded | Below |
 
 **Gate 5 evidence (18 Nov 2026, WAT):**
 - **SDK** (`@batin/sdk`):
@@ -595,7 +595,7 @@ blinding        = OS2IP(HKDF-SHA256(linkSecret, salt="sei-private-pay/v1/link", 
 - **Scan cost:** restore plus scan took about 1.2 s for 22 leaves and 32 ciphertexts. Sei's RPC limits `eth_getLogs` to 2,000 blocks, so a full-history scan needs an indexer as the pool ages. **[Open]**
 - **Lost in a failed first run:** 1.5 USDC (deposit id 3). The run approved it, but a lagging load-balanced RPC returned stale logs, and the in-memory seed was gone when the script aborted. That note can never be spent. Fixes: `sync()` now waits for the receipt block and for `nextIndex` coverage, and e2e backup files go to the keys directory outside the repo.
 - **Not proven:**
-  - Phone proving time. Passkey PRF on a physical phone is confirmed (unlock, and a USDC deposit, 18 Nov 2026).
+  - A recorded phone proving-time number. Passkey PRF on a physical phone is confirmed (unlock, and a USDC deposit, 18 Nov 2026), and Godwin ran the real-phone passkey test on his own phone and passed it (23 Nov 2026, WAT).
   - the browser app UX (claim on open, `replaceState`, share sheet)
   - the in-circuit encryption relation (v3)
 
@@ -716,7 +716,7 @@ Each entry is one line on what it is, then one line on how Batin differs. These 
 3. Sponsor abuse: handled at Gate 5 by off-chain relayer limits (`packages/relayer/README.md`). Still open for mainnet: per-account quotas and/or an `in0+in1>0` constraint.
 4. The Poseidon gas optimisation (section 15): still open before mainnet. Inlining was tried on 27 Nov 2026 and reverted (26,878 bytes against a 24,576 limit, for about 15–21k gas). The live pool is still about 1.26M gas per private transfer on Sei. Dropping `aspRoot` does not remove the tree hashes.
 5. The mainnet ASP poster (multisig or timelock), lineage-aware exclusion, and the public Phase-2 ceremony. Before mainnet.
-6. Proving time on Godwin's phone (Gate 5b). Passkey PRF is confirmed: unlock, and a USDC deposit, 18 Nov 2026.
+6. A recorded proving-time number on Godwin's phone (Gate 5b). The real-phone passkey test is done: passed by Godwin, 23 Nov 2026 (WAT).
 8. An event indexer for scanning (the RPC caps `eth_getLogs` at 2,000 blocks). Before a public beta.
 9. Explorer source verification on Sourcify (`packages/contracts/script/verify-sourcify.sh`): done 2026-11-18 on Godwin's go-ahead. PoseidonT3 and Groth16Verifier are exact (full) matches, BatinPool is a partial match (bytecode matches, metadata hash differs). Seiscan shows all three verified. Record: `deployments/atlantic-2-verification.json`. The superseded pool was not verified.
 7. An independent circuit review (circomspect is done, see section 15). Gate 6.

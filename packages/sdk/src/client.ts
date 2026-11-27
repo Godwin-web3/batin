@@ -1,5 +1,6 @@
 // High-level wallet: sync by scan, pay via link, claim with race handling (Spec 10.2), unshield.
 import type { PublicClient, Hex } from "viem";
+import { PoolEventCache, ARCHIVE_URL } from "./cache.ts";
 import { fetchPoolEvents, isKnownRoot, isSpent, DEPLOYMENT, RELAYER_URL } from "./chain.ts";
 import { BATIN_POOL_ABI } from "./abi.ts";
 import { scanEvents, findLeaf, type ScanResult, type OwnedNote } from "./scan.ts";
@@ -64,6 +65,10 @@ export interface WalletOptions {
   fromBlock?: bigint;
   /** A different pool is a different anonymity set. Only a local test should set this. */
   allowOtherPool?: boolean;
+  /** Keep events between syncs (servers). Without it every sync reads the whole history. */
+  cache?: PoolEventCache;
+  /** Start from the Batin event archive when there is no cache (default: true for the shared pool). */
+  useArchive?: boolean;
 }
 
 function assertSharedPool(pool: string, chainId: bigint, allowOtherPool: boolean | undefined) {
@@ -86,6 +91,8 @@ export class BatinWallet {
   chainId: bigint;
   fromBlock: bigint;
   state?: ScanResult;
+  cache?: PoolEventCache;
+  useArchive: boolean;
 
   constructor(keys: AccountKeys, o: WalletOptions) {
     this.keys = keys;
@@ -94,6 +101,8 @@ export class BatinWallet {
     this.pool = o.pool ?? DEPLOYMENT.pool;
     this.chainId = o.chainId ?? DEPLOYMENT.chainId;
     this.fromBlock = o.fromBlock ?? DEPLOYMENT.deployBlock;
+    this.cache = o.cache;
+    this.useArchive = o.useArchive ?? (!o.allowOtherPool && o.fromBlock === undefined);
     assertSharedPool(this.pool, this.chainId, o.allowOtherPool);
   }
 
@@ -106,13 +115,16 @@ export class BatinWallet {
     // Public RPCs are load-balanced: a node can lag the one that returned our receipt. Retry until
     // the node has seen minBlock AND the events cover every leaf the pool reports (nextIndex).
     for (let attempt = 0; ; attempt++) {
-      const ev = await fetchPoolEvents(this.client, this.pool, this.fromBlock, undefined, minBlock);
+      // Public nodes prune old logs, so the shared pool starts from the verified Batin archive.
+      if (!this.cache && this.useArchive) this.cache = (await PoolEventCache.loadArchive(this.client, ARCHIVE_URL, this.pool)) ?? undefined;
+      const ev = this.cache ? await this.cache.update(this.client, minBlock) : await fetchPoolEvents(this.client, this.pool, this.fromBlock, undefined, minBlock);
       const nextIndex = (await this.client.readContract({ address: this.pool, abi: BATIN_POOL_ABI, functionName: "nextIndex" })) as bigint;
       if (BigInt(ev.commitments.length) >= nextIndex || attempt >= 20) {
         if (BigInt(ev.commitments.length) < nextIndex) throw new Error("event index is behind the pool: retry sync later");
         this.state = scanEvents(ev, this.keys, this.chainId, this.pool);
         return this.state;
       }
+      this.cache?.rewind();
       await new Promise((r) => setTimeout(r, 1000));
     }
   }

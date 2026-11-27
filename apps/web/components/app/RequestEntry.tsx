@@ -9,6 +9,7 @@ import { Top, Busy } from "./chrome";
 import { hasVault } from "@/lib/wallet/quick";
 import { CONTRACTS, NETWORK } from "@/lib/config";
 import type { Intent } from "./AppShell";
+import { IconWarn } from "./icons";
 
 const STASH = "batin.v1.pay-request";
 const load = () => import("./WalletApp");
@@ -87,7 +88,9 @@ export function RequestEntry() {
     return (
       <div className="app"><main id="main"><Top title="Payment request" /><div className="app-col"><div className="screen">
         <h2>{problem === "gone" ? "Open the request again" : "Can't use this request"}</h2>
-        <p className="intro">{problem === "gone" ? "The app takes the request out of the address bar as soon as it opens, so reloading this page loses it. Open the original link from your message." : problem}</p>
+        {problem === "gone"
+          ? <p className="intro">The app takes the request out of the address bar as soon as it opens, so reloading this page loses it. Open the original link from your message.</p>
+          : <div className="notice rubric withicon" role="alert"><IconWarn width={20} height={20} aria-hidden="true" /><p>{problem}</p></div>}
         <Link href="/app" className="btn ghost block">Go to the wallet</Link>
       </div></div></main></div>
     );

@@ -9,6 +9,7 @@ import { useClaim } from "./Screens";
 import { Top, Success, Skeleton } from "./ui";
 import { fmt } from "@/lib/wallet/engine";
 import { ASSETS, NETWORK, CONTRACTS, txUrl, type AssetId } from "@/lib/config";
+import { IconWarn } from "./icons";
 
 export function ClaimShell() {
   const w = useWallet();
@@ -52,7 +53,7 @@ export function ClaimShell() {
       <Link href="/app" className="btn ghost block">Go to the wallet</Link>
     </div>
   );
-  else if (bad) body = <div className="screen"><h2>Can&apos;t use this link</h2><div className="notice rubric"><p>{bad}</p></div><Link href="/app" className="btn ghost block">Go to the wallet</Link></div>;
+  else if (bad) body = <div className="screen"><h2>Can&apos;t use this link</h2><div className="notice rubric withicon" role="alert"><IconWarn width={20} height={20} aria-hidden="true" /><p>{bad}</p></div><Link href="/app" className="btn ghost block">Go to the wallet</Link></div>;
   else if (!link || w.phase === "loading") body = <div className="screen"><div className="gift"><Skeleton w={120} h={120} r={16} /><div style={{ display: "grid", gap: 10 }}><Skeleton w="6rem" h={12} /><Skeleton w="9rem" h={30} r={8} /></div></div><p className="tiny" aria-live="polite">Reading the link…</p></div>;
   else if (w.phase === "none") {
     return <div className="app"><Top title="Payment link" /><div className="app-col">

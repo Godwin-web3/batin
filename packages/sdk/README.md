@@ -32,3 +32,10 @@ Node 22.18 or later, ES modules. Ships compiled JavaScript with type declaration
 Proving files for the pool's circuit: `https://batin.vercel.app/circuit/joinsplit-841ccf89f1fb.wasm` and `https://batin.vercel.app/circuit/joinsplit-6138886f088c.zkey` (verification key: `/circuit/verification_key.json`). Docs: https://batin.vercel.app/docs
 
 Apache-2.0. See [LICENSE](LICENSE). The circuits and the snarkjs verifier are GPL-3.0 and are not part of this package. The rest of the Batin repository is not covered by this licence.
+
+## New in 0.2.0
+
+- **Event archive.** Public Sei RPC nodes keep only a few days of logs. `BatinWallet.sync()` now starts from the Batin event archive (`ARCHIVE_URL`) and keeps it only if its leaves hash to a root the pool knows. Pass `cache: new PoolEventCache()` (or `PoolEventCache.fromJSON(saved)`) on a server so each sync reads only new blocks.
+- **Invoices.** `invoiceLabel({ ref, due })` writes `INV-0042 · due 2026-12-01` into an ordinary v1 request label, and `parseInvoiceLabel` reads it back. `invoiceKeys(seed, ref)` gives an invoice its own receiving address, so a backend knows which invoice a payment settles.
+- **Disclosure for accountants.** `buildDisclosure` exports the openings of the notes you received in a date range. `verifyDisclosure` checks each one against the chain. The file holds no spend key and no view key. It can't prove that nothing was left out.
+- **Pay per call (x402 style).** `paymentRequired`, `payRequirements`, `settlePayment`: the buyer funds a one-time claim link and sends it in the `X-PAYMENT` header; the seller claims it before serving and learns only its price.

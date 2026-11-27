@@ -20,7 +20,7 @@ export function Top({ title, onBack, right }: { title?: string; onBack?: () => v
 export function Busy({ text }: { text: string }) {
   return (
     <div className="busy" role="status" aria-live="polite">
-      <span className="busy-nq" aria-hidden="true"><i /><i /><i /></span>
+      <span className="busy-nq" aria-hidden="true"><i /></span>
       <p>{text}</p>
     </div>
   );

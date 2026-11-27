@@ -1,6 +1,6 @@
 {
   "name": "batin-sdk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Client for the one Batin private-payments pool on Sei Atlantic-2. Testnet only. Not audited.",
   "keywords": [
     "sei",

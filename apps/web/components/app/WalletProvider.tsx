@@ -59,6 +59,9 @@ interface Ctx {
   signName: (name: string) => NameProof;
 }
 const C = createContext<Ctx | null>(null);
+/** For screen tests that render the UI with stand-in data. */
+export const WalletContext = C;
+export type WalletCtx = Ctx;
 export const useWallet = () => { const c = useContext(C); if (!c) throw new Error("WalletProvider missing"); return c; };
 
 const LOCK_AFTER_HIDDEN_MS = 10 * 60_000;
