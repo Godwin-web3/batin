@@ -13,7 +13,7 @@ npm install batin-sdk
 
 Testnet only (Sei Atlantic-2). The SDK, circuit and pool are not audited.
 
-The live pool is `DEPLOYMENT` (Atlantic-2, chain 1328, `0x5cCd205EED235d74f31A3c350Ece94AF11E07E72`). `BatinWallet` refuses any other pool unless a local test passes `allowOtherPool`. A second pool would be a separate anonymity set. Assets are `1n` (SEI) and `2n` (USDC).
+The live pool is `DEPLOYMENT` (Atlantic-2, chain 1328, `0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D`, from block 286080094). `BatinWallet` refuses any other pool unless a local test passes `allowOtherPool`. A second pool would be a separate anonymity set. Assets are `1n` (SEI) and `2n` (USDC).
 
 > The SDK does **not** bundle a prover. `snarkjs` is GPL-3.0; you pass in a function with the same shape as `snarkjs.groth16.fullProve`. See [Licences](/docs/licences). The circuit does not prove note ciphertexts. `buildTx` runs that check, so build payments through `BatinWallet` rather than a witness of your own.
 
@@ -26,8 +26,8 @@ import {
   callArgs, encodeAddress, BATIN_POOL_ABI, DEPLOYMENT, RELAYER_URL,
 } from "batin-sdk";
 
-// Download once: https://batin.vercel.app/circuit/joinsplit-841ccf89f1fb.wasm
-//                https://batin.vercel.app/circuit/joinsplit-6138886f088c.zkey
+// Download once: https://batin.vercel.app/circuit/joinsplit-e6b020ae70bc.wasm
+//                https://batin.vercel.app/circuit/joinsplit-a1a6e0bc0bea.zkey
 const WASM = "joinsplit.wasm", ZKEY = "joinsplit.zkey";
 const prover = (input: Record<string, unknown>) => snarkjs.groth16.fullProve(input, WASM, ZKEY);
 

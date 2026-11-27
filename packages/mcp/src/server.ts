@@ -4,7 +4,7 @@ import { z } from "zod";
 import { agentForKey, type Agent } from "./policy.ts";
 import { balances, pay, createLink, invoice, report, paidFetch, type Deps } from "./service.ts";
 
-export const VERSION = "0.1.0";
+export const VERSION = "0.1.1";
 const asset = z.enum(["SEI", "USDC"]).describe("SEI or USDC");
 const amount = z.string().regex(/^\d+(\.\d+)?$/).describe('Decimal amount, for example "2.5"');
 

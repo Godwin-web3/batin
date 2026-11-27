@@ -7,10 +7,40 @@
   "aspPoster": "0x0D95C73Fb35C8a42b4A812F7E9cc142cB9436D6c",
   "usdc": "0x4fCF1784B31630811181f670Aea7A7bEF803eaED",
   "current": {
+    "BatinPool": "0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D",
+    "Groth16Verifier": "0x47a494a1D490c719A310c5371E2edd199f49eEB0",
+    "PoseidonT3": "0x7E2364aF14A317EdCc107ECbC64C6BeD10A62614",
+    "BatinNames": "0x77d98db7E14250E6E753B40DD2e0614725269687",
+    "levels": 20,
+    "publicInputs": 11,
+    "caps": {
+      "maxDepositSei": "100 SEI",
+      "maxDepositUsdc": "500 USDC",
+      "poolCapSei": "10000 SEI",
+      "poolCapUsdc": "25000 USDC"
+    },
+    "deployedAt": "2026-11-27",
+    "txs": [
+      {
+        "contract": "Groth16Verifier",
+        "address": "0x47a494a1d490c719a310c5371e2edd199f49eeb0",
+        "tx": "0xc0dce31ccfb8590a13916e7c54ac2794299f584b1f8714fe96d120c795757d03",
+        "gasUsed": 550705,
+        "block": 286080088
+      },
+      {
+        "contract": "BatinPool",
+        "address": "0xc0a0d2e64cb30afd4128748a34c767fd5cf1598d",
+        "tx": "0x8d3732f3bc9a5c0f9f5563aa230de1a761c8bd6654bb7f733ca32f38d8bc0f96",
+        "gasUsed": 2658677,
+        "block": 286080094
+      }
+    ]
+  },
+  "retired": {
     "BatinPool": "0x5cCd205EED235d74f31A3c350Ece94AF11E07E72",
     "Groth16Verifier": "0x7dd09F80AF704A475caaDB45cB723C1F944B44F1",
     "PoseidonT3": "0x7E2364aF14A317EdCc107ECbC64C6BeD10A62614",
-    "BatinNames": "0x77d98db7E14250E6E753B40DD2e0614725269687",
     "levels": 20,
     "caps": {
       "maxDepositSei": "100 SEI",
@@ -48,7 +78,9 @@
         "block": 284915289,
         "note": "Broadcast by the testnet sponsor. The contract has no owner and does not store the sender."
       }
-    ]
+    ],
+    "publicInputs": 12,
+    "note": "Retired 27 Nov 2026 when aspRoot was dropped from the circuit. Notes in it did not move. batin-sdk 0.2.0 still targets it; its proving files stay served at /circuit/joinsplit-841ccf89f1fb.wasm and /circuit/joinsplit-6138886f088c.zkey."
   },
   "superseded": {
     "note": "First deploy, same contracts minus the NOT-FOR-PRODUCTION comment in the verifier source and the SECURITY_NOTICE constant. Smoke-tested successfully, then replaced so the committed source matches deployed bytecode. Holds 0.15 SEI + 1 USDC of unspendable smoke-test change.",

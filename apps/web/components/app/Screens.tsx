@@ -20,7 +20,7 @@ import {
   linkUrlFor, connectInjected, publicBalances, explain, OpError, type Funder,
 } from "@/lib/wallet/engine";
 import { txIndex, depositCommitments } from "@/lib/wallet/events";
-import { ASSETS, NETWORK, CONTRACTS, txUrl, addr, type AssetId } from "@/lib/config";
+import { ASSETS, NETWORK, CONTRACTS, LEGACY_POOL, txUrl, addr, type AssetId } from "@/lib/config";
 import type { Activity } from "@/lib/wallet/activity";
 import { parseLink, linkCommitment, formatRequest, requestFor, formatTag } from "@batin/sdk";
 import { findTag, myListedName, myTagName, rememberListed } from "@/lib/wallet/tags";
@@ -940,6 +940,7 @@ export function Settings({ back }: { back: () => void }) {
             <dt>Synced to</dt><dd>{w.info ? w.info.latest.toLocaleString("en-US") : "—"}</dd>
           </dl>
           <p className="tiny"><Link href="/docs/threat-model">What the relayer and approval service can and can&apos;t do</Link></p>
+          <p className="help">Used Batin before 27 Nov 2026? That balance is still in the previous pool ({short(LEGACY_POOL.pool)}) and doesn&apos;t show here. Nothing was lost. <Link href="/docs/contracts#retired-pool-until-27-nov-2026">How to get it out</Link></p>
         </section>
         <section className="field danger-zone">
           <div className="h-sec"><h3>Remove from this device</h3></div>

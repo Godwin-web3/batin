@@ -33,5 +33,24 @@
   },
   "notSubmitted": {
     "supersededPool": "0x4C102fB668051462779F68E509841a0b67d1c24A"
+  },
+  "pool-v2": {
+    "verifiedAt": "2026-11-27",
+    "contracts": {
+      "Groth16Verifier": {
+        "address": "0x47a494a1D490c719A310c5371E2edd199f49eEB0",
+        "match": "match",
+        "runtimeMatch": "match",
+        "creationMatch": "match",
+        "job": "750de1d5-9af0-4ad3-8f4d-77e48cc7f7af"
+      },
+      "BatinPool": {
+        "address": "0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D",
+        "match": "exact_match",
+        "runtimeMatch": "exact_match",
+        "creationMatch": "exact_match",
+        "job": "94140335-bba4-482b-be4a-a8236070601a"
+      }
+    }
   }
 }

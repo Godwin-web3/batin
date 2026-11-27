@@ -1,6 +1,6 @@
 {
   "name": "batin-mcp",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "MCP server that lets AI agents pay privately from a Batin hidden balance on Sei Atlantic-2, with per-agent keys, limits, allowlists, expiry and revocation. Testnet only. Not audited.",
   "keywords": ["mcp", "model-context-protocol", "sei", "privacy", "payments", "x402", "agents", "testnet"],
   "homepage": "https://batin.vercel.app/docs/mcp",

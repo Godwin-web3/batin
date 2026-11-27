@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { SiteHeader } from "@/components/SiteChrome";
-import { addr } from "@/lib/config";
+import { addr, LEGACY_POOL } from "@/lib/config";
 import { readStatus, type Health } from "@/lib/server/status";
 
 export const dynamic = "force-dynamic";
@@ -62,6 +62,7 @@ export default async function StatusPage() {
               <dt>Held</dt><dd>{num(s.pool.sei)} SEI · {num(s.pool.usdc, 2)} USDC</dd>
               <dt>Latest root</dt><dd className="mono wrap-any">{s.pool.root ?? "—"}</dd>
             </dl>
+            <p className="status-note">This pool went live on {"27 Nov 2026"}. The previous pool, <a className="mono" href={addr(LEGACY_POOL.pool)}>{LEGACY_POOL.pool.slice(0, 6)}…{LEGACY_POOL.pool.slice(-4)}</a>, still holds its users&apos; funds; nothing moved. <Link href="/docs/contracts#retired-pool-until-27-nov-2026">How to withdraw from it</Link>.</p>
 
             <h3 className="status-h">Deposit caps</h3>
             {s.caps ? (

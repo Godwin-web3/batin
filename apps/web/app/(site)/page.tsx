@@ -255,7 +255,7 @@ await batinSubmitter()(tx);   // share url: 0.05 SEI`}</code></pre>
               <table className="plain">
                 <thead><tr><th scope="col">Part</th><th scope="col">State</th><th scope="col">Evidence</th></tr></thead>
                 <tbody>
-                  <tr><td>Join-split circuit</td><td><span className="status ok">Passing</span></td><td>22,292 constraints, Groth16 on BN254, 12 public inputs</td></tr>
+                  <tr><td>Join-split circuit</td><td><span className="status ok">Passing</span></td><td>12,606 constraints, Groth16 on BN254, 11 public inputs</td></tr>
                   <tr><td>Vault contract</td><td><span className="status ok">On testnet</span></td><td><a href={addr(CONTRACTS.pool)} rel="noreferrer">BatinPool · verified</a>, no owner, no upgrade path</td></tr>
                   <tr><td>SDK and relayer</td><td><span className="status ok">On testnet</span></td><td><a href={NPM_URL} rel="noreferrer">batin-sdk</a> on npm</td></tr>
                   <tr><td>Protocol spec v2.1</td><td><span className="status wait">Draft</span></td><td><Link href="/docs/spec">Read the spec</Link></td></tr>

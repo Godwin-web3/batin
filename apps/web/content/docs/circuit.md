@@ -5,7 +5,7 @@ order: 31
 description: The join-split statement and its eleven public inputs.
 ---
 
-`packages/circuits/circuits/joinsplit.circom`, `JoinSplit(20)`: **12,606** non-linear constraints, **11** public inputs, Groth16 over BN254, circom 2.1.9, snarkjs 0.7.4. The second membership proof (`aspRoot`) was removed. Admission is still gated insertion, so that path was the same tree twice. That is the speed change (22,292 constraints before). It is not deployed. On-chain, the tree hashes dominate, and the hasher stays a separate library because inlining it does not fit in the contract size limit.
+`packages/circuits/circuits/joinsplit.circom`, `JoinSplit(20)`: **12,606** non-linear constraints, **11** public inputs, Groth16 over BN254, circom 2.1.9, snarkjs 0.7.4. The second membership proof (`aspRoot`) was removed. Admission is still gated insertion, so that path was the same tree twice. That is the speed change (22,292 constraints before). It is live in the Atlantic-2 pool deployed on 27 Nov 2026. On-chain, the tree hashes dominate, and the hasher stays a separate library because inlining it does not fit in the contract size limit.
 
 ## What it proves
 

@@ -178,7 +178,7 @@ export default function BrandPage() {
           </div>
           <div className="type-spec">
             <div><b>IBM Plex Mono</b><p className="label" style={{ marginTop: 4 }}>Data · 400, 500</p></div>
-            <div><p style={{ fontFamily: "var(--mono)", margin: 0, wordBreak: "break-all" }}>0x5cCd205EED235d74f31A3c350Ece94AF11E07E72</p><p style={{ color: "var(--stone)", marginTop: 8 }}>Addresses, hashes, labels in capitals with 0.09em tracking.</p></div>
+            <div><p style={{ fontFamily: "var(--mono)", margin: 0, wordBreak: "break-all" }}>0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D</p><p style={{ color: "var(--stone)", marginTop: 8 }}>Addresses, hashes, labels in capitals with 0.09em tracking.</p></div>
           </div>
           <div className="type-spec">
             <div><b>IBM Plex Sans Arabic</b><p className="label" style={{ marginTop: 4 }}>The name · 400</p></div>

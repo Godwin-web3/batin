@@ -11,11 +11,12 @@ export const ATLANTIC_2: Chain = defineChain({
   testnet: true,
 });
 
-/** Gate 4 deployment (NOT FOR PRODUCTION). One pool: every client joins this set. */
+/** Atlantic-2 deployment (NOT FOR PRODUCTION), 11-input circuit, 27 Nov 2026. One pool: every client joins this set.
+ *  The first pool, 0x5cCd205EED235d74f31A3c350Ece94AF11E07E72, is retired; batin-sdk 0.2.0 still targets it. */
 export const DEPLOYMENT = {
   chainId: 1328n,
-  pool: "0x5cCd205EED235d74f31A3c350Ece94AF11E07E72" as Hex,
-  deployBlock: 284163530n,
+  pool: "0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D" as Hex,
+  deployBlock: 286080094n,
   usdc: "0x4fCF1784B31630811181f670Aea7A7bEF803eaED" as Hex,
 } as const;
 

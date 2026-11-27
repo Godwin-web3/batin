@@ -8,7 +8,7 @@ description: What is built, what has been tested, and what has not started.
 | Part | State |
 |---|---|
 | Protocol spec | v2.1, draft ([read it](/docs/spec)) |
-| Circuit | Built: 12,606 constraints after dropping `aspRoot` (was 22,292). Not the deployed pool. The site still serves the old proving key. |
+| Circuit | Passing and deployed: 12,606 constraints and 11 public inputs after dropping `aspRoot` (was 22,292). Live pool since 27 Nov 2026. |
 | Contracts | Deployed on Atlantic-2, source-verified on Sourcify |
 | SDK | Apache-2.0 client of the one Atlantic-2 pool |
 | Relayer and testnet approval | Running as Vercel functions on this site |

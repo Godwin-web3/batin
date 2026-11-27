@@ -22,8 +22,8 @@ Spec: [`spec/Spec-v2.1.md`](spec/Spec-v2.1.md). It separates established cryptog
 
 1. Spec v2.1: drafted, awaiting approval
 2. Hasher and Merkle tree, with TypeScript and Solidity in agreement: **passing**
-3. Join-split circuit: **passing** (12,606 constraints after dropping the second membership proof; was 22,292). New setup is testnet-only and is not the deployed Atlantic-2 pool.
-4. Vault on Atlantic-2: **passing on testnet**: `BatinPool` at `0x5cCd205EED235d74f31A3c350Ece94AF11E07E72` (chain 1328). **NOT FOR PRODUCTION**: single-party testnet setup, unaudited.
+3. Join-split circuit: **passing** (12,606 constraints after dropping the second membership proof; was 22,292). Deployed in the Atlantic-2 pool on 27 Nov 2026. Setup is single-party, testnet-only.
+4. Vault on Atlantic-2: **passing on testnet**: `BatinPool` at `0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D` (chain 1328, 11-input circuit, 27 Nov 2026; the first pool `0x5cCd205EED235d74f31A3c350Ece94AF11E07E72` is retired). **NOT FOR PRODUCTION**: single-party testnet setup, unaudited.
 5. SDK (links, claim, recovery, unshield): **passing on testnet** (real note encryption, backup/restore, view-key scan, sponsored claim). Phone passkey/PRF works on a physical phone: unlock, and a USDC deposit into the hidden balance. Phone proving time is still unmeasured.
 
 ## Run the checks

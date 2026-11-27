@@ -9,8 +9,8 @@ export const NETWORK = {
 } as const;
 
 export const CONTRACTS = {
-  pool: "0x5cCd205EED235d74f31A3c350Ece94AF11E07E72",
-  verifier: "0x7dd09F80AF704A475caaDB45cB723C1F944B44F1",
+  pool: "0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D",
+  verifier: "0x47a494a1D490c719A310c5371E2edd199f49eEB0",
   poseidon: "0x7E2364aF14A317EdCc107ECbC64C6BeD10A62614",
   usdc: "0x4fCF1784B31630811181f670Aea7A7bEF803eaED",
   aspPoster: "0x0D95C73Fb35C8a42b4A812F7E9cc142cB9436D6c",
@@ -18,12 +18,20 @@ export const CONTRACTS = {
   names: "0x77d98db7E14250E6E753B40DD2e0614725269687",
   /** First block that can contain a BatinNames log. */
   namesFromBlock: 284915289,
+  deployBlock: 286080094,
+} as const;
+
+/** The first pool (12-input circuit, with aspRoot). Retired 27 Nov 2026; notes in it do not move to the new pool. */
+export const LEGACY_POOL = {
+  pool: "0x5cCd205EED235d74f31A3c350Ece94AF11E07E72",
+  verifier: "0x7dd09F80AF704A475caaDB45cB723C1F944B44F1",
   deployBlock: 284163530,
+  retired: "27 Nov 2026",
 } as const;
 
 export const DEPLOY_TXS = {
-  pool: "0x26c382f196fcad1ece0ce6559b18a75334ce5bd800326b97ca7446f6ba6df916",
-  verifier: "0xd492398a67e0adb06460a3822e16d81730b2574f2fb42c8a508a229ccac7a05a",
+  pool: "0x8d3732f3bc9a5c0f9f5563aa230de1a761c8bd6654bb7f733ca32f38d8bc0f96",
+  verifier: "0xc0dce31ccfb8590a13916e7c54ac2794299f584b1f8714fe96d120c795757d03",
   poseidon: "0xb64d0407a884c71eb83fee89ff837e5f97ad73469a49e4046b911b10f5e30056",
 } as const;
 

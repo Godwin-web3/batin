@@ -16,6 +16,10 @@ const hw = sha(wasm), hz = sha(zkey);
 writeFileSync(PUB + `circuit/joinsplit-${hw.slice(0, 12)}.wasm`, wasm);
 writeFileSync(PUB + `circuit/joinsplit-${hz.slice(0, 12)}.zkey`, zkey);
 writeFileSync(PUB + "circuit/verification_key.json", vkey);
+// Retired first pool (0x5cCd…7E72): keep its proving files at their old URLs so batin-sdk 0.2.0 can still withdraw from it.
+const LEGACY = here("../../../packages/circuits/legacy-v1/");
+for (const f of readdirSync(LEGACY)) if (/\.(wasm|zkey)$/.test(f)) copyFileSync(LEGACY + f, PUB + "circuit/" + f);
+copyFileSync(LEGACY + "verification_key.json", PUB + "circuit/verification_key-v1.json");
 const manifest = {
   wasm: { url: `/circuit/joinsplit-${hw.slice(0, 12)}.wasm`, sha256: hw, bytes: wasm.length },
   zkey: { url: `/circuit/joinsplit-${hz.slice(0, 12)}.zkey`, sha256: hz, bytes: zkey.length },
