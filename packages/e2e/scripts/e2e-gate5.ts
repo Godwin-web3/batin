@@ -57,9 +57,11 @@ const { server, stats } = createRelayer({
   chain: rc.chain,
 });
 await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-const RELAYER_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+// LIVE_RELAYER=https://batin.vercel.app/api/relay runs the same flow through the deployed relayer.
+const LIVE = process.env.LIVE_RELAYER;
+const RELAYER_URL = LIVE ?? `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 const viaRelayer = relayerSubmitter(RELAYER_URL);
-const RELAYER = rc.address;
+const RELAYER = LIVE ? ((await (await fetch(`${LIVE}/v1/info`)).json()) as { relayer: Hex }).relayer : rc.address;
 
 try {
   // ---------------------------------------------------------------- 1. Alice: new account + backup, shield

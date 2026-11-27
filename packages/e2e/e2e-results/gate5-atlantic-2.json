@@ -1,29 +1,29 @@
 {
   "note": "Gate 5 on-chain e2e with real SDK note encryption on Sei Atlantic-2 testnet. NOT FOR PRODUCTION. No secrets recorded.",
   "chainId": 1328,
-  "pool": "0x5cCd205EED235d74f31A3c350Ece94AF11E07E72",
-  "relayer": "0x0D95C73Fb35C8a42b4A812F7E9cc142cB9436D6c",
-  "ranAt": "2026-11-18T08:17:55.412Z",
+  "pool": "0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D",
+  "relayer": "0x87F19a5e8D23Cb27A8820612fA1B7b7Ca828c659",
+  "ranAt": "2026-11-27T12:41:17.161Z",
   "steps": [
     {
       "step": "alice-account",
-      "address": "batin1GRKSla_7CFgixfPD8jd71sWrLWm7GwqZzBjitOJs6Uwg5ISGK_iegkcYHPUtaeJb8myO6jjvVmwj1ETVsffIFs78W90",
+      "address": "batin1Hm-t4FTF_RUQWoKhkX-BL3vUEILBTYgvHfu_zE6xq9-5foxbKdvZ3KX-qF6Phf8xaMZvYION2OLd9BXNpWdNjLquILY",
       "backupBytes": 243
     },
     {
       "step": "usdc-approve",
-      "tx": "0x29521dbb3b5818fccb416d916fdeaf72d87a2d13b4d0abeb862904ec67c0445b",
-      "block": 284165606,
+      "tx": "0x9ab7ccc9bfc5eedcfdf5f3b300d159bffff6a1735fb23a8cde703c4aaaad4105",
+      "block": 286081250,
       "gasUsed": 107437,
       "from": "0x0d95c73fb35c8a42b4a812f7e9cc142cb9436d6c"
     },
     {
       "step": "shield 1.5 USDC (pending)",
-      "tx": "0x5317222171d9934f023f0dc1f734b7c110099991c5e790b90085008ebb32c745",
-      "block": 284165619,
-      "gasUsed": 727739,
+      "tx": "0xf4890665cf97453eb93bef7bcad3953ce527cfa8f63567f545853d28b09a29fd",
+      "block": 286081262,
+      "gasUsed": 720360,
       "from": "0x0d95c73fb35c8a42b4a812f7e9cc142cb9436d6c",
-      "proveMs": 1290
+      "proveMs": 999
     },
     {
       "step": "alice-scan: own pending deposit found",
@@ -31,9 +31,9 @@
     },
     {
       "step": "asp-approve",
-      "tx": "0x7f56a8196ae6ef21c808b012e5af62c8b64a14a61f6154d2e36ab8ce49e79233",
-      "block": 284165634,
-      "gasUsed": 833276,
+      "tx": "0x41598f802212fb70945e51ab48076040c712476ef8a79db3894a16f51e547741",
+      "block": 286081279,
+      "gasUsed": 827233,
       "from": "0x0d95c73fb35c8a42b4a812f7e9cc142cb9436d6c",
       "ids": [
         "4"
@@ -45,11 +45,11 @@
     },
     {
       "step": "pay-via-link 1 USDC (sponsored)",
-      "tx": "0xb0c19b7c5fa399aa1a10942fb3bbbef22887eb6c9102b6cabb22596b2df67758",
-      "block": 284165654,
-      "gasUsed": 1256169,
-      "from": "0x0d95c73fb35c8a42b4a812f7e9cc142cb9436d6c",
-      "proveMs": 1082
+      "tx": "0x174e16b3f0aab525e4514776e507864d29ead1c95bad5430e585b8e327b0db7a",
+      "block": 286081301,
+      "gasUsed": 1248626,
+      "from": "0x87f19a5e8d23cb27a8820612fa1b7b7ca828c659",
+      "proveMs": 838
     },
     {
       "step": "link-created",
@@ -58,11 +58,11 @@
     },
     {
       "step": "claim (fresh key, sponsored)",
-      "tx": "0x7e1e0e0f5971f8faa12ba5d005b0c17d070d7f4141878eb1a9cce961b768c317",
-      "block": 284165679,
-      "gasUsed": 1256134,
-      "from": "0x0d95c73fb35c8a42b4a812f7e9cc142cb9436d6c",
-      "leafIndex": 20
+      "tx": "0xaded0efea43001008c5b41da126a6180ad214552be5e85407f4c076abd91a84c",
+      "block": 286081329,
+      "gasUsed": 1245603,
+      "from": "0x87f19a5e8d23cb27a8820612fa1b7b7ca828c659",
+      "leafIndex": 26
     },
     {
       "step": "R2 double claim (client pre-check)",
@@ -81,9 +81,9 @@
       "step": "bob restore + scan",
       "usdc": 1,
       "notesFound": 2,
-      "ciphertextsTried": 32,
-      "leaves": 22,
-      "ms": 1229
+      "ciphertextsTried": 38,
+      "leaves": 28,
+      "ms": 1510
     },
     {
       "step": "alice restore + scan",
@@ -93,23 +93,23 @@
     },
     {
       "step": "bob unshield 0.9 USDC + 0.1 fee (relayer)",
-      "tx": "0xcbc493338077f5c4aeece8d62a52a984a928b03a0f7f189cb9b5ac4ba9b4880f",
-      "block": 284165721,
-      "gasUsed": 1290242,
-      "from": "0x0d95c73fb35c8a42b4a812f7e9cc142cb9436d6c",
-      "proveMs": 1109
+      "tx": "0xe3d197649d487ba4980ae3f4c3b9bc9c21f6e5ab75e2137db7b45d1852182d73",
+      "block": 286081378,
+      "gasUsed": 1287463,
+      "from": "0x87f19a5e8d23cb27a8820612fa1b7b7ca828c659",
+      "proveMs": 794
     },
     {
       "step": "alice unshield 0.5 USDC (self-submitted)",
-      "tx": "0xa1ac929987eafb769f27b3e56346ea0a530015483258cca0b7bdbb4b76dcd2e7",
-      "block": 284165741,
-      "gasUsed": 1286184,
+      "tx": "0xb7392dcd9c4aa3220b4f22142f0e1b0b03519d33666d604f231c494864ca94bd",
+      "block": 286081397,
+      "gasUsed": 1272666,
       "from": "0x0d95c73fb35c8a42b4a812f7e9cc142cb9436d6c",
-      "proveMs": 1060
+      "proveMs": 813
     },
     {
       "step": "usdc returned to deployer",
-      "delta": 1.5,
+      "delta": 1.4,
       "expected": 1.5
     },
     {
@@ -119,10 +119,10 @@
     },
     {
       "step": "relayer stats",
-      "submitted": 3,
-      "refused": 1,
-      "sponsoredToday": 2,
-      "sponsoredWeiToday": "128127453000000000"
+      "submitted": 0,
+      "refused": 0,
+      "sponsoredToday": 0,
+      "sponsoredWeiToday": "0"
     }
   ]
 }
