@@ -324,8 +324,8 @@ test("scan: shield -> approve -> pay via link -> claim, with foreign and placeho
 
   // unshield from bob with a fee
   const un = buildTx(planUnshield(bob, b.notes, ASSET_USDC, 1_000_000n, "0x" + "22".repeat(20), 100_000n, "0x" + "33".repeat(20)), bob, leaves(), CHAIN, POOL);
-  assert.equal(un.witness.publicSignals[7], 100_000n);
-  assert.equal(un.witness.publicSignals[6], FIELD - 1_000_000n);
+  assert.equal(un.witness.publicSignals[6], 100_000n);
+  assert.equal(un.witness.publicSignals[5], FIELD - 1_000_000n);
 });
 
 test("coin selection and planner guards", () => {
