@@ -461,11 +461,6 @@ export const BATIN_POOL_ABI = [
       "internalType": "bytes32"
      },
      {
-      "name": "aspRoot",
-      "type": "bytes32",
-      "internalType": "bytes32"
-     },
-     {
       "name": "nullifiers",
       "type": "bytes32[2]",
       "internalType": "bytes32[2]"
@@ -562,11 +557,6 @@ export const BATIN_POOL_ABI = [
     "components": [
      {
       "name": "root",
-      "type": "bytes32",
-      "internalType": "bytes32"
-     },
-     {
-      "name": "aspRoot",
       "type": "bytes32",
       "internalType": "bytes32"
      },

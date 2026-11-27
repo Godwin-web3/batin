@@ -8,7 +8,7 @@ description: What is built, what has been tested, and what has not started.
 | Part | State |
 |---|---|
 | Protocol spec | v2.1, draft ([read it](/docs/spec)) |
-| Circuit | Built: 22,292 constraints, negative test per rule, circomspect run |
+| Circuit | Built: 12,606 constraints after dropping `aspRoot` (was 22,292). Not the deployed pool. The site still serves the old proving key. |
 | Contracts | Deployed on Atlantic-2, source-verified on Sourcify |
 | SDK | Apache-2.0 client of the one Atlantic-2 pool |
 | Relayer and testnet approval | Running as Vercel functions on this site |
@@ -27,7 +27,7 @@ description: What is built, what has been tested, and what has not started.
 
 ## Not yet tested
 
-- Proving time on a mid-range phone. On a desktop it is about 1 second; expect several times that on a phone.
+- Proving time on a mid-range phone. The old desktop figure (about 1 second) was the 22,292-constraint circuit. This rebuild was not timed on that machine.
 - WalletConnect. Not built; money comes in through the wallet's own Sei address (automatic deposit) or an in-app browser wallet.
 - Automatic deposits run only while the app is open. Nothing watches your address in the background, by design: the server never holds keys that can move your money.
 

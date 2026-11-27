@@ -15,10 +15,10 @@ const cfg: RelayerConfig = { relayer: RELAYER, chainId: 1328n, pool: POOL, minUn
 
 let n = 1000n;
 function tx(over: Partial<ProvedTx> = {}, ext: Partial<ProvedTx["ext"]> = {}): ProvedTx {
-  const ps = Array.from({ length: 12 }, () => 0n);
+  const ps = Array.from({ length: 11 }, () => 0n);
   ps[0] = 77n;
-  ps[9] = 1328n;
-  ps[10] = BigInt(POOL);
+  ps[8] = 1328n;
+  ps[9] = BigInt(POOL);
   return {
     kind: "transfer", proof: { a: [1n, 2n], b: [[3n, 4n], [5n, 6n]], c: [7n, 8n] }, publicSignals: ps,
     nullifiers: [n++, n++], commitments: [1n, 2n], extAmount: 0n, fee: 0n, publicAssetId: 0n,
@@ -38,10 +38,10 @@ test("policy: sponsored transfer, paid unshield, and every refusal", () => {
   assert.equal(code(tx({ kind: "unshield", publicAssetId: 2n, extAmount: -1n, fee: 50_000n })), "BadKind");
   assert.equal(code(tx({ kind: "unshield", publicAssetId: 3n, extAmount: -1n, fee: 50_000n }, { recipient: "0x" + "22".repeat(20) })), "BadAsset");
   const wrongChain = tx();
-  wrongChain.publicSignals[9] = 1n;
+  wrongChain.publicSignals[8] = 1n;
   assert.equal(code(wrongChain), "WrongChain");
   const wrongPool = tx();
-  wrongPool.publicSignals[10] = 5n;
+  wrongPool.publicSignals[9] = 5n;
   assert.equal(code(wrongPool), "WrongPool");
   assert.equal(code(tx({ nullifiers: [9n, 9n] })), "DuplicateNullifier");
 });

@@ -27,4 +27,4 @@ The verifier is immutable, so a new ceremony means a new pool. Funds don't migra
 
 ## Artifacts served by this site
 
-The app downloads the circuit's `wasm` (3.2 MB) and proving key (14.8 MB) on first use, checks each against a SHA-256 hash compiled into the app, and caches them on the device. The hashes are listed on [Contracts](/docs/contracts).
+The app downloads the circuit's `wasm` (3.2 MB) and proving key (14.8 MB) on first use, checks each against a SHA-256 hash compiled into the app, and caches them on the device. Those are the **17 Nov** keys for the live pool. The hashes are listed on [Contracts](/docs/contracts). A smaller key was built on 27 Nov after dropping `aspRoot`. It is not on this site. Serving it against the current pool would make every proof fail.

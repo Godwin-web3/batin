@@ -5,9 +5,10 @@ include "merkle.circom";
 
 // Batin join-split, Spec v2.1 sections 4-6. Two inputs, two outputs, one PRIVATE asset.
 //
-// Public inputs, in this exact declaration order (= snarkjs publicSignals order, = Solidity uint[12]):
-//   0 root, 1 aspRoot, 2-3 inputNullifier[2], 4-5 outputCommitment[2], 6 extAmount (field-encoded),
-//   7 fee, 8 publicAssetId, 9 chainId, 10 pool, 11 extDataHash
+// Public inputs, in this exact declaration order (= snarkjs publicSignals order, = Solidity uint[11]):
+//   0 root, 1-2 inputNullifier[2], 3-4 outputCommitment[2], 5 extAmount (field-encoded),
+//   6 fee, 7 publicAssetId, 8 chainId, 9 pool, 10 extDataHash
+// aspRoot was removed: admission is gated insertion, and the second depth-20 path was ~10k constraints.
 template JoinSplit(levels) {
     // Domain tags = keccak256(label) mod r (Spec v2.1 section 3.3); checked against the SDK in tests.
     var TAG_OWNER      = 21318659001023873240846882023460882554361702498788135311902177173775272127572;
@@ -17,7 +18,6 @@ template JoinSplit(levels) {
 
     // ---- public ----
     signal input root;
-    signal input aspRoot;
     signal input inputNullifier[2];
     signal input outputCommitment[2];
     signal input extAmount;
@@ -34,8 +34,6 @@ template JoinSplit(levels) {
     signal input inBlinding[2];
     signal input inLeafIndex[2];
     signal input inPathElements[2][levels];
-    signal input inAspLeafIndex[2];
-    signal input inAspPathElements[2][levels];
     signal input outAmount[2];
     signal input outOwnerPub[2];
     signal input outBlinding[2];
@@ -45,11 +43,8 @@ template JoinSplit(levels) {
     component inNf[2];
     component inRange[2];
     component inIdxBits[2];
-    component inAspIdxBits[2];
     component inTree[2];
-    component inAspTree[2];
     component inRootOk[2];
-    component inAspRootOk[2];
     var sumIns = 0;
 
     for (var i = 0; i < 2; i++) {
@@ -88,20 +83,6 @@ template JoinSplit(levels) {
         inRootOk[i].in[0] <== root;
         inRootOk[i].in[1] <== inTree[i].root;
         inRootOk[i].enabled <== inAmount[i];
-
-        // Approved-set membership (v2.1: same tree as main, see spec 7.2). Same skip rule.
-        inAspIdxBits[i] = Num2Bits(levels);
-        inAspIdxBits[i].in <== inAspLeafIndex[i];
-        inAspTree[i] = MerkleRoot(levels);
-        inAspTree[i].leaf <== inCm[i].out;
-        for (var j = 0; j < levels; j++) {
-            inAspTree[i].pathElements[j] <== inAspPathElements[i][j];
-            inAspTree[i].pathBits[j] <== inAspIdxBits[i].out[j];
-        }
-        inAspRootOk[i] = ForceEqualIfEnabled();
-        inAspRootOk[i].in[0] <== aspRoot;
-        inAspRootOk[i].in[1] <== inAspTree[i].root;
-        inAspRootOk[i].enabled <== inAmount[i];
 
         sumIns += inAmount[i];
     }

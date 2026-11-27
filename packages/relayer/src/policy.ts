@@ -37,9 +37,9 @@ const eqAddr = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 export function checkPolicy(tx: ProvedTx, cfg: RelayerConfig): PolicyResult {
   const no = (code: string, error: string): PolicyResult => ({ ok: false, code, error });
   if (tx.kind === "shield" || tx.extAmount > 0n) return no("NoShields", "shields must be submitted by the depositor");
-  if (tx.publicSignals.length !== 12) return no("BadTx", "need 12 public signals");
-  if (tx.publicSignals[9] !== cfg.chainId) return no("WrongChain", "chainId mismatch");
-  if (tx.publicSignals[10] !== BigInt(cfg.pool)) return no("WrongPool", "pool mismatch");
+  if (tx.publicSignals.length !== 11) return no("BadTx", "need 11 public signals");
+  if (tx.publicSignals[8] !== cfg.chainId) return no("WrongChain", "chainId mismatch");
+  if (tx.publicSignals[9] !== BigInt(cfg.pool)) return no("WrongPool", "pool mismatch");
   if (!eqAddr(tx.ext.relayer, cfg.relayer)) return no("RelayerMismatch", "ext.relayer must be this relayer's address");
   for (const h of [tx.ext.encryptedOutput0Hex, tx.ext.encryptedOutput1Hex]) {
     if (!/^0x[0-9a-fA-F]{226}$/.test(h)) return no("BadCiphertext", "ciphertexts must be 113 bytes");

@@ -46,7 +46,6 @@ async function rejects(input: Record<string, unknown>, where: RegExp) {
 const C = {
   nullifier: () => at("inNf[i].out === inputNullifier[i]"),
   rootCheck: () => at("inRootOk[i].enabled <== inAmount[i]"),
-  aspCheck: () => at("inAspRootOk[i].enabled <== inAmount[i]"),
   uniqueNf: () => at("sameNf.out === 0"),
   outCm: () => at("outCm[i].out === outputCommitment[i]"),
   outRange: () => at("outRange[i].in <== outAmount[i]"),
@@ -70,7 +69,7 @@ describe("spec constants inside the circuit", () => {
   test("domain tags in joinsplit.circom equal the SDK's keccak-derived tags", () => {
     for (const t of [TAG_OWNER, TAG_COMMITMENT, TAG_NULLIFIER]) assert.ok(CIRCUIT_SRC.includes(t.toString()), t.toString());
   });
-  test("verification key has 12 public inputs", () => assert.equal(VKEY.nPublic, 12));
+  test("verification key has 11 public inputs", () => assert.equal(VKEY.nPublic, 11));
 });
 
 describe("valid proofs: shield, private transfer, claim, unshield", () => {
@@ -94,7 +93,7 @@ describe("valid proofs: shield, private transfer, claim, unshield", () => {
     const inNote = tr.params.inputs[0];
     assert.equal(tr.witness.nullifiers[0], nullifier(noteCommitment(inNote.note), 0n, inNote.spendKey));
     assert.equal(tr.witness.commitments[0], noteCommitment(tr.params.outputs[0]));
-    assert.equal(tr.witness.publicSignals[8], ASSET_NONE); // transfer exposes no asset
+    assert.equal(tr.witness.publicSignals[7], ASSET_NONE); // transfer exposes no asset
   });
 
   test("SEI boundary: shield of 2^96 - 1 wei is accepted", async () => {
@@ -126,13 +125,13 @@ describe("committed proof vectors (consumed by Foundry)", () => {
       // extDataHash in the vector equals the SDK's computation over the vector's extData
       const e = c.extData;
       const hex = (h: string) => Uint8Array.from(Buffer.from(h.slice(2), "hex"));
-      assert.equal(BigInt(c.publicSignals[11]), extDataHash({ recipient: e.recipient, relayer: e.relayer, encryptedOutput0: hex(e.encryptedOutput0), encryptedOutput1: hex(e.encryptedOutput1) }));
+      assert.equal(BigInt(c.publicSignals[10]), extDataHash({ recipient: e.recipient, relayer: e.relayer, encryptedOutput0: hex(e.encryptedOutput0), encryptedOutput1: hex(e.encryptedOutput1) }));
     }
   });
 });
 
 describe("tampered public inputs are rejected by the verifier", () => {
-  test("changing any one of the 12 public signals breaks every valid proof", async () => {
+  test("changing any one of the 11 public signals breaks every valid proof", async () => {
     for (const [name, { proof, publicSignals }] of proofs) {
       for (let i = 0; i < publicSignals.length; i++) {
         const bad = [...publicSignals];
@@ -216,9 +215,6 @@ describe("constraint violations: witness generation must fail", () => {
     const input = clone(sc("transfer").witness.input);
     input.root = s(12345n);
     await rejects(input, C.rootCheck());
-    const input2 = clone(sc("transfer").witness.input);
-    input2.aspRoot = s(12345n);
-    await rejects(input2, C.aspCheck());
   });
 
   test("bad Merkle path fails", async () => {

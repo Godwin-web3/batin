@@ -8,7 +8,7 @@ interface IJoinSplitVerifier {
         uint256[2] calldata a,
         uint256[2][2] calldata b,
         uint256[2] calldata c,
-        uint256[12] calldata pubSignals
+        uint256[11] calldata pubSignals
     ) external view returns (bool);
 }
 
@@ -77,7 +77,6 @@ contract BatinPool is IncrementalMerkleTree {
     /// @dev Public inputs supplied by the caller. chainId and pool are NEVER taken from calldata.
     struct TxArgs {
         bytes32 root;
-        bytes32 aspRoot;
         bytes32[2] nullifiers;
         bytes32[2] commitments;
         int256 extAmount;
@@ -277,7 +276,7 @@ contract BatinPool is IncrementalMerkleTree {
         if (ext.encryptedOutput0.length != CIPHERTEXT_LENGTH || ext.encryptedOutput1.length != CIPHERTEXT_LENGTH) {
             revert BadCiphertext();
         }
-        if (!isKnownRoot(args.root) || !isKnownRoot(args.aspRoot)) revert UnknownRoot();
+        if (!isKnownRoot(args.root)) revert UnknownRoot();
         if (args.extAmount <= -int256(AMOUNT_LIMIT) || args.extAmount >= int256(AMOUNT_LIMIT)) revert BadAmount();
         if (args.fee >= AMOUNT_LIMIT) revert BadAmount();
         bytes32 n0 = args.nullifiers[0];
@@ -289,19 +288,18 @@ contract BatinPool is IncrementalMerkleTree {
                 || uint256(args.commitments[1]) >= FIELD_SIZE
         ) revert NotCanonical();
 
-        uint256[12] memory pub;
+        uint256[11] memory pub;
         pub[0] = uint256(args.root);
-        pub[1] = uint256(args.aspRoot);
-        pub[2] = uint256(n0);
-        pub[3] = uint256(n1);
-        pub[4] = uint256(args.commitments[0]);
-        pub[5] = uint256(args.commitments[1]);
-        pub[6] = args.extAmount >= 0 ? uint256(args.extAmount) : FIELD_SIZE - uint256(-args.extAmount);
-        pub[7] = args.fee;
-        pub[8] = args.publicAssetId;
-        pub[9] = block.chainid;
-        pub[10] = uint256(uint160(address(this)));
-        pub[11] = extDataHash(ext);
+        pub[1] = uint256(n0);
+        pub[2] = uint256(n1);
+        pub[3] = uint256(args.commitments[0]);
+        pub[4] = uint256(args.commitments[1]);
+        pub[5] = args.extAmount >= 0 ? uint256(args.extAmount) : FIELD_SIZE - uint256(-args.extAmount);
+        pub[6] = args.fee;
+        pub[7] = args.publicAssetId;
+        pub[8] = block.chainid;
+        pub[9] = uint256(uint160(address(this)));
+        pub[10] = extDataHash(ext);
         if (!verifier.verifyProof(proof.a, proof.b, proof.c, pub)) revert InvalidProof();
 
         nullifierSpent[n0] = true;

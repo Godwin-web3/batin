@@ -2,4 +2,4 @@
 pragma circom 2.1.9;
 include "joinsplit.circom";
 
-component main {public [root, aspRoot, inputNullifier, outputCommitment, extAmount, fee, publicAssetId, chainId, pool, extDataHash]} = JoinSplit(20);
+component main {public [root, inputNullifier, outputCommitment, extAmount, fee, publicAssetId, chainId, pool, extDataHash]} = JoinSplit(20);

@@ -64,7 +64,6 @@ contract PoolHandler is Test {
 
     function _args(uint256 asset, int256 ext, uint256 fee) internal returns (BatinPool.TxArgs memory a) {
         a.root = pool.currentRoot();
-        a.aspRoot = a.root;
         a.nullifiers = [_f(), _f()];
         a.commitments = [_f(), _f()];
         a.extAmount = ext;
@@ -328,7 +327,6 @@ contract BatinFuzzTest is Test {
         BatinPool.Proof memory pr;
         BatinPool.TxArgs memory a;
         a.root = p.currentRoot();
-        a.aspRoot = a.root;
         a.nullifiers = [bytes32(uint256(1)), bytes32(uint256(2))];
         a.commitments = [bytes32(uint256(3)), bytes32(uint256(4))];
         a.publicAssetId = 2;
@@ -357,7 +355,6 @@ contract BatinFuzzTest is Test {
         BatinPool.Proof memory pr;
         BatinPool.TxArgs memory a;
         a.root = p.currentRoot();
-        a.aspRoot = a.root;
         a.nullifiers = [bytes32(uint256(1)), bytes32(uint256(2))];
         a.commitments = [bytes32(uint256(3)), bytes32(uint256(4))];
         a.publicAssetId = 2;

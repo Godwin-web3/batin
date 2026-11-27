@@ -15,7 +15,7 @@ contract JoinSplitVerifierTest is Test {
         uint256[2] a;
         uint256[2][2] b;
         uint256[2] c;
-        uint256[12] pub;
+        uint256[11] pub;
     }
 
     function setUp() public {
@@ -33,11 +33,11 @@ contract JoinSplitVerifierTest is Test {
         bytes32[] memory b1 = vm.parseJsonBytes32Array(json, _k(i, "b[1]"));
         bytes32[] memory c = vm.parseJsonBytes32Array(json, _k(i, "c"));
         bytes32[] memory pub = vm.parseJsonBytes32Array(json, _k(i, "publicSignals"));
-        require(pub.length == 12, "12 public inputs");
+        require(pub.length == 11, "11 public inputs");
         p.a = [uint256(a[0]), uint256(a[1])];
         p.b = [[uint256(b0[0]), uint256(b0[1])], [uint256(b1[0]), uint256(b1[1])]];
         p.c = [uint256(c[0]), uint256(c[1])];
-        for (uint256 j; j < 12; ++j) {
+        for (uint256 j; j < 11; ++j) {
             p.pub[j] = uint256(pub[j]);
         }
     }
@@ -56,8 +56,8 @@ contract JoinSplitVerifierTest is Test {
     function test_eachTamperedPublicInputIsRejected() public view {
         for (uint256 i; i < 4; ++i) {
             P memory p = _load(i);
-            for (uint256 j; j < 12; ++j) {
-                uint256[12] memory bad = p.pub;
+            for (uint256 j; j < 11; ++j) {
+                uint256[11] memory bad = p.pub;
                 bad[j] = (bad[j] + 1) % R;
                 assertFalse(verifier.verifyProof(p.a, p.b, p.c, bad));
             }
@@ -66,8 +66,8 @@ contract JoinSplitVerifierTest is Test {
 
     function test_nonCanonicalPublicInputRejected() public view {
         P memory p = _load(1);
-        uint256[12] memory bad = p.pub;
-        bad[11] = bad[11] + R; // same value mod r, but non-canonical: must not verify
+        uint256[11] memory bad = p.pub;
+        bad[10] = bad[10] + R; // same value mod r, but non-canonical: must not verify
         assertFalse(verifier.verifyProof(p.a, p.b, p.c, bad));
     }
 
@@ -86,28 +86,27 @@ contract JoinSplitVerifierTest is Test {
             assertEq(e0.length, 113);
             assertEq(e1.length, 113);
             uint256 h = uint256(keccak256(abi.encode(recipient, relayer, e0, e1))) % R;
-            assertEq(h, _load(i).pub[11]);
+            assertEq(h, _load(i).pub[10]);
         }
     }
 
     function test_contextInputs_matchSpec() public view {
         for (uint256 i; i < 4; ++i) {
             P memory p = _load(i);
-            assertEq(p.pub[9], 1328, "chainId");
-            assertEq(p.pub[10], uint256(uint160(0x5e15E15e15E15E15e15E15E15E15e15E15E15E15)), "pool");
-            assertEq(p.pub[0], p.pub[1], "v2.1: aspRoot == root");
+            assertEq(p.pub[8], 1328, "chainId");
+            assertEq(p.pub[9], uint256(uint160(0x5e15E15e15E15E15e15E15E15E15e15E15E15E15)), "pool");
         }
         // transfer and claim expose no asset, no fee, no extAmount
         for (uint256 i = 1; i < 3; ++i) {
             P memory p = _load(i);
+            assertEq(p.pub[5], 0);
             assertEq(p.pub[6], 0);
             assertEq(p.pub[7], 0);
-            assertEq(p.pub[8], 0);
         }
         // unshield: extAmount field-encoded negative, USDC exposed
         P memory u = _load(3);
-        assertEq(u.pub[6], R - 3_500_000);
-        assertEq(u.pub[7], 500_000);
-        assertEq(u.pub[8], 2);
+        assertEq(u.pub[5], R - 3_500_000);
+        assertEq(u.pub[6], 500_000);
+        assertEq(u.pub[7], 2);
     }
 }

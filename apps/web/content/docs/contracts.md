@@ -58,9 +58,11 @@ Errors include `UnknownRoot`, `NullifierSpent`, `DuplicateNullifier`, `RelayerMi
 | Transfer or claim | ~1.26M | 0.069 SEI |
 | Withdrawal | ~1.29M | 0.071 SEI |
 
-Most of the cost is on-chain Poseidon hashing for the tree. Optimising it is an open item before mainnet.
+Most of the cost is on-chain Poseidon hashing for the tree. Those figures are the **live 12-input pool**. A local rebuild dropped the second membership proof. In Foundry that changes `verifyProof` by about 14k gas and does not change the tree. Inlining the hasher was tried and reverted: the pool would have been 26,878 bytes, over the 24,576 limit. The live numbers above stand until a new pool is deployed.
 
 ## Circuit artifacts served by this site
+
+These are the **17 Nov 2026** keys, matching the pool above. The 27 Nov rebuild (11 public inputs, hashes in `packages/circuits/setup/TRANSCRIPT.md`) is **not** served and will not verify against this pool.
 
 | File | SHA-256 |
 |---|---|

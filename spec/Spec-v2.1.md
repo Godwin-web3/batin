@@ -180,8 +180,9 @@ There are two inputs and two outputs, always [Established: Zcash Sprout, Tornado
    ```
 4. **Conservation:** `in0 + in1 + extAmount == out0 + out1 + fee` over the field.
 5. **Membership:**
-   - Each input with `amount ≠ 0` has a valid path to `root` and a valid path to `aspRoot`.
-   - Each input with `amount = 0` has both checks disabled. This is the standard "skip when zero" pattern, multiplying the root check by `amount != 0`.
+   - Each input with `amount ≠ 0` has a valid path to `root`.
+   - Each input with `amount = 0` has the check disabled. This is the standard "skip when zero" pattern, multiplying the root check by `amount != 0`.
+   - There is no second tree. `aspRoot` was dropped: admission is gated insertion, and the duplicate depth-20 path was about 10k constraints. Retroactive exclusion is not in this circuit. Adding it later is a new setup.
 6. **Nullifiers:**
    - `nf_i == H(TAG_NULLIFIER, cm_i, leafIndex_i, spendKey_i)`.
    - `cm_i` is recomputed from the input note with `ownerPub = H(TAG_OWNER, spendKey_i)`.
@@ -213,10 +214,10 @@ There are two inputs and two outputs, always [Established: Zcash Sprout, Tornado
 ### 5.1 As built at Gate 3 [Design]
 
 `packages/circuits/circuits/joinsplit.circom`, `JoinSplit(20)`:
-- **Size:** 22,292 non-linear constraints and 12 public inputs.
+- **Size:** 12,606 non-linear constraints and 11 public inputs. Gate 3 measured 22,292 and 12, before `aspRoot` was dropped.
 - **Private inputs:**
   - `tokenId`.
-  - Per input: `amount`, `spendKey`, `blinding`, `leafIndex`, and the path for each tree. The ASP path is a separate witness, so a different ASP tree later doesn't change the interface.
+  - Per input: `amount`, `spendKey`, `blinding`, `leafIndex`, and one Merkle path.
   - Per output: `amount`, `ownerPub`, `blinding`.
 - **Membership:** the path bits are `Num2Bits(20)(leafIndex)`, which also forces `leafIndex < 2^20`. Membership uses circomlib `ForceEqualIfEnabled` with `enabled = amount`.
 - **Nullifier uniqueness:** enforced in-circuit with `IsEqual(nf0, nf1) === 0`. The vault re-checks it.
@@ -226,24 +227,23 @@ There are two inputs and two outputs, always [Established: Zcash Sprout, Tornado
 
 Every rule in section 5 has a negative test that asserts the **specific constraint line** rejecting the witness.
 
-## 6. Public inputs and encoding (frozen for Gate 3)
+## 6. Public inputs and encoding
 
-The circuit declares its public inputs in exactly this order, so snarkjs emits them in this order (there are no circuit outputs). The Solidity `uint256[12]` uses the same order. A test in each gate asserts the order against `spec/public-inputs.json`, which is generated at Gate 3.
+The circuit declares its public inputs in exactly this order, so snarkjs emits them in this order (there are no circuit outputs). The Solidity `uint256[11]` uses the same order.
 
 | # | Name | Solidity source | Encoding |
 |---|---|---|---|
 | 0 | `root` | calldata `bytes32` | `uint256`. Must satisfy `isKnownRoot`. |
-| 1 | `aspRoot` | calldata `bytes32` | `uint256`. v2.1: must also satisfy `isKnownRoot` (section 7.2). |
-| 2 | `nullifier0` | calldata | `uint256 < r`, unspent, and different from `nullifier1` |
-| 3 | `nullifier1` | calldata | same rules |
-| 4 | `commitment0` | calldata | `uint256 < r` |
-| 5 | `commitment1` | calldata | `uint256 < r` |
-| 6 | `extAmount` | `int256` | Requires `-2^96 < x < 2^96`. Field-encoded as `x ≥ 0 ? x : r − |x|`. |
-| 7 | `fee` | `uint256` | `< 2^96` |
-| 8 | `publicAssetId` | `uint256` | `0`, or a listed asset id |
-| 9 | `chainId` | `block.chainid` | Never taken from calldata |
-| 10 | `pool` | `uint256(uint160(address(this)))` | Never taken from calldata |
-| 11 | `extDataHash` | computed | `uint256(keccak256(abi.encode(recipient, relayer, encryptedOutput0, encryptedOutput1))) mod r` |
+| 1 | `nullifier0` | calldata | `uint256 < r`, unspent, and different from `nullifier1` |
+| 2 | `nullifier1` | calldata | same rules |
+| 3 | `commitment0` | calldata | `uint256 < r` |
+| 4 | `commitment1` | calldata | `uint256 < r` |
+| 5 | `extAmount` | `int256` | Requires `-2^96 < x < 2^96`. Field-encoded as `x ≥ 0 ? x : r − |x|`. |
+| 6 | `fee` | `uint256` | `< 2^96` |
+| 7 | `publicAssetId` | `uint256` | `0`, or a listed asset id |
+| 8 | `chainId` | `block.chainid` | Never taken from calldata |
+| 9 | `pool` | `uint256(uint160(address(this)))` | Never taken from calldata |
+| 10 | `extDataHash` | computed | `uint256(keccak256(abi.encode(recipient, relayer, encryptedOutput0, encryptedOutput1))) mod r` |
 
 Every value is checked `< r` before verification, which defends against public-input aliasing (Groth16 malleability).
 
@@ -305,17 +305,15 @@ Properties tests must assert:
 
 On testnet the ASP poster is the deployer burner key, and an approval script approves everything. On mainnet it's a multisig or timelock [Open, pre-mainnet].
 
-**`aspRoot` in v2.1.** Admission is now done by gating insertion, so for v2.1 the contract requires `aspRoot` to be a known root of the **same** tree, which in practice means the same value as `root`. The circuit keeps the second membership proof so the public-input interface doesn't change when retroactive exclusion, an association-set subset with lineage, arrives.
-- **[Open, pre-mainnet]** Retroactive exclusion must not break "never frozen". Approved notes would need a lineage-aware exit (as in Privacy Pools' label lineage) before any ASP can exclude them.
-- **[Open, Godwin]** Gate 3 kept `aspRoot`, which was the default. Dropping it would remove about 10k of the 22,292 constraints (two depth-20 paths) and cut phone proving time. That's Godwin's call. Changing it now means recompiling, rerunning the setup and regenerating the verifier, but no contract has been deployed yet.
+**Membership.** Admission is gated insertion. The circuit proves one path, to `root`. The contract checks that `root` is a root this tree has had. `aspRoot` is not a public input. Retroactive exclusion is not implemented; it would be a new circuit.
 
 ### 7.2.1 As built at Gate 4 [Design]
 
 `packages/contracts/src/BatinPool.sol`, extending `IncrementalMerkleTree` (depth 20) and calling the Gate 3 `Groth16Verifier`.
 - **Storage per deposit: two slots.** The record stores `keccak256(abi.encode(c0, c1))` plus a packed slot `{depositor, assetId, state, uint80 amount}`. The ASP poster re-supplies `(c0, c1)` from the `DepositPending` event and the contract checks the hash. This saves two 72k-gas slots per shield on Sei. `uint80` is far above the per-deposit caps, and the constructor enforces it.
 - **Entry points:** `shield` (payable; creates PENDING), `approve(ids[], pairs[])` (ASP poster; one root per batch via `_insertPairs`), `refund(id)` (depositor only), and `transact` (transfer, claim or unshield).
-- **Shield checks:** `publicAssetId` ∈ {1, 2}, `extAmount > 0`, `fee = 0`, `recipient = relayer = 0`, `msg.value == extAmount` for SEI and 0 for USDC, the per-deposit cap, then the proof. Both `root` and `aspRoot` must be known roots (the shield's dummy inputs make the value irrelevant to the circuit). The pool cap is checked against the actual balance after funds arrive.
-- **Common checks:** 113-byte ciphertexts, known `root`/`aspRoot`, `−2^96 < extAmount < 2^96`, `fee < 2^96`, distinct and unspent nullifiers, and nullifiers and commitments `< r`. `chainId = block.chainid` and `pool = address(this)` are never taken from calldata.
+- **Shield checks:** `publicAssetId` ∈ {1, 2}, `extAmount > 0`, `fee = 0`, `recipient = relayer = 0`, `msg.value == extAmount` for SEI and 0 for USDC, the per-deposit cap, then the proof. `root` must be a known root. The pool cap is checked against the actual balance after funds arrive.
+- **Common checks:** 113-byte ciphertexts, known `root`, `−2^96 < extAmount < 2^96`, `fee < 2^96`, distinct and unspent nullifiers, and nullifiers and commitments `< r`. `chainId = block.chainid` and `pool = address(this)` are never taken from calldata.
 - **Transfers out:** a reentrancy lock; state is written before any transfer; SEI goes by low-level call and a failure reverts the whole transaction; USDC uses a SafeERC20-style call (accepts no return data or `true`); shields check the USDC balance delta.
 - **`pendingTotal[asset]`** is tracked on-chain, so the accounting invariant is checkable from outside.
 - **No owner, no upgrade, no sweep, no verifier swap.** Tokens, verifier, ASP poster and caps are immutable. `SECURITY_NOTICE()` returns a TESTNET ONLY / NOT FOR PRODUCTION string.
@@ -610,11 +608,11 @@ blinding        = OS2IP(HKDF-SHA256(linkSecret, salt="sei-private-pay/v1/link", 
 - **Main cost is Poseidon:** each `insertPair` climbs 19 levels with library calls. The section 17 optimisation is still open.
 
 **Gate 3 evidence:**
-- **Circuit:** 22,292 constraints and 12 public inputs.
-- **Proving time:** `snarkjs groth16.fullProve` takes 1.04 to 1.32 s in Node on the 8-core build box. This is not a phone; phone timing is Gate 5.
-- **Verifier gas:** `verifyProof` costs 269,409 gas in Foundry (Ethereum schedule, which has the same precompile prices as Sei).
-- **Valid proofs:** shield, transfer (to a claim-link note), claim and unshield (negative `extAmount` plus a relayer fee) all prove and verify. Their 12 public signals equal the TypeScript-computed root, nullifiers, commitments and extDataHash, in spec order.
-- **Rejected tampering:** changing any one of the 12 signals fails verification, both in snarkjs and on-chain. A non-canonical (`+r`) signal is also rejected on-chain.
+- **Circuit:** 12,606 constraints and 11 public inputs, after dropping `aspRoot`. Gate 3 was 22,292 and 12.
+- **Proving time:** the 22,292-constraint circuit took 1.04 to 1.32 s in Node on the 8-core build box. This rebuild is 12,606 constraints. It was not timed on that box, and the old zkey was overwritten, so there is no same-machine before/after. Phone timing is still open.
+- **Verifier gas:** `verifyProof` costs 255,453 gas in Foundry on the 11-input verifier (Ethereum schedule). The deployed 12-input verifier measured 269,409.
+- **Valid proofs:** shield, transfer (to a claim-link note), claim and unshield (negative `extAmount` plus a relayer fee) all prove and verify. Their 11 public signals equal the TypeScript-computed root, nullifiers, commitments and extDataHash, in spec order.
+- **Rejected tampering:** changing any one of the 11 public signals fails verification, both in snarkjs and on-chain. A non-canonical (`+r`) signal is also rejected on-chain.
 - **Constraint violations caught at the intended line:**
   - inflated output (conservation)
   - USDC note spent as SEI
@@ -622,7 +620,6 @@ blinding        = OS2IP(HKDF-SHA256(linkSecret, salt="sei-private-pay/v1/link", 
   - field wraparound
   - amount = 2^96
   - wrong root
-  - wrong ASP root
   - bad path
   - duplicate nullifier
   - nullifier for the wrong leafIndex
@@ -644,11 +641,14 @@ blinding        = OS2IP(HKDF-SHA256(linkSecret, salt="sei-private-pay/v1/link", 
   - Empty, depth 20: `0x13c5576a29f3443513d5bc31baf9e74ac2947abaccf5e3199c4d3843d08468e1`
   - After 32 leaves (single inserts, and also after 16 pair inserts): `0x139a3b133a85ee4767e4f96e245991fef6156104b897efed7fb429c4ba1511d1`
   - After 33 leaves: `0x2c04edf4390bbda45f040ef289613605a3d10a8d02ab2107e843fbb094ef058e`
-- **Gas, measured in Foundry on the Ethereum schedule:**
-  - `insertPair` at depth 20 costs about **761k gas**.
-  - One `PoseidonT3.hash` call costs about 32.5k gas (the build plan assumed 21k).
+- **Gas, measured in Foundry on the Ethereum schedule (external `PoseidonT3`, 27 Nov 2026):**
+  - `insertPair` at depth 20 costs **761,013 gas**. Dropping `aspRoot` does not change this. The tree still climbs the same levels.
+  - One `PoseidonT3.hash` external call costs **32,538 gas** (the build plan assumed 21k).
+  - `verifyProof` on the 11-input verifier costs **255,453 gas** (the 12-input verifier was 269,409).
+  - A private transfer in `test_fullFlow_realProofs_andGas` costs **1,097,941 gas** (SEI) and **1,105,416** (USDC). That is the same ballpark as the old Foundry figure. The live Atlantic-2 receipts are still about 1.26M, because Sei charges more for a new storage slot and because that pool is still the 12-input circuit.
   - On Sei, add about 50k for the root slot (72k there versus 22k on Ethereum).
-  - **[Open, Gate 4]** Optimisation: an inlined Poseidon to avoid the library-call overhead.
+  - **Inlining was tried and reverted.** Putting `PoseidonT3` in the pool cut `insertPair` from 761,013 to about 740k gas, and that same private transfer measured 1,083,289 gas. Deployed `BatinPool` bytecode became **26,878 bytes**, over the **24,576** limit, so the hasher stays the external library (pool deployed size with the library left outside: **10,866 bytes**). A ~15–21k gas saving is not worth an undeployable contract.
+
 
 ---
 
@@ -711,10 +711,10 @@ Each entry is one line on what it is, then one line on how Batin differs. These 
 
 ## 17. Open questions (owner and deadline)
 
-1. Keep or drop `aspRoot` (section 7.2). Godwin. The Gate 4 testnet pool is deployed with it; dropping it now means a new circuit, setup, verifier and pool.
+1. `aspRoot` is dropped. Godwin, 27 Nov 2026. The live Atlantic-2 pool is still the 12-input circuit. This revision needs a new setup, verifier and pool before it can take funds.
 2. Licence for circuits and contracts (section 14). Godwin. circomlib is in use provisionally.
 3. Sponsor abuse: handled at Gate 5 by off-chain relayer limits (`packages/relayer/README.md`). Still open for mainnet: per-account quotas and/or an `in0+in1>0` constraint.
-4. The Poseidon gas optimisation (section 15): about 1.26M gas per private transfer on Sei, mostly tree hashing. Before mainnet (moved from Gate 4).
+4. The Poseidon gas optimisation (section 15): still open before mainnet. Inlining was tried on 27 Nov 2026 and reverted (26,878 bytes against a 24,576 limit, for about 15–21k gas). The live pool is still about 1.26M gas per private transfer on Sei. Dropping `aspRoot` does not remove the tree hashes.
 5. The mainnet ASP poster (multisig or timelock), lineage-aware exclusion, and the public Phase-2 ceremony. Before mainnet.
 6. Proving time on Godwin's phone (Gate 5b). Passkey PRF is confirmed: unlock, and a USDC deposit, 18 Nov 2026.
 8. An event indexer for scanning (the RPC caps `eth_getLogs` at 2,000 blocks). Before a public beta.

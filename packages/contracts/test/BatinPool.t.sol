@@ -254,10 +254,6 @@ contract BatinPoolTest is PoolBase {
         vm.expectRevert(BatinPool.UnknownRoot.selector);
         pool.shield{value: 1 ether}(s.proof, a, s.ext);
         a = _step("shieldSei").args; // fresh copy (memory structs alias)
-        a.aspRoot = bytes32(0);
-        vm.expectRevert(BatinPool.UnknownRoot.selector);
-        pool.shield{value: 1 ether}(s.proof, a, s.ext);
-        a = _step("shieldSei").args; // fresh copy (memory structs alias)
         a.nullifiers[1] = a.nullifiers[0];
         vm.expectRevert(BatinPool.DuplicateNullifier.selector);
         pool.shield{value: 1 ether}(s.proof, a, s.ext);

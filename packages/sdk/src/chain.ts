@@ -85,7 +85,7 @@ export function callArgs(t: ProvedTx) {
   return [
     { a: t.proof.a, b: t.proof.b, c: t.proof.c },
     {
-      root: h32(t.publicSignals[0]), aspRoot: h32(t.publicSignals[1]),
+      root: h32(t.publicSignals[0]),
       nullifiers: [h32(t.nullifiers[0]), h32(t.nullifiers[1])], commitments: [h32(t.commitments[0]), h32(t.commitments[1])],
       extAmount: t.extAmount, fee: t.fee, publicAssetId: t.publicAssetId,
     },

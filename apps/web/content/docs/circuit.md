@@ -2,10 +2,10 @@
 title: Circuit and public inputs
 group: Protocol
 order: 31
-description: The join-split statement and its twelve public inputs.
+description: The join-split statement and its eleven public inputs.
 ---
 
-`packages/circuits/circuits/joinsplit.circom`, `JoinSplit(20)`: **22,292** non-linear constraints, **12** public inputs, Groth16 over BN254, circom 2.1.9, snarkjs 0.7.4.
+`packages/circuits/circuits/joinsplit.circom`, `JoinSplit(20)`: **12,606** non-linear constraints, **11** public inputs, Groth16 over BN254, circom 2.1.9, snarkjs 0.7.4. The second membership proof (`aspRoot`) was removed. Admission is still gated insertion, so that path was the same tree twice. That is the speed change (22,292 constraints before). It is not deployed. On-chain, the tree hashes dominate, and the hasher stays a separate library because inlining it does not fit in the contract size limit.
 
 ## What it proves
 
@@ -19,7 +19,7 @@ description: The join-split statement and its twelve public inputs.
    (1 - isNone) * (tokenId - publicAssetId) == 0
    ```
 4. `in0 + in1 + extAmount == out0 + out1 + fee`.
-5. Each non-zero input has a valid path to `root` and to `aspRoot`.
+5. Each non-zero input has a valid path to `root`.
 6. `nf_i == H(TAG_NULLIFIER, cm_i, leafIndex_i, spendKey_i)` and `nf_0 ≠ nf_1`.
 7. `outCm_j == H(TAG_COMMITMENT, tokenId, outAmount_j, outOwnerPub_j, outBlinding_j)`.
 8. `chainId`, `pool` and `extDataHash` are bound as public inputs.
@@ -29,15 +29,14 @@ description: The join-split statement and its twelve public inputs.
 | # | Name | Source |
 |---|---|---|
 | 0 | `root` | calldata; must be a known root |
-| 1 | `aspRoot` | calldata; must be a known root |
-| 2–3 | `nullifier0`, `nullifier1` | calldata; unspent and distinct |
-| 4–5 | `commitment0`, `commitment1` | calldata |
-| 6 | `extAmount` | signed, field-encoded as `x ≥ 0 ? x : r − |x|` |
-| 7 | `fee` | `< 2^96` |
-| 8 | `publicAssetId` | `0` (private) or `1`/`2` |
-| 9 | `chainId` | `block.chainid`, never calldata |
-| 10 | `pool` | `address(this)`, never calldata |
-| 11 | `extDataHash` | `keccak256(abi.encode(recipient, relayer, enc0, enc1)) mod r` |
+| 1–2 | `nullifier0`, `nullifier1` | calldata; unspent and distinct |
+| 3–4 | `commitment0`, `commitment1` | calldata |
+| 5 | `extAmount` | signed, field-encoded as `x ≥ 0 ? x : r − |x|` |
+| 6 | `fee` | `< 2^96` |
+| 7 | `publicAssetId` | `0` (private) or `1`/`2` |
+| 8 | `chainId` | `block.chainid`, never calldata |
+| 9 | `pool` | `address(this)`, never calldata |
+| 10 | `extDataHash` | `keccak256(abi.encode(recipient, relayer, enc0, enc1)) mod r` |
 
 Every value is checked `< r` before verification.
 

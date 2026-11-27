@@ -72,7 +72,7 @@ export function dummyInput(tokenId: bigint): SpendableNote {
 }
 
 export interface JoinSplitParams {
-  leaves: readonly bigint[]; // full current tree contents (v2.1: ASP tree = main tree)
+  leaves: readonly bigint[]; // full current tree contents
   tokenId: bigint;
   inputs: [SpendableNote, SpendableNote];
   outputs: [Note, Note];
@@ -85,7 +85,7 @@ export interface JoinSplitParams {
 }
 
 export const PUBLIC_INPUT_NAMES = [
-  "root", "aspRoot", "inputNullifier[0]", "inputNullifier[1]", "outputCommitment[0]", "outputCommitment[1]",
+  "root", "inputNullifier[0]", "inputNullifier[1]", "outputCommitment[0]", "outputCommitment[1]",
   "extAmount", "fee", "publicAssetId", "chainId", "pool", "extDataHash",
 ] as const;
 
@@ -122,7 +122,6 @@ export function buildJoinSplit(p: JoinSplitParams): JoinSplitWitness {
 
   const input = {
     root: s(root),
-    aspRoot: s(root),
     inputNullifier: nfs.map(s),
     outputCommitment: cms.map(s),
     extAmount: s(ext),
@@ -137,15 +136,13 @@ export function buildJoinSplit(p: JoinSplitParams): JoinSplitWitness {
     inBlinding: p.inputs.map((i) => s(i.note.blinding)),
     inLeafIndex: p.inputs.map((i) => s(i.leafIndex)),
     inPathElements: paths.map((x) => x.map(s)),
-    inAspLeafIndex: p.inputs.map((i) => s(i.leafIndex)),
-    inAspPathElements: paths.map((x) => x.map(s)),
     outAmount: p.outputs.map((o) => s(o.amount)),
     outOwnerPub: p.outputs.map((o) => s(o.ownerPub)),
     outBlinding: p.outputs.map((o) => s(o.blinding)),
   };
   return {
     input,
-    publicSignals: [root, root, nfs[0], nfs[1], cms[0], cms[1], ext, p.fee, p.publicAssetId, p.chainId, poolF, edh],
+    publicSignals: [root, nfs[0], nfs[1], cms[0], cms[1], ext, p.fee, p.publicAssetId, p.chainId, poolF, edh],
     nullifiers: nfs,
     commitments: cms,
   };

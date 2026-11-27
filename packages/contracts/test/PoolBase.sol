@@ -70,7 +70,6 @@ abstract contract PoolBase is Test {
         s.proof.b = [[uint256(b0[0]), uint256(b0[1])], [uint256(b1[0]), uint256(b1[1])]];
         s.proof.c = [uint256(c[0]), uint256(c[1])];
         s.args.root = _b32(string.concat(p, "args.root"));
-        s.args.aspRoot = _b32(string.concat(p, "args.aspRoot"));
         s.args.nullifiers = [_b32(string.concat(p, "args.nullifiers[0]")), _b32(string.concat(p, "args.nullifiers[1]"))];
         s.args.commitments =
             [_b32(string.concat(p, "args.commitments[0]")), _b32(string.concat(p, "args.commitments[1]"))];

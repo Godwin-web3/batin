@@ -55,7 +55,7 @@ await shutdown();
 const callArgs = (p: ProvedStep) => [
   { a: p.proof.a.map(BigInt), b: p.proof.b.map((r) => r.map(BigInt)), c: p.proof.c.map(BigInt) },
   {
-    root: p.args.root, aspRoot: p.args.aspRoot, nullifiers: p.args.nullifiers, commitments: p.args.commitments,
+    root: p.args.root, nullifiers: p.args.nullifiers, commitments: p.args.commitments,
     extAmount: BigInt(p.args.extAmount), fee: BigInt(p.args.fee), publicAssetId: BigInt(p.args.publicAssetId),
   },
   p.ext,

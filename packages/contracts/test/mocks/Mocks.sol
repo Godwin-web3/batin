@@ -46,7 +46,7 @@ contract FeeOnTransferUSDC is MockUSDC {
 
 /// @dev Accepts every proof. ONLY for accounting fuzz/invariant tests of the pool's money flows.
 contract AcceptAllVerifier {
-    function verifyProof(uint256[2] calldata, uint256[2][2] calldata, uint256[2] calldata, uint256[12] calldata)
+    function verifyProof(uint256[2] calldata, uint256[2][2] calldata, uint256[2] calldata, uint256[11] calldata)
         external
         pure
         returns (bool)

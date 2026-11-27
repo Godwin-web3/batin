@@ -97,7 +97,7 @@ export async function proveTx(b: BuiltTx, prover: Prover): Promise<ProvedTx> {
   const { proof, publicSignals } = await prover(b.witness.input);
   const proveMs = Math.round(performance.now() - t0);
   const ps = publicSignals.map(BigInt);
-  if (ps.length !== 12 || ps.some((x, i) => x !== b.witness.publicSignals[i])) throw new Error("prover public signals mismatch");
+  if (ps.length !== 11 || ps.some((x, i) => x !== b.witness.publicSignals[i])) throw new Error("prover public signals mismatch");
   const B = (x: string) => BigInt(x);
   return {
     kind: b.plan.kind,

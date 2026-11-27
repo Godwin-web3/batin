@@ -14,7 +14,7 @@ export interface ProvedStep {
   proveMs: number;
   proof: { a: string[]; b: string[][]; c: string[] };
   args: {
-    root: string; aspRoot: string; nullifiers: string[]; commitments: string[];
+    root: string; nullifiers: string[]; commitments: string[];
     extAmount: string; fee: string; publicAssetId: string;
   };
   ext: { recipient: string; relayer: string; encryptedOutput0: string; encryptedOutput1: string };
@@ -37,7 +37,6 @@ export async function prove(step: Step): Promise<ProvedStep> {
     proof: { a: cd[0].map(h), b: cd[1].map((r: string[]) => r.map(h)), c: cd[2].map(h) },
     args: {
       root: h(w.publicSignals[0]),
-      aspRoot: h(w.publicSignals[1]),
       nullifiers: w.nullifiers.map(h),
       commitments: w.commitments.map(h),
       extAmount: step.params.extAmount.toString(),

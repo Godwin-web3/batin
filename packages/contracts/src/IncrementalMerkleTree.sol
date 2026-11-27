@@ -9,9 +9,9 @@ import {MerkleZeros} from "./MerkleZeros.sol";
 ///         Every root the tree has ever had stays valid forever (Spec v2.1 section 6):
 ///         the tree is append-only, so a leaf proven under an old root is still in the tree,
 ///         and double spends are stopped by nullifiers, not by root expiry.
-/// @dev Mirrors packages/sdk/src/merkle.ts step for step. Cost model on Sei: each insertion call
-///      writes one new `knownRoots` slot (72k gas on Sei, 20k on Ethereum); frontier slots are
-///      written fresh only the first time each level is used.
+/// @dev Mirrors packages/sdk/src/merkle.ts step for step. Poseidon stays an external library:
+///      inlining it put BatinPool at 26,878 bytes, over the 24,576-byte code-size limit.
+///      Each insertion writes one new `knownRoots` slot (72k gas on Sei, 20k on Ethereum).
 abstract contract IncrementalMerkleTree {
     /// @dev BN254 scalar field modulus r.
     uint256 internal constant FIELD_SIZE =
