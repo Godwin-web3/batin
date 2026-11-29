@@ -3,7 +3,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { agentForKey } from "./policy.js";
 import { balances, pay, createLink, invoice, report, paidFetch } from "./service.js";
-export const VERSION = "0.1.0";
+export const VERSION = "0.1.1";
 const asset = z.enum(["SEI", "USDC"]).describe("SEI or USDC");
 const amount = z.string().regex(/^\d+(\.\d+)?$/).describe('Decimal amount, for example "2.5"');
 const ok = (v) => ({ content: [{ type: "text", text: typeof v === "string" ? v : JSON.stringify(v, null, 2) }] });

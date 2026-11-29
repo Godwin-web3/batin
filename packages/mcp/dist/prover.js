@@ -6,8 +6,8 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { home } from "./store.js";
 export const CIRCUIT = {
-    wasm: { url: "https://batin.vercel.app/circuit/joinsplit-841ccf89f1fb.wasm", sha256: "841ccf89f1fb6c11ba32cef35ab14208a98a9470a0904be13dcbacd6ccf27fe3" },
-    zkey: { url: "https://batin.vercel.app/circuit/joinsplit-6138886f088c.zkey", sha256: "6138886f088c97ed2c8475799a64462f877446d412a2ae2587eaef88984c0409" },
+    wasm: { url: "https://batin.vercel.app/circuit/joinsplit-e6b020ae70bc.wasm", sha256: "e6b020ae70bc3a12c5ec70653ef1f08f43b9d441d263fd39203d75d3c8770ee4" },
+    zkey: { url: "https://batin.vercel.app/circuit/joinsplit-a1a6e0bc0bea.zkey", sha256: "a1a6e0bc0bea479075095c831d6eb08c01f0f7477ca14a2e0df55c1448f74d4a" },
 };
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 async function file(kind) {
