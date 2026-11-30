@@ -38,7 +38,7 @@ export default async function StatusPage() {
                 <p className="label">Relayer and gas sponsor</p>
                 <Pill t={tone(s.relayer.health)}>{LABEL[s.relayer.health]}</Pill>
                 <p className="stat-n sm">{num(s.relayer.balanceSei, 3)} <small>SEI</small></p>
-                <p>Submits private payments and pays their gas. It never sees amounts or recipients.{s.relayer.address ? <> <a href={addr(s.relayer.address)}>Seiscan</a></> : null}</p>
+                <p>Pays gas for private transfers. Those hide the amount and the recipient. A withdrawal shows it the amount, the asset, the recipient and the fee.{s.relayer.address ? <> <a href={addr(s.relayer.address)}>Seiscan</a></> : null}</p>
               </article>
               <article className="stat">
                 <p className="label">Approval service (ASP)</p>

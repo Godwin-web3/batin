@@ -14,6 +14,22 @@ const security = [
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), publickey-credentials-get=(self), publickey-credentials-create=(self)" },
   { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
   { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+  // Next injects its bootstrap without a nonce, and the prover runs wasm in a same-origin worker.
+  // 'unsafe-inline' stays for those scripts and for style attributes. Third-party origins stay blocked.
+  { key: "Content-Security-Policy", value: [
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self'",
+    "connect-src 'self' https://evm-rpc-testnet.sei-apis.com",
+    "worker-src 'self' blob:",
+    "manifest-src 'self'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "object-src 'none'",
+    "frame-ancestors 'none'",
+  ].join("; ") },
 ];
 
 function commit(): string {

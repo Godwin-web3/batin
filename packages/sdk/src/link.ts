@@ -9,8 +9,8 @@ import { FIELD } from "./constants.ts";
 import { ownerPub, noteCommitment, type Note } from "./poseidon.ts";
 
 const SALT = utf8ToBytes("sei-private-pay/v1/link");
-/** Placeholder origin (reserved .example TLD) until the app has a real domain. */
-export const DEFAULT_LINK_ORIGIN = "https://batin.example";
+/** Live app origin. Callers with their own site should pass that origin instead. */
+export const DEFAULT_LINK_ORIGIN = "https://batin.vercel.app";
 
 export interface Link {
   chainId: bigint;

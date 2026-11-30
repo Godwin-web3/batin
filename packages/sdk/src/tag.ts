@@ -13,6 +13,7 @@ import { keccak_256 } from "@noble/hashes/sha3.js";
 import { B8, SUBORDER, add, eqPoint, mul, packPoint, unpackPoint, type Point } from "./babyjub.ts";
 import { b64url, concat, fromB64url, fromBE, toBE, utf8ToBytes } from "./bytes.ts";
 import { decodeAddress, encodeAddress } from "./keys.ts";
+import { DEFAULT_LINK_ORIGIN } from "./link.ts";
 
 const DOMAIN = utf8ToBytes("batin-tag-v1");
 const NONCE_DOMAIN = utf8ToBytes("batin-tag-nonce-v1");
@@ -78,7 +79,7 @@ export function verifyTag(tag: Tag): boolean {
   return eqPoint(mul(B8, s), add(R, mul(decoded.viewPub, e)));
 }
 
-export function formatTag(tag: Tag, origin = "https://batin.example"): string {
+export function formatTag(tag: Tag, origin = DEFAULT_LINK_ORIGIN): string {
   if (!verifyTag(tag)) throw new TypeError("refusing to format a tag that does not verify");
   return `${origin.replace(/\/$/, "")}/t#v1.${tag.name}.${tag.address}.${tag.sig}`;
 }

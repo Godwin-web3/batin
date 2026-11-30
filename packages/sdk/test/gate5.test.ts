@@ -145,6 +145,9 @@ test("PRF wrap vector, passphrase wrap vector (scrypt N=2^17), and fail-closed u
   assert.equal(p.N, 2 ** 17);
   assert.deepEqual(await passUnwrap(p, p.passphrase), seed);
   await assert.rejects(passUnwrap(p, p.passphrase + "x"));
+  await assert.rejects(passUnwrap({ ...p, N: 2 ** 22 }, p.passphrase));
+  await assert.rejects(passUnwrap({ ...p, N: 2 ** 17 + 1 }, p.passphrase));
+  await assert.rejects(passUnwrap({ ...p, salt: "AA" }, p.passphrase));
   // cross-check the AES-GCM layer with node:crypto
   const key = nodeCrypto.scryptSync(p.passphrase, fromB64url(p.salt), 32, { N: p.N, r: 8, p: 1, maxmem: 256 * 1024 * 1024 });
   const ct = fromB64url(p.ct);

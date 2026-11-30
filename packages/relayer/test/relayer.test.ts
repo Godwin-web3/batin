@@ -59,12 +59,16 @@ test("token bucket and daily budget", () => {
   assert.ok(rl.take("a"));
   assert.equal(rl.take("a"), false);
   const b = new DailyBudget(() => t);
-  assert.ok(b.canSpend(2, 100n));
-  b.record(60n);
-  b.record(60n);
-  assert.equal(b.canSpend(5, 100n), false, "wei budget");
+  assert.equal(b.reserve(2, 100n, 40n), true);
+  assert.equal(b.reserve(2, 100n, 40n), true);
+  assert.equal(b.reserve(5, 100n, 40n), false, "wei hold would pass the cap");
+  b.settle(40n, 30n);
+  assert.equal(b.wei, 70n);
+  b.release(40n);
+  assert.equal(b.count, 1);
+  assert.equal(b.wei, 30n);
   t += 86_400_000;
-  assert.ok(b.canSpend(5, 100n), "resets next day");
+  assert.equal(b.reserve(5, 100n, 40n), true, "resets next day");
 });
 
 function fakeChain(): RelayerChain & { spent: Set<bigint>; sent: number } {
@@ -110,8 +114,31 @@ test("HTTP: sponsors a transfer, then refuses the double claim (R2) and rate-lim
     assert.equal(limited.status, 429);
     assert.equal((await limited.json()).code, "RateLimited");
     assert.equal(chain.sent, 3);
-  }, { sponsoredPerClientPerHour: 5 });
+  }, { sponsoredPerClientPerHour: 3 });
 });
+
+test("HTTP: one nullifier cannot be submitted twice at the same time", async () => {
+  await withServer(async (url, chain) => {
+    const t = tx();
+    const release = deferred();
+    const orig = chain.isSpent;
+    chain.isSpent = async (x) => { await release.promise; return orig(x); };
+    const both = Promise.all([post(url, t), post(url, t)]);
+    await new Promise((r) => setTimeout(r, 30));
+    release.resolve();
+    const [a, b] = await both;
+    const bodies = [await a.json(), await b.json()];
+    assert.deepEqual([a.status, b.status].sort(), [200, 409]);
+    assert.equal(bodies.filter((x) => x.code === "NullifierSpent").length, 1);
+    assert.equal(chain.sent, 1);
+  });
+});
+
+function deferred() {
+  let resolve: () => void = () => {};
+  const promise = new Promise<void>((r) => { resolve = r; });
+  return { promise, resolve };
+}
 
 test("HTTP: daily sponsor budget, malformed bodies", async () => {
   await withServer(async (url) => {

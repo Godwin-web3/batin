@@ -80,7 +80,7 @@ export function SiteFooter() {
           </div>
         </div>
         <div className="fine">
-          <p>The SDK is Apache-2.0. Contracts are verified on Sourcify. The source repository is private during testnet.</p>
+          <p>The SDK is Apache-2.0. Contracts are verified on Sourcify. Source: <a href="https://github.com/Godwin-web3/batin">Godwin-web3/batin</a>.</p>
           <p>bātin (باطن): the hidden, inner side. zāhir (ظاهر): the outward side.</p>
         </div>
       </div>

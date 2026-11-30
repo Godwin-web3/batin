@@ -4,7 +4,7 @@
 import { createServer, type Server } from "node:http";
 import { provedTxFromJSON } from "../../sdk/src/client.ts";
 import type { ProvedTx } from "../../sdk/src/tx.ts";
-import { checkPolicy, RateLimiter, DailyBudget, type RelayerConfig } from "./policy.ts";
+import { checkPolicy, RateLimiter, DailyBudget, SPONSORED_GAS_HOLD_WEI, type RelayerConfig } from "./policy.ts";
 
 /** Chain access, injectable for tests. */
 export interface RelayerChain {
@@ -43,15 +43,26 @@ export function createRelayer(d: RelayerDeps): { server: Server; stats: () => an
     }
     const pol = checkPolicy(tx, d.cfg);
     if (!pol.ok) return fail(400, pol.code, pol.error);
-    if (pol.mode === "sponsored") {
-      if (!budget.canSpend(d.cfg.sponsoredPerDay, d.cfg.gasBudgetWeiPerDay)) return fail(429, "DailyBudget", "sponsor budget exhausted for today");
-      if (!sponsoredRL.take(client)) return fail(429, "RateLimited", "too many sponsored transfers; try later");
+    const sponsored = pol.mode === "sponsored";
+    if (sponsored) {
+      if (!budget.reserve(d.cfg.sponsoredPerDay, d.cfg.gasBudgetWeiPerDay, SPONSORED_GAS_HOLD_WEI)) return fail(429, "DailyBudget", "sponsor budget exhausted for today");
+      if (!sponsoredRL.take(client)) {
+        budget.release(SPONSORED_GAS_HOLD_WEI);
+        return fail(429, "RateLimited", "too many sponsored transfers; try later");
+      }
     } else if (!paidRL.take(client)) return fail(429, "RateLimited", "too many requests; try later");
-    if (tx.nullifiers.some((n) => inFlight.has(n))) return fail(409, "NullifierSpent", "nullifier already in flight");
-    for (const n of tx.nullifiers) if (await d.chain.isSpent(n)) return fail(409, "NullifierSpent", "nullifier already spent (already claimed?)");
-    if (!(await d.chain.isKnownRoot(tx.publicSignals[0]))) return fail(400, "UnknownRoot", "root not known on-chain");
+    // Reserve both nullifiers before the first await. Two concurrent requests otherwise
+    // both pass the in-flight check, then both pay to submit.
+    if (tx.nullifiers.some((n) => inFlight.has(n))) {
+      if (sponsored) budget.release(SPONSORED_GAS_HOLD_WEI);
+      (sponsored ? sponsoredRL : paidRL).putBack(client);
+      return fail(409, "NullifierSpent", "nullifier already in flight");
+    }
     tx.nullifiers.forEach((n) => inFlight.add(n));
+    let sent = false;
     try {
+      for (const n of tx.nullifiers) if (await d.chain.isSpent(n)) return fail(409, "NullifierSpent", "nullifier already spent (already claimed?)");
+      if (!(await d.chain.isKnownRoot(tx.publicSignals[0]))) return fail(400, "UnknownRoot", "root not known on-chain");
       try {
         await d.chain.simulate(tx);
       } catch (e: any) {
@@ -60,12 +71,17 @@ export function createRelayer(d: RelayerDeps): { server: Server; stats: () => an
         return fail(code === "NullifierSpent" ? 409 : 400, code, m.slice(0, 300));
       }
       const { hash, costWei } = await d.chain.send(tx);
-      if (pol.mode === "sponsored") budget.record(costWei);
+      sent = true;
+      if (sponsored) budget.settle(SPONSORED_GAS_HOLD_WEI, costWei);
       submitted++;
       log(`sent ${pol.mode} ${tx.kind} ${hash}`);
       return { status: 200, json: { hash, mode: pol.mode } };
     } finally {
       tx.nullifiers.forEach((n) => inFlight.delete(n));
+      if (!sent) {
+        if (sponsored) budget.release(SPONSORED_GAS_HOLD_WEI);
+        (sponsored ? sponsoredRL : paidRL).putBack(client);
+      }
     }
   }
 

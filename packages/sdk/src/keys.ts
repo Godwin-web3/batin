@@ -61,6 +61,15 @@ export function decodeAddress(s: string): Address {
 export const PRF_SALT = sha256(utf8ToBytes("sei-private-pay/v1/prf-wrap"));
 const SEED_AD = utf8ToBytes("spp-seed-v1");
 export const SCRYPT_PARAMS = { N: 2 ** 17, r: 8, p: 1, dkLen: 32 } as const;
+/** Backups the wallet writes use 2^17. Unwrap accepts 2^14..2^20, and only powers of two. */
+export const SCRYPT_N_MIN = 2 ** 14;
+export const SCRYPT_N_MAX = 2 ** 20;
+
+function assertScryptN(N: number) {
+  if (!Number.isInteger(N) || N < SCRYPT_N_MIN || N > SCRYPT_N_MAX || (N & (N - 1)) !== 0) {
+    throw new Error("unsupported scrypt parameters");
+  }
+}
 
 async function aesGcm(mode: "encrypt" | "decrypt", key: Uint8Array, iv: Uint8Array, data: Uint8Array, ad: Uint8Array) {
   const k = await crypto.subtle.importKey("raw", key as BufferSource, "AES-GCM", false, [mode]);
@@ -89,14 +98,22 @@ export async function passWrap(
   const salt = opts.salt ?? randomBytes(16);
   const iv = opts.iv ?? randomBytes(12);
   const N = opts.N ?? SCRYPT_PARAMS.N;
+  assertScryptN(N);
+  if (salt.length !== 16 || iv.length !== 12) throw new Error("unsupported scrypt parameters");
   const k = await scryptAsync(utf8ToBytes(passphrase.normalize("NFKC")), salt, { N, r: 8, p: 1, dkLen: 32 });
   const ct = await aesGcm("encrypt", k, iv, seed, concat(SEED_AD, utf8ToBytes("pass")));
   return { salt: b64url(salt), iv: b64url(iv), ct: b64url(ct), N, r: 8, p: 1 };
 }
 export async function passUnwrap(w: PassWrapped, passphrase: string): Promise<Uint8Array> {
-  if (w.r !== 8 || w.p !== 1 || w.N < 2 ** 14) throw new Error("unsupported scrypt parameters");
-  const k = await scryptAsync(utf8ToBytes(passphrase.normalize("NFKC")), fromB64url(w.salt), { N: w.N, r: w.r, p: w.p, dkLen: 32 });
-  return aesGcm("decrypt", k, fromB64url(w.iv), fromB64url(w.ct), concat(SEED_AD, utf8ToBytes("pass")));
+  assertScryptN(w.N);
+  if (w.r !== 8 || w.p !== 1) throw new Error("unsupported scrypt parameters");
+  const salt = fromB64url(w.salt);
+  const iv = fromB64url(w.iv);
+  const ct = fromB64url(w.ct);
+  // salt 16, iv 12, ciphertext is the 32-byte seed plus a 16-byte GCM tag
+  if (salt.length !== 16 || iv.length !== 12 || ct.length !== 48) throw new Error("unsupported scrypt parameters");
+  const k = await scryptAsync(utf8ToBytes(passphrase.normalize("NFKC")), salt, { N: w.N, r: w.r, p: w.p, dkLen: 32 });
+  return aesGcm("decrypt", k, iv, ct, concat(SEED_AD, utf8ToBytes("pass")));
 }
 
 // ------------------------------------------------------------------ backup file

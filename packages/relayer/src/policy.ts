@@ -89,7 +89,9 @@ export class RateLimiter {
   }
 }
 
-/** Fixed daily window counter (count and wei). */
+/** Fixed daily window counter (count and wei). A sponsored send reserves `hold` wei
+ *  before any chain call, then settles to the real cost or releases the hold if it never sends.
+ *  Checking only what was already spent let the last transaction walk past the cap. */
 export class DailyBudget {
   day = -1;
   count = 0;
@@ -102,13 +104,25 @@ export class DailyBudget {
     const d = Math.floor(this.now() / 86_400_000);
     if (d !== this.day) (this.day = d), (this.count = 0), (this.wei = 0n);
   }
-  canSpend(maxCount: number, maxWei: bigint): boolean {
+  /** Hold one sponsored send. False when the count or the wei cap would be exceeded. */
+  reserve(maxCount: number, maxWei: bigint, hold: bigint): boolean {
     this.roll();
-    return this.count < maxCount && this.wei < maxWei;
-  }
-  record(wei: bigint) {
-    this.roll();
+    if (hold < 0n || this.count + 1 > maxCount || this.wei + hold > maxWei) return false;
     this.count++;
-    this.wei += wei;
+    this.wei += hold;
+    return true;
+  }
+  /** The send landed. Replace the hold with the receipt cost. */
+  settle(hold: bigint, actual: bigint) {
+    this.wei += actual - hold;
+    if (this.wei < 0n) this.wei = 0n;
+  }
+  /** The send never landed. */
+  release(hold: bigint) {
+    if (this.count > 0) this.count--;
+    this.wei = this.wei >= hold ? this.wei - hold : 0n;
   }
 }
+
+/** Above a measured private transfer (~0.07 SEI) so the reservation covers the send. */
+export const SPONSORED_GAS_HOLD_WEI = 150_000_000_000_000_000n; // 0.15 SEI

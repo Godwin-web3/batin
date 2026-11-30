@@ -1,8 +1,8 @@
 // Testnet relayer/sponsor (Spec 5 "sponsor abuse"; packages/relayer/README.md). Order of checks:
-// policy (free) -> rate limits -> chain reads (spent nullifiers, known root) -> in-flight dedupe -> eth_call -> send.
+// policy (free) -> reserve budget and nullifiers (sync) -> chain reads -> eth_call -> send.
 import { NextResponse } from "next/server";
 import { provedTxFromJSON, type ProvedTx } from "@batin/sdk";
-import { checkPolicy, DEFAULT_LIMITS } from "../../../../../../../packages/relayer/src/policy.ts";
+import { checkPolicy, DEFAULT_LIMITS, SPONSORED_GAS_HOLD_WEI } from "../../../../../../../packages/relayer/src/policy.ts";
 import { relayChain, relayerAccount } from "@/lib/server/chain";
 import { limits, clientKey } from "@/lib/server/limits";
 import { CONTRACTS, NETWORK, ASSETS } from "@/lib/config";
@@ -27,46 +27,53 @@ export async function POST(req: Request) {
   };
   const pol = checkPolicy(tx, cfg);
   if (!pol.ok) return fail(400, pol.code, pol.error);
-  let charged = false;
+  const sponsored = pol.mode === "sponsored";
   // A failure after broadcast still burns the sponsor's SEI. The slot stays spent.
-  // Only a refusal before send gives it back.
+  // Only a refusal before send gives the budget and the rate limit back.
   let sent = false;
-  if (pol.mode === "sponsored") {
-    if (!limits.budget.canSpend(cfg.sponsoredPerDay, cfg.gasBudgetWeiPerDay)) return fail(429, "DailyBudget", "sponsor budget exhausted for today");
-    if (!limits.sponsored.take(who)) return fail(429, "RateLimited", "too many sponsored transfers; try later");
-    charged = true;
+  if (sponsored) {
+    if (!limits.budget.reserve(cfg.sponsoredPerDay, cfg.gasBudgetWeiPerDay, SPONSORED_GAS_HOLD_WEI)) return fail(429, "DailyBudget", "sponsor budget exhausted for today");
+    if (!limits.sponsored.take(who)) {
+      limits.budget.release(SPONSORED_GAS_HOLD_WEI);
+      return fail(429, "RateLimited", "too many sponsored transfers; try later");
+    }
   } else if (!limits.paid.take(who)) return fail(429, "RateLimited", "too many requests; try later");
-  const release = () => { if (charged && !sent) { limits.sponsored.putBack(who); charged = false; } };
-  if (tx.nullifiers.some((n) => limits.inFlight.has(n))) { release(); return fail(409, "NullifierSpent", "nullifier already in flight"); }
-  try {
-    for (const n of tx.nullifiers) if (await relayChain.isSpent(n)) { release(); return fail(409, "NullifierSpent", "nullifier already spent (already claimed?)"); }
-    if (!(await relayChain.isKnownRoot(tx.publicSignals[0]))) { release(); return fail(400, "UnknownRoot", "root not known on-chain"); }
-  } catch (e: any) {
-    release();
-    return fail(502, "ChainUnavailable", String(e?.shortMessage ?? e?.message ?? e).slice(0, 200));
+  if (tx.nullifiers.some((n) => limits.inFlight.has(n))) {
+    if (!sent) {
+      if (sponsored) limits.budget.release(SPONSORED_GAS_HOLD_WEI);
+      (sponsored ? limits.sponsored : limits.paid).putBack(who);
+    }
+    return fail(409, "NullifierSpent", "nullifier already in flight");
   }
   tx.nullifiers.forEach((n) => limits.inFlight.add(n));
   try {
+    try {
+      for (const n of tx.nullifiers) if (await relayChain.isSpent(n)) return fail(409, "NullifierSpent", "nullifier already spent (already claimed?)");
+      if (!(await relayChain.isKnownRoot(tx.publicSignals[0]))) return fail(400, "UnknownRoot", "root not known on-chain");
+    } catch (e: any) {
+      return fail(502, "ChainUnavailable", String(e?.shortMessage ?? e?.message ?? e).slice(0, 200));
+    }
     try {
       await relayChain.simulate(tx);
     } catch (e: any) {
       const m = String(e?.shortMessage ?? e?.message ?? e);
       const code = /NullifierSpent/.test(m) ? "NullifierSpent" : "SimulationFailed";
-      release();
       return fail(code === "NullifierSpent" ? 409 : 400, code, m.slice(0, 300));
     }
     sent = true;
     const { hash, costWei } = await relayChain.send(tx);
-    if (pol.mode === "sponsored") limits.budget.record(costWei);
-    charged = false;
+    if (sponsored) limits.budget.settle(SPONSORED_GAS_HOLD_WEI, costWei);
     limits.stats.submitted++;
     console.log(`sent ${pol.mode} ${tx.kind} ${hash}`);
     return j(200, { hash, mode: pol.mode });
   } catch (e: any) {
-    release();
     const m = String(e?.shortMessage ?? e?.message ?? e);
     return fail(/insufficient funds/i.test(m) ? 503 : 500, /insufficient funds/i.test(m) ? "RelayerEmpty" : "Internal", m.slice(0, 300));
   } finally {
     tx.nullifiers.forEach((n) => limits.inFlight.delete(n));
+    if (!sent) {
+      if (sponsored) limits.budget.release(SPONSORED_GAS_HOLD_WEI);
+      (sponsored ? limits.sponsored : limits.paid).putBack(who);
+    }
   }
 }
