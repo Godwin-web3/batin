@@ -1,6 +1,6 @@
 import { BatinWallet, type Submitter, type AccountKeys } from "batin-sdk";
 import { type Agent, type Asset, type PolicyFile } from "./policy.ts";
-export declare const APP_ORIGIN = "https://batin.vercel.app";
+export declare const APP_ORIGIN = "https://batin.online";
 export declare function loadSeed(env?: NodeJS.ProcessEnv): Promise<Uint8Array>;
 export interface Deps {
     wallet: BatinWallet;

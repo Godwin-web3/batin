@@ -26,8 +26,8 @@ import {
   callArgs, encodeAddress, BATIN_POOL_ABI, DEPLOYMENT, RELAYER_URL,
 } from "batin-sdk";
 
-// Download once: https://batin.vercel.app/circuit/joinsplit-e6b020ae70bc.wasm
-//                https://batin.vercel.app/circuit/joinsplit-a1a6e0bc0bea.zkey
+// Download once: https://batin.online/circuit/joinsplit-e6b020ae70bc.wasm
+//                https://batin.online/circuit/joinsplit-a1a6e0bc0bea.zkey
 const WASM = "joinsplit.wasm", ZKEY = "joinsplit.zkey";
 const prover = (input: Record<string, unknown>) => snarkjs.groth16.fullProve(input, WASM, ZKEY);
 
@@ -52,7 +52,7 @@ const hash = await walletClient.writeContract({
 The deposit is now pending. On testnet, ask the approval service to admit it:
 
 ```ts
-await fetch("https://batin.vercel.app/api/asp/v1/approve", {
+await fetch("https://batin.online/api/asp/v1/approve", {
   method: "POST", headers: { "content-type": "application/json" },
   body: JSON.stringify({ id: depositId.toString(), commitments: [c0, c1] }), // from DepositPending
 });
@@ -65,7 +65,7 @@ const info = await (await fetch(`${RELAYER_URL}/v1/info`)).json();
 const submit = batinSubmitter();
 
 await wallet.sync();
-const { url, tx: pay } = await wallet.createPaymentLink(1n, 5n * 10n ** 16n, info.relayer, "https://batin.vercel.app");
+const { url, tx: pay } = await wallet.createPaymentLink(1n, 5n * 10n ** 16n, info.relayer, "https://batin.online");
 await submit(pay);                                  // share `url` through the share sheet
 
 const bob = new BatinWallet(deriveKeys(generateSeed()), { client: publicClient(), prover });

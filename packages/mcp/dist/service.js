@@ -5,7 +5,7 @@ import { BatinWallet, PoolEventCache, batinSubmitter, decodeAddress, deriveKeys,
 import { check, record, spentToday, formatAmount, parseAmount, ASSETS } from "./policy.js";
 import { loadPolicy, savePolicy, exclusive, readJson, writeJson } from "./store.js";
 import { nodeProver } from "./prover.js";
-export const APP_ORIGIN = "https://batin.vercel.app";
+export const APP_ORIGIN = "https://batin.online";
 export async function loadSeed(env = process.env) {
     if (env.BATIN_SEED) {
         const h = env.BATIN_SEED.replace(/^0x/, "");

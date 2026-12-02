@@ -10,7 +10,7 @@ import { ownerPub, noteCommitment, type Note } from "./poseidon.ts";
 
 const SALT = utf8ToBytes("sei-private-pay/v1/link");
 /** Live app origin. Callers with their own site should pass that origin instead. */
-export const DEFAULT_LINK_ORIGIN = "https://batin.vercel.app";
+export const DEFAULT_LINK_ORIGIN = "https://batin.online";
 
 export interface Link {
   chainId: bigint;

@@ -11,7 +11,7 @@ import { check, record, spentToday, formatAmount, parseAmount, ASSETS, type Agen
 import { loadPolicy, savePolicy, exclusive, readJson, writeJson } from "./store.ts";
 import { nodeProver } from "./prover.ts";
 
-export const APP_ORIGIN = "https://batin.vercel.app";
+export const APP_ORIGIN = "https://batin.online";
 
 
 export async function loadSeed(env = process.env): Promise<Uint8Array> {

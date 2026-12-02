@@ -52,7 +52,7 @@ new BatinWallet(keys: AccountKeys, opts: { client: PublicClient; prover: Prover;
 
 | Export | Purpose |
 |---|---|
-| `ATLANTIC_2`, `DEPLOYMENT`, `RELAYER_URL` | viem chain, the live pool, and its relayer (`https://batin.vercel.app/api/relay`) |
+| `ATLANTIC_2`, `DEPLOYMENT`, `RELAYER_URL` | viem chain, the live pool, and its relayer (`https://batin.online/api/relay`) |
 | `publicClient(rpc?)` | viem public client for Atlantic-2 |
 | `fetchPoolEvents(client, pool, from, to?, minBlock?)` | Chunked log fetch |
 | `scanEvents(events, keys, chainId, pool)` | Decrypt and verify owned notes |

@@ -95,7 +95,7 @@ test("MCP tools pay within the rules and refuse outside them", async () => {
   assert.equal(rep.USDC.spentToday, "2");
   assert.equal(rep.recent[0].tx, "0x" + "1".repeat(64));
   const inv = JSON.parse(text(await c.callTool({ name: "batin_request", arguments: { asset: "USDC", amount: "5", ref: "INV-9", due: "2026-12-01" } })));
-  assert.match(inv.url, /^https:\/\/batin\.vercel\.app\/r#v1\.1328\./);
+  assert.match(inv.url, /^https:\/\/batin\.online\/r#v1\.1328\./);
   assert.equal(inv.label, "INV-9 · due 2026-12-01");
 });
 

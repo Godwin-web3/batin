@@ -12,7 +12,7 @@ TypeScript client for the one Batin pool on Sei Atlantic-2 (chain 1328).
 |---|---|
 | Pool | `0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D` (deploy block 286080094; from 0.2.1. 0.2.0 targets the retired pool `0x5cCd205EED235d74f31A3c350Ece94AF11E07E72`) |
 | USDC | `0x4fCF1784B31630811181f670Aea7A7bEF803eaED` |
-| Relayer | `https://batin.vercel.app/api/relay` (`RELAYER_URL`, then `/v1`) |
+| Relayer | `https://batin.online/api/relay` (`RELAYER_URL`, then `/v1`) |
 | Assets | `1n` SEI, `2n` USDC |
 
 Testnet only. Not audited. Not for real funds.
@@ -29,7 +29,7 @@ Deposits are public and are sent by the depositor, not the relayer. Private tran
 
 Node 22.18 or later, ES modules. Ships compiled JavaScript with type declarations.
 
-Proving files for the pool's circuit: `https://batin.vercel.app/circuit/joinsplit-e6b020ae70bc.wasm` and `https://batin.vercel.app/circuit/joinsplit-a1a6e0bc0bea.zkey` (verification key: `/circuit/verification_key.json`). Docs: https://batin.vercel.app/docs
+Proving files for the pool's circuit: `https://batin.online/circuit/joinsplit-e6b020ae70bc.wasm` and `https://batin.online/circuit/joinsplit-a1a6e0bc0bea.zkey` (verification key: `/circuit/verification_key.json`). Docs: https://batin.online/docs
 
 Apache-2.0. See [LICENSE](LICENSE). The circuits and the snarkjs verifier are GPL-3.0 and are not part of this package. The rest of the Batin repository is not covered by this licence.
 

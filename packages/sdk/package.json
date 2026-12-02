@@ -10,7 +10,7 @@
     "shielded-pool",
     "testnet"
   ],
-  "homepage": "https://batin.vercel.app/docs",
+  "homepage": "https://batin.online/docs",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",

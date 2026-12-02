@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
-const base = process.env.NEXT_PUBLIC_SITE_URL ?? "https://batin.vercel.app";
+const base = process.env.NEXT_PUBLIC_SITE_URL ?? "https://batin.online";
 
 export const metadata: Metadata = {
   metadataBase: new URL(base),

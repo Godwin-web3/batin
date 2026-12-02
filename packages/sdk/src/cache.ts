@@ -10,7 +10,7 @@ import { TREE_DEPTH } from "./constants.ts";
 import { isKnownRoot } from "./chain.ts";
 
 /** The Batin event archive: verified public pool events, kept because public RPC nodes prune old logs. */
-export const ARCHIVE_URL = "https://batin.vercel.app/api/events/v1";
+export const ARCHIVE_URL = "https://batin.online/api/events/v1";
 interface RawLog { k: string; b: number; i: number; e: string; a: Record<string, string>; tx: string }
 
 export class PoolEventCache {

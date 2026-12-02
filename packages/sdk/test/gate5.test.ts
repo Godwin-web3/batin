@@ -174,7 +174,7 @@ test("link vector: format, parse, derived keys and commitment", () => {
   const l = parseLink(linksV.url);
   assert.equal(hex0x(l.linkSecret), linksV.linkSecret);
   assert.equal(l.amount.toString(), linksV.amount);
-  assert.equal(formatLink(l), linksV.url);
+  assert.equal(formatLink(l, "https://batin.vercel.app"), linksV.url);
   const k = linkKeys(l.linkSecret);
   assert.equal(k.spendKey.toString(), linksV.paymentSpendKey);
   assert.equal(k.blinding.toString(), linksV.blinding);

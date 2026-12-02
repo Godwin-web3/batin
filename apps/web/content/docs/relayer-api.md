@@ -5,7 +5,7 @@ order: 43
 description: HTTP endpoints for the testnet relayer and approval service.
 ---
 
-Base: `https://batin.vercel.app/api`. JSON in, JSON out. Errors are `{ code, error }` with a matching HTTP status. Testnet only.
+Base: `https://batin.online/api`. JSON in, JSON out. Errors are `{ code, error }` with a matching HTTP status. Testnet only.
 
 ## GET /relay/v1/info
 

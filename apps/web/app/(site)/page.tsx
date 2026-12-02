@@ -202,7 +202,7 @@ const wallet = new BatinWallet(deriveKeys(generateSeed()),
 
 await wallet.sync();
 const { url, tx } = await wallet.createPaymentLink(
-  1n, 5n * 10n ** 16n, relayer, "https://batin.vercel.app");
+  1n, 5n * 10n ** 16n, relayer, "https://batin.online");
 await batinSubmitter()(tx);   // share url: 0.05 SEI`}</code></pre>
             </div>
           </div>

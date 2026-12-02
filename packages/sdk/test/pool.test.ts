@@ -22,6 +22,6 @@ test("a wallet joins the shared pool, and only that pool", () => {
 test("the shared pool has two assets, and the relayer is the hosted one", async () => {
   const w = new BatinWallet(keys, { client, prover });
   await assert.rejects(() => w.shield(3n, 1n), /SEI \(1\) and USDC \(2\)/);
-  assert.equal(RELAYER_URL, "https://batin.vercel.app/api/relay");
+  assert.equal(RELAYER_URL, "https://batin.online/api/relay");
   assert.equal(typeof batinSubmitter(), "function");
 });

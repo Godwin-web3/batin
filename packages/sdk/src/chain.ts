@@ -21,7 +21,7 @@ export const DEPLOYMENT = {
 } as const;
 
 /** Relayer for DEPLOYMENT. Versioned under /v1. Deposits are not relayed. */
-export const RELAYER_URL = "https://batin.vercel.app/api/relay";
+export const RELAYER_URL = "https://batin.online/api/relay";
 
 export function publicClient(rpc = ATLANTIC_2.rpcUrls.default.http[0]): PublicClient {
   return createPublicClient({ chain: ATLANTIC_2, transport: http(rpc) }) as PublicClient;
