@@ -94,7 +94,7 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
     let relayer: Hex;
     try { relayer = (w.relayer ?? (await w.getRelayer())).relayer; } catch (e) { return setErr(explain(e).message); }
     const r = await op.run(
-      [{ id: "sync", label: "Read the pool" }, { id: "prove", label: "Combine two notes on this phone" }, { id: "submit", label: "Submit through the testnet sponsor" }, { id: "final", label: "Update your balance" }],
+      [{ id: "sync", label: "Read the pool" }, { id: "prove", label: "Combine two notes on this device" }, { id: "submit", label: "Submit through the testnet sponsor" }, { id: "final", label: "Update your balance" }],
       (rep) => combine(w.wallet!, relayer, asset, rep),
     );
     if (r) { await w.log({ kind: "combine", asset, hash: r.hash }); w.refresh(); op.reset(); }
@@ -117,7 +117,7 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
     const r = await op.run(
       [
         { id: "sync", label: "Read the pool" },
-        { id: "prove", label: "Prove the payment on this phone" },
+        { id: "prove", label: "Prove the payment on this device" },
         { id: "submit", label: "Submit through the testnet sponsor" },
         { id: "final", label: "Update your balance" },
       ],

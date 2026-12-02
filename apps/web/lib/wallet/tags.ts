@@ -67,8 +67,8 @@ export function lookupPayee(input: string): Payee {
     return { address: parsed.address, name: parsed.name, tag: parsed };
   }
   const name = raw.replace(/^@/, "").toLowerCase();
-  if (!/^[a-z][a-z0-9]{2,15}$/.test(name)) throw new Error("Paste a batin1 address, or a tag this phone has opened.");
+  if (!/^[a-z][a-z0-9]{2,15}$/.test(name)) throw new Error("Paste a batin1 address, or a tag this device has opened.");
   const saved = findTag(name);
-  if (!saved) throw new Error("This phone doesn't know that tag. Open their tag link once, or paste the address.");
+  if (!saved) throw new Error("This device doesn't know that tag. Open their tag link once, or paste the address.");
   return { address: saved.address, name: saved.name, tag: null };
 }

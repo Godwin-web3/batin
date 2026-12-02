@@ -36,7 +36,7 @@ function download(filename: string, text: string) {
 }
 
 function lineLabel(l: StoredLine, active: boolean, prove: string | null): string {
-  if (active) return prove ? `Proving · ${prove}` : "Proving on this phone";
+  if (active) return prove ? `Proving · ${prove}` : "Proving on this device";
   if (l.status === "pending") return "Waiting";
   if (l.status === "paid") return "Paid";
   if (l.status === "link") return "Claim link ready";
@@ -126,7 +126,7 @@ export function Payroll({ back }: { back: () => void }) {
       const row = run.lines[i];
       if (row.status === "paid" || row.status === "link") continue;
       if (payrollStopRequested()) {
-        run.stopped = "Stopped on this phone. People already paid stay paid.";
+        run.stopped = "Stopped on this device. People already paid stay paid.";
         for (let j = i; j < run.lines.length; j++) {
           if (run.lines[j].status === "pending" || run.lines[j].status === "failed") run.lines[j] = { ...run.lines[j], status: "skipped" };
         }
@@ -213,7 +213,7 @@ export function Payroll({ back }: { back: () => void }) {
             <span className="meter big" role="progressbar" aria-label="People paid" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
               <i style={{ width: `${Math.max(4, Math.round((done / Math.max(1, total)) * 100))}%` }} />
             </span>
-            <p className="pay-run-note">Each person is one proof on this phone. Keep this page open until it finishes.</p>
+            <p className="pay-run-note">Each person is one proof on this device. Keep this page open until it finishes.</p>
           </section>
           <People lines={liveRun.lines} asset={liveRun.asset} pub={false} active={cursor} prove={w.prove?.label ?? null} say={say} />
           <button className="btn ghost block" type="button" onClick={() => requestPayrollStop()} disabled={payrollStopRequested()}>
@@ -315,7 +315,7 @@ export function Payroll({ back }: { back: () => void }) {
         <section className="pay-sum" aria-label="Summary">
           <div><span>Total</span><b>{fmt(sum, asset)} <small>{sym}</small></b></div>
           <div><span>Hidden balance</span><b>{fmt(have, asset)} <small>{sym}</small></b></div>
-          <div><span>Proofs on this phone</span><b>{rows.length}</b></div>
+          <div><span>Proofs on this device</span><b>{rows.length}</b></div>
         </section>
 
         {blockers.length ? (
@@ -383,7 +383,7 @@ function Payday({ schedule, onChange }: { schedule: PayrollSchedule | null; onCh
           <option value="month">Every month</option>
           <option value="once">Once, on a date</option>
         </select>
-        <p className="help">Saved on this phone only. Batin never pays by itself, because the key never leaves the phone. A missed payday stays here until you pay it or skip it.</p>
+        <p className="help">Saved on this device only. Batin never pays by itself, because the key never leaves this device. A missed payday stays here until you pay it or skip it.</p>
         {schedule?.every === "week" || schedule?.every === "two-weeks" ? (
           <select className="input" aria-label="Weekday" value={schedule.weekday} onChange={(e) => onChange({ ...schedule, settledOn: "", weekday: Number(e.target.value) })}>
             {["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map((d, i) => <option key={d} value={i}>{d}</option>)}
@@ -546,7 +546,7 @@ function RunCard({ run, onResume, say }: { run: PayrollRun; onResume?: () => voi
       {run.lines.some((l) => l.url) ? <p className="tiny">Unclaimed links in this run are still cash. Share each one only with that person, or take it back from Activity.</p> : null}
       <div className="rc-actions">
         {rest && onResume ? <button className="btn sm" type="button" onClick={onResume}>Pay the rest</button> : null}
-        <button className="btn ghost sm" type="button" onClick={() => { download(`batin-payroll-${run.id.slice(0, 8)}.csv`, resultsCsv(run)); say("Saved on this phone. Links in that file can be claimed by anyone who reads it."); }}><IconDownload width={16} height={16} aria-hidden="true" /> Results file</button>
+        <button className="btn ghost sm" type="button" onClick={() => { download(`batin-payroll-${run.id.slice(0, 8)}.csv`, resultsCsv(run)); say("Saved on this device. Links in that file can be claimed by anyone who reads it."); }}><IconDownload width={16} height={16} aria-hidden="true" /> Results file</button>
       </div>
     </section>
   );

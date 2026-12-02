@@ -131,7 +131,7 @@ export function BackupNudge({ say }: { say: (m: string) => void }) {
   if (w.vault?.backupSavedAt || !a.firstDepositDone || hidden) return null;
   return (
     <section className="notice rubric nudge" aria-label="Back up your wallet">
-      <p><strong>Your wallet has money in it now. Save a backup.</strong> Until you do, it lives only in this browser. If the browser&apos;s data is cleared or you lose the phone, it&apos;s gone. The file is encrypted; put it in iCloud Drive, Google Drive or Files.</p>
+      <p><strong>Your wallet has money in it now. Save a backup.</strong> Until you do, it lives only in this browser. If the browser&apos;s data is cleared or you lose this device, it&apos;s gone. The file is encrypted; put it in iCloud Drive, Google Drive or Files.</p>
       {open ? <BackupFlow onSaved={() => { w.markBackupSaved(); say("Backup saved"); }} say={say} /> : (
         <div className="row">
           <button className="btn" onClick={() => setOpen(true)}>Back up now</button>

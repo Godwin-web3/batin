@@ -77,7 +77,7 @@ export function Unlock() {
         <div style={{ display: "grid", gap: 24 }}>
           <img className="welcome-art" src="/art/backup.webp" width={240} height={240} alt="" />
           <h2>Welcome back.</h2>
-          <p className="intro">Your wallet is locked on this phone. Unlock it to see your balance.</p>
+          <p className="intro">Your wallet is locked on this device. Unlock it to see your balance.</p>
         </div>
         <div className="bottom-actions">
           {err ? <div className="notice rubric" role="alert"><p><strong>{err.title}</strong></p>{err.next ? <p>{err.next}</p> : null}</div> : null}

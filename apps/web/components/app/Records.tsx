@@ -98,7 +98,7 @@ export function Records({ say }: { say: (m: string) => void }) {
         <div className="field"><label htmlFor="rec-from">From</label><input id="rec-from" className="input" type="date" value={from} max={to} onChange={(e) => { setFrom(e.target.value); setView(null); }} /></div>
         <div className="field"><label htmlFor="rec-to">To</label><input id="rec-to" className="input" type="date" value={to} min={from} onChange={(e) => { setTo(e.target.value); setView(null); }} /></div>
       </div>
-      <p className="help">Dates are UTC. A statement lists what this phone did and the payments it received. It is your record, not a proof.</p>
+      <p className="help">Dates are UTC. A statement lists what this device did and the payments it received. It is your record, not a proof.</p>
       <div className="row2">
         <button className="btn ghost" type="button" disabled={!ready || !!busy} onClick={() => statement("csv")}>{busy === "csv" ? "Making…" : "Statement (CSV)"}</button>
         <button className="btn ghost" type="button" disabled={!ready || !!busy} onClick={() => statement("pdf")}>{busy === "pdf" ? "Making…" : "Statement (PDF)"}</button>

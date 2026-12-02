@@ -102,7 +102,7 @@ export default function Home() {
                 <Link href="#how" className="btn ghost">See how it works</Link>
               </div>
               <ul className="facts" aria-label="Facts">
-                <li>Runs in the phone browser</li>
+                <li>Runs in the browser</li>
                 <li>Passkey unlock</li>
                 <li>Proofs made on your device</li>
                 <li>No admin key</li>

@@ -64,7 +64,7 @@ export function statementHtml(rows: StatementRow[], meta: { address: string; fro
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Batin statement ${esc(meta.from)} to ${esc(meta.to)}</title>
 <style>body{font:14px/1.45 system-ui,sans-serif;color:#1d1b18;margin:24px;max-width:900px}h1{font:600 20px/1.2 Georgia,serif;margin:0 0 4px}p{margin:4px 0;color:#5e5a52}table{width:100%;border-collapse:collapse;margin-top:16px;font-size:12.5px}th,td{text-align:left;padding:6px 4px;border-bottom:1px solid #ddd8cc;vertical-align:top}td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}code{font-size:11px;word-break:break-all}.tot{margin-top:12px}@media print{body{margin:0}}</style></head><body>
 <h1>Batin statement</h1><p>${esc(meta.from)} to ${esc(meta.to)} (UTC) · made ${esc(meta.made)}</p><p>Address <code>${esc(meta.address)}</code></p>
-<p>Sei Atlantic-2 testnet. From this phone's own records and the notes it can read. Testnet funds have no value.</p>
+<p>Sei Atlantic-2 testnet. From this device's own records and the notes it can read. Testnet funds have no value.</p>
 <p class="tot">${Object.entries(t).map(([a, v]) => `${esc(a)}: in ${esc(v.in)}, out ${esc(v.out)}`).join(" · ") || "No payments in this range."}</p>
 <table><thead><tr><th>Date (UTC)</th><th>Type</th><th>Asset</th><th class="n">Amount</th><th>Detail</th></tr></thead><tbody>
 ${rows.map((r) => `<tr><td>${esc(r.date.slice(0, 16).replace("T", " "))}</td><td>${esc(r.type)}</td><td>${esc(r.asset)}</td><td class="n">${r.direction === "out" ? "−" : ""}${esc(r.amount)}</td><td>${esc(r.detail)}${r.tx ? `<br><code>${esc(r.tx)}</code>` : ""}</td></tr>`).join("\n")}

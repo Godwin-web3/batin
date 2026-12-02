@@ -48,7 +48,7 @@ const C = createContext<Ctx | null>(null);
 export const useAuto = () => { const c = useContext(C); if (!c) throw new Error("AutoShieldProvider missing"); return c; };
 
 const STEP_TEXT: Record<string, string> = {
-  check: "Checking the funding account", sync: "Reading the pool", prove: "Proving the deposit on this phone",
+  check: "Checking the funding account", sync: "Reading the pool", prove: "Proving the deposit on this device",
   allow: "Letting the pool take the USDC", submit: "Sending the deposit", approve: "Waiting for the testnet approval service", final: "Updating your balance",
 };
 

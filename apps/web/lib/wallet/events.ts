@@ -56,7 +56,7 @@ async function getLogsRetry(client: PublicClient, address: Hex, fromBlock: bigin
       return await client.getLogs({ address, events: EV as any, fromBlock, toBlock, strict: true });
     } catch (e: any) {
       if (/earliest available block/i.test(String(e?.details ?? e?.message ?? ""))) {
-        if (attempt >= 6) throw new Error("This phone needs the pool's older history, which the public Sei nodes no longer keep, and the Batin archive doesn't have it yet. Try again later.");
+        if (attempt >= 6) throw new Error("This device needs the pool's older history, which the public Sei nodes no longer keep, and the Batin archive doesn't have it yet. Try again later.");
         await new Promise((r) => setTimeout(r, 300)); // load-balanced nodes keep different amounts of history
         continue;
       }

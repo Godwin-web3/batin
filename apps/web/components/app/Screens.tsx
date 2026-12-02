@@ -289,7 +289,7 @@ export function Receive({ back }: { back: () => void }) {
     }
     let text = label;
     if (inv) {
-      if (asset === 0 || amt === 0n) return setErr("An invoice needs an asset and an amount, so this phone can tell when it's paid.");
+      if (asset === 0 || amt === 0n) return setErr("An invoice needs an asset and an amount, so this device can tell when it's paid.");
       try { text = invoiceLabel({ ref, due: due || undefined }); } catch (e) { return setErr(explain(e).message.replace(/^reference:/, "Reference:")); }
     }
     try {
@@ -339,8 +339,8 @@ export function Receive({ back }: { back: () => void }) {
 
             <div className="panel tagpanel">
             <div className="h-sec"><h3><IconLink width={18} height={18} aria-hidden="true" /> Or a tag link</h3></div>
-            <p className="intro">A tag link is not written on Sei. The other phone remembers the name after it opens the link. Two people can sign the same tag. A name already listed on Sei wins if someone types it.</p>
-            {myTag ? <p className="intro">This phone's tag is @{myTag.name}.</p> : null}
+            <p className="intro">A tag link is not written on Sei. The other device remembers the name after it opens the link. Two people can sign the same tag. A name already listed on Sei wins if someone types it.</p>
+            {myTag ? <p className="intro">This device's tag is @{myTag.name}.</p> : null}
             {myTag ? <ShareCopy value={formatTag(myTag, location.origin)} label="Share tag" shareTitle={`Pay @${myTag.name} on Batin`} toast={say} /> : null}
             <button className="btn ghost block" type="button" onClick={makeTag} disabled={!w.address || !tagName.trim() || tagBusy}>Make a tag link</button>
             </div>
@@ -382,14 +382,14 @@ export function Receive({ back }: { back: () => void }) {
             <ShareCopy value={url} label={inv ? "Share invoice" : "Share request"} shareTitle={inv ? `Invoice ${ref.trim()}` : "Pay me privately on Batin"} toast={say} copyWarning="Copied. Anyone with the link can pay you. They cannot spend your money." />
             <ul className="ticks" style={{ fontSize: "0.9375rem" }}>
               <li>Every request from this wallet uses the same address. People who see two of them can tell they are both you. The chain still can't.</li>
-              <li>If you set an asset and an amount, this phone marks the request paid when a new note of that size arrives. Your own deposits and change do not count. Two open requests for the same amount are left unmarked.</li>
+              <li>If you set an asset and an amount, this device marks the request paid when a new note of that size arrives. Your own deposits and change do not count. Two open requests for the same amount are left unmarked.</li>
             </ul>
           </>
         ) : <button className="btn block" type="button" onClick={make} disabled={!w.address}>{inv ? "Make an invoice link" : "Make a request link"}</button>}
 
         {w.asks.length ? (
           <>
-            <div className="h-sec"><h3>Requests from this phone</h3></div>
+            <div className="h-sec"><h3>Requests from this device</h3></div>
             <ul className="list">
               {w.asks.map((a) => {
                 const fixed = (a.asset === 1 || a.asset === 2) && a.amount !== "0";
@@ -448,7 +448,7 @@ export function Add({ back }: { back: () => void }) {
     const f: Funder | null = src === "entry" ? (w.entry ? { kind: "entry", account: w.entry } : null) : injected;
     if (!f) return setErr(src === "injected" ? "Connect your browser wallet first." : "Unlock the wallet first.");
     const defs = [
-      { id: "check", label: "Check the funding account" }, { id: "sync", label: "Read the pool" }, { id: "prove", label: "Prove the deposit on this phone" },
+      { id: "check", label: "Check the funding account" }, { id: "sync", label: "Read the pool" }, { id: "prove", label: "Prove the deposit on this device" },
       ...(asset === 2 ? [{ id: "allow", label: "Allow the pool to take USDC" }] : []),
       { id: "submit", label: "Submit the deposit" }, { id: "approve", label: "Approval (testnet service)" }, { id: "final", label: "Update your balance" },
     ];
@@ -549,7 +549,7 @@ export function Send({ back }: { back: () => void }) {
     let relayer: Hex;
     try { relayer = (w.relayer ?? (await w.getRelayer())).relayer; } catch (e) { return setErr(explain(e).message); }
     const r = await op.run(
-      [{ id: "sync", label: "Read the pool" }, { id: "prove", label: "Combine two notes on this phone" }, { id: "submit", label: "Submit through the testnet sponsor" }, { id: "final", label: "Update your balance" }],
+      [{ id: "sync", label: "Read the pool" }, { id: "prove", label: "Combine two notes on this device" }, { id: "submit", label: "Submit through the testnet sponsor" }, { id: "final", label: "Update your balance" }],
       (rep) => combine(w.wallet!, relayer, asset, rep),
     );
     if (r) { await w.log({ kind: "combine", asset, hash: r.hash }); w.refresh(); op.reset(); say("Combined two notes."); }
@@ -565,7 +565,7 @@ export function Send({ back }: { back: () => void }) {
     }
     let relayer: Hex;
     try { relayer = (w.relayer ?? (await w.getRelayer())).relayer; } catch (e) { return setErr(explain(e).message); }
-    const defs = [{ id: "sync", label: "Read the pool" }, { id: "prove", label: "Prove the payment on this phone" }, { id: "submit", label: "Submit through the testnet sponsor" }, { id: "final", label: "Update your balance" }];
+    const defs = [{ id: "sync", label: "Read the pool" }, { id: "prove", label: "Prove the payment on this device" }, { id: "submit", label: "Submit through the testnet sponsor" }, { id: "final", label: "Update your balance" }];
     if (mode === "address") {
       let payee;
       try { payee = await resolvePayee(w.client, to); } catch (e) { return setErr(explain(e).message); }
@@ -619,7 +619,7 @@ export function Send({ back }: { back: () => void }) {
           <button type="button" aria-pressed={mode === "link"} onClick={() => setMode("link")}>As a link</button>
           <button type="button" aria-pressed={mode === "address"} onClick={() => setMode("address")}>To an address</button>
         </div>
-        <p className="intro">{mode === "link" ? "Make a link that holds the money. Send it on WhatsApp or anywhere; whoever opens it claims the payment. They don't need a wallet first." : "Pay a batin1 address, a name on Sei, or a tag whose link this phone has opened. The amount stays hidden."}</p>
+        <p className="intro">{mode === "link" ? "Make a link that holds the money. Send it on WhatsApp or anywhere; whoever opens it claims the payment. They don't need a wallet first." : "Pay a batin1 address, a name on Sei, or a tag whose link this device has opened. The amount stays hidden."}</p>
         <AssetSeg value={asset} onChange={(a) => { setAsset(a); setAmount(""); }} />
         <AmountField asset={asset} value={amount} onChange={setAmount} max={notes > 2 ? hiddenBalance(w.state ?? undefined, asset) : max} help={<>In your hidden balance: {fmt(w.state?.balances[String(asset)] ?? 0n, asset)} {ASSETS[asset].symbol}. Gas is paid by the testnet sponsor.</>} />
         {mode === "address" ? (
@@ -689,7 +689,7 @@ export function Withdraw({ back }: { back: () => void }) {
     let relayer: Hex;
     try { relayer = (w.relayer ?? (await w.getRelayer())).relayer; } catch (e) { return setErr(explain(e).message); }
     const r = await op.run(
-      [{ id: "sync", label: "Read the pool" }, { id: "prove", label: "Combine two notes on this phone" }, { id: "submit", label: "Submit through the testnet sponsor" }, { id: "final", label: "Update your balance" }],
+      [{ id: "sync", label: "Read the pool" }, { id: "prove", label: "Combine two notes on this device" }, { id: "submit", label: "Submit through the testnet sponsor" }, { id: "final", label: "Update your balance" }],
       (rep) => combine(w.wallet!, relayer, asset, rep),
     );
     if (r) { await w.log({ kind: "combine", asset, hash: r.hash }); w.refresh(); op.reset(); }
@@ -706,7 +706,7 @@ export function Withdraw({ back }: { back: () => void }) {
     let relayer: Hex;
     try { relayer = (w.relayer ?? (await w.getRelayer())).relayer; } catch (e) { return setErr(explain(e).message); }
     const r = await op.run(
-      [{ id: "sync", label: "Read the pool" }, { id: "prove", label: "Prove the withdrawal on this phone" }, { id: "submit", label: "Submit through the testnet relayer" }, { id: "final", label: "Update your balance" }],
+      [{ id: "sync", label: "Read the pool" }, { id: "prove", label: "Prove the withdrawal on this device" }, { id: "submit", label: "Submit through the testnet relayer" }, { id: "final", label: "Update your balance" }],
       (rep) => withdraw(w.wallet!, relayer, asset, v, to.trim() as Hex, rep),
     );
     if (r) { await w.log({ kind: "withdraw", asset, amount: v.toString(), hash: r.hash, to: short(to.trim(), 4) }); w.refresh(); setResult({ hash: r.hash }); }
@@ -796,7 +796,7 @@ export function ActivityScreen({ back }: { back: () => void }) {
     let relayer: Hex;
     try { relayer = (w.relayer ?? (await w.getRelayer())).relayer; } catch (e) { return say(explain(e).message); }
     setBusy("l" + n.leafIndex);
-    const r = await op.run([{ id: "find", label: "Find the link's note" }, { id: "prove", label: "Prove on this phone" }, { id: "submit", label: "Submit" }, { id: "final", label: "Update" }], (rep) => claimLink(w.wallet!, relayer, parseLink(url), rep));
+    const r = await op.run([{ id: "find", label: "Find the link's note" }, { id: "prove", label: "Prove on this device" }, { id: "submit", label: "Submit" }, { id: "final", label: "Update" }], (rep) => claimLink(w.wallet!, relayer, parseLink(url), rep));
     if (r?.status === "claimed") { await w.log({ kind: "reclaim", asset: Number(n.note.tokenId) as AssetId, amount: n.note.amount.toString(), hash: r.hash }); w.refresh(); say("Back in your balance"); op.reset(); }
     else if (r?.status === "already-claimed") { say("Too late: the link was claimed."); await w.sync(); op.reset(); }
     setBusy(null);
@@ -807,7 +807,7 @@ export function ActivityScreen({ back }: { back: () => void }) {
       <Top title="Activity" onBack={back} right={<button className="iconbtn" aria-label="Sync" onClick={() => w.sync()}><IconSync /></button>} />
       <div className="app-col"><div className="screen">
         {op.steps && op.running ? op.view : op.error ? op.view : null}
-        <div className="h-sec"><h3>On this phone</h3></div>
+        <div className="h-sec"><h3>On this device</h3></div>
         <ActivityList items={w.activity} />
 
         <div className="h-sec"><h3>Deposits</h3>{mine.length ? <span className="count">{mine.length}</span> : null}</div>
@@ -891,7 +891,7 @@ export function Settings({ back }: { back: () => void }) {
   const doCombine = async (a: AssetId) => {
     let relayer: Hex;
     try { relayer = (w.relayer ?? (await w.getRelayer())).relayer; } catch (e) { return say(explain(e).message); }
-    const r = await op.run([{ id: "sync", label: "Read the pool" }, { id: "prove", label: "Prove on this phone" }, { id: "submit", label: "Submit" }, { id: "final", label: "Update" }], (rep) => combine(w.wallet!, relayer, a, rep));
+    const r = await op.run([{ id: "sync", label: "Read the pool" }, { id: "prove", label: "Prove on this device" }, { id: "submit", label: "Submit" }, { id: "final", label: "Update" }], (rep) => combine(w.wallet!, relayer, a, rep));
     if (r) { await w.log({ kind: "combine", asset: a, hash: r.hash }); w.refresh(); say("Combined"); op.reset(); }
   };
   return (
@@ -966,7 +966,7 @@ export function useClaim(link: ReturnType<typeof parseLink> | null) {
     setRes(null);
     let relayer: Hex;
     try { relayer = (w.relayer ?? (await w.getRelayer())).relayer; } catch (e) { setRes({ status: "error" }); return; }
-    const r = await op.run([{ id: "find", label: "Find the payment in the pool" }, { id: "prove", label: "Prove the claim on this phone" }, { id: "submit", label: "Submit through the testnet sponsor" }, { id: "final", label: "Add it to your balance" }], (rep) => claimLink(w.wallet!, relayer, link, rep));
+    const r = await op.run([{ id: "find", label: "Find the payment in the pool" }, { id: "prove", label: "Prove the claim on this device" }, { id: "submit", label: "Submit through the testnet sponsor" }, { id: "final", label: "Add it to your balance" }], (rep) => claimLink(w.wallet!, relayer, link, rep));
     if (r) {
       setRes({ status: r.status, hash: r.status === "claimed" ? r.hash : undefined });
       if (r.status === "claimed") { await w.log({ kind: "claim", asset: Number(link.tokenId) as AssetId, amount: link.amount.toString(), hash: r.hash }); w.refresh(); }

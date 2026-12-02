@@ -28,7 +28,7 @@ export function RequestLead({ tokenId, amount, label }: { tokenId: bigint; amoun
     <>
       <h2>{amountText ?? "Someone asked you to pay them."}</h2>
       <p className="intro" style={{ maxWidth: "26rem" }}>
-        {label ? label : "Tap Start and confirm with Face ID or your fingerprint. That makes your wallet on this phone. Nothing moves until you pay."}
+        {label ? label : "Tap Start and confirm with Face ID or your fingerprint. That makes your wallet on this device. Nothing moves until you pay."}
       </p>
       {label ? <p className="tiny">That note is theirs. Anyone can write it into the link. The app does not check it.</p> : null}
     </>
@@ -85,7 +85,7 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }
       <div style={{ display: "grid", gap: 24 }}>
         <Mark className="mark" />
         <h2>One more tap.</h2>
-        <p className="intro">Your passkey is made. Your phone asks once more so the passkey can seal the wallet. Every unlock after this is a single tap.</p>
+        <p className="intro">Your passkey is made. Your device asks once more so the passkey can seal the wallet. Every unlock after this is a single tap.</p>
       </div>
       <div className="bottom-actions">
         <button className="btn block" onClick={secondTap}><IconLock className="ic" /> Finish with passkey</button>
@@ -105,9 +105,9 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }
             <h2>{context === "claim" ? "Someone sent you money, privately." : context === "request" ? "Someone asked you to pay them." : "A private balance on Sei."}</h2>
             <p className="intro" style={{ maxWidth: "26rem" }}>
               {context === "claim"
-                ? "Tap Start and confirm with Face ID or your fingerprint. That makes your wallet on this phone, then the payment moves into it."
+                ? "Tap Start and confirm with Face ID or your fingerprint. That makes your wallet on this device, then the payment moves into it."
                 : context === "request"
-                  ? "Tap Start and confirm with Face ID or your fingerprint. That makes your wallet on this phone. The request moves nothing by itself: you pay from a hidden balance, after you add funds."
+                  ? "Tap Start and confirm with Face ID or your fingerprint. That makes your wallet on this device. The request moves nothing by itself: you pay from a hidden balance, after you add funds."
                   : "Hold SEI and USDC where only you can see the amounts. Pay anyone with an address or a link. One tap and Face ID or your fingerprint, and the wallet is yours."}
             </p>
           </>
@@ -138,7 +138,7 @@ function PassphraseStart({ why, busy, onBack, onDone }: { why: string | null; bu
       setErr(null); onDone(p1);
     }}>
       <h2>Lock it with a passphrase</h2>
-      <div className="notice"><p>{why ? <>{why} </> : null}You can still use Batin: a passphrase locks the wallet on this phone instead, and later seals your backup file.</p></div>
+      <div className="notice"><p>{why ? <>{why} </> : null}You can still use Batin: a passphrase locks the wallet on this device instead, and later seals your backup file.</p></div>
       <p className="intro">Batin can&apos;t reset it. Keep it in your password manager.</p>
       <div className="field">
         <label htmlFor="p1">Passphrase</label>

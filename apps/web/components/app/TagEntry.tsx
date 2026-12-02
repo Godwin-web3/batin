@@ -43,10 +43,10 @@ export function TagEntry() {
               </div>
               <div className="tc-foot">
                 <span className="mono tc-addr">{short(tag.address, 8)}</span>
-                {kept ? <span className="kept"><IconCheck width={14} height={14} aria-hidden="true" /> Saved on this phone</span> : null}
+                {kept ? <span className="kept"><IconCheck width={14} height={14} aria-hidden="true" /> Saved on this device</span> : null}
               </div>
             </div>
-            <p className="intro">This name was signed for one Batin address. This phone will use it the next time you send to @{tag.name}. It is not a directory, and the name is not on Sei.</p>
+            <p className="intro">This name was signed for one Batin address. This device will use it the next time you send to @{tag.name}. It is not a directory, and the name is not on Sei.</p>
             <div className="share-row">
               <a className="btn" href="/app">Pay this tag</a>
               <button className="btn ghost sq" type="button" aria-label="Copy tag link" title="Copy tag link" onClick={() => { void navigator.clipboard.writeText(formatTag(tag, location.origin)).then(() => { haptic(); say("Tag link copied."); }, () => say("Couldn't copy. Long-press the address bar instead.")); }}><IconCopy width={18} height={18} aria-hidden="true" /></button>

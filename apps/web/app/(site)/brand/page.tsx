@@ -214,7 +214,7 @@ export default function BrandPage() {
             <thead><tr><th>Moment</th><th>Tone</th><th>Example</th></tr></thead>
             <tbody>
               <tr><td>Onboarding</td><td>Calm, explicit about responsibility</td><td>&ldquo;Batin can&rsquo;t reset this passphrase.&rdquo;</td></tr>
-              <tr><td>Waiting</td><td>Precise about what&rsquo;s happening</td><td>&ldquo;Proving on this phone. 2 of 5.&rdquo;</td></tr>
+              <tr><td>Waiting</td><td>Precise about what&rsquo;s happening</td><td>&ldquo;Proving on this device. 2 of 5.&rdquo;</td></tr>
               <tr><td>Errors</td><td>What happened, then what to do</td><td>&ldquo;Someone claimed this link first. Nothing was taken from you.&rdquo;</td></tr>
               <tr><td>Risk</td><td>Direct, never alarmist</td><td>&ldquo;Withdrawing to your funding account links the two.&rdquo;</td></tr>
             </tbody>
