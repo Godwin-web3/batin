@@ -152,19 +152,30 @@ details.more .field { margin-top: var(--s3); }
 .paytable-add:hover { color: var(--ink); }
 .paytable-add:disabled { color: var(--rule-strong); cursor: default; }
 
-/* signed-in shell: sidebar on desktop, drawer on phones */
+/* signed-in shell: sidebar on desktop, drawer on phones. The balance screen fills the pane; it is not a phone column. */
 .side { display: none; }
 .menu-only { display: inline-grid; }
+.home-main, .home-feed { display: contents; }
 @media (min-width: 960px) {
+  .app:not(.shell) .app-col { max-width: 40rem; margin: 0; padding-left: 40px; padding-right: 40px; }
+  .app:not(.shell) .app-top .bar { max-width: none; padding-left: 40px; padding-right: 28px; }
   .app.shell { display: grid; grid-template-columns: 15.5rem minmax(0, 1fr); transition: grid-template-columns 160ms ease; }
   .app.shell[data-side="mini"] { grid-template-columns: 4.5rem minmax(0, 1fr); }
   .app.shell > main { min-width: 0; }
   .app.shell .menu-only { display: none; }
   .app.shell .app-top .wm { display: none; }
+  .app.shell .app-col { max-width: none; padding: 0 40px 0 32px; }
+  .app.shell .app-top .bar { max-width: none; padding: 0 28px 0 32px; }
+  .app.shell .screen:not(.home):not(.pay) { max-width: 44rem; }
+  .app.shell .screen.pay { max-width: 68rem; }
   .side {
     display: flex; flex-direction: column; gap: var(--s4); position: sticky; top: 0; height: 100dvh; overflow-y: auto;
     border-right: 1px solid var(--rule); background: var(--paper-2); padding: 0 var(--s3) var(--s4);
   }
+}
+@media (min-width: 1100px) {
+  .app.shell .screen.home { grid-template-columns: minmax(0, 36rem) minmax(0, 1fr); column-gap: 40px; align-items: start; }
+  .app.shell .home-main, .app.shell .home-feed { display: grid; gap: var(--s5); align-content: start; min-width: 0; }
 }
 .side-head { display: flex; align-items: center; justify-content: space-between; min-height: 56px; padding-left: var(--s3); border-bottom: 1px solid var(--rule); margin: 0 calc(-1 * var(--s3)); padding-right: var(--s2); }
 .side.mini .side-head { flex-direction: column; justify-content: center; gap: var(--s2); padding: var(--s3) 0; }

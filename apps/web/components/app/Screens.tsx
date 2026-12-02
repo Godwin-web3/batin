@@ -89,6 +89,7 @@ export function Home({ go }: { go: Go }) {
       </header>
       <div className="app-col"><div className="screen home">
         <h1 className="visually-hidden">Your Batin wallet</h1>
+        <div className="home-main">
         <section className="balance vault" aria-label="Hidden balance">
           <div className="vault-head">
             <p className="label">Hidden balance</p>
@@ -131,8 +132,11 @@ export function Home({ go }: { go: Go }) {
           <div className="notice"><p><strong>{openLinks.length === 1 ? "One link you sent hasn't" : `${openLinks.length} links you sent haven't`} been claimed.</strong> Whoever holds the link can still claim it, and so can you.</p>
             <div className="row"><button className="btn ghost" onClick={() => go("activity")}>Manage links</button></div></div>
         ) : null}
+        </div>
+        <aside className="home-feed">
         <div className="h-sec"><h3>Recent</h3><button className="textbtn" onClick={() => go("activity")}>See all</button></div>
         <ActivityList items={w.activity.slice(0, 5)} />
+        </aside>
       </div></div>
       {toast}
     </>
