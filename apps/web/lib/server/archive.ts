@@ -159,11 +159,19 @@ export function extendFromRpc(maxRanges = 2000, k: ArchivePool = "sei"): Promise
     if (a < BigInt(cfg.deployBlock)) a = BigInt(cfg.deployBlock);
     const starts: bigint[] = [];
     for (let x = a; x <= head && starts.length < maxRanges; x += cfg.chunk) starts.push(x);
-    for (let i = 0; i < starts.length; i += 8) {
-      const batch = starts.slice(i, i + 8);
+    const width = k === "base" ? 4 : 8;
+    for (let i = 0; i < starts.length; i += width) {
+      const batch = starts.slice(i, i + width);
       const results = await Promise.all(batch.map(async (from) => {
         const to = from + cfg.chunk - 1n > head ? head : from + cfg.chunk - 1n;
-        return c.getLogs({ address: cfg.pool, events: EV as any, fromBlock: from, toBlock: to, strict: true });
+        for (let attempt = 0; ; attempt++) {
+          try {
+            return await c.getLogs({ address: cfg.pool, events: EV as any, fromBlock: from, toBlock: to, strict: true });
+          } catch (e) {
+            if (attempt >= 4) throw e;
+            await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+          }
+        }
       }));
       for (const logs of results) for (const l of logs as any[]) {
         const args: Record<string, string> = {};

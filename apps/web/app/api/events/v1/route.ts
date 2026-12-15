@@ -16,11 +16,13 @@ export async function GET(req: Request) {
   if (params.has("meta")) return j(200, meta(a), "public, max-age=30");
   // Seed/refresh server-side when missing or far behind, so a fresh phone
   // fetches one archive instead of hundreds of eth_getLogs ranges.
+  let extendReason: string | undefined;
   if (!a || params.has("extend")) {
-    await extendFromRpc(2000, k).catch(() => null);
+    const r = await extendFromRpc(2000, k).catch((e) => ({ ok: false, reason: String(e?.shortMessage ?? e?.message ?? e).slice(0, 200) }));
+    if (!r.ok) extendReason = r.reason;
     a = await readArchive(k);
   }
-  if (!a) return j(404, { code: "Empty", error: "no archive yet", ...meta(a) });
+  if (!a) return j(404, { code: "Empty", error: "no archive yet", reason: extendReason, ...meta(a) });
   return j(200, a, "public, max-age=30");
 }
 
