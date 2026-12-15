@@ -10,8 +10,8 @@ import type { Step } from "@/lib/wallet/engine";
 import { fmt } from "@/lib/wallet/engine";
 import { fmtStellar } from "@/lib/wallet/stellar-adapter";
 
-const NAME: Record<DepositChain, string> = { base: "Base", elysium: "Elysium", stellar: "Stellar" };
-const TOKEN: Record<DepositChain, string> = { base: "USDC", elysium: "MockUSDC (test, no value)", stellar: "USDC" };
+const NAME: Record<DepositChain, string> = { base: "Base", elysium: "Elysium", stellar: "Stellar", bnb: "BNB" };
+const TOKEN: Record<DepositChain, string> = { base: "USDC", elysium: "MockUSDC (test, no value)", stellar: "USDC", bnb: "MockUSDC (test, no value)" };
 
 
 export type TrackerStage = "received" | "moving" | "approval" | "private" | "error" | "paused";
@@ -50,7 +50,7 @@ export function DepositTrackerBanner() {
     const d = a.chains[chain];
     if (!["detected", "gas", "shielding", "stuck"].includes(d.status)) return;
     items.push(<DepositTracker key={chain} chainName={NAME[chain]}
-      amountLabel={`${fmt(d.amount ?? 0n, 2, 2)} ${chain === "elysium" ? "MockUSDC" : "USDC"}`}
+      amountLabel={`${fmt(d.amount ?? 0n, 2, 2)} ${chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"}`}
       stage={d.status === "stuck" ? "error" : d.status === "detected" || d.status === "gas" ? "received" : "moving"}
       detail={d.status === "stuck" ? d.message : d.status === "gas" ? "Getting gas from the testnet sponsor" : d.detail ?? "Shielding into your private balance"} />);
   });
@@ -74,7 +74,7 @@ export function DepositCard({ chain, say, compact }: {
       <div className="h-sec">
         <h3>{compact ? `Your ${name} deposit address` : `Add money · ${name}`}</h3>
         {d.publicUsdc !== null && d.publicUsdc > 0n
-          ? <span className="tiny">public on it: {fmt(d.publicUsdc, 2, 2)} {chain === "elysium" ? "MockUSDC" : "USDC"}</span>
+          ? <span className="tiny">public on it: {fmt(d.publicUsdc, 2, 2)} {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"}</span>
           : null}
       </div>
       {!compact ? (
@@ -91,7 +91,7 @@ export function DepositCard({ chain, say, compact }: {
       {address ? <ShareCopy value={address} toast={say} label={`Copy ${name} deposit address`} /> : null}
       {d.publicUsdc !== null ? (
         <p className="tiny">
-          Public balance: {fmt(d.publicUsdc, 2, 2)} {chain === "elysium" ? "MockUSDC" : "USDC"}
+          Public balance: {fmt(d.publicUsdc, 2, 2)} {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"}
           {native !== null ? <> · {native} {d.nativeSym}</> : null}
           {chain === "stellar" && d.ready ? " · account + USDC trustline ready" : ""}
           . Public means not private yet.
@@ -99,7 +99,7 @@ export function DepositCard({ chain, say, compact }: {
       ) : null}
       {["detected", "gas", "shielding", "private", "stuck", "paused"].includes(d.status) ? (
         <DepositTracker chainName={name}
-          amountLabel={`${fmt(d.amount ?? 0n, 2, 2)} ${chain === "elysium" ? "MockUSDC" : "USDC"}`}
+          amountLabel={`${fmt(d.amount ?? 0n, 2, 2)} ${chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"}`}
           stage={d.status === "private" ? "private" : d.status === "stuck" ? "error" : d.status === "paused" ? "paused" : d.status === "shielding" ? "moving" : "received"}
           detail={d.status === "gas" ? `No ${d.nativeSym} for gas — Batin asked the testnet gas sponsor`
             : d.status === "detected" ? "Shielding starts in a moment"
@@ -109,7 +109,7 @@ export function DepositCard({ chain, say, compact }: {
           progress={w.prove} />
       ) : null}
       {d.status === "private" ? (
-        <div className="notice ok" role="status"><p><strong>{fmt(d.amount ?? 0n, 2, 2)} {chain === "elysium" ? "MockUSDC" : "USDC"} is now private on {name}.</strong> The deposit itself was public; what you do with it from here isn&apos;t.</p></div>
+        <div className="notice ok" role="status"><p><strong>{fmt(d.amount ?? 0n, 2, 2)} {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"} is now private on {name}.</strong> The deposit itself was public; what you do with it from here isn&apos;t.</p></div>
       ) : null}
       {d.status === "small" ? <p className="tiny">Batin shields automatically from 0.5 USDC up, so the gas is worth it. This stays public on the address until then — it is not lost.</p> : null}
       {d.status === "stuck" ? (
@@ -120,7 +120,7 @@ export function DepositCard({ chain, say, compact }: {
       ) : null}
       {d.status === "paused" ? (
         <div className="notice" role="status">
-          <p><strong>{fmt(d.amount ?? 0n, 2, 2)} {chain === "elysium" ? "MockUSDC" : "USDC"} refunded here. Auto-shield is paused for this amount</strong> so it doesn&apos;t loop back in.</p>
+          <p><strong>{fmt(d.amount ?? 0n, 2, 2)} {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"} refunded here. Auto-shield is paused for this amount</strong> so it doesn&apos;t loop back in.</p>
           <div className="row"><button className="btn ghost" onClick={() => a.retryChain(chain)}>Shield it now</button></div>
         </div>
       ) : null}

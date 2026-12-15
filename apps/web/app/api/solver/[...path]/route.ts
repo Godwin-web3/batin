@@ -44,13 +44,13 @@ function allowed(method: string, parts: string[]): boolean {
   if (parts.length === 2 && parts[0] === "base-relay" && parts[1] === "transact") return method === "POST";
   if (parts.length === 2 && parts[0] === "base-relay" && parts[1] === "approve") return method === "POST";
   if (parts.length === 2 && parts[0] === "base-relay" && parts[1] === "gas") return method === "POST";
-  if (parts.length === 2 && parts[0] === "elysium-relay" && parts[1] === "gas") return method === "POST";
+  if (parts.length === 2 && (parts[0] === "elysium-relay" || parts[0] === "bnb-relay") && parts[1] === "gas") return method === "POST";
   if (parts.length === 2 && parts[0] === "stellar-relay" && parts[1] === "info") return method === "GET";
   if (parts.length === 2 && parts[0] === "stellar-relay" && parts[1] === "transact") return method === "POST";
   if (parts.length === 2 && parts[0] === "stellar-relay" && parts[1] === "approve") return method === "POST";
-  if (parts.length === 2 && parts[0] === "elysium-relay" && parts[1] === "info") return method === "GET";
-  if (parts.length === 2 && parts[0] === "elysium-relay" && parts[1] === "transact") return method === "POST";
-  if (parts.length === 2 && parts[0] === "elysium-relay" && parts[1] === "approve") return method === "POST";
+  if (parts.length === 2 && (parts[0] === "elysium-relay" || parts[0] === "bnb-relay") && parts[1] === "info") return method === "GET";
+  if (parts.length === 2 && (parts[0] === "elysium-relay" || parts[0] === "bnb-relay") && parts[1] === "transact") return method === "POST";
+  if (parts.length === 2 && (parts[0] === "elysium-relay" || parts[0] === "bnb-relay") && parts[1] === "approve") return method === "POST";
   return false;
 }
 
@@ -66,7 +66,7 @@ async function proxy(req: Request, ctx: { params: Promise<{ path: string[] }> })
   let body: string | undefined;
   if (req.method === "POST") {
     body = await req.text();
-    if (body.length > (path[0] === "base-relay" || path[0] === "stellar-relay" || path[0] === "elysium-relay" ? 16384 : 4096)) {
+    if (body.length > (path[0] === "base-relay" || path[0] === "stellar-relay" || path[0] === "elysium-relay" || path[0] === "bnb-relay" ? 16384 : 4096)) {
       return NextResponse.json({ error: "Request too large." }, { status: 413, headers: { "cache-control": "no-store" } });
     }
   }
@@ -82,7 +82,7 @@ async function proxy(req: Request, ctx: { params: Promise<{ path: string[] }> })
       // it gets longer than a plain relay submit too.
       signal: AbortSignal.timeout(
         req.method === "POST" && path[0] === "quotes" ? 90_000
-        : req.method === "POST" && (path[0] === "base-relay" || path[0] === "stellar-relay" || path[0] === "elysium-relay") ? 60_000
+        : req.method === "POST" && (path[0] === "base-relay" || path[0] === "stellar-relay" || path[0] === "elysium-relay" || path[0] === "bnb-relay") ? 60_000
         : 15_000,
       ),
     });

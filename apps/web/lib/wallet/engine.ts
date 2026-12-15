@@ -5,13 +5,13 @@ import {
   type PublicClient, type Hex, type Account, type WalletClient,
 } from "viem";
 import {
-  BatinWallet, ATLANTIC_2, BASE_SEPOLIA, ELYSIUM_TESTNET, BATIN_POOL_ABI, callArgs, scanEvents, scanEventsAsync, leavesOfEvents, deriveKeys, encodeAddress, decodeAddress,
+  BatinWallet, ATLANTIC_2, BASE_SEPOLIA, ELYSIUM_TESTNET, BNB_TESTNET, BATIN_POOL_ABI, callArgs, scanEvents, scanEventsAsync, leavesOfEvents, deriveKeys, encodeAddress, decodeAddress,
   relayerSubmitter, provedTxToJSON, formatLink, parseLink, ZERO_ADDRESS, claimLinkToSolver,
   type ScanResult, type ProvedTx, type Link, type OwnedNote, type SolverQuote, type AccountKeys,
 } from "@batin/sdk";
 import { syncPoolEvents, type SyncInfo } from "./events";
 import { workerProver, type ProveProgress } from "./prover";
-import { CONTRACTS, NETWORK, BASE_CONTRACTS, BASE_NETWORK, ELYSIUM_CONTRACTS, ELYSIUM_NETWORK, ASSETS, type AssetId } from "@/lib/config";
+import { CONTRACTS, NETWORK, BASE_CONTRACTS, BASE_NETWORK, ELYSIUM_CONTRACTS, ELYSIUM_NETWORK, BNB_CONTRACTS, BNB_NETWORK, ASSETS, type AssetId } from "@/lib/config";
 import { capProblem } from "./caps";
 
 export const POOL = CONTRACTS.pool as Hex;
@@ -416,6 +416,150 @@ export async function combineElysium(w: AppWallet, report: Reporter) {
   return { hash: await submitElysiumAndSync(w, tx, report) };
 }
 
+/**
+ * The same keys on the BNB testnet pool: one seed/passkey, another
+ * private balance, separate anonymity set. Asset 2 is MockUSDC (no
+ * canonical USDC on BNB testnet, not a CCTP domain — mock, no value).
+ * Sponsored operations go through the solver bnb-relay (fee 0), same
+ * trust shape as Base: the sponsor submits the exact proved transaction
+ * and pays the tBNB gas; it learns timing (and withdrawal recipient).
+ */
+export function openBnbWallet(keys: AccountKeys, onProve?: (p: ProveProgress) => void): AppWallet {
+  const client = createPublicClient({
+    chain: BNB_TESTNET,
+    transport: http(BNB_NETWORK.rpc, { retryCount: 2, timeout: 20_000 }),
+  }) as PublicClient;
+  const w = new AppWallet(keys, {
+    client, prover: workerProver(onProve),
+    pool: BNB_CONTRACTS.pool as Hex, chainId: BigInt(BNB_NETWORK.chainId),
+    fromBlock: BigInt(BNB_CONTRACTS.deployBlock), allowOtherPool: true, useArchive: false, logChunk: 2000n,
+  });
+  w.syncOpts = { chunk: 2000n, archive: false };
+  return w;
+}
+
+export async function bnbRelayInfo(): Promise<BaseRelayInfo> {
+  const r = await fetch("/api/solver/bnb-relay/info", { cache: "no-store" }).catch(() => null);
+  const info = r ? await r.json().catch(() => ({})) : {};
+  if (!r?.ok || typeof info.relayer !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(info.relayer)) {
+    throw new OpError("The BNB sponsor is unavailable right now.", "Your private BNB balance is safe. Nothing was sent. Try again shortly.");
+  }
+  if (info.chainId !== undefined && Number(info.chainId) !== BNB_NETWORK.chainId) {
+    throw new OpError("The BNB sponsor is pointing at a different network.", "Nothing was sent. This is a deployment problem, not your balance.");
+  }
+  if (typeof info.pool === "string" && info.pool.toLowerCase() !== BNB_CONTRACTS.pool.toLowerCase()) {
+    throw new OpError("The BNB sponsor is pointing at a different pool.", "Nothing was sent. This is a deployment problem, not your balance.");
+  }
+  if (info.fee !== undefined && String(info.fee) !== "0") {
+    throw new OpError("The BNB sponsor is not offering fee-free submission right now.", "Nothing was sent, and no fee was taken from your balance.");
+  }
+  return info as BaseRelayInfo;
+}
+
+async function bnbRelaySubmit(tx: ProvedTx): Promise<{ hash: Hex }> {
+  const r = await fetch("/api/solver/bnb-relay/transact", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify(provedTxToJSON(tx)),
+  }).catch(() => null);
+  const body = r ? await r.json().catch(() => ({})) : {};
+  if (!r?.ok || typeof body.hash !== "string") {
+    throw new OpError(solverErrorText(body, "The BNB sponsor refused the transaction."), "Nothing left your private BNB balance.");
+  }
+  return { hash: body.hash as Hex };
+}
+
+async function submitBnbAndSync(w: AppWallet, tx: ProvedTx, report: Reporter): Promise<Hex> {
+  report("submit", "active");
+  const { hash } = await bnbRelaySubmit(tx);
+  const rc = await w.client.waitForTransactionReceipt({ hash });
+  if (rc.status !== "success") throw new OpError("The transaction reverted on BNB.", hash);
+  report("submit", "done");
+  report("final", "active");
+  await w.sync(rc.blockNumber);
+  report("final", "done");
+  return hash;
+}
+
+/** Withdraw private BNB MockUSDC to a public BNB address (sponsored, fee 0). */
+export async function withdrawBnb(w: AppWallet, amount: bigint, recipient: Hex, report: Reporter) {
+  if (!/^0x[0-9a-fA-F]{40}$/.test(recipient) || /^0x0{40}$/i.test(recipient)) {
+    throw new OpError("Enter an BNB address that starts with 0x.");
+  }
+  report("sync", "active");
+  const [info] = await Promise.all([bnbRelayInfo(), w.sync()]);
+  report("sync", "done");
+  report("prove", "active");
+  const tx = await w.unshield(2n, amount, recipient, 0n, info.relayer);
+  report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
+  return { hash: await submitBnbAndSync(w, tx, report), proveMs: tx.proveMs };
+}
+
+/** Pay a batin1 address from the private BNB balance (sponsored, fee 0). @names not resolved here. */
+export async function sendBnb(w: AppWallet, amount: bigint, to: string, report: Reporter) {
+  const t = to.trim();
+  if (t.startsWith("@")) {
+    throw new OpError("@names aren't resolved on BNB yet.", "Ask them for their batin1 address and paste that instead. It is the same address they use on Sei; the money lands in their private BNB balance.");
+  }
+  let dest;
+  try { dest = decodeAddress(t); } catch (e: any) { throw new OpError("That isn't a valid batin1 address.", String(e?.message ?? "")); }
+  report("sync", "active");
+  const [info] = await Promise.all([bnbRelayInfo(), w.sync()]);
+  report("sync", "done");
+  report("prove", "active");
+  const tx = await w.payAddress(2n, amount, dest, info.relayer);
+  report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
+  return { hash: await submitBnbAndSync(w, tx, report), proveMs: tx.proveMs };
+}
+
+/** A claim link funded from the private BNB balance (BNB testnet link, MockUSDC). */
+export async function createLinkBnb(w: AppWallet, amount: bigint, report: Reporter) {
+  report("sync", "active");
+  const [info] = await Promise.all([bnbRelayInfo(), w.sync()]);
+  report("sync", "done");
+  report("prove", "active");
+  const { url, tx } = await w.createPaymentLink(2n, amount, info.relayer, location.origin);
+  report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
+  const hash = await submitBnbAndSync(w, tx, report);
+  return { url, hash, proveMs: tx.proveMs };
+}
+
+/** True for a link this app can claim on BNB: BNB testnet chain, Bnb pool, MockUSDC. */
+export function isBnbLink(link: Link): boolean {
+  return link.chainId === BigInt(BNB_NETWORK.chainId)
+    && link.pool.toLowerCase() === BNB_CONTRACTS.pool.toLowerCase()
+    && link.tokenId === 2n;
+}
+
+/** Claim an Bnb link into your own private BNB balance (sponsored, fee 0). */
+export async function claimBnbLink(w: AppWallet, link: Link, report: Reporter) {
+  if (!isBnbLink(link)) throw new OpError("This isn't an BNB MockUSDC link this app can claim.");
+  const info = await bnbRelayInfo();
+  report("find", "active", "reading the pool");
+  w.onSyncProgress = (done, total) => { if (total > 1) report("find", "active", `reading the pool ${done}/${total}`); };
+  report("prove", "todo");
+  const res = await w.claim(link, async (tx) => {
+    report("find", "done");
+    report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
+    report("submit", "active");
+    return bnbRelaySubmit(tx);
+  }, info.relayer);
+  if (res.status === "claimed") { report("submit", "done"); report("final", "done"); }
+  return res;
+}
+
+/** Merge the two largest private Bnb notes into one (sponsored). */
+export async function combineBnb(w: AppWallet, report: Reporter) {
+  report("sync", "active"); await w.sync(); report("sync", "done");
+  const total = maxSpendable(w.state, 2);
+  if (noteCount(w.state, 2) < 3) throw new OpError("Nothing to combine: you have two notes or fewer.");
+  const info = await bnbRelayInfo();
+  report("prove", "active");
+  const tx = await w.payAddress(2n, total, w.address, info.relayer);
+  report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
+  return { hash: await submitBnbAndSync(w, tx, report) };
+}
+
+
 // ------------------------------------------------------------------ amounts
 export function parseAmount(s: string, asset: AssetId): bigint {
   const d = ASSETS[asset].decimals;
@@ -483,6 +627,11 @@ export async function connectInjectedElysium(): Promise<Funder> {
   return connectInjectedOn(ELYSIUM_TESTNET, "Shielding on Elysium needs a browser wallet (for example MetaMask) with a little Elysium testnet HYPE for gas. MockUSDC itself is a free public mint. Open Batin inside your wallet app's browser. Receiving and sending privately on Elysium need no wallet at all.");
 }
 
+/** Browser wallet switched to BNB testnet, for shielding MockUSDC in. */
+export async function connectInjectedBnb(): Promise<Funder> {
+  return connectInjectedOn(BNB_TESTNET, "Shielding on BNB needs a browser wallet (for example MetaMask) with a little BNB testnet tBNB for gas. MockUSDC itself is a free public mint. Open Batin inside your wallet app's browser. Receiving and sending privately on BNB need no wallet at all.");
+}
+
 export async function connectInjectedBase(): Promise<Funder> {
   return connectInjectedOn(BASE_SEPOLIA, "Shielding on Base needs a browser wallet (for example MetaMask) holding Base Sepolia USDC and a little Base Sepolia ETH for gas. Open Batin inside your wallet app's browser. Receiving and sending privately on Base need no wallet at all.");
 }
@@ -490,13 +639,14 @@ function funderAddress(f: Funder): Hex { return f.kind === "entry" ? (f.account.
 function funderWallet(f: Funder, chain: typeof ATLANTIC_2 = ATLANTIC_2): WalletClient {
   if (f.kind !== "entry") return f.wallet;
   const rpc = chain.id === BASE_SEPOLIA.id ? BASE_NETWORK.rpc
-    : chain.id === ELYSIUM_TESTNET.id ? ELYSIUM_NETWORK.rpc : NETWORK.rpc;
+    : chain.id === ELYSIUM_TESTNET.id ? ELYSIUM_NETWORK.rpc
+    : chain.id === BNB_TESTNET.id ? BNB_NETWORK.rpc : NETWORK.rpc;
   return createWalletClient({ account: f.account, chain, transport: http(rpc) });
 }
 
 /** Ask the solver for a tiny native gas drip for a deposit account holding
  *  public USDC (Base/Elysium mirror of the Sei sponsor). Returns the code. */
-export async function requestDepositGas(chain: "base" | "elysium", address: Hex): Promise<string> {
+export async function requestDepositGas(chain: "base" | "elysium" | "bnb", address: Hex): Promise<string> {
   const r = await fetch(`/api/solver/${chain}-relay/gas`, {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ address }),
@@ -535,6 +685,18 @@ export async function publicElysiumBalances(client: PublicClient, a: Hex) {
     client.readContract({ address: ELYSIUM_USDC, abi: ERC20, functionName: "balanceOf", args: [a] }) as Promise<bigint>,
   ]);
   return { hype, usdc };
+}
+
+export const BNB_POOL = BNB_CONTRACTS.pool as Hex;
+export const BNB_USDC = BNB_CONTRACTS.usdc as Hex;
+
+/** Public BNB testnet balances of an address: tBNB for gas, MockUSDC to shield. */
+export async function publicBnbBalances(client: PublicClient, a: Hex) {
+  const [bnb, usdc] = await Promise.all([
+    client.getBalance({ address: a }),
+    client.readContract({ address: BNB_USDC, abi: ERC20, functionName: "balanceOf", args: [a] }) as Promise<bigint>,
+  ]);
+  return { bnb, usdc };
 }
 
 const GAS_BUFFER = 8n * 10n ** 16n; // 0.08 SEI covers approve + shield at testnet gas prices
@@ -851,6 +1013,117 @@ export async function requestElysiumApproval(id: bigint, commitments: readonly b
   throw new OpError(last, `Your deposit (#${id}) is safe and pending on Elysium. Approval can be asked again later; only the account that deposited can refund it meanwhile.`);
 }
 
+/**
+ * Shield MockUSDC into the private BNB balance. Self-submitted from the
+ * user's browser wallet (switched to BNB testnet), like Base. MockUSDC
+ * is a public mint with no value, so a short balance is topped up by minting
+ * the difference first. Admission via the solver bnb-relay approve.
+ */
+export async function depositBnb(
+  w: AppWallet, amount: bigint, report: Reporter, entry?: Account,
+): Promise<{ id: bigint; hash: Hex; approvedHash?: string; from: Hex }> {
+  const over = capProblem(2, amount);
+  if (over) throw new OpError(over.replace("on testnet", "on BNB testnet"));
+  const client = w.client;
+  report("check", "active");
+  const f: Funder = entry ? { kind: "entry", account: entry } : await connectInjectedBnb();
+  const from = funderAddress(f);
+  const bal = await publicBnbBalances(client, from);
+  const gasPrice = await client.getGasPrice().catch(() => 0n);
+  const needBnb = gasPrice * 900_000n;
+  if (bal.bnb === 0n || (needBnb > 0n && bal.bnb < needBnb)) {
+    throw new OpError(
+      `That ${entry ? "deposit address" : "wallet"} needs a little BNB testnet tBNB for gas.`,
+      entry
+        ? "Batin asks the testnet gas sponsor automatically. If it is out, send a little test tBNB to the same address and the MockUSDC moves on its own."
+        : "Get free test tBNB from the BNB faucet, then come back. The sponsor pays gas for private sends and claims, but a deposit is submitted by your own wallet.",
+    );
+  }
+  report("check", "done");
+  report("sync", "active");
+  await w.sync();
+  report("sync", "done");
+  report("prove", "active");
+  const tx = await w.shield(2n, amount);
+  report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
+  const sendBnb = async (req: any): Promise<Hex> => {
+    try {
+      return await send(f, client, req, BNB_TESTNET);
+    } catch (e: any) {
+      if (/insufficient funds|exceeds the balance/i.test(String(e?.shortMessage ?? e?.message ?? e))) {
+        throw new OpError("Not enough BNB testnet tBNB to pay for gas.", "Top up that wallet from the BNB faucet and try again. Nothing was shielded.");
+      }
+      throw explain(e);
+    }
+  };
+  report("allow", "active");
+  if (bal.usdc < amount) {
+    const mintAbi = parseAbi(["function mint(address,uint256)"]);
+    const mh = await sendBnb({ address: BNB_USDC, abi: mintAbi, functionName: "mint", args: [from, amount - bal.usdc] });
+    const mrc = await client.waitForTransactionReceipt({ hash: mh });
+    if (mrc.status !== "success") throw new OpError("The MockUSDC mint failed on-chain.");
+  }
+  const allowance = (await client.readContract({ address: BNB_USDC, abi: ERC20, functionName: "allowance", args: [from, BNB_POOL] })) as bigint;
+  if (allowance < amount) {
+    const h = await sendBnb({ address: BNB_USDC, abi: ERC20, functionName: "approve", args: [BNB_POOL, amount] });
+    const rc = await client.waitForTransactionReceipt({ hash: h });
+    if (rc.status !== "success") throw new OpError("The MockUSDC approval failed on-chain.");
+  }
+  report("allow", "done");
+  report("submit", "active");
+  const hash = await sendBnb({ address: BNB_POOL, abi: BATIN_POOL_ABI, functionName: "shield", args: callArgs(tx) as any, value: 0n });
+  const rc = await client.waitForTransactionReceipt({ hash });
+  if (rc.status !== "success") throw new OpError("The deposit transaction reverted on BNB.", hash);
+  let id = -1n;
+  for (const l of rc.logs) {
+    try {
+      const d = decodeEventLog({ abi: BATIN_POOL_ABI, data: l.data, topics: l.topics }) as any;
+      if (d.eventName === "DepositPending") id = d.args.id;
+    } catch {}
+  }
+  if (id < 0n) {
+    throw new OpError("The deposit landed on BNB but its id couldn't be read, so approval wasn't requested.", `Deposit transaction ${hash}. Your MockUSDC is pending in the pool, not lost; only the account that deposited can refund it.`);
+  }
+  report("submit", "done", "pending");
+  report("approve", "active", "asking the testnet approval service");
+  const approvedHash = await requestBnbApproval(id, tx.commitments);
+  for (let i = 0; i < 60; i++) {
+    const d = (await client.readContract({ address: BNB_POOL, abi: BATIN_POOL_ABI, functionName: "deposits", args: [id] })) as any;
+    const state = Number(Array.isArray(d) ? d[3] : d.state);
+    if (state === 2) break;
+    if (state === 3) throw new OpError("This deposit was refunded instead.");
+    if (i === 59) {
+      throw new OpError("Approval is taking longer than usual.", `Your deposit (#${id}) is safe and pending on BNB. It becomes spendable once approved; only the account that deposited can refund it meanwhile.`);
+    }
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+  report("approve", "done");
+  report("final", "active");
+  await w.sync();
+  report("final", "done");
+  return { id, hash, approvedHash, from };
+}
+
+/** Asks the solver (Bnb ASP poster) to admit a pending Bnb deposit. Idempotent. */
+export async function requestBnbApproval(id: bigint, commitments: readonly bigint[]): Promise<string | undefined> {
+  const h32 = (x: bigint) => "0x" + x.toString(16).padStart(64, "0");
+  let last = "The approval service couldn't be reached.";
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, 2000 * attempt));
+    const r = await fetch("/api/solver/bnb-relay/approve", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: id.toString(), commitments: commitments.map(h32) }),
+    }).catch(() => null);
+    const j = r ? await r.json().catch(() => ({})) : {};
+    if (j?.alreadyApproved === true) return typeof j.hash === "string" ? j.hash : undefined;
+    if (r?.ok && typeof j.hash === "string") return j.hash;
+    last = solverErrorText(j, last);
+    if (r && r.status < 500) break;
+  }
+  throw new OpError(last, `Your deposit (#${id}) is safe and pending on BNB. Approval can be asked again later; only the account that deposited can refund it meanwhile.`);
+}
+
+
 export async function requestApproval(id: bigint, commitments: readonly bigint[]): Promise<string | undefined> {
   const h32 = (x: bigint) => "0x" + x.toString(16).padStart(64, "0");
   const r = await fetch("/api/asp/v1/approve", {
@@ -905,10 +1178,11 @@ export async function createLink(w: AppWallet, relayer: Hex, asset: AssetId, amo
 export function linkUrlFor(n: OwnedNote): string | null { return linkUrlForChain(n, "sei"); }
 
 /** Rebuild a sent link's URL from its scanned note, on whichever pool funded it. */
-export function linkUrlForChain(n: OwnedNote, chain: "sei" | "base" | "elysium"): string | null {
+export function linkUrlForChain(n: OwnedNote, chain: "sei" | "base" | "elysium" | "bnb"): string | null {
   if (n.kind !== "link" || !n.linkSecret) return null;
   const cfg = chain === "base" ? { chainId: BASE_NETWORK.chainId, pool: BASE_CONTRACTS.pool }
     : chain === "elysium" ? { chainId: ELYSIUM_NETWORK.chainId, pool: ELYSIUM_CONTRACTS.pool }
+    : chain === "bnb" ? { chainId: BNB_NETWORK.chainId, pool: BNB_CONTRACTS.pool }
     : { chainId: NETWORK.chainId, pool: POOL };
   const l: Link = { chainId: BigInt(cfg.chainId), pool: cfg.pool.toLowerCase(), tokenId: n.note.tokenId, amount: n.note.amount, linkSecret: n.linkSecret };
   return formatLink(l, location.origin);
@@ -968,7 +1242,7 @@ export async function claimLinkToBatinAddress(
   const quote: SolverQuote = {
     id: to.quoteId, status: "quoted", mode: "private-stellar", chainId: 0,
     destinationAddress: to.batinAddress, destinationBatinAddress: null, cctp: null,
-    stellar: null, elysium: null, payoutAmount7: null, commitment0: null, trustDisclosure: null,
+    stellar: null, elysium: null, bnb: null, payoutAmount7: null, commitment0: null, trustDisclosure: null,
     amount: link.amount, fee: 0n, payoutAmount: link.amount,
     batinAddress: to.batinAddress, expiresAt: to.expiresAt,
     createdAt: new Date().toISOString(), payoutTxHash: null, explorerUrl: null, raw: {},

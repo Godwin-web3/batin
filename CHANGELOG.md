@@ -2,6 +2,20 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-16 — BNB Chain pool
+
+- **BNB Chain testnet (97) live**: Godwin claimed 0.1 tBNB (Telegram bot);
+  MockUSDC + verifier + pool deployed block 148706406 (pool
+  `0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca`, MockUSDC
+  `0x6A57A748771f2d499E4B499B51075feB382218A2`, caps 1 BNB/500 MockUSDC).
+  Smoke proven real proofs: shield 1, ASP approve, unshield 0.4 to fresh
+  address, 0.6 private left. Publicnode RPC (dataseed rejects wide log
+  ranges). Wired SDK + solver bnb-relay/private-bnb (solver-inventory
+  landing, fee 0, CCTP doesn't serve BNB, honest trust) + web UI behind
+  NEXT_PUBLIC_BNB_ENABLED (MockUSDC row never in total, Add auto-shield
+  tracker, Send/Withdraw/QR/Activity/claim choice). Typechecks clean.
+  Production deploy batched (Vercel daily quota).
+
 ## 2026-12-15 — multi-chain day
 
 - **Activity phone fit + BNB prep (night)**: Activity filter chips now scroll

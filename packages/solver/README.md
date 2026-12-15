@@ -133,7 +133,14 @@ The same relay class serves the Elysium testnet pool (chain 99801, pool
 under `/elysium-relay/info|transact|approve`, only when `ELYSIUM_RELAY=1`
 (optional `ELYSIUM_RPC_URL`, default
 `https://testnet-rpc.elysium.kinetiq.xyz`); otherwise those routes answer
-503 and nothing else changes.
+503 and nothing else changes. The same relay class also serves the BNB
+Chain testnet pool (chain 97, same pool address as Elysium, different
+chain) under `/bnb-relay/info|transact|approve|gas`, only when
+`BNB_RELAY=1` (optional `BNB_RPC_URL`, default publicnode — official
+dataseed rejects wide `eth_getLogs`). `PRIVATE_BNB=1` enables
+`private-bnb` quotes: a Sei USDC link claimed privately on BNB from
+solver MockUSDC inventory, fee 0, trust disclosed (CCTP does not serve
+BNB Chain; no on-chain refund).
 
 Gas floats (checked 2026-12-15): one private claim burns ~0.10 SEI of solver
 gas in total (unshield ~0.035, approve, burn ~1.146M gas). The Batin sponsor

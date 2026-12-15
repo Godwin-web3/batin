@@ -69,6 +69,8 @@ export interface SolverChain {
   privateStellarAvailable?: boolean;
   /** Private claiming into the Elysium testnet pool via solver inventory (MockUSDC, no CCTP). */
   privateElysiumAvailable?: boolean;
+  /** Private claiming into the BNB testnet pool via solver inventory (MockUSDC, no CCTP). */
+  privateBnbAvailable?: boolean;
 }
 
 export type SolverQuoteStatus = "quoted" | "claim_seen" | "paying" | "paid" | "failed" | "expired";
@@ -78,7 +80,7 @@ export type SolverQuoteStatus = "quoted" | "claim_seen" | "paying" | "paid" | "f
  *  "private-stellar": CCTP burn on Sei, mint to the solver relayer on Stellar,
  *  cctp_shield + ASP approve into the Stellar pool for the receiver's batin1
  *  address (chainId 0; amounts: fee/payoutAmount 6-dec, payoutAmount7 7-dec). */
-export type SolverQuoteMode = "public" | "private-base" | "private-stellar" | "private-elysium";
+export type SolverQuoteMode = "public" | "private-base" | "private-stellar" | "private-elysium" | "private-bnb";
 
 /** CCTP leg stage for private-base quotes, in order. */
 export type SolverCctpStage = "quoted" | "unshielding" | "unshielded" | "burning" | "burned" | "forwarded" | "approved";
@@ -123,6 +125,8 @@ export interface SolverElysiumState {
   depositId: string | null;
   txs: { mint: string | null; shield: string | null; aspApprove: string | null };
 }
+export type SolverBnbStage = SolverElysiumStage;
+export type SolverBnbState = SolverElysiumState;
 
 /** A signed quote from the solver. Amounts are USDC base units (6 decimals,
  *  except payoutAmount7 which is 7-decimal Stellar pool units). */
@@ -141,6 +145,8 @@ export interface SolverQuote {
   stellar: SolverStellarState | null;
   /** Private-elysium only: inventory-shield leg progress. */
   elysium: SolverElysiumState | null;
+  /** Private-bnb only: inventory-shield leg progress. */
+  bnb: SolverBnbState | null;
   /** Private-stellar only: payout in 7-decimal Stellar pool units. */
   payoutAmount7: bigint | null;
   /** Private-stellar only: note commitment fixed at quote time (rides in the CCTP hook). */
@@ -202,6 +208,7 @@ function chainOf(j: any): SolverChain {
     privateBaseAvailable: j.privateBaseAvailable === true,
     privateStellarAvailable: j.privateStellarAvailable === true,
     privateElysiumAvailable: j.privateElysiumAvailable === true,
+    privateBnbAvailable: j.privateBnbAvailable === true,
   };
 }
 
@@ -270,12 +277,12 @@ function quoteOf(j: any): SolverQuote {
   if (typeof j.id !== "string" || !j.id) throw bad("quote id");
   if (!QUOTE_STATUSES.includes(j.status)) throw bad("quote status");
   const mode: SolverQuoteMode = j.mode === undefined ? "public" : j.mode;
-  if (mode !== "public" && mode !== "private-base" && mode !== "private-stellar" && mode !== "private-elysium") throw bad("quote mode");
+  if (mode !== "public" && mode !== "private-base" && mode !== "private-stellar" && mode !== "private-elysium" && mode !== "private-bnb") throw bad("quote mode");
   // Private-stellar has no EVM chain id (chainId 0); every other mode needs one.
   if (!Number.isInteger(j.chainId) || (mode === "private-stellar" ? j.chainId !== 0 : j.chainId <= 0)) {
     throw bad("quote chainId");
   }
-  if (mode === "private-base" || mode === "private-stellar" || mode === "private-elysium") {
+  if (mode === "private-base" || mode === "private-stellar" || mode === "private-elysium" || mode === "private-bnb") {
     // Destination is the receiver's own batin1 address; it must decode, or the
     // shielded note would be unspendable by anyone.
     if (typeof j.destinationAddress !== "string" || !j.destinationAddress.startsWith("batin1")) throw bad("destinationAddress");
@@ -292,12 +299,13 @@ function quoteOf(j: any): SolverQuote {
     mode,
     chainId: j.chainId,
     destinationAddress: j.destinationAddress,
-    destinationBatinAddress: mode === "private-base" || mode === "private-stellar" || mode === "private-elysium"
+    destinationBatinAddress: mode === "private-base" || mode === "private-stellar" || mode === "private-elysium" || mode === "private-bnb"
       ? (typeof j.destinationBatinAddress === "string" ? j.destinationBatinAddress : j.destinationAddress)
       : null,
     cctp: cctpOf(j.cctp),
     stellar: stellarOf(j.stellar),
     elysium: elysiumOf(j.elysium),
+    bnb: elysiumOf(j.bnb),
     payoutAmount7: j.payoutAmount7 === null || j.payoutAmount7 === undefined
       ? (typeof j.stellar?.payoutAmount7 === "string" ? amountOf(j.stellar.payoutAmount7, "payoutAmount7") : null)
       : amountOf(j.payoutAmount7, "payoutAmount7"),
@@ -334,6 +342,11 @@ export function privateStellarAvailable(chains: readonly SolverChain[]): boolean
 /** Chains offering private-Elysium claiming (solver inventory MockUSDC). */
 export function privateElysiumChains(chains: readonly SolverChain[]): SolverChain[] {
   return chains.filter((c) => c.privateElysiumAvailable);
+}
+
+/** Chains offering private-BNB claiming (solver inventory MockUSDC). */
+export function privateBnbChains(chains: readonly SolverChain[]): SolverChain[] {
+  return chains.filter((c) => c.privateBnbAvailable);
 }
 
 export function isSolverQuoteExpired(q: SolverQuote, now = Date.now()): boolean {
@@ -429,7 +442,7 @@ export class SolverClient {
   /** Asks for a quote. Nothing is claimed yet; the quote can simply expire. */
   async createQuote(req: CreateQuoteRequest, signal?: AbortSignal): Promise<SolverQuote> {
     const mode: SolverQuoteMode = req.mode ?? "public";
-    if (mode !== "public" && mode !== "private-base" && mode !== "private-stellar" && mode !== "private-elysium") {
+    if (mode !== "public" && mode !== "private-base" && mode !== "private-stellar" && mode !== "private-elysium" && mode !== "private-bnb") {
       throw new TypeError(`unknown quote mode: ${String(req.mode)}`);
     }
     if (mode === "private-stellar") {
@@ -437,7 +450,7 @@ export class SolverClient {
     } else if (!Number.isInteger(req.chainId) || req.chainId <= 0) {
       throw new TypeError("chainId must be a positive integer");
     }
-    if (mode === "private-base" || mode === "private-stellar" || mode === "private-elysium") {
+    if (mode === "private-base" || mode === "private-stellar" || mode === "private-elysium" || mode === "private-bnb") {
       if (typeof req.batinAddress !== "string" || !req.batinAddress.startsWith("batin1")) {
         throw new TypeError(`${mode} quotes need batinAddress (the receiver's batin1 address)`);
       }
@@ -492,6 +505,19 @@ export class SolverClient {
   ): Promise<SolverQuote> {
     return this.createQuote({
       chainId: 99801, mode: "private-elysium", batinAddress: req.batinAddress,
+      amount: req.amount, idempotencyKey: req.idempotencyKey,
+    }, signal);
+  }
+
+  /** Private-Bnb quote: fee 0 testnet, payout shields MockUSDC inventory
+   *  into the receiver's private BNB balance (no CCTP on BNB). The
+   *  quote carries the trust disclosure the UI must show. Nothing claimed by asking. */
+  async createPrivateBnbQuote(
+    req: { batinAddress: string; amount: bigint; idempotencyKey?: string },
+    signal?: AbortSignal,
+  ): Promise<SolverQuote> {
+    return this.createQuote({
+      chainId: 97, mode: "private-bnb", batinAddress: req.batinAddress,
       amount: req.amount, idempotencyKey: req.idempotencyKey,
     }, signal);
   }
@@ -701,6 +727,25 @@ export async function claimLinkPrivateElysiumViaSolver(
 ): Promise<{ claim: SolverClaimResult; quote: SolverQuote }> {
   if (quote.mode !== "private-elysium") {
     throw new SolverError("This quote is not a private-Elysium quote. Ask for one with mode \"private-elysium\".", { code: "wrong_mode", quote });
+  }
+  return claimLinkViaSolver(solver, wallet, urlOrLink, quote, submit, opts);
+}
+
+/**
+ * Private-Bnb variant of claimLinkViaSolver: Sei claim into the solver's
+ * one-time address, then poll while the solver shields MockUSDC inventory
+ * into the receiver's private BNB balance (no CCTP on BNB).
+ */
+export async function claimLinkPrivateBnbViaSolver(
+  solver: SolverClient,
+  wallet: BatinWallet,
+  urlOrLink: string | Link,
+  quote: SolverQuote,
+  submit: Submitter,
+  opts: PollQuoteOptions & { relayer?: string } = {},
+): Promise<{ claim: SolverClaimResult; quote: SolverQuote }> {
+  if (quote.mode !== "private-bnb") {
+    throw new SolverError("This quote is not a private-Bnb quote. Ask for one with mode \"private-bnb\".", { code: "wrong_mode", quote });
   }
   return claimLinkViaSolver(solver, wallet, urlOrLink, quote, submit, opts);
 }

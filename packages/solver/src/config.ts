@@ -65,6 +65,10 @@ export interface SolverConfig {
   privateElysiumEnabled: boolean;
   /** Elysium testnet RPC (ELYSIUM_RPC_URL override). */
   elysiumRpcUrl: string;
+  /** BNB testnet relay (BNB_RELAY=1) + private-BNB claiming (PRIVATE_BNB=1). */
+  bnbRelayEnabled: boolean;
+  privateBnbEnabled: boolean;
+  bnbRpcUrl: string;
   /** Private Stellar claiming via CCTP (PRIVATE_STELLAR=1, off by default).
    *  Needs the sdk watcher + evm payout key (Sei unshield/burn) plus separate
    *  Stellar relayer and ASP poster keys below. */
@@ -205,6 +209,9 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     elysiumRelayEnabled: parseBool(env.ELYSIUM_RELAY),
     privateElysiumEnabled: parseBool(env.PRIVATE_ELYSIUM),
     elysiumRpcUrl: env.ELYSIUM_RPC_URL || "https://testnet-rpc.elysium.kinetiq.xyz",
+    bnbRelayEnabled: parseBool(env.BNB_RELAY),
+    privateBnbEnabled: parseBool(env.PRIVATE_BNB),
+    bnbRpcUrl: env.BNB_RPC_URL || "https://bsc-testnet-rpc.publicnode.com",
     privateStellarEnabled: parseBool(env.PRIVATE_STELLAR),
     stellarRpcUrl: env.STELLAR_RPC_URL || "https://soroban-testnet.stellar.org",
     stellarHorizonUrl: env.STELLAR_HORIZON_URL || "https://horizon-testnet.stellar.org",

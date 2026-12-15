@@ -34,7 +34,7 @@ import {
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import {
-  BASE_SEPOLIA, BASE_SEPOLIA_DEPLOYMENT, ELYSIUM_TESTNET_DEPLOYMENT, BATIN_POOL_ABI, callArgs, provedTxFromJSON,
+  BASE_SEPOLIA, BASE_SEPOLIA_DEPLOYMENT, ELYSIUM_TESTNET_DEPLOYMENT, BNB_TESTNET_DEPLOYMENT, BATIN_POOL_ABI, callArgs, provedTxFromJSON,
   type ProvedTx,
 } from "../../sdk/src/index.ts";
 import { parseAbi } from "viem";
@@ -56,6 +56,18 @@ export const elysiumChain: Chain = defineChain({
   // the relay (gas is estimated and paid in the chain's native token by RPC).
   nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
   rpcUrls: { default: { http: [ELYSIUM_RPC_URL] } },
+  testnet: true,
+});
+
+/** BNB Smart Chain testnet pool (relay instance, enabled by BNB_RELAY=1). */
+export const BNB_CHAIN_ID = 97;
+export const BNB_POOL = "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca" as Hex;
+export const BNB_RPC_URL = "https://bsc-testnet-rpc.publicnode.com";
+export const bnbChain: Chain = defineChain({
+  id: BNB_CHAIN_ID,
+  name: "BNB Smart Chain testnet",
+  nativeCurrency: { name: "tBNB", symbol: "tBNB", decimals: 18 },
+  rpcUrls: { default: { http: [BNB_RPC_URL] } },
   testnet: true,
 });
 
@@ -193,7 +205,8 @@ export class BaseRelay {
     this.#rpcUrl = opts.rpcUrl || opts.baseRpcUrl || this.#chain.rpcUrls.default.http[0];
     this.#approve = opts.approveDeposits ?? approveDeposits;
     this.#token = opts.token ?? (this.chainId === ELYSIUM_CHAIN_ID
-      ? ELYSIUM_TESTNET_DEPLOYMENT.usdc : BASE_SEPOLIA_DEPLOYMENT.usdc);
+      ? ELYSIUM_TESTNET_DEPLOYMENT.usdc
+      : this.chainId === BNB_CHAIN_ID ? BNB_TESTNET_DEPLOYMENT.usdc : BASE_SEPOLIA_DEPLOYMENT.usdc);
     this.#dripWei = opts.dripWei ?? 10n ** 15n; // 0.001 native: approve+shield with headroom
   }
 

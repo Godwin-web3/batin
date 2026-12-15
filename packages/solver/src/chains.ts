@@ -72,6 +72,17 @@ export const CHAINS: ChainConfig[] = [
     explorerUrl: "https://elysium.kinetiq.xyz/testnet-explorer",
     enabledByDefault: false,
   },
+  {
+    // Private-bnb quotes only (solver inventory MockUSDC). Public payout
+    // stays disabled: MockUSDC has no value and CCTP does not serve BNB.
+    chainId: 97,
+    name: "BNB Smart Chain Testnet",
+    asset: "MockUSDC",
+    usdcAddress: "0x6A57A748771f2d499E4B499B51075feB382218A2",
+    defaultRpcUrl: "https://bsc-testnet-rpc.publicnode.com",
+    explorerUrl: "https://testnet.bscscan.com",
+    enabledByDefault: false,
+  },
 ];
 
 export function chainById(chainId: number | string): ChainConfig | null {

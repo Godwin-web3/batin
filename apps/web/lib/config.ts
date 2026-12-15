@@ -131,17 +131,24 @@ export const ELYSIUM_CONTRACTS = {
 export const elysiumTxUrl = (h: string) => `${ELYSIUM_NETWORK.explorer}/tx/${h}`;
 
 /**
- * BNB Chain testnet (97) — pool NOT deployed yet (2026-12-15, blocked on
- * tBNB gas; see deployments/bnb-testnet.json). Flag stays off and no BNB
- * surface renders until the pool is deployed, smoke-proven and wired like
- * Elysium (MockUSDC test money, never in the unified total, solver relay
- * route — CCTP does not serve BNB Chain).
+ * Private BNB balance (testnet prototype): a fifth Batin pool on BNB Smart
+ * Chain testnet (97), deployed + smoke-proven 2026-12-16 — same seed/circuit,
+ * separate anonymity set. Asset 2 is MockUSDC (no canonical USDC on BNB
+ * testnet, CCTP does not serve BNB Chain — mock, no value, never in the
+ * unified total). Sends/claims sponsored by solver bnb-relay (fee 0); Sei
+ * links land via private-bnb solver-inventory quote, NOT CCTP, solver trusted
+ * after Sei claim. Record: deployments/bnb-testnet.json.
  */
 export const BNB_ENABLED = process.env.NEXT_PUBLIC_BNB_ENABLED === "1";
 export const BNB_NETWORK = {
   name: "BNB Smart Chain testnet",
   chainId: 97,
-  rpc: "https://bsc-testnet-dataseed.bnbchain.org",
+  rpc: "https://bsc-testnet-rpc.publicnode.com",
   explorer: "https://testnet.bscscan.com",
+} as const;
+export const BNB_CONTRACTS = {
+  pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca",
+  usdc: "0x6A57A748771f2d499E4B499B51075feB382218A2",
+  deployBlock: 148706406,
 } as const;
 export const bnbTxUrl = (h: string) => `${BNB_NETWORK.explorer}/tx/${h}`;

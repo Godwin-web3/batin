@@ -32,6 +32,7 @@ import type {
   PrivateBaseAdapter,
   PrivateStellarAdapter,
   PrivateElysiumAdapter,
+  PrivateBnbAdapter,
   ElysiumState,
   Quote,
   QuoteMode,
@@ -91,6 +92,7 @@ export interface SolverOptions {
   privateStellarAdapter?: PrivateStellarAdapter | null;
   /** Solver-inventory private-Elysium leg. Absent = private-elysium quotes refused. */
   privateElysiumAdapter?: PrivateElysiumAdapter | null;
+  privateBnbAdapter?: PrivateBnbAdapter | null;
   nowFn?: () => number;
   /** Shared ledger instance (the Sei watcher persists its cursor/seen notes in the same file). */
   ledger?: Ledger;
@@ -103,12 +105,13 @@ export class Solver {
   privateBaseAdapter: PrivateBaseAdapter | null;
   privateStellarAdapter: PrivateStellarAdapter | null;
   privateElysiumAdapter: PrivateElysiumAdapter | null;
+  privateBnbAdapter: PrivateBnbAdapter | null;
   nowFn: () => number;
   ledger: Ledger;
   processing: Set<string>;
   workerTimer: ReturnType<typeof setInterval> | null;
 
-  constructor({ config, payoutAdapter, seiWatcher, privateBaseAdapter = null, privateStellarAdapter = null, privateElysiumAdapter = null, nowFn = () => Date.now(), ledger }: SolverOptions) {
+  constructor({ config, payoutAdapter, seiWatcher, privateBaseAdapter = null, privateStellarAdapter = null, privateElysiumAdapter = null, privateBnbAdapter = null, nowFn = () => Date.now(), ledger }: SolverOptions) {
     if (!config.hmacSecret) throw new Error("Solver needs config.hmacSecret (SOLVER_HMAC_SECRET).");
     this.config = config;
     this.payoutAdapter = payoutAdapter;
@@ -116,6 +119,7 @@ export class Solver {
     this.privateBaseAdapter = privateBaseAdapter;
     this.privateStellarAdapter = privateStellarAdapter;
     this.privateElysiumAdapter = privateElysiumAdapter;
+    this.privateBnbAdapter = privateBnbAdapter;
     this.nowFn = nowFn;
     this.ledger = ledger ?? new Ledger(config.ledgerPath, config.inventory);
     this.processing = new Set(); // quote ids currently being paid
@@ -165,6 +169,7 @@ export class Solver {
         privateBaseAvailable: Boolean(this.privateBaseAdapter) && chain.chainId === 84532,
         privateStellarAvailable: Boolean(this.privateStellarAdapter),
         privateElysiumAvailable: Boolean(this.privateElysiumAdapter) && chain.chainId === 99801,
+        privateBnbAvailable: Boolean(this.privateBnbAdapter) && chain.chainId === 97,
       };
     });
   }
@@ -185,7 +190,7 @@ export class Solver {
     this.sweepExpired();
     const { amount } = input;
     const mode: QuoteMode = input.mode ?? "public";
-    if (mode !== "public" && mode !== "private-base" && mode !== "private-stellar" && mode !== "private-elysium") {
+    if (mode !== "public" && mode !== "private-base" && mode !== "private-stellar" && mode !== "private-elysium" && mode !== "private-bnb") {
       throw new SolverError("BAD_MODE", `Unknown quote mode: ${String(input.mode)}`);
     }
     // Private-stellar has no EVM chain id; chainId 0 + chainName carry it.
@@ -236,6 +241,19 @@ export class Solver {
       }
       if (typeof destinationAddress !== "string" || !destinationAddress.startsWith("batin1")) {
         throw new SolverError("BAD_ADDRESS", "Private Elysium claiming needs the receiver's batin1 address.");
+      }
+      try { decodeAddress(destinationAddress); } catch {
+        throw new SolverError("BAD_ADDRESS", "Receiver batin1 address does not decode (bad checksum?).");
+      }
+    } else if (mode === "private-bnb") {
+      if (chain!.chainId !== 97) {
+        throw new SolverError("PRIVATE_ELYSIUM_UNSUPPORTED", "Private BNB claiming is only available on BNB Smart Chain testnet.");
+      }
+      if (!this.privateBnbAdapter) {
+        throw new SolverError("PRIVATE_ELYSIUM_DISABLED", "Private BNB claiming is not enabled on this solver.", 503);
+      }
+      if (typeof destinationAddress !== "string" || !destinationAddress.startsWith("batin1")) {
+        throw new SolverError("BAD_ADDRESS", "Private BNB claiming needs the receiver's batin1 address.");
       }
       try { decodeAddress(destinationAddress); } catch {
         throw new SolverError("BAD_ADDRESS", "Receiver batin1 address does not decode (bad checksum?).");
@@ -337,6 +355,19 @@ export class Solver {
         throw new SolverError("BAD_FEE_QUOTE", "Private Elysium fee quote does not add up.", 503);
       }
       trustDisclosure = priced.trustDisclosure;
+    } else if (mode === "private-bnb") {
+      const priced = await this.privateBnbAdapter!.quoteFee({
+        quoteId,
+        invoiceRef: receiving.ref ?? null,
+        amountIn: amountIn.toString(),
+        receiverBatinAddress: destinationAddress as string,
+      });
+      fee = BigInt(priced.fee);
+      payoutAmount = BigInt(priced.payoutAmount);
+      if (fee < 0n || payoutAmount <= 0n || fee + payoutAmount !== amountIn) {
+        throw new SolverError("BAD_FEE_QUOTE", "Private BNB fee quote does not add up.", 503);
+      }
+      trustDisclosure = priced.trustDisclosure;
     } else if (mode === "private-base") {
       const priced = await this.privateBaseAdapter!.quoteFee({
         quoteId,
@@ -383,6 +414,9 @@ export class Solver {
         : null,
       stellar: stellarState,
       elysium: mode === "private-elysium"
+        ? { stage: "quoted", depositId: null, commitments: null, txs: { mint: null, shield: null, aspApprove: null }, intent: null }
+        : null,
+      bnb: mode === "private-bnb"
         ? { stage: "quoted", depositId: null, commitments: null, txs: { mint: null, shield: null, aspApprove: null }, intent: null }
         : null,
       trustDisclosure,
@@ -573,6 +607,22 @@ export class Solver {
           this.#markPaid(quote);
           return quote;
         }
+        if ((quote.mode ?? "public") === "private-bnb") {
+          if (!this.privateBnbAdapter) {
+            throw new Error("private-bnb quote but no Bnb adapter configured; refusing to pay");
+          }
+          const { txHash } = await this.privateBnbAdapter.execute(
+            quote, (patch: Partial<ElysiumState>) => {
+              quote.bnb = { ...(quote.bnb as ElysiumState), ...patch };
+              const destTx = quote.bnb.txs.aspApprove ?? quote.bnb.txs.shield;
+              if (destTx) quote.payoutTxHash = destTx;
+              this.ledger.save();
+            },
+          );
+          quote.payoutTxHash = txHash;
+          this.#markPaid(quote);
+          return quote;
+        }
         const { txHash } = await this.payoutAdapter.pay({
           chainId: quote.chainId,
           to: quote.destinationAddress,
@@ -630,6 +680,17 @@ export class Solver {
             quote.needsReconciliation = true;
             quote.lastError = quote.lastError ??
               "Crash after Elysium shield intent with no tx hash; manual reconciliation required.";
+          } else {
+            quote.status = "claim_seen";
+            quote.needsReconciliation = false;
+          }
+          this.ledger.save();
+        } else if ((quote.mode ?? "public") === "private-bnb" && this.privateBnbAdapter) {
+          // Resumable unless shield intent has no hash (double-pay risk).
+          if (quote.bnb?.intent?.stage === "shielding" && !quote.bnb.txs.shield) {
+            quote.needsReconciliation = true;
+            quote.lastError = quote.lastError ??
+              "Crash after Bnb shield intent with no tx hash; manual reconciliation required.";
           } else {
             quote.status = "claim_seen";
             quote.needsReconciliation = false;

@@ -50,7 +50,7 @@ Never present Batin as mainnet-ready or trustless (see §7).
   circulating hand-to-hand, claimable into any chain or local currency.
   Godwin's instruction: **build real use cases people want, don't just ideate.**
 
-## 3. Chains and pools (all testnet, live, proven 2026-12-15)
+## 3. Chains and pools (all testnet, live; BNB added 2026-12-16)
 
 Each pool is a **separate anonymity set**; notes don't move between pools,
 value does. Full records: `deployments/*.json`.
@@ -59,9 +59,9 @@ value does. Full records: `deployments/*.json`.
 |---|---|---|---|---|---|
 | Sei Atlantic-2 (1328) | `0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D` | SEI (id 1), USDC (id 2) | yes | private/public | origin: solver payout + CCTP routes |
 | Base Sepolia (84532) | `0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27` | ETH, USDC `0x036CbD53842c5426634e7929541eC2318f3dCF7e` | yes (full origin) | private/public | CCTP in from Sei + Stellar via wrapper v2 |
-| Elysium testnet (99801) | `0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca` | HYPE, MockUSDC `0x6A57A748771f2d499E4B499B51075feB382218A2` | relay (solver-only; **app UI wiring in flight**) | private | no CCTP; Relay/HyperEVM routes later |
+| Elysium testnet (99801) | `0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca` | HYPE, MockUSDC `0x6A57A748771f2d499E4B499B51075feB382218A2` | yes (relay-sponsored) | private | no CCTP; Relay/HyperEVM routes later |
 | Stellar testnet | `CBS5ID4Y7X4GMMDOBPVRWV7AYHMALE5ZJ7ZIP75S4WQUO5BZYD4CP6K5` | XLM, USDC (7dp) | yes | private | CCTP in from Sei; out to Base private |
-| BNB Chain testnet (97) | **not deployed** | MockUSDC planned | — | — | hackathon prep; blocker: 0 tBNB |
+| BNB Chain testnet (97) | `0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca` | tBNB, MockUSDC `0x6A57A748771f2d499E4B499B51075feB382218A2` | yes (relay-sponsored) | private/public | no CCTP; solver-inventory private landing, honest trust |
 
 Key contracts: Base `CctpShieldWrapper` **v2**
 `0x0a69AAEe3E0eB235188A549D8bd73AF793433879` (source-domain allowlist
@@ -75,6 +75,23 @@ USDC (from HyperEVM native); testnet has none, hence MockUSDC. Batin holds
 **USDC, never USDT** (locked decision, §9).
 
 ## 4. What works today (proven live on testnet, not simulated)
+
+- **2026-12-16 (BNB Chain)**: fifth pool deployed BSC testnet 97, block
+  148706406, after Godwin claimed 0.1 tBNB via Telegram bot. Pool
+  `0x301e4ed9…` (same address as Elysium pool, different chain — archive
+  mapping must disambiguate by chainId; BNB syncs without archive),
+  MockUSDC `0x6A57A748…`, caps 1 BNB/500 MockUSDC deposit. Smoke proven
+  real proofs: shield 1 → ASP approve (deposit 0) → unshield 0.4 fresh
+  address → 0.6 private left. RPC is publicnode (official dataseed
+  rejects wide eth_getLogs). Wired end to end: SDK deployment const,
+  solver `bnb-relay` (`BNB_RELAY=1`) + `private-bnb` quote mode
+  (`PRIVATE_BNB=1`, solver-inventory MockUSDC landing, fee 0, CCTP does
+  not serve BNB, trust disclosed), web behind `NEXT_PUBLIC_BNB_ENABLED=1`
+  (home MockUSDC row never in total, Add auto-shield tracker, Send/
+  Withdraw/QR/Activity/claim choice incl. claim privately on BNB).
+  Web/SDK/solver typecheck clean. Production deploy batched behind
+  Vercel daily quota; env needed on deploy: `NEXT_PUBLIC_BNB_ENABLED=1`,
+  solver runtime `BNB_RELAY=1` + `PRIVATE_BNB=1`, current solver tunnel.
 
 - **2026-12-15 night (deposit tracker)**: process steps restored all chains (Add/chain detail/home banner), live substatus + failure/retry. Deployed batin.online.
 - **Shield / private transfer / claim link / unshield**: Sei, Base, Stellar.

@@ -1,10 +1,30 @@
 {
-  "WARNING": "TESTNET ONLY. NOT DEPLOYED YET (2026-12-15). Blocked on tBNB gas for dev wallet 0xd53802c416195560bdba2b63FfB91F657cDEC6ff (balance 0 checked 2026-12-15). Official/QuickNode faucets require mainnet balance; Chainstack needs API key + mainnet ETH; no-login faucets (Zalalena/Pinky/Terra) require captcha in a live browser; Telegram bot @bnbchain_official_bot gives up to 0.3 tBNB/day. One claim unblocks deploy.",
+  "WARNING": "TESTNET ONLY. MockUSDC is test money with no value, never counted in the unified total. Unaudited, single-party trusted setup, not for real funds.",
   "chainId": 97,
   "network": "BNB Smart Chain testnet",
-  "rpc": "https://bsc-testnet-dataseed.bnbchain.org",
-  "status": "pending-funding",
-  "deployScript": "packages/contracts/script/DeployBnbTestnet.s.sol",
-  "plan": "Deploy MockUSDC (6dp) + Groth16Verifier + BatinPool (caps 1 BNB/500 USDC deposit, 10 BNB/25,000 pool), smoke shield/ASP/unshield real proofs, then wire SDK/solver relay/UI like Elysium. MockUSDC is test money, never in unified total. CCTP does not serve BNB Chain: cross-chain landing via solver inventory with honest trust copy.",
-  "hackathon": "BNB Privacy Hackathon, deadline 2027-01-15 23:59 UTC; prep workspace/proactivity/bnb-privacy-hackathon-2026-12-15.md (outside repo)"
+  "rpc": "https://bsc-testnet-rpc.publicnode.com",
+  "rpcNote": "Official dataseed RPC rejects eth_getLogs ranges over ~600 blocks (-32005); publicnode serves them. Archive/indexer needed long term as the pool grows.",
+  "explorer": "https://testnet.bscscan.com",
+  "status": "deployed-smoke-proven-wired",
+  "deployedAt": "2026-12-16",
+  "deployBlock": 148706406,
+  "deployerAndAspPoster": "0xd53802c416195560bdba2b63FfB91F657cDEC6ff",
+  "contracts": {
+    "poseidonT3": { "address": "0x7E2364aF14A317EdCc107ECbC64C6BeD10A62614", "tx": "0x71b70e6509041e2387dfbe555ccd55779b55e8172a81b425acd5b7dea414331e" },
+    "mockUsdc": { "address": "0x6A57A748771f2d499E4B499B51075feB382218A2", "tx": "0x7292752615a8039187f9398c98c5b381b6659820aeb43a43e42da7dc30194d94", "decimals": 6, "note": "public mint, no value; same address as Elysium MockUSDC (same deployer nonce sequence, different chain)" },
+    "groth16Verifier": { "address": "0x4451f9364AC7CF3f4a1791b6C613F471A969AB45", "tx": "0xbee0cea0133d21e0fbcc25476ae07238fbfd3a15ada12b4b4b8707d6d743b00f" },
+    "batinPool": { "address": "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca", "tx": "0x04a71c89bc1e077d36f4706783aa45b7ea19c48b8fbc0315bb5631d94bf9ccbf", "note": "same address as Elysium pool (same deployer nonce sequence, different chain); web archive mapping must disambiguate by chainId, BNB wallet syncs without archive" }
+  },
+  "caps": { "depositNativeBnb": 1, "depositMockUsdc": 500, "poolNativeBnb": 10, "poolMockUsdc": 25000 },
+  "gasNote": "BSC testnet minimum gas price 0.1 gwei; deploy needed --with-gas-price 100000000 --priority-gas-price 100000000.",
+  "smoke": {
+    "date": "2026-12-16",
+    "script": "packages/e2e/scripts/bnb-smoke.ts",
+    "shield1MockUsdcTx": "0x6dece9405aeb6a30f252dbf7dfc4fa2f898f5326aab3f2501dab9b2f52a409f7",
+    "aspApproveDeposit0Tx": "0xd52791b73c80da52aa6d9e85791d9a0aee35ec719b7f82df86995b77a101a27e",
+    "unshield04Tx": "0x32f3f184aed5028471de3d0960fc9b43c693abb23fbc1bfa9f3c4e3f7cac4275",
+    "result": "shield 1 -> ASP approve -> private balance 1 -> unshield 0.4 to fresh address (received 0.4) -> private left 0.6. Real Groth16 proofs."
+  },
+  "wiring": "SDK BNB_TESTNET_DEPLOYMENT; solver bnb-relay (BNB_RELAY=1) sponsors sends/unshields/ASP/gas drip; solver private-bnb quote mode (PRIVATE_BNB=1) lands Sei USDC links privately on BNB from solver MockUSDC inventory, fee 0, honest trust copy (CCTP does not serve BNB Chain, no on-chain refund). Web behind NEXT_PUBLIC_BNB_ENABLED=1: home MockUSDC row (never in total), Add deposit address + auto-shield tracker, Send/Withdraw/QR/Activity/claim choice.",
+  "hackathon": "BNB Privacy Hackathon, deadline 2027-01-15 23:59 UTC"
 }

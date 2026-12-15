@@ -35,7 +35,7 @@ import {
 import { Ledger } from "./ledger.ts";
 import { SolverError } from "./errors.ts";
 import type {
-  PayoutAdapter, PrivateBaseAdapter, PrivateStellarAdapter, PrivateElysiumAdapter, QuoteMode, SeiWatcher,
+  PayoutAdapter, PrivateBaseAdapter, PrivateStellarAdapter, PrivateElysiumAdapter, PrivateBnbAdapter, QuoteMode, SeiWatcher,
 } from "./types.ts";
 import { CctpPrivateBaseExecutor, MockPrivateBaseAdapter, createSnarkjsProver } from "./cctp.ts";
 import {
@@ -43,9 +43,10 @@ import {
   loadStellarKeypair, makeStellarRouteAdapters,
 } from "./privateStellar.ts";
 import { STELLAR_ROUTE_DEFAULTS } from "./stellarRoute.ts";
-import { BaseRelay, ELYSIUM_POOL, elysiumChain } from "./baseRelay.ts";
+import { BaseRelay, ELYSIUM_POOL, elysiumChain, BNB_POOL, bnbChain } from "./baseRelay.ts";
 import { StellarRelay } from "./stellarRelay.ts";
 import { MockPrivateElysiumAdapter, PrivateElysiumExecutor } from "./privateElysium.ts";
+import { MockPrivateBnbAdapter, PrivateBnbExecutor } from "./privateBnb.ts";
 
 function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
   const payload = JSON.stringify(body);
@@ -92,12 +93,14 @@ export function createSolverServer(opts: {
   baseRelay?: BaseRelay | null;
   /** Elysium testnet relay, same shape; null/absent = /elysium-relay/* 503. */
   elysiumRelay?: BaseRelay | null;
+  bnbRelay?: BaseRelay | null;
   /** Stellar relay sponsor + ASP approver; null/absent = /stellar-relay/* 503. */
   stellarRelay?: StellarRelay | null;
 }): http.Server {
   const { config, solver } = opts;
   const baseRelay = opts.baseRelay ?? null;
   const elysiumRelay = opts.elysiumRelay ?? null;
+  const bnbRelay = opts.bnbRelay ?? null;
   const stellarRelay = opts.stellarRelay ?? null;
   const quoteHits = new Map<string, number[]>(); // ip -> timestamps (ms)
   function rateLimited(ip: string): boolean {
@@ -181,6 +184,8 @@ export function createSolverServer(opts: {
           privateStellarAvailable: Boolean(solver.privateStellarAdapter),
           privateElysiumAvailable: Boolean(solver.privateElysiumAdapter),
           elysium: solver.privateElysiumAdapter?.info?.() ?? null,
+          privateBnbAvailable: Boolean(solver.privateBnbAdapter),
+          bnb: solver.privateBnbAdapter?.info?.() ?? null,
           stellar: solver.privateStellarAdapter?.info?.() ?? null,
           baseRelayAvailable: Boolean(baseRelay),
           // Base is a full origin: private sends from Base are sponsored and
@@ -188,6 +193,8 @@ export function createSolverServer(opts: {
           baseSendAvailable: Boolean(baseRelay),
           elysiumRelayAvailable: Boolean(elysiumRelay),
           elysiumSendAvailable: Boolean(elysiumRelay),
+          bnbRelayAvailable: Boolean(bnbRelay),
+          bnbSendAvailable: Boolean(bnbRelay),
           stellarRelayAvailable: Boolean(stellarRelay),
           stellarSendAvailable: Boolean(stellarRelay),
           time: new Date().toISOString(),
@@ -199,6 +206,7 @@ export function createSolverServer(opts: {
           chains: solver.listChains(),
           stellar: solver.privateStellarAdapter?.info?.() ?? null,
           elysium: solver.privateElysiumAdapter?.info?.() ?? null,
+          bnb: solver.privateBnbAdapter?.info?.() ?? null,
         });
       }
 
@@ -255,6 +263,12 @@ export function createSolverServer(opts: {
         req, res, route, "/elysium-relay", elysiumRelay,
         "ELYSIUM_RELAY_DISABLED",
         "Elysium relay is not enabled on this solver (ELYSIUM_RELAY=1).",
+      )) return;
+
+      if (await handleRelayRoute(
+        req, res, route, "/bnb-relay", bnbRelay,
+        "BNB_RELAY_DISABLED",
+        "BNB relay is not enabled on this solver (BNB_RELAY=1).",
       )) return;
 
       if (route.startsWith("/stellar-relay/")) {
@@ -438,9 +452,26 @@ export async function buildSolver(config: SolverConfig): Promise<Solver> {
       console.log("private-Elysium enabled: solver-inventory MockUSDC shield (no CCTP on Elysium)");
     }
   }
+  let privateBnbAdapter: PrivateBnbAdapter | null = null;
+  if (config.privateBnbEnabled) {
+    if (config.demoMode) {
+      privateBnbAdapter = new MockPrivateBnbAdapter();
+    } else {
+      if (config.watcherMode !== "sdk" || config.payoutMode !== "evm") {
+        throw new Error("PRIVATE_BNB=1 needs SEI_WATCHER=sdk and PAYOUT_MODE=evm (real seed + solver EVM key).");
+      }
+      privateBnbAdapter = new PrivateBnbExecutor({
+        seed: loadSolverSeed(config),
+        evmPrivateKey: loadEvmPrivateKey(config),
+        rpcUrl: config.bnbRpcUrl,
+        prover: createSnarkjsProver({ wasmPath: config.circuitWasmPath, zkeyPath: config.circuitZkeyPath }),
+      });
+      console.log("private-BNB enabled: solver-inventory MockUSDC shield (no CCTP on BNB)");
+    }
+  }
 
   const solver = new Solver({
-    config, payoutAdapter, seiWatcher, privateBaseAdapter, privateStellarAdapter, privateElysiumAdapter, ledger,
+    config, payoutAdapter, seiWatcher, privateBaseAdapter, privateStellarAdapter, privateElysiumAdapter, privateBnbAdapter, ledger,
   });
   await solver.recover();
   return solver;
@@ -472,6 +503,17 @@ export function buildElysiumRelay(config: SolverConfig): BaseRelay | null {
     pool: ELYSIUM_POOL,
     rpcUrl: config.elysiumRpcUrl,
     label: "Elysium testnet",
+  });
+}
+
+export function buildBnbRelay(config: SolverConfig): BaseRelay | null {
+  if (!config.bnbRelayEnabled || config.demoMode) return null;
+  return new BaseRelay({
+    evmPrivateKey: loadEvmPrivateKey(config),
+    chain: bnbChain,
+    pool: BNB_POOL,
+    rpcUrl: config.bnbRpcUrl,
+    label: "BNB Smart Chain testnet",
   });
 }
 
