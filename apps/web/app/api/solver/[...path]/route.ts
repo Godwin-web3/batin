@@ -43,6 +43,8 @@ function allowed(method: string, parts: string[]): boolean {
   if (parts.length === 2 && parts[0] === "base-relay" && parts[1] === "info") return method === "GET";
   if (parts.length === 2 && parts[0] === "base-relay" && parts[1] === "transact") return method === "POST";
   if (parts.length === 2 && parts[0] === "base-relay" && parts[1] === "approve") return method === "POST";
+  if (parts.length === 2 && parts[0] === "base-relay" && parts[1] === "gas") return method === "POST";
+  if (parts.length === 2 && parts[0] === "elysium-relay" && parts[1] === "gas") return method === "POST";
   if (parts.length === 2 && parts[0] === "stellar-relay" && parts[1] === "info") return method === "GET";
   if (parts.length === 2 && parts[0] === "stellar-relay" && parts[1] === "transact") return method === "POST";
   if (parts.length === 2 && parts[0] === "stellar-relay" && parts[1] === "approve") return method === "POST";

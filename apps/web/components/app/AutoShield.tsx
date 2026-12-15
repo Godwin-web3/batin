@@ -9,8 +9,12 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { DEPOSIT_CAP } from "@/lib/wallet/caps";
 import type { Hex } from "viem";
 import { useWallet } from "./WalletProvider";
-import { deposit, publicBalances, explain, fmt } from "@/lib/wallet/engine";
-import type { AssetId } from "@/lib/config";
+import {
+  deposit, depositBase, depositElysium, publicBalances, publicBaseBalances,
+  publicElysiumBalances, requestDepositGas, explain, fmt,
+} from "@/lib/wallet/engine";
+import { STELLAR_ENABLED, ELYSIUM_ENABLED, type AssetId } from "@/lib/config";
+import { getStellarAdapter } from "@/lib/wallet/stellar-adapter";
 
 const MIN_USDC = 500_000n;                 // 0.5 USDC
 const MAX = DEPOSIT_CAP; // pool caps per deposit
@@ -33,8 +37,30 @@ export type Auto =
   | { s: "small"; asset: AssetId; have: bigint; need: bigint }
   | { s: "stuck"; message: string; hint?: string };
 
+/** Auto-shield state for the non-Sei deposit addresses (Phase 2). Public
+ *  balances are always shown as public — never summed into private totals. */
+export type DepositChain = "base" | "elysium" | "stellar";
+export interface ChainDeposit {
+  address: string | null;
+  /** Public token on the deposit address, 6dp (Stellar converted from 7dp). */
+  publicUsdc: bigint | null;
+  /** Public native token (ETH/HYPE/XLM), 18dp EVM / 7dp Stellar. */
+  publicNative: bigint | null;
+  nativeSym: string;
+  status: "watching" | "detected" | "gas" | "shielding" | "private" | "small" | "stuck" | "off" | "unavailable";
+  amount?: bigint;
+  message?: string;
+  hash?: string;
+  ready?: boolean; // Stellar account + trustline
+}
+const emptyChain = (nativeSym: string): ChainDeposit => ({
+  address: null, publicUsdc: null, publicNative: null, nativeSym, status: "watching",
+});
+
 interface Ctx {
   auto: Auto;
+  chains: Record<DepositChain, ChainDeposit>;
+  retryChain: (c: DepositChain) => void;
   pub: { sei: bigint; usdc: bigint } | null;
   enabled: boolean;
   setEnabled: (b: boolean) => void;
@@ -76,6 +102,15 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
   const nextAt = useRef(0);
   const sponsored = useRef<string | null>(null);
   const wref = useRef(w); wref.current = w;
+  const [chains, setChains] = useState<Record<DepositChain, ChainDeposit>>({
+    base: emptyChain("ETH"), elysium: emptyChain("HYPE"), stellar: emptyChain("XLM"),
+  });
+  const chainFails = useRef<Record<DepositChain, number>>({ base: 0, elysium: 0, stellar: 0 });
+  const chainNextAt = useRef<Record<DepositChain, number>>({ base: 0, elysium: 0, stellar: 0 });
+  const chainGasAsked = useRef<Record<string, string>>({});
+  const setChain = useCallback((c: DepositChain, patch: Partial<ChainDeposit>) => {
+    setChains((cur) => ({ ...cur, [c]: { ...cur[c], ...patch } }));
+  }, []);
 
   useEffect(() => { setEnabledS(localStorage.getItem(PREF) !== "0"); }, []);
 
@@ -182,9 +217,154 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", onVis); };
   }, [w.phase, tick, kick]);
 
+  /** Watch Base/Elysium/Stellar deposit addresses; shield public USDC that
+   *  arrives, asking the gas sponsor first when the address has no native
+   *  token. One shield at a time across all chains (shared busy + tab lock).
+   *  Stellar XLM is shown public but never auto-shielded: the account needs
+   *  its XLM reserve, and friendbot test XLM would flood the pool — shield
+   *  XLM manually in Add. */
+  const tickChains = useCallback(async () => {
+    const w = wref.current;
+    if (busy.current || held.current > 0 || (globalThis as any).__batinOpBusy || w.phase !== "ready" || !w.entry) return;
+    if (document.visibilityState === "hidden") return;
+    const entry = w.entry;
+    const from = entry.address as Hex;
+
+    type Job = {
+      chain: DepositChain; amount: bigint; // 6dp except stellar 7dp
+      run: () => Promise<{ hash: string }>; done: () => void; logAmount: string;
+    };
+    const jobs: Job[] = [];
+
+    const evm = async (chain: "base" | "elysium") => {
+      const wallet = chain === "base" ? w.baseWallet : w.elysiumWallet;
+      if (!wallet || (chain === "elysium" && !ELYSIUM_ENABLED)) {
+        setChain(chain, { status: "unavailable", address: from });
+        return;
+      }
+      let bal: { eth?: bigint; hype?: bigint; usdc: bigint };
+      let gp = 0n;
+      try {
+        bal = chain === "base"
+          ? await publicBaseBalances(wallet.client, from)
+          : await publicElysiumBalances(wallet.client, from);
+        gp = await wallet.client.getGasPrice().catch(() => 0n);
+      } catch { return; }
+      const native = (bal.eth ?? bal.hype) ?? 0n;
+      const basePatch: Partial<ChainDeposit> = { address: from, publicUsdc: bal.usdc, publicNative: native };
+      if (!enabled) { setChain(chain, { ...basePatch, status: "off" }); return; }
+      if (bal.usdc < MIN_USDC) {
+        setChain(chain, { ...basePatch, status: bal.usdc > 0n ? "small" : "watching" });
+        return;
+      }
+      const amount = bal.usdc > MAX[2] ? MAX[2] : bal.usdc;
+      const needGas = gp * 900_000n;
+      if (native < needGas) {
+        const key = `${chain}:${from}:${bal.usdc}`;
+        if (chainGasAsked.current[chain] === key) {
+          setChain(chain, { ...basePatch, status: "gas", amount });
+          return;
+        }
+        if (Date.now() < chainNextAt.current[chain] || chainFails.current[chain] >= 3) {
+          setChain(chain, { ...basePatch, status: chainFails.current[chain] >= 3 ? "stuck" : "gas", amount,
+            message: chainFails.current[chain] >= 3 ? "Gas sponsor didn't come through. Your USDC is still public on the deposit address. Tap Try again, or send a little testnet gas to the same address." : undefined });
+          return;
+        }
+        busy.current = true;
+        setChain(chain, { ...basePatch, status: "gas", amount });
+        try {
+          await requestDepositGas(chain, from);
+          chainGasAsked.current[chain] = key;
+          chainNextAt.current[chain] = Date.now() + 3_000;
+        } catch (e) {
+          chainFails.current[chain]++;
+          chainNextAt.current[chain] = Date.now() + 60_000 * chainFails.current[chain];
+          setChain(chain, { ...basePatch, status: "stuck", amount, message: explain(e).message });
+        } finally { busy.current = false; }
+        return;
+      }
+      setChain(chain, { ...basePatch, status: "detected", amount });
+      jobs.push({
+        chain, amount, logAmount: amount.toString(),
+        run: () => chain === "base"
+          ? depositBase(wallet, amount, () => {}, entry)
+          : depositElysium(wallet, amount, () => {}, entry),
+        done: () => (chain === "base" ? w.refreshBase() : w.refreshElysium()),
+      });
+    };
+
+    const stellar = async () => {
+      if (!STELLAR_ENABLED || !w.address) { setChain("stellar", { status: "unavailable" }); return; }
+      let acct;
+      try {
+        acct = await getStellarAdapter().prepareDepositAccount({ batinAddress: w.address });
+      } catch (e) {
+        setChain("stellar", { status: "stuck", message: `Stellar deposit setup didn't finish: ${explain(e).message} Don't send funds yet.` });
+        return;
+      }
+      const ready = acct.exists && acct.usdcTrustline;
+      const patch: Partial<ChainDeposit> = {
+        address: acct.address, publicUsdc: acct.usdc / 10n, publicNative: acct.xlm, ready,
+      };
+      if (!ready) { setChain("stellar", { ...patch, status: "stuck", message: "Stellar account or USDC trustline not ready yet. Don't send funds yet — tap Try again." }); return; }
+      if (!enabled) { setChain("stellar", { ...patch, status: "off" }); return; }
+      const min7 = MIN_USDC * 10n;
+      if (acct.usdc < min7) {
+        setChain("stellar", { ...patch, status: acct.usdc > 0n ? "small" : "watching" });
+        return;
+      }
+      const cap7 = MAX[2] * 10n;
+      const amount = acct.usdc > cap7 ? cap7 : acct.usdc;
+      setChain("stellar", { ...patch, status: "detected", amount: amount / 10n });
+      jobs.push({
+        chain: "stellar", amount, logAmount: (amount / 10n).toString(),
+        run: () => getStellarAdapter().shieldFromDeposit({ ctx: { batinAddress: w.address! }, asset: "USDC", amount }),
+        done: () => w.refreshStellar(),
+      });
+    };
+
+    await evm("base");
+    if (!busy.current) await evm("elysium");
+    if (!busy.current) await stellar();
+    const job = jobs.find((j) => Date.now() >= chainNextAt.current[j.chain] && chainFails.current[j.chain] < 3);
+    if (!job || busy.current || held.current > 0 || !takeLock()) return;
+    busy.current = true; (globalThis as any).__batinAutoBusy = true;
+    setChain(job.chain, { status: "shielding" });
+    try {
+      const r = await job.run();
+      await w.log({ kind: "deposit", asset: 2, amount: job.logAmount, hash: r.hash, note: "automatic, from your deposit address", chain: job.chain });
+      job.done();
+      chainFails.current[job.chain] = 0;
+      delete chainGasAsked.current[job.chain];
+      chainNextAt.current[job.chain] = Date.now() + 5_000;
+      setChain(job.chain, { status: "private", hash: r.hash, publicUsdc: 0n, message: undefined });
+    } catch (e) {
+      chainFails.current[job.chain]++;
+      chainNextAt.current[job.chain] = Date.now() + 60_000 * chainFails.current[job.chain];
+      job.done();
+      setChain(job.chain, {
+        status: "stuck",
+        message: `Shielding didn't finish: ${explain(e).message} The money is still public on your deposit address, not lost.${chainFails.current[job.chain] >= 3 ? " Batin stopped trying — tap Try again when you're ready." : " Batin tries again shortly."}`,
+      });
+    } finally { busy.current = false; (globalThis as any).__batinAutoBusy = false; dropLock(); w.resetProve(); }
+  }, [enabled, setChain]);
+
+  useEffect(() => {
+    if (w.phase !== "ready") return;
+    const t = setInterval(tickChains, 15_000);
+    const first = setTimeout(tickChains, 2_000);
+    return () => { clearInterval(t); clearTimeout(first); };
+  }, [w.phase, tickChains, kick]);
+
   const firstDepositDone = w.activity.some((a) => a.kind === "deposit") || Object.values(w.state?.balances ?? {}).some((b) => (b as bigint) > 0n);
   const ctx: Ctx = {
-    auto, pub, enabled, firstDepositDone,
+    auto, chains, pub, enabled, firstDepositDone,
+    retryChain: (c) => {
+      chainFails.current[c] = 0; chainNextAt.current[c] = 0;
+      delete chainGasAsked.current[c];
+      setChain(c, { status: "watching", message: undefined });
+      setKick((k) => k + 1);
+    },
     hold: (on) => { held.current = Math.max(0, held.current + (on ? 1 : -1)); if (!on) setKick((k) => k + 1); },
     busy: () => busy.current,
     setEnabled: (b) => { setEnabledS(b); localStorage.setItem(PREF, b ? "1" : "0"); if (b) { fails.current = 0; nextAt.current = 0; setAuto({ s: "watching" }); } },

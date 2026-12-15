@@ -472,8 +472,26 @@ export async function connectInjectedBase(): Promise<Funder> {
   return connectInjectedOn(BASE_SEPOLIA, "Shielding on Base needs a browser wallet (for example MetaMask) holding Base Sepolia USDC and a little Base Sepolia ETH for gas. Open Batin inside your wallet app's browser. Receiving and sending privately on Base need no wallet at all.");
 }
 function funderAddress(f: Funder): Hex { return f.kind === "entry" ? (f.account.address as Hex) : f.address; }
-function funderWallet(f: Funder): WalletClient {
-  return f.kind === "entry" ? createWalletClient({ account: f.account, chain: ATLANTIC_2, transport: http(NETWORK.rpc) }) : f.wallet;
+function funderWallet(f: Funder, chain: typeof ATLANTIC_2 = ATLANTIC_2): WalletClient {
+  if (f.kind !== "entry") return f.wallet;
+  const rpc = chain.id === BASE_SEPOLIA.id ? BASE_NETWORK.rpc
+    : chain.id === ELYSIUM_TESTNET.id ? ELYSIUM_NETWORK.rpc : NETWORK.rpc;
+  return createWalletClient({ account: f.account, chain, transport: http(rpc) });
+}
+
+/** Ask the solver for a tiny native gas drip for a deposit account holding
+ *  public USDC (Base/Elysium mirror of the Sei sponsor). Returns the code. */
+export async function requestDepositGas(chain: "base" | "elysium", address: Hex): Promise<string> {
+  const r = await fetch(`/api/solver/${chain}-relay/gas`, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ address }),
+  }).catch(() => null);
+  const j = r ? await r.json().catch(() => ({})) : {};
+  if (r?.ok && typeof j.code === "string") return j.code;
+  throw new OpError(
+    solverErrorText(j, "The gas sponsor didn't answer."),
+    "Your USDC is still on your deposit address, public and safe. Batin tries again, or send a little testnet gas to the same address.",
+  );
 }
 export async function publicBalances(client: PublicClient, a: Hex) {
   const [sei, usdc] = await Promise.all([client.getBalance({ address: a }), client.readContract({ address: USDC, abi: ERC20, functionName: "balanceOf", args: [a] }) as Promise<bigint>]);
@@ -507,7 +525,7 @@ export async function publicElysiumBalances(client: PublicClient, a: Hex) {
 const GAS_BUFFER = 8n * 10n ** 16n; // 0.08 SEI covers approve + shield at testnet gas prices
 
 async function send(f: Funder, client: PublicClient, req: any, chain: typeof ATLANTIC_2 = ATLANTIC_2): Promise<Hex> {
-  const w = funderWallet(f);
+  const w = funderWallet(f, chain);
   const account = f.kind === "entry" ? f.account : f.address;
   const { request } = await client.simulateContract({ ...req, account });
   return w.writeContract({ ...(request as any), account, chain });
@@ -591,28 +609,32 @@ const fmtEth = (v: bigint) => Number(formatUnits(v, 18)).toFixed(6).replace(/0+$
  * it is spendable. The deposit itself is public on Base, like any deposit.
  */
 export async function depositBase(
-  w: AppWallet, amount: bigint, report: Reporter,
+  w: AppWallet, amount: bigint, report: Reporter, entry?: Account,
 ): Promise<{ id: bigint; hash: Hex; approvedHash?: string; from: Hex }> {
   const over = capProblem(2, amount);
   if (over) throw new OpError(over.replace("on testnet", "on Base Sepolia testnet"));
   const client = w.client;
   report("check", "active");
-  // Connect here (a no-op prompt if already connected) so the wallet is
-  // definitely on Base Sepolia even if it was switched away since the
-  // screen's own connect step.
-  const f = await connectInjectedBase();
+  // Entry account (seed-derived deposit address) shields itself — that is
+  // the auto-shield path. Without it, connect the browser wallet here (a
+  // no-op prompt if already connected) so it is definitely on Base Sepolia.
+  const f: Funder = entry ? { kind: "entry", account: entry } : await connectInjectedBase();
   const from = funderAddress(f);
   const bal = await publicBaseBalances(client, from);
   if (bal.usdc < amount) {
-    throw new OpError(`That wallet has ${fmt(bal.usdc, 2)} USDC on Base Sepolia.`, "Get testnet USDC from Circle's faucet (Base Sepolia), then come back. USDC on Sei or another network can't be shielded here.");
+    throw new OpError(entry
+      ? `Your Base deposit address has ${fmt(bal.usdc, 2)} USDC on Base Sepolia.`
+      : `That wallet has ${fmt(bal.usdc, 2)} USDC on Base Sepolia.`, "Get testnet USDC from Circle's faucet (Base Sepolia), then come back. USDC on Sei or another network can't be shielded here.");
   }
   // Approve + shield is roughly 550k gas; budget 800k at the current price.
   const gasPrice = await client.getGasPrice().catch(() => 0n);
   const needEth = gasPrice * 800_000n;
   if (bal.eth === 0n || (needEth > 0n && bal.eth < needEth)) {
     throw new OpError(
-      `That wallet needs a little Base Sepolia ETH for gas (about ${fmtEth(needEth)} ETH). It has ${fmtEth(bal.eth)}.`,
-      "Get free Base Sepolia ETH from a testnet faucet, then come back. The sponsor pays gas for private sends and claims, but a deposit is submitted by your own wallet.",
+      `That ${entry ? "deposit address" : "wallet"} needs a little Base Sepolia ETH for gas (about ${fmtEth(needEth)} ETH). It has ${fmtEth(bal.eth)}.`,
+      entry
+        ? "Batin asks the testnet gas sponsor automatically. If it is out, send a little Base Sepolia ETH to the same address and the USDC moves on its own."
+        : "Get free Base Sepolia ETH from a testnet faucet, then come back. The sponsor pays gas for private sends and claims, but a deposit is submitted by your own wallet.",
     );
   }
   report("check", "done");
@@ -711,21 +733,23 @@ export async function requestBaseApproval(id: bigint, commitments: readonly bigi
  * the difference first. Admission via the solver elysium-relay approve.
  */
 export async function depositElysium(
-  w: AppWallet, amount: bigint, report: Reporter,
+  w: AppWallet, amount: bigint, report: Reporter, entry?: Account,
 ): Promise<{ id: bigint; hash: Hex; approvedHash?: string; from: Hex }> {
   const over = capProblem(2, amount);
   if (over) throw new OpError(over.replace("on testnet", "on Elysium testnet"));
   const client = w.client;
   report("check", "active");
-  const f = await connectInjectedElysium();
+  const f: Funder = entry ? { kind: "entry", account: entry } : await connectInjectedElysium();
   const from = funderAddress(f);
   const bal = await publicElysiumBalances(client, from);
   const gasPrice = await client.getGasPrice().catch(() => 0n);
   const needHype = gasPrice * 900_000n;
   if (bal.hype === 0n || (needHype > 0n && bal.hype < needHype)) {
     throw new OpError(
-      "That wallet needs a little Elysium testnet HYPE for gas.",
-      "Get free test HYPE from the Elysium faucet, then come back. The sponsor pays gas for private sends and claims, but a deposit is submitted by your own wallet.",
+      `That ${entry ? "deposit address" : "wallet"} needs a little Elysium testnet HYPE for gas.`,
+      entry
+        ? "Batin asks the testnet gas sponsor automatically. If it is out, send a little test HYPE to the same address and the MockUSDC moves on its own."
+        : "Get free test HYPE from the Elysium faucet, then come back. The sponsor pays gas for private sends and claims, but a deposit is submitted by your own wallet.",
     );
   }
   report("check", "done");

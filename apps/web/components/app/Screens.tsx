@@ -13,6 +13,7 @@ import { useMenu } from "./Sidebar";
 import { Wordmark } from "@/components/Brand";
 import { FundingCard, BackupNudge, BackupStatus, BackupFlow, PasskeyBackupFlow } from "./Funding";
 import { useAuto } from "./AutoShield";
+import { DepositCard } from "./Deposit";
 import { Records } from "./Records";
 import { AddPasskeyNotice, AddPasskeyButton } from "./Onboarding";
 import {
@@ -24,7 +25,7 @@ import {
 import { txIndex, depositCommitments } from "@/lib/wallet/events";
 import { ASSETS, NETWORK, CONTRACTS, LEGACY_POOL, txUrl, addr, baseTxUrl, stellarTxUrl, elysiumTxUrl, SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, type AssetId } from "@/lib/config";
 import { StellarBalanceCard, StellarSendForm, StellarAddForm } from "./Stellar";
-import { fmtStellar, stellar7ToUsdc6, getStellarAdapter, type StellarDepositAccount } from "@/lib/wallet/stellar-adapter";
+import { fmtStellar, stellar7ToUsdc6 } from "@/lib/wallet/stellar-adapter";
 import { ElysiumBalanceCard, ElysiumAddForm } from "./Elysium";
 import type { Activity } from "@/lib/wallet/activity";
 import { parseLink, linkCommitment, formatRequest, requestFor, formatTag } from "@batin/sdk";
@@ -126,19 +127,27 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
     .sort((a, b) => (b[1]! > a[1]! ? 1 : -1))[0]?.[0] ?? "sei";
   const payday = w.payroll.schedule && w.payroll.draft?.trim() ? duePayday(w.payroll.schedule) : null;
 
+  const pubBadge = (c: "base" | "elysium" | "stellar") => {
+    const d = auto.chains[c];
+    if (d.publicUsdc === null || d.publicUsdc === 0n) return undefined;
+    const sym = c === "elysium" ? "MockUSDC" : "USDC";
+    return d.status === "shielding" || d.status === "gas" || d.status === "detected"
+      ? `${fmt(d.publicUsdc, 2, 2)} ${sym} public — shielding`
+      : `${fmt(d.publicUsdc, 2, 2)} ${sym} public on deposit address`;
+  };
   const rows: AssetRow[] = [
     { key: "sei-usdc", chain: "sei", title: "USDC · Sei", sub: pending.length ? `${pending.length} deposit${pending.length === 1 ? "" : "s"} waiting for approval` : "Private balance", amount: seiUsdc === null ? null : fmt(seiUsdc, 2), sym: "USDC", zero: seiUsdc === 0n, badge: openLinks.length ? `${openLinks.length} unclaimed link${openLinks.length === 1 ? "" : "s"}` : undefined },
     { key: "sei-sei", chain: "sei", title: "SEI · Sei", sub: "Private balance", amount: st ? fmt(bal(1), 1) : null, sym: "SEI", zero: bal(1) === 0n },
     SOLVER_URL
-      ? { key: "base", chain: "base" as ChainChoice, title: "USDC · Base", sub: w.baseSyncError ? "Couldn't sync — tap to retry" : "Private balance · Base Sepolia", amount: baseUsdc === null ? null : fmt(baseUsdc, 2), sym: "USDC", zero: baseUsdc === 0n }
+      ? { key: "base", chain: "base" as ChainChoice, title: "USDC · Base", sub: w.baseSyncError ? "Couldn't sync — tap to retry" : "Private balance · Base Sepolia", amount: baseUsdc === null ? null : fmt(baseUsdc, 2), sym: "USDC", zero: baseUsdc === 0n && !pubBadge("base"), badge: pubBadge("base") }
       : { key: "base", chain: "base" as ChainChoice, title: "USDC · Base", sub: "Unavailable in this build — any balance there is not shown, not gone", amount: null, sym: "USDC", zero: false, unavailable: true },
     STELLAR_ENABLED
-      ? { key: "stellar", chain: "stellar" as ChainChoice, title: "USDC · Stellar", sub: w.stellarSyncError ? "Couldn't sync — tap to retry" : "Private balance · Stellar testnet", amount: w.stellarBalance ? fmtStellar(w.stellarBalance.usdc) : null, sym: "USDC", zero: w.stellarBalance?.usdc === 0n }
+      ? { key: "stellar", chain: "stellar" as ChainChoice, title: "USDC · Stellar", sub: w.stellarSyncError ? "Couldn't sync — tap to retry" : "Private balance · Stellar testnet", amount: w.stellarBalance ? fmtStellar(w.stellarBalance.usdc) : null, sym: "USDC", zero: w.stellarBalance?.usdc === 0n && !pubBadge("stellar"), badge: pubBadge("stellar") }
       : { key: "stellar", chain: "stellar" as ChainChoice, title: "USDC · Stellar", sub: "Unavailable in this build — any balance there is not shown, not gone", amount: null, sym: "USDC", zero: false, unavailable: true },
     ...(STELLAR_ENABLED && (w.stellarBalance?.xlm ?? 0n) > 0n
       ? [{ key: "stellar-xlm", chain: "stellar" as ChainChoice, title: "XLM · Stellar", sub: "Private balance", amount: fmtStellar(w.stellarBalance!.xlm), sym: "XLM", zero: false }] : []),
     ELYSIUM_ENABLED
-      ? { key: "elysium", chain: "elysium" as ChainChoice, title: "MockUSDC · Elysium", sub: w.elysiumSyncError ? "Couldn't sync — tap to retry" : "Test money, no value · not in your total", amount: elysiumMock === null ? null : fmt(elysiumMock, 2), sym: "MockUSDC", zero: elysiumMock === 0n }
+      ? { key: "elysium", chain: "elysium" as ChainChoice, title: "MockUSDC · Elysium", sub: w.elysiumSyncError ? "Couldn't sync — tap to retry" : "Test money, no value · not in your total", amount: elysiumMock === null ? null : fmt(elysiumMock, 2), sym: "MockUSDC", zero: elysiumMock === 0n && !pubBadge("elysium"), badge: pubBadge("elysium") }
       : { key: "elysium", chain: "elysium" as ChainChoice, title: "MockUSDC · Elysium", sub: "Unavailable in this build — any balance there is not shown, not gone", amount: null, sym: "MockUSDC", zero: false, unavailable: true },
   ];
   const visibleRows = rows.filter((r) => showEmpty || empty || !r.zero || r.unavailable);
@@ -238,40 +247,15 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
 export function ChainDetail({ chain, back, go, goChain }: { chain: ChainChoice; back: () => void; go: Go; goChain: GoChain }) {
   const w = useWallet();
   const [toast, say] = useToast();
-  const [stellarAcct, setStellarAcct] = useState<StellarDepositAccount | null>(null);
-  const [stellarErr, setStellarErr] = useState<string | null>(null);
-  useEffect(() => {
-    if (chain !== "stellar" || !w.address) return;
-    let live = true;
-    getStellarAdapter().depositAccount({ batinAddress: w.address })
-      .then((a) => { if (live) setStellarAcct(a); })
-      .catch((e) => { if (live) setStellarErr(explain(e).message); });
-    return () => { live = false; };
-  }, [chain, w.address]);
   const name = CHAIN_NAME[chain];
   const evmAddr = chain !== "stellar" ? w.entry?.address : undefined;
   return (
     <>
       <Top title={`${name} balance`} onBack={back} />
       <div className="app-col"><div className="screen">
-        <section className="balance" aria-label={`Deposit address on ${name}`} style={{ display: "grid", gap: 8 }}>
-          <p className="label">Your deposit address · {name}</p>
-          {chain === "stellar" ? (
-            stellarAcct ? <>
-              <p className="addr" style={{ fontSize: "0.8125rem", wordBreak: "break-all" }}>{stellarAcct.address}</p>
-              <p className="tiny">{stellarAcct.exists && stellarAcct.usdcTrustline
-                ? <>Ready to receive. Public balance: {fmtStellar(stellarAcct.usdc)} USDC · {fmtStellar(stellarAcct.xlm)} XLM. Shield it in Add to make it private.</>
-                : "Not set up yet — open Add and Batin creates the account and USDC trustline before you send anything."}</p>
-              <ShareCopy value={stellarAcct.address} toast={say} label="Copy Stellar deposit address" />
-            </> : <p className="tiny">{stellarErr ?? "Reading your Stellar deposit account…"}</p>
-          ) : evmAddr ? <>
-            <p className="addr" style={{ fontSize: "0.8125rem", wordBreak: "break-all" }}>{evmAddr}</p>
-            <p className="tiny">{chain === "sei"
-              ? "Send SEI or USDC here and it moves into your private Sei balance by itself."
-              : `Public ${chain === "elysium" ? "MockUSDC" : "USDC"} sent here on ${name} is not private until you shield it in Add. Same address as Sei, different network — check the network before sending.`}</p>
-            <ShareCopy value={evmAddr} toast={say} label={`Copy ${name} deposit address`} />
-          </> : <p className="tiny">Unlock the wallet to see your deposit address.</p>}
-        </section>
+        {chain === "sei"
+          ? <FundingCard compact say={say} />
+          : <DepositCard chain={chain} say={say} compact />}
         <nav className="actions" aria-label={`${name} actions`}>
           <button className="action" onClick={() => { haptic(); goChain("add", chain); }}><span className="ab"><IconIn /></span>Add</button>
           <button className="action" onClick={() => { haptic(); goChain("send", chain); }}><span className="ab"><IconSend /></span>Send</button>
@@ -439,6 +423,7 @@ function BaseBalanceCard({ goChain }: { goChain: GoChain }) {
 // ------------------------------------------------------------------ receive
 export function Receive({ back }: { back: () => void }) {
   const w = useWallet();
+  const [tab, setTab] = useState<"private" | "deposit">("private");
   const [toast, say] = useToast();
   const [asset, setAsset] = useState<AssetId | 0>(0);
   const [amount, setAmount] = useState("");
@@ -544,6 +529,19 @@ export function Receive({ back }: { back: () => void }) {
     <>
       <Top title="Receive" onBack={back} />
       <div className="app-col"><div className="screen">
+        <div className="seg" role="group" aria-label="Receive type">
+          <button type="button" aria-pressed={tab === "private"} onClick={() => setTab("private")}>Private address</button>
+          <button type="button" aria-pressed={tab === "deposit"} onClick={() => setTab("deposit")}>Deposit addresses</button>
+        </div>
+        {tab === "deposit" ? (
+          <>
+            <p className="intro">Public addresses, one per chain, all from your seed. Money sent here is public until it shields — Batin moves it into your private balance by itself. Check the network before sending: the EVM address is the same on Sei, Base and Elysium.</p>
+            <FundingCard compact say={say} />
+            {SOLVER_URL ? <DepositCard chain="base" say={say} compact /> : null}
+            {STELLAR_ENABLED ? <DepositCard chain="stellar" say={say} compact /> : null}
+            {ELYSIUM_ENABLED ? <DepositCard chain="elysium" say={say} compact /> : null}
+          </>
+        ) : (<>
         <h2>Your Batin address</h2>
         <p className="intro">Safe to share. Someone with a Batin wallet can pay it privately: neither the amount nor the asset appears on-chain, and they learn nothing about your balance.</p>
         {w.address ? <Address value={w.address} /> : null}
@@ -652,6 +650,7 @@ export function Receive({ back }: { back: () => void }) {
 
         <div className="notice"><p>Paying someone who doesn't have a wallet yet? Send them a <strong>link</strong> instead (Send, then &ldquo;As a link&rdquo;). That one holds the money.</p></div>
         <p className="tiny">A batin1 address is not a Sei 0x address. Sending SEI or USDC to it from an exchange won't work. To bring funds in, use Add.</p>
+        </>)}
       </div></div>
       {toast}
     </>
@@ -726,13 +725,14 @@ function BaseAddForm({ back, header }: { back: () => void; header?: React.ReactN
     <div className="app-col"><div className="screen">
       {header}
       <p className="intro">Shield public USDC on Base Sepolia into your private Base balance. The deposit itself is public on Base. Everything you do with it afterwards is private, in a pool that is still small.</p>
+      <DepositCard chain="base" say={() => {}} />
       <div className="field">
-        <span className="lab">From</span>
+        <span className="lab">Or from a wallet app (optional)</span>
         {connected ? <p className="help">Connected: <span className="mono">{short(connected)}</span> on Base Sepolia. Refunds, if ever needed, go back to this account.</p> : (
           <>
             <p className="help">{hasInjected
               ? "Uses the wallet built into this browser (for example MetaMask). It switches to Base Sepolia; you approve the deposit there and pay the Base gas yourself — the sponsor only pays for private sends and claims."
-              : "No wallet app on this page. Shielding on Base needs a browser wallet holding Base Sepolia USDC and a little Base Sepolia ETH for gas. Open Batin inside your wallet app's browser. Receiving and sending privately on Base need no wallet at all."}</p>
+              : "No wallet app on this page — you don't need one. Send USDC to your deposit address above and it shields by itself."}</p>
             <button className="btn ghost block" disabled={!hasInjected} onClick={connect}>Connect wallet app</button>
           </>
         )}
@@ -742,7 +742,7 @@ function BaseAddForm({ back, header }: { back: () => void; header?: React.ReactN
         help={<>USDC on Base Sepolia only — not Sei USDC. Testnet limit: {CAP_TEXT[2].deposit} per deposit. You need a little Base Sepolia ETH for gas; testnet USDC comes from Circle&apos;s faucet (Base Sepolia).</>} />
       {err ? <p className="field err" role="alert">{err}</p> : null}
       <button className="btn block" onClick={start} disabled={!connected}>Deposit {amount || ""} USDC on Base</button>
-      {!connected ? <p className="tiny">Connect your wallet first, so you can see its Base balances before depositing.</p> : null}
+      {!connected ? <p className="tiny">Manual deposit needs a connected wallet app. The deposit address above needs none.</p> : null}
     </div></div>
     </>
   );
@@ -1341,12 +1341,13 @@ export function Settings({ back }: { back: () => void }) {
           <button className="btn ghost block" onClick={() => w.lock()}>Lock now</button>
         </section>
         <section className="field">
-          <div className="h-sec"><h3>Your Sei address</h3></div>
-          <p className="help">A normal Sei address that comes from your seed (the same backup restores it). Money sent here moves into your private balance; it also receives refunds. Everything it does is public.</p>
-          <label className="check"><input type="checkbox" checked={auto.enabled} onChange={(e) => auto.setEnabled(e.target.checked)} /> Move money that arrives here into my private balance automatically</label>
-          {w.entry ? <p className="addr" style={{ fontSize: "0.8125rem" }}>{w.entry.address}</p> : null}
-          {pub ? <dl className="kv"><dt>SEI</dt><dd>{fmt(pub.sei, 1)}</dd><dt>USDC</dt><dd>{fmt(pub.usdc, 2)}</dd></dl> : null}
-          {w.entry ? <a className="tiny" href={addr(w.entry.address)}>View on Seiscan</a> : null}
+          <div className="h-sec"><h3>Deposit addresses</h3></div>
+          <p className="help">One public address per chain, all from your seed (the same backup restores them). Money sent to them is public until it shields; refunds go back to the depositing account. Public balances are shown on each card — never counted as private.</p>
+          <label className="check"><input type="checkbox" checked={auto.enabled} onChange={(e) => auto.setEnabled(e.target.checked)} /> Move money that arrives on any chain into my private balance automatically</label>
+          <FundingCard compact say={say} />
+          {SOLVER_URL ? <DepositCard chain="base" say={say} compact /> : null}
+          {STELLAR_ENABLED ? <DepositCard chain="stellar" say={say} compact /> : null}
+          {ELYSIUM_ENABLED ? <DepositCard chain="elysium" say={say} compact /> : null}
         </section>
         {([1, 2] as AssetId[]).some((a) => noteCount(w.state ?? undefined, a) > 2) ? (
           <section className="field">

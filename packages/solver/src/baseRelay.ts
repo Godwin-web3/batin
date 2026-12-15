@@ -34,9 +34,10 @@ import {
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import {
-  BASE_SEPOLIA, BASE_SEPOLIA_DEPLOYMENT, BATIN_POOL_ABI, callArgs, provedTxFromJSON,
+  BASE_SEPOLIA, BASE_SEPOLIA_DEPLOYMENT, ELYSIUM_TESTNET_DEPLOYMENT, BATIN_POOL_ABI, callArgs, provedTxFromJSON,
   type ProvedTx,
 } from "../../sdk/src/index.ts";
+import { parseAbi } from "viem";
 import { SolverError } from "./errors.ts";
 import { approveDeposits, type ApprovalItem } from "./aspApprove.ts";
 
@@ -135,6 +136,35 @@ export interface BaseRelayOptions {
   label?: string;
   /** Injectable for tests. Defaults to the real ASP approval helper. */
   approveDeposits?: typeof approveDeposits;
+  /** Public token (USDC/MockUSDC) a deposit account must hold to earn a gas drip. */
+  token?: Hex;
+  /** Native-token drip for one approve+shield. Default 0.001. */
+  dripWei?: bigint;
+}
+
+const ERC20_BALANCE = parseAbi(["function balanceOf(address) view returns (uint256)"]);
+export const GAS_DRIP_MIN_TOKEN = 500_000n; // 0.5 USDC, mirrors the Sei sponsor
+export const GAS_DRIP_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+
+/** Pure gate for a deposit-gas drip. Throws SolverError with a plain code. */
+export function checkGasDrip(input: {
+  address: unknown; tokenBalance: bigint; nativeBalance: bigint; dripWei: bigint;
+  lastDripAt: number | undefined; now: number;
+}): Hex {
+  const { address, tokenBalance, nativeBalance, dripWei, lastDripAt, now } = input;
+  if (typeof address !== "string" || !EVM_ADDRESS_RE.test(address) || ZERO_ADDRESS_RE.test(address)) {
+    throw new SolverError("BAD_ADDRESS", "Send a valid deposit address.", 422);
+  }
+  if (tokenBalance < GAS_DRIP_MIN_TOKEN) {
+    throw new SolverError("NO_DEPOSIT", "That address holds less than 0.5 USDC, so there is nothing to shield yet.", 422);
+  }
+  if (nativeBalance >= dripWei) {
+    throw new SolverError("HAS_GAS", "That address already has gas for the deposit.", 200);
+  }
+  if (lastDripAt !== undefined && now - lastDripAt < GAS_DRIP_COOLDOWN_MS) {
+    throw new SolverError("RATE_LIMITED", "This address already had sponsored deposit gas today.", 429);
+  }
+  return address as Hex;
 }
 
 export class BaseRelay {
@@ -147,6 +177,9 @@ export class BaseRelay {
   #chain: Chain;
   #rpcUrl: string;
   #approve: typeof approveDeposits;
+  #token: Hex;
+  #dripWei: bigint;
+  #drips = new Map<string, number>();
 
   constructor(opts: BaseRelayOptions) {
     this.#account = privateKeyToAccount(opts.evmPrivateKey as Hex);
@@ -159,6 +192,9 @@ export class BaseRelay {
     this.label = opts.label ?? this.#chain.name;
     this.#rpcUrl = opts.rpcUrl || opts.baseRpcUrl || this.#chain.rpcUrls.default.http[0];
     this.#approve = opts.approveDeposits ?? approveDeposits;
+    this.#token = opts.token ?? (this.chainId === ELYSIUM_CHAIN_ID
+      ? ELYSIUM_TESTNET_DEPLOYMENT.usdc : BASE_SEPOLIA_DEPLOYMENT.usdc);
+    this.#dripWei = opts.dripWei ?? 10n ** 15n; // 0.001 native: approve+shield with headroom
   }
 
   info() {
@@ -174,7 +210,8 @@ export class BaseRelay {
         privateSend: true, // extAmount == 0: transfer / claim-link / claim
         unshield: true, // extAmount < 0: USDC withdrawal
         aspApprove: true, // POST approve for pending deposits
-        shield: false, // deposits are never sponsored
+        shield: false, // the shield tx itself is submitted by the depositor
+        depositGas: true, // POST gas: tiny native drip so a deposit account can shield
       },
       note:
         `Batin sponsors ${this.label} gas on testnet for private sends (extAmount 0) ` +
@@ -211,6 +248,47 @@ export class BaseRelay {
     });
     const hash = await wallet.writeContract({ ...(request as any), account: this.#account, chain: this.#chain });
     return { hash };
+  }
+
+  /**
+   * Tiny native-token drip so a seed-derived deposit account holding public
+   * USDC can pay its own approve+shield gas (the Sei sponsor pattern, per
+   * chain). The depositor still submits the shield — only they can refund —
+   * Batin only tops up gas. Gated on actually holding >= 0.5 USDC, one drip
+   * per address per day, relayer float reserve kept. Testnet only.
+   */
+  async gas(address: unknown): Promise<{ code: string; hash?: Hex }> {
+    if (typeof address !== "string" || !EVM_ADDRESS_RE.test(address)) {
+      throw new SolverError("BAD_ADDRESS", "Send a valid deposit address.", 422);
+    }
+    const pub = createPublicClient({
+      chain: this.#chain, transport: http(this.#rpcUrl, { timeout: 30_000, retryCount: 2 }),
+    }) as PublicClient;
+    const [tokenBalance, nativeBalance, mine] = await Promise.all([
+      pub.readContract({ address: this.#token, abi: ERC20_BALANCE, functionName: "balanceOf", args: [address as Hex] }) as Promise<bigint>,
+      pub.getBalance({ address: address as Hex }),
+      pub.getBalance({ address: this.relayer }),
+    ]);
+    let to: Hex;
+    try {
+      to = checkGasDrip({
+        address, tokenBalance, nativeBalance, dripWei: this.#dripWei,
+        lastDripAt: this.#drips.get(address.toLowerCase()), now: Date.now(),
+      });
+    } catch (e) {
+      if (e instanceof SolverError && e.code === "HAS_GAS") return { code: "HasGas" };
+      throw e;
+    }
+    if (mine < this.#dripWei * 5n) {
+      throw new SolverError("SPONSOR_EMPTY", `The ${this.label} gas sponsor is low right now.`, 503);
+    }
+    const wallet = createWalletClient({
+      account: this.#account, chain: this.#chain,
+      transport: http(this.#rpcUrl, { timeout: 30_000, retryCount: 2 }),
+    });
+    const hash = await wallet.sendTransaction({ account: this.#account, chain: this.#chain, to, value: this.#dripWei });
+    this.#drips.set(to.toLowerCase(), Date.now());
+    return { code: "Sent", hash };
   }
 
   /**

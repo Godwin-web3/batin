@@ -14,6 +14,7 @@ import {
 import { CAP_TEXT, capProblem } from "@/lib/wallet/caps";
 import { elysiumTxUrl } from "@/lib/config";
 import type { GoChain } from "./Screens";
+import { DepositCard } from "./Deposit";
 
 export function ElysiumBalanceCard({ goChain }: { goChain: GoChain }) {
   const w = useWallet();
@@ -152,14 +153,15 @@ export function ElysiumAddForm({ back, header }: { back: () => void; header?: Re
     <Top title="Add funds" onBack={back} />
     <div className="app-col"><div className="screen">
       {header}
+      <DepositCard chain="elysium" say={() => {}} />
       <p className="intro">Shield MockUSDC on Elysium testnet into your private Elysium balance. MockUSDC is a free public mint with no value — there is no real USDC on Elysium testnet yet. The deposit itself is public on Elysium; everything afterwards is private, in a pool that is still small.</p>
       <div className="field">
-        <span className="lab">From</span>
+        <span className="lab">Or from a wallet app (optional)</span>
         {connected ? <p className="help">Connected: <span className="mono">{short(connected)}</span> on Elysium testnet. Refunds, if ever needed, go back to this account.</p> : (
           <>
             <p className="help">{hasInjected
               ? "Uses the wallet built into this browser (for example MetaMask). It switches to Elysium testnet; you approve the deposit there and pay the HYPE gas yourself — the sponsor only pays for private sends and claims. Short on MockUSDC? It mints the difference free."
-              : "No wallet app on this page. Shielding on Elysium needs a browser wallet with a little Elysium testnet HYPE for gas. Open Batin inside your wallet app's browser. Receiving and sending privately on Elysium need no wallet at all."}</p>
+              : "No wallet app on this page — you don't need one. Send MockUSDC to your deposit address above and it shields by itself."}</p>
             <button className="btn ghost block" disabled={!hasInjected} onClick={connect}>Connect wallet app</button>
           </>
         )}
@@ -169,7 +171,7 @@ export function ElysiumAddForm({ back, header }: { back: () => void; header?: Re
         help={<>MockUSDC on Elysium testnet only — not Sei or Base USDC, and it has no value. Testnet limit: {CAP_TEXT[2].deposit} per deposit. You need a little Elysium testnet HYPE for gas.</>} />
       {err ? <p className="field err" role="alert">{err}</p> : null}
       <button className="btn block" onClick={start} disabled={!connected}>Deposit {amount || ""} MockUSDC on Elysium</button>
-      {!connected ? <p className="tiny">Connect your wallet first, so you can see its Elysium balances before depositing.</p> : null}
+      {!connected ? <p className="tiny">Manual deposit needs a connected wallet app. The deposit address above needs none.</p> : null}
     </div></div>
     </>
   );

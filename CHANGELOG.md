@@ -4,6 +4,12 @@ Testnet only throughout. Dates are when work was proven live, not when started.
 
 ## 2026-12-15 — multi-chain day
 
+- **UI Phase 2 (night)**: deposit addresses + public balances + auto-shield
+  on all chains incl. Stellar; solver gas drip for Base/Elysium deposit
+  accounts; Receive tabs + Settings deposit addresses. Elysium proof:
+  drip `0x6e164887`, shield `0x83f5d41d`, approve `0x33667ef9`, 0.6 MockUSDC
+  private. Deployed batin.online.
+
 - **UI Phase 0+1 (night)**: unified private balance home (Sei+Base+Stellar
   USDC total, Elysium MockUSDC separate), asset rows + chain detail pages,
   global sync incl. Elysium, no Sei reset on Send/Withdraw, unavailable-chain

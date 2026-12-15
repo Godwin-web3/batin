@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  BaseRelay, checkBaseSponsored, checkBaseUnshield, parseApproveDepositInput,
+  BaseRelay, checkBaseSponsored, checkBaseUnshield, parseApproveDepositInput, checkGasDrip,
   ELYSIUM_CHAIN_ID, ELYSIUM_POOL, elysiumChain,
 } from "../src/baseRelay.ts";
 import { SolverError } from "../src/errors.ts";
@@ -122,7 +122,7 @@ test("BaseRelay defaults: Base Sepolia info with send/approve capabilities", () 
   assert.equal(info.publicAssetId, 2);
   assert.equal(info.testnetOnly, true);
   assert.deepEqual(info.capabilities, {
-    privateSend: true, unshield: true, aspApprove: true, shield: false,
+    privateSend: true, unshield: true, aspApprove: true, shield: false, depositGas: true,
   });
   assert.match(info.note, /private sends/);
   assert.match(info.note, /Shields are never sponsored/);
@@ -194,4 +194,14 @@ test("Elysium instance: same class, Elysium chain/pool, approve pinned to 99801"
   assert.equal(calls[0].chainId, 99801);
   assert.equal(calls[0].pool, ELYSIUM_POOL);
   assert.equal(calls[0].rpcUrl, "https://testnet-rpc.elysium.kinetiq.xyz");
+});
+
+test("checkGasDrip: gates on deposit, gas, cooldown, address", () => {
+  const base = { address: SOMEONE, tokenBalance: 600_000n, nativeBalance: 0n, dripWei: 10n ** 15n, lastDripAt: undefined, now: 1_000_000 };
+  assert.equal(checkGasDrip(base), SOMEONE);
+  assert.throws(() => checkGasDrip({ ...base, address: "nope" }), /valid deposit address/);
+  assert.throws(() => checkGasDrip({ ...base, tokenBalance: 499_999n }), /less than 0\.5 USDC/);
+  assert.throws(() => checkGasDrip({ ...base, nativeBalance: 10n ** 15n }), /already has gas/);
+  assert.throws(() => checkGasDrip({ ...base, lastDripAt: base.now - 1000 }), /already had sponsored/);
+  assert.equal(checkGasDrip({ ...base, lastDripAt: base.now - 25 * 3600 * 1000 }), SOMEONE);
 });

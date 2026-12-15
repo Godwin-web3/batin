@@ -124,7 +124,8 @@ export function createSolverServer(opts: {
     const isInfo = req.method === "GET" && route === `${prefix}/info`;
     const isTransact = req.method === "POST" && route === `${prefix}/transact`;
     const isApprove = req.method === "POST" && route === `${prefix}/approve`;
-    if (!isInfo && !isTransact && !isApprove) return false;
+    const isGas = req.method === "POST" && route === `${prefix}/gas`;
+    if (!isInfo && !isTransact && !isApprove && !isGas) return false;
     if (!relay) throw new SolverError(disabledCode, disabledMessage, 503);
     if (isInfo) {
       sendJson(res, 200, relay.info());
@@ -136,6 +137,8 @@ export function createSolverServer(opts: {
     const body = await readJsonBody(req);
     if (isTransact) {
       sendJson(res, 200, await relay.transact(body));
+    } else if (isGas) {
+      sendJson(res, 200, await relay.gas(body.address));
     } else {
       sendJson(res, 200, await relay.approveDeposit(body.id, body.commitments));
     }

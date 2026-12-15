@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import type { Link as BLink } from "@batin/sdk";
 import { useWallet } from "./WalletProvider";
+import { DepositCard } from "./Deposit";
 import { useOp } from "./op";
 import { Top, ShareCopy, Success, short, haptic, useToast } from "./ui";
 import { IconWarn } from "./icons";
@@ -530,6 +531,7 @@ export function StellarAddForm({ back, header }: { back: () => void; header?: Re
       <Top title="Add funds" onBack={back} />
       <div className="app-col"><div className="screen">
         {header}
+        <DepositCard chain="stellar" say={say} />
         <p className="intro">Shield public Stellar testnet USDC or XLM into your private Stellar balance. Your deposit account below is derived from your Batin seed — same account on every device, no separate Stellar wallet to back up. The deposit is public; everything after is private. Testnet only, unaudited.</p>
         <div className="field">
           <span className="lab">Your Stellar deposit address</span>

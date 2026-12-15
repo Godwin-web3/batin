@@ -365,6 +365,15 @@ web adapter+archive 6/6, typecheck clean, web build flag on/off. Live e2e:
   Base/Elysium deposit auto-shield, unified Activity/take-back + QR chain
   picker, secondary surfaces. Audit: workspace/proactivity/batin-ui-audit-2026-12-15.md.
 
+- **2026-12-15 night (UI Phase 2 deposit auto-shield)**: seed-derived deposit
+  addresses + public balances + auto-shield on Sei/Base/Elysium/Stellar.
+  Shared DepositCard in Add, chain detail, Receive tabs, Settings; home rows
+  badge public deposits. Base/Elysium entry account shields itself; solver
+  relay `POST /{base,elysium}-relay/gas` drips 0.001 native when deposit
+  holds >=0.5 USDC (1/address/day). Stellar USDC auto-shields; XLM shown
+  public, manual only (reserve). Proof Elysium: fresh entry 0 HYPE, 0.6
+  MockUSDC public -> drip 0x6e164887 -> shield 0x83f5d41d -> approve
+  0x33667ef9 -> private 0.6, public 0. Solver tests 79/79.
 - **2026-12-15 night (deposit readiness + multi-chain UI)**: Stellar Add auto-creates deposit account (friendbot testnet) + USDC trustline on open, address only shown fundable when ready, retry on failure. Home/landing/chrome copy multi-chain (Sei/Base/Stellar/Elysium), Sei card labeled private Sei balance. Fresh-account proof trustline tx aee393f2. Mainnet: sponsor must create account+trustline.
 - **2026-12-15 night (passkey restore fix)**: Godwin's restore silently failed
   for all 3 passkeys. Root asymmetry: `addPasskeyHere` sealed locally but never
