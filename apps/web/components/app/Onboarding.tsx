@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { useWallet } from "./WalletProvider";
 import { Top, useToast } from "./ui";
 import { PasskeyProblem } from "@/lib/wallet/vault";
-import { createPasskey, passkeySecret } from "@/lib/wallet/quick";
+import { createPasskey, passkeySecret, discoverPasskey } from "@/lib/wallet/quick";
 import { explain } from "@/lib/wallet/engine";
 import { IconLock } from "./icons";
 
@@ -15,16 +15,34 @@ export function RestoreFlow({ onDone, onBack }: { onDone: () => void; onBack: ()
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const [pkBusy, setPkBusy] = useState(false);
+  const viaPasskey = async () => {
+    setErr(null); setPkBusy(true);
+    try {
+      const r = await discoverPasskey();
+      if (r.kind === "cancelled") setErr("That didn't go through. Tap once more, or restore from your backup file below.");
+      else if (r.kind === "missing") setErr("No Batin passkey found on this device. It may not have synced here yet. Restore from your backup file below.");
+      else if (r.kind === "no-prf") setErr("This browser doesn't hand Batin the passkey secret it needs (WebAuthn PRF). Restore from your backup file below.");
+      else { await w.restorePasskeyBackup(r); onDone(); }
+    } catch (e2) { setErr(explain(e2).message); } finally { setPkBusy(false); }
+  };
   return (
     <>
       <Top title="Restore" onBack={onBack} />
-      <div className="app-col"><form className="screen" onSubmit={async (e) => {
+      <div className="app-col">
+      <div className="screen" style={{ paddingBottom: 0 }}>
+        <h2>Restore with your passkey</h2>
+        <p className="intro">If passkey backup was on, your wallet is sealed with your passkey and stored where Batin can&apos;t read it. Confirm with Face ID or your fingerprint and it comes back on this device.</p>
+        <button className="btn block" onClick={viaPasskey} disabled={pkBusy}><IconLock className="ic" /> {pkBusy ? "Waiting for your passkey…" : "Restore with passkey"}</button>
+        {err ? <p className="field err" role="alert">{err}</p> : null}
+      </div>
+      <form className="screen" onSubmit={async (e) => {
         e.preventDefault(); setErr(null);
         if (!file) return setErr("Choose your backup file first.");
         setBusy(true);
         try { await w.restore(file, pass); onDone(); } catch (e2) { setErr(explain(e2).message); } finally { setBusy(false); }
       }}>
-        <h2>Restore from a backup file</h2>
+        <h2>Or restore from a backup file</h2>
         <p className="intro">Your balance isn&apos;t in the file. After unlocking, the app rescans the pool and finds every note your keys can open.</p>
         <div className="field">
           <span className="lab">Backup file</span>

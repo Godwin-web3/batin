@@ -3,7 +3,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Hex, PublicClient, Account } from "viem";
 import type { ScanResult, Tag, NameProof } from "@batin/sdk";
 import { deriveKeys, signName, signTag } from "@batin/sdk";
-import { loadVault, saveVault, createVault, unlockWithPasskey, unlockWithPassphrase, importBackup, entryAccount, localKey, forgetDevice, setPassphrase as sealWithPassphrase, addPasskey as sealWithPasskey, type StoredVault, type NewWallet } from "@/lib/wallet/vault";
+import { loadVault, saveVault, createVault, unlockWithPasskey, unlockWithPassphrase, importBackup, importCloudBackup, entryAccount, localKey, forgetDevice, setPassphrase as sealWithPassphrase, addPasskey as sealWithPasskey, type StoredVault, type NewWallet } from "@/lib/wallet/vault";
+import { uploadCloudBackup, downloadCloudBackup } from "@/lib/wallet/cloud-backup";
 import { rememberMine } from "@/lib/wallet/tags";
 import { makeClient, openWallet, relayerInfo, explain, type AppWallet, type RelayerInfo } from "@/lib/wallet/engine";
 import { readActivity, appendActivity, type Activity } from "@/lib/wallet/activity";
@@ -42,6 +43,10 @@ interface Ctx {
   addPasskeyHere: (prf: { rpId: string; credentialId: Uint8Array; prfOutput: Uint8Array }) => Promise<void>;
   isNew: boolean;
   restore: (file: any, passphrase: string) => Promise<void>;
+  /** Seal the unlocked seed with this passkey and store the blob server-side. */
+  enablePasskeyBackup: (prf: { credentialId: Uint8Array; prfOutput: Uint8Array }) => Promise<void>;
+  /** Fresh device: fetch + unseal the cloud backup for the passkey that just signed. */
+  restorePasskeyBackup: (prf: { rpId: string; credentialId: Uint8Array; prfOutput: Uint8Array }) => Promise<void>;
   unlockPasskey: () => Promise<void>;
   unlockPassphrase: (p: string) => Promise<void>;
   lock: () => void;
@@ -191,10 +196,34 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     phase, vault, wallet, address, entry, state, info, syncing, syncProgress, syncError, relayer, relayerError, activity, asks, payroll, ambiguous, prove, conceal, client,
     setConceal: (b) => { setConcealS(b); localStorage.setItem("batin.v1.conceal", b ? "1" : "0"); },
     isNew,
-    create: async (how) => { const { seed, vault: v } = await createVault(how); setIsNew(true); await open(seed, v); },
+    create: async (how) => {
+      const { seed, vault: v } = await createVault(how);
+      setIsNew(true);
+      // Passkey backup on by default for new passkey wallets; best-effort so a network
+      // failure never blocks creating the wallet (Settings can turn it on later).
+      if ("prf" in how) {
+        try {
+          await uploadCloudBackup(seed, how.prf);
+          v.passkeyBackupAt = new Date().toISOString();
+          saveVault(v);
+        } catch { /* surfaced later via backup status */ }
+      }
+      await open(seed, v);
+    },
     setBackupPassphrase: async (p) => { if (!seedRef.current) throw new Error("Unlock the wallet first."); setVault(await sealWithPassphrase(seedRef.current, p)); },
     addPasskeyHere: async (prf) => { if (!seedRef.current) throw new Error("Unlock the wallet first."); setVault({ ...(await sealWithPasskey(seedRef.current, prf)) }); },
     restore: async (file, passphrase) => { const { seed, vault: v } = await importBackup(file, passphrase); await open(seed, v); },
+    enablePasskeyBackup: async (prf) => {
+      if (!seedRef.current) throw new Error("Unlock the wallet first.");
+      await uploadCloudBackup(seedRef.current, prf);
+      const v = loadVault();
+      if (v) { v.passkeyBackupAt = new Date().toISOString(); saveVault(v); setVault({ ...v }); }
+    },
+    restorePasskeyBackup: async (prf) => {
+      const { seed, blob } = await downloadCloudBackup(prf);
+      const { vault: v } = importCloudBackup(seed, blob, prf);
+      await open(seed, v);
+    },
     unlockPasskey: async () => { const v = loadVault(); if (!v) throw new Error("No wallet on this device."); await open(await unlockWithPasskey(v), v); },
     unlockPassphrase: async (p) => { const v = loadVault(); if (!v) throw new Error("No wallet on this device."); await open(await unlockWithPassphrase(v, p), v); },
     lock,

@@ -6,7 +6,8 @@ import {
 } from "viem";
 import {
   BatinWallet, ATLANTIC_2, BATIN_POOL_ABI, callArgs, scanEvents, deriveKeys, encodeAddress, decodeAddress,
-  relayerSubmitter, formatLink, parseLink, ZERO_ADDRESS, type ScanResult, type ProvedTx, type Link, type OwnedNote,
+  relayerSubmitter, formatLink, parseLink, ZERO_ADDRESS, claimLinkToSolver,
+  type ScanResult, type ProvedTx, type Link, type OwnedNote, type SolverQuote,
 } from "@batin/sdk";
 import { syncPoolEvents, type SyncInfo } from "./events";
 import { workerProver, type ProveProgress } from "./prover";
@@ -296,6 +297,26 @@ export async function claimLink(w: AppWallet, relayer: Hex, link: Link, report: 
     return relayerSubmitter("/api/relay")(tx);
   }, relayer);
   if (res.status === "claimed") { report("submit", "done"); report("final", "done"); }
+  return res;
+}
+
+/**
+ * Claims a USDC link into the solver's one-time Batin address for a quote,
+ * instead of into your own hidden balance. Same proof and sponsor submission
+ * as claimLink; the link secret never leaves this device and is never sent
+ * to the solver. After this lands, the solver owes the destination payout.
+ */
+export async function claimLinkForSolver(w: AppWallet, relayer: Hex, link: Link, quote: SolverQuote, report: Reporter) {
+  await assertSponsorFunded();
+  report("find", "active");
+  report("prove", "todo");
+  const res = await claimLinkToSolver(w, link, quote, async (tx) => {
+    report("find", "done");
+    report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
+    report("submit", "active");
+    return relayerSubmitter("/api/relay")(tx);
+  }, relayer);
+  if (res.status === "claimed-to-solver") report("submit", "done");
   return res;
 }
 

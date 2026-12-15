@@ -1,14 +1,15 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { parseLink, type Link as BLink } from "@batin/sdk";
+import { parseLink, ASSET_USDC, type Link as BLink, type SolverChain } from "@batin/sdk";
 import { useWallet } from "./WalletProvider";
+import { SolverClaimPanel, SolverDestinationChoice, useSolverChains } from "./SolverClaim";
 import { RestoreFlow, Unlock } from "./Onboarding";
 import { StartFlow } from "./Start";
 import { useClaim } from "./Screens";
 import { Top, Success, Skeleton } from "./ui";
 import { fmt } from "@/lib/wallet/engine";
-import { ASSETS, NETWORK, CONTRACTS, txUrl, type AssetId } from "@/lib/config";
+import { ASSETS, NETWORK, CONTRACTS, SOLVER_URL, txUrl, type AssetId } from "@/lib/config";
 import { IconWarn } from "./icons";
 
 export function ClaimShell() {
@@ -20,6 +21,13 @@ export function ClaimShell() {
   const read = useRef(false);
   const { op, res, start } = useClaim(link);
   const started = useRef(false);
+  // Cross-chain solver (testnet prototype): only for USDC links, and only
+  // when a solver URL is configured. SEI links and unconfigured builds keep
+  // the existing claim flow exactly as it was.
+  const solverPossible = !!SOLVER_URL && !!link && !bad && link.tokenId === ASSET_USDC;
+  const { chains: solverChains, settled: solverSettled } = useSolverChains(solverPossible);
+  const [dest, setDest] = useState<"undecided" | "sei" | "solver">("undecided");
+  const [solverChain, setSolverChain] = useState<SolverChain | null>(null);
 
   useEffect(() => {
     if (read.current) return;
@@ -37,8 +45,17 @@ export function ClaimShell() {
   }, []);
 
   useEffect(() => {
-    if (w.phase === "ready" && link && !bad && !started.current) { started.current = true; start(); }
-  }, [w.phase, link, bad, start]);
+    if (w.phase !== "ready" || !link || bad || started.current) return;
+    if (solverPossible) {
+      // Wait to hear whether the solver can offer another chain. If it can't
+      // (unreachable, or nothing available), fall through to the normal Sei
+      // claim. If it can, let the receiver choose first; "sei" is the default
+      // choice and starts the existing flow unchanged.
+      if (!solverSettled) return;
+      if (solverChains.length > 0 && dest !== "sei") return;
+    }
+    started.current = true; start();
+  }, [w.phase, link, bad, start, solverPossible, solverSettled, solverChains, dest]);
 
   const a = link ? (Number(link.tokenId) as AssetId) : 1;
   const amount = link && (a === 1 || a === 2) ? `${fmt(link.amount, a)} ${ASSETS[a].symbol}` : "";
@@ -61,6 +78,37 @@ export function ClaimShell() {
           <StartFlow context="claim" onWallet={(how) => w.create(how)} onRestore={() => setOb("restore")} />
         </div></div>;
   } else if (w.phase === "locked") return <div className="app"><Unlock /></div>;
+  else if (solverPossible && dest === "solver" && solverChain && link) body = (
+    <div className="screen">
+      <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Payment link</p><h2 className="gift-amt">{amount}</h2></div></div>
+      <SolverClaimPanel
+        link={link}
+        chain={solverChain}
+        onBack={() => { setDest("undecided"); setSolverChain(null); }}
+        onUseSei={() => setDest("sei")}
+      />
+      <p className="tiny">Testnet funds only. A link works once; the first claim wins.</p>
+    </div>
+  );
+  else if (solverPossible && dest === "undecided" && link && (!solverSettled || solverChains.length > 0)) body = (
+    <div className="screen">
+      <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Payment link</p><h2 className="gift-amt">{amount}</h2></div></div>
+      {solverSettled ? (
+        <SolverDestinationChoice
+          chains={solverChains}
+          amount={link.amount}
+          onSei={() => setDest("sei")}
+          onChain={(c) => { setSolverChain(c); setDest("solver"); }}
+        />
+      ) : (
+        <div style={{ display: "grid", gap: 16 }}>
+          <button className="btn block" onClick={() => setDest("sei")}>Claim into my Sei balance</button>
+          <p className="tiny" aria-live="polite">Checking whether this can also be claimed on another chain…</p>
+        </div>
+      )}
+      <p className="tiny">Testnet funds only. A link works once; the first claim wins.</p>
+    </div>
+  );
   else body = (
     <div className="screen">
       <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Payment link</p><h2 className="gift-amt">{amount}</h2></div></div>

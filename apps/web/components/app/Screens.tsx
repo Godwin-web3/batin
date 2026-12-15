@@ -11,7 +11,7 @@ import { Top, AssetSeg, AmountField, ShareCopy, Address, useToast, shareText, sh
 import { IconIn, IconOut, IconSend, IconReceive, IconGear, IconEye, IconConceal, IconSync, IconShare, IconLink, IconMenu, IconTeam, IconChevron, IconShield, IconUndo, IconMerge, IconCheck } from "./icons";
 import { useMenu } from "./Sidebar";
 import { Wordmark } from "@/components/Brand";
-import { FundingCard, BackupNudge, BackupFlow } from "./Funding";
+import { FundingCard, BackupNudge, BackupFlow, PasskeyBackupFlow } from "./Funding";
 import { useAuto } from "./AutoShield";
 import { Records } from "./Records";
 import { AddPasskeyNotice, AddPasskeyButton } from "./Onboarding";
@@ -905,7 +905,8 @@ export function Settings({ back }: { back: () => void }) {
         {op.steps ? op.view : null}
         <section className="field">
           <div className="h-sec"><h3>Backup</h3></div>
-          <p className="help">{w.vault?.backupSavedAt ? `Last saved ${new Date(w.vault.backupSavedAt).toLocaleString()}.` : "Not saved yet. Until you save one, this wallet lives only in this browser."} The file holds your seed, sealed with your backup passphrase{w.vault?.passkey ? " (and your passkey)" : ""}.</p>
+          <PasskeyBackupFlow say={say} />
+          <p className="help">{w.vault?.backupSavedAt ? `Backup file last saved ${new Date(w.vault.backupSavedAt).toLocaleString()}.` : "Backup file not saved yet."} The file holds your seed, sealed with your backup passphrase{w.vault?.passkey ? " (and your passkey)" : ""}. Keep it too: it is the way back if every passkey device is lost.</p>
           <BackupFlow onSaved={() => { w.markBackupSaved(); say("Backup saved"); }} say={say} />
         </section>
         <section className="field">

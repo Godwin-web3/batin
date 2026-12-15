@@ -117,7 +117,7 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }
         <button className="btn block" onPointerDown={onWarm} onFocus={onWarm} onClick={start} disabled={busy} aria-busy={busy}>
           {phase === "asking" ? "Waiting for your passkey…" : phase === "making" ? "Making your wallet…" : "Start"}
         </button>
-        <button className="btn ghost block" onPointerDown={onWarm} onClick={onRestore} disabled={busy}>I have a backup file</button>
+        <button className="btn ghost block" onPointerDown={onWarm} onClick={onRestore} disabled={busy}>Restore a wallet</button>
         {msg ? <p className="field err" role="alert">{msg}</p> : null}
         <p className="tiny" style={{ marginTop: 8 }}>Testnet only, test funds only. Unaudited. <Link href="/docs/threat-model">What you trust</Link>.</p>
       </div>

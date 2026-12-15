@@ -89,6 +89,35 @@ export async function passkeySecret(rpId: string, credentialId: Uint8Array): Pro
   return first ? { kind: "ok", prfOutput: new Uint8Array(first) } : { kind: "no-prf" };
 }
 
+/**
+ * Restore with passkey on a fresh device: no credential id known yet, so let the platform offer
+ * any discoverable Batin passkey synced to this device, and ask it for the PRF secret.
+ * Must be called from a click handler.
+ */
+export async function discoverPasskey(): Promise<
+  | { kind: "ok"; rpId: string; credentialId: Uint8Array; prfOutput: Uint8Array }
+  | { kind: "cancelled" } | { kind: "missing" } | { kind: "no-prf" }
+> {
+  if (!webauthnAvailable()) return { kind: "missing" };
+  const rpId = location.hostname;
+  let a: any;
+  try {
+    a = await navigator.credentials.get({
+      publicKey: {
+        rpId, challenge: rand(32), userVerification: "required", timeout: 120_000,
+        extensions: { prf: { eval: { first: PRF_SALT } } } as any,
+      },
+    });
+  } catch (e: any) {
+    if (e?.name === "NotAllowedError" || e?.name === "AbortError") return { kind: "cancelled" };
+    return { kind: "missing" };
+  }
+  if (!a?.rawId) return { kind: "missing" };
+  const first = a.getClientExtensionResults?.()?.prf?.results?.first;
+  if (!first) return { kind: "no-prf" };
+  return { kind: "ok", rpId, credentialId: new Uint8Array(a.rawId), prfOutput: new Uint8Array(first) };
+}
+
 export function suggestPassphrase(): string {
   const a = "abcdefghjkmnpqrstuvwxyz23456789";
   const r = crypto.getRandomValues(new Uint8Array(20));

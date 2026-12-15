@@ -10,6 +10,8 @@ export const limits = (g.__batinLimits ??= {
   asp: new RateLimiter(20, 3_600_000),
   names: new RateLimiter(5, 3_600_000),
   archive: new RateLimiter(6, 3_600_000),
+  backupRead: new RateLimiter(60, 3_600_000),
+  backupWrite: new RateLimiter(20, 3_600_000),
   budget: new DailyBudget(),
   inFlight: new Set<bigint>(),
   stats: { submitted: 0, refused: 0, approved: 0, startedAt: new Date().toISOString() },

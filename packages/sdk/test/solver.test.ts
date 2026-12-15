@@ -1,0 +1,227 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  SolverClient, SolverError, availableSolverChains, formatUsdcAmount,
+  isSolverQuoteExpired, planClaimToAddress, claimLinkToSolver,
+  type SolverFetch, type SolverQuote,
+} from "../src/solver.ts";
+import { deriveKeys, encodeAddress, generateSeed } from "../src/keys.ts";
+import { newLink } from "../src/link.ts";
+import { ASSET_USDC } from "../src/constants.ts";
+
+const DEST = "0x1111111111111111111111111111111111111111";
+const solverKeys = deriveKeys(generateSeed());
+const BATIN_ADDR = encodeAddress({ ownerPub: solverKeys.ownerPub, viewPub: solverKeys.viewPub });
+
+function chainJson(over: Record<string, unknown> = {}) {
+  return {
+    chainId: 84532, name: "Base Sepolia", asset: "USDC",
+    usdcAddress: "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+    explorerUrl: "https://sepolia.basescan.org",
+    enabled: true, available: true,
+    inventoryAvailable: "500000000", inventoryReserved: "1000000",
+    minClaim: "1000000", maxClaim: "100000000",
+    feeBps: 50, feeMin: "100000",
+    ...over,
+  };
+}
+
+function quoteJson(over: Record<string, unknown> = {}) {
+  return {
+    id: "q_123", status: "quoted", chainId: 84532, destinationAddress: DEST,
+    amount: "10000000", fee: "100000", payoutAmount: "9900000",
+    batinAddress: BATIN_ADDR,
+    expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+    createdAt: new Date().toISOString(),
+    payoutTxHash: null, explorerUrl: "https://sepolia.basescan.org",
+    signature: "test-signature",
+    ...over,
+  };
+}
+
+/** A fetch mock that answers from a queue and records every call. */
+function mockFetch(answers: { status?: number; body: unknown }[]) {
+  const calls: { url: string; init?: any }[] = [];
+  const fetchFn: SolverFetch = async (url, init) => {
+    calls.push({ url, init });
+    const a = answers.shift();
+    if (!a) throw new Error("mock fetch ran out of answers");
+    const status = a.status ?? 200;
+    return { ok: status >= 200 && status < 300, status, json: async () => a.body };
+  };
+  return { fetchFn, calls };
+}
+
+test("listChains parses base-unit amounts as BigInt and keeps availability flags", async () => {
+  const { fetchFn, calls } = mockFetch([{
+    body: { chains: [chainJson(), chainJson({ chainId: 421614, name: "Arbitrum Sepolia", available: false }), chainJson({ chainId: 11155111, name: "Ethereum Sepolia", enabled: false })] },
+  }]);
+  const solver = new SolverClient("https://solver.example/", { fetch: fetchFn });
+  const chains = await solver.listChains();
+  assert.equal(calls[0].url, "https://solver.example/chains");
+  assert.equal(chains.length, 3);
+  assert.equal(chains[0].inventoryAvailable, 500_000_000n);
+  assert.equal(chains[0].minClaim, 1_000_000n);
+  assert.equal(chains[0].feeMin, 100_000n);
+  assert.equal(chains[0].feeBps, 50);
+  // Only enabled + available chains are offered to the receiver.
+  assert.deepEqual(availableSolverChains(chains).map((c) => c.chainId), [84532]);
+});
+
+test("createQuote sends the amount as a base-unit string and parses the quote", async () => {
+  const { fetchFn, calls } = mockFetch([{ status: 201, body: { quote: quoteJson() } }]);
+  const solver = new SolverClient("https://solver.example", { fetch: fetchFn });
+  const q = await solver.createQuote({ chainId: 84532, destinationAddress: DEST, amount: 10_000_000n });
+  assert.equal(calls[0].url, "https://solver.example/quotes");
+  assert.equal(calls[0].init.method, "POST");
+  assert.deepEqual(JSON.parse(calls[0].init.body), { chainId: 84532, destinationAddress: DEST, amount: "10000000" });
+  assert.equal(q.amount, 10_000_000n);
+  assert.equal(q.fee, 100_000n);
+  assert.equal(q.payoutAmount, 9_900_000n);
+  assert.equal(q.batinAddress, BATIN_ADDR);
+  assert.equal(q.payoutTxHash, null);
+  assert.equal((q.raw as any).signature, "test-signature");
+});
+
+test("createQuote rejects a bad destination address before any request", async () => {
+  const { fetchFn, calls } = mockFetch([]);
+  const solver = new SolverClient("https://solver.example", { fetch: fetchFn });
+  await assert.rejects(() => solver.createQuote({ chainId: 84532, destinationAddress: "not-an-address", amount: 1n }), TypeError);
+  await assert.rejects(() => solver.createQuote({ chainId: 84532, destinationAddress: DEST, amount: 0n }), TypeError);
+  assert.equal(calls.length, 0);
+});
+
+test("pollQuote follows quoted -> claim_seen -> paying -> paid", async () => {
+  const statuses = ["quoted", "claim_seen", "paying", "paid"];
+  const { fetchFn, calls } = mockFetch(statuses.map((s) => ({
+    body: { quote: quoteJson({ status: s, payoutTxHash: s === "paid" ? "0xabc" : null }) },
+  })));
+  const solver = new SolverClient("https://solver.example", { fetch: fetchFn });
+  const seen: string[] = [];
+  const final = await solver.pollQuote("q_123", {
+    intervalMs: 1, timeoutMs: 5000, sleep: async () => {},
+    onUpdate: (q) => seen.push(q.status),
+  });
+  assert.deepEqual(seen, statuses);
+  assert.equal(final.status, "paid");
+  assert.equal(final.payoutTxHash, "0xabc");
+  assert.ok(calls.every((c) => c.url === "https://solver.example/quotes/q_123"));
+});
+
+test("pollQuote stops on failed and expired without extra requests", async () => {
+  for (const status of ["failed", "expired"]) {
+    const { fetchFn, calls } = mockFetch([{ body: { quote: quoteJson({ status }) } }]);
+    const solver = new SolverClient("https://solver.example", { fetch: fetchFn });
+    const final = await solver.pollQuote("q_123", { sleep: async () => {} });
+    assert.equal(final.status, status);
+    assert.equal(calls.length, 1);
+  }
+});
+
+test("pollQuote rides out a dropped connection, then times out with the last quote", async () => {
+  let n = 0;
+  const fetchFn: SolverFetch = async () => {
+    n++;
+    if (n === 1) throw new Error("socket hang up");
+    return { ok: true, status: 200, json: async () => ({ quote: quoteJson({ status: "paying" }) }) };
+  };
+  const solver = new SolverClient("https://solver.example", { fetch: fetchFn });
+  await assert.rejects(
+    () => solver.pollQuote("q_123", { intervalMs: 1, timeoutMs: 30, sleep: (ms) => new Promise((r) => setTimeout(r, ms)) }),
+    (e: any) => e instanceof SolverError && e.code === "poll_timeout" && e.quote?.status === "paying",
+  );
+  assert.ok(n >= 2);
+});
+
+test("pollQuote honours an abort signal", async () => {
+  const { fetchFn } = mockFetch([{ body: { quote: quoteJson() } }]);
+  const solver = new SolverClient("https://solver.example", { fetch: fetchFn });
+  const ac = new AbortController();
+  ac.abort();
+  await assert.rejects(
+    () => solver.pollQuote("q_123", { signal: ac.signal, sleep: async () => {} }),
+    (e: any) => e instanceof SolverError && e.code === "aborted",
+  );
+});
+
+test("solver errors carry the message, code and HTTP status", async () => {
+  const { fetchFn } = mockFetch([{ status: 422, body: { error: "That amount is below the minimum for this chain.", code: "below_min" } }]);
+  const solver = new SolverClient("https://solver.example", { fetch: fetchFn });
+  await assert.rejects(
+    () => solver.createQuote({ chainId: 84532, destinationAddress: DEST, amount: 1n }),
+    (e: any) => e instanceof SolverError && e.status === 422 && e.code === "below_min" && /below the minimum/.test(e.message),
+  );
+});
+
+test("an unreachable solver is reported plainly, not as a crash", async () => {
+  const solver = new SolverClient("https://solver.example", { fetch: async () => { throw new Error("ECONNREFUSED"); } });
+  await assert.rejects(
+    () => solver.listChains(),
+    (e: any) => e instanceof SolverError && e.code === "unreachable",
+  );
+});
+
+test("a quote with a float amount or a broken batinAddress is refused", async () => {
+  const bad1 = new SolverClient("https://solver.example", {
+    fetch: mockFetch([{ status: 201, body: { quote: quoteJson({ amount: 10.5 }) } }]).fetchFn,
+  });
+  await assert.rejects(() => bad1.createQuote({ chainId: 84532, destinationAddress: DEST, amount: 10_000_000n }), SolverError);
+
+  const bad2 = new SolverClient("https://solver.example", {
+    fetch: mockFetch([{ status: 201, body: { quote: quoteJson({ batinAddress: "batin1notarealaddress" }) } }]).fetchFn,
+  });
+  await assert.rejects(() => bad2.createQuote({ chainId: 84532, destinationAddress: DEST, amount: 10_000_000n }), SolverError);
+});
+
+test("formatUsdcAmount and quote expiry use plain exact values", () => {
+  assert.equal(formatUsdcAmount(0n), "0");
+  assert.equal(formatUsdcAmount(1n), "0.000001");
+  assert.equal(formatUsdcAmount(1_437_500_000n), "1,437.5");
+  assert.equal(formatUsdcAmount(10_000_000n), "10");
+  const q = { status: "quoted", expiresAt: new Date(Date.now() - 1000).toISOString() } as SolverQuote;
+  assert.equal(isSolverQuoteExpired(q), true);
+  assert.equal(isSolverQuoteExpired({ ...q, expiresAt: new Date(Date.now() + 60_000).toISOString() }), false);
+  assert.equal(isSolverQuoteExpired({ ...q, status: "expired", expiresAt: "" }), true);
+});
+
+test("planClaimToAddress spends the link note into the solver address, zero change to self", () => {
+  const me = deriveKeys(generateSeed());
+  const link = newLink(1328n, "0x0000000000000000000000000000000000000001", ASSET_USDC, 10_000_000n);
+  const plan = planClaimToAddress(me, link, 7, { ownerPub: solverKeys.ownerPub, viewPub: solverKeys.viewPub });
+  assert.equal(plan.kind, "transfer");
+  assert.equal(plan.tokenId, ASSET_USDC);
+  assert.equal(plan.extAmount, 0n);
+  assert.equal(plan.fee, 0n);
+  assert.equal(plan.inputs[0].leafIndex, 7);
+  assert.equal(plan.inputs[0].note.amount, 10_000_000n);
+  const out0 = plan.outputs[0];
+  assert.equal(out0.amount, 10_000_000n);
+  assert.equal(out0.to.kind, "address");
+  if (out0.to.kind === "address") assert.equal(out0.to.address.ownerPub, solverKeys.ownerPub);
+  const out1 = plan.outputs[1];
+  assert.equal(out1.amount, 0n);
+  if (out1.to.kind === "address") assert.equal(out1.to.address.ownerPub, me.ownerPub);
+});
+
+test("claimLinkToSolver refuses SEI links, amount mismatches and expired quotes before touching the pool", async () => {
+  const wallet: any = { chainId: 1328n, pool: "0x0000000000000000000000000000000000000001", sync: async () => { throw new Error("must not sync"); } };
+  const submit = async () => { throw new Error("must not submit"); };
+  const quote = {
+    id: "q_1", status: "quoted", chainId: 84532, destinationAddress: DEST,
+    amount: 10_000_000n, fee: 100_000n, payoutAmount: 9_900_000n, batinAddress: BATIN_ADDR,
+    expiresAt: new Date(Date.now() + 60_000).toISOString(), createdAt: "", payoutTxHash: null, explorerUrl: null, raw: {},
+  } as SolverQuote;
+
+  const seiLink = newLink(1328n, wallet.pool, 1n, 10_000_000n);
+  await assert.rejects(() => claimLinkToSolver(wallet, seiLink, quote, submit),
+    (e: any) => e instanceof SolverError && e.code === "unsupported_asset");
+
+  const usdcLink = newLink(1328n, wallet.pool, ASSET_USDC, 5_000_000n);
+  await assert.rejects(() => claimLinkToSolver(wallet, usdcLink, quote, submit),
+    (e: any) => e instanceof SolverError && e.code === "quote_amount_mismatch");
+
+  const matching = newLink(1328n, wallet.pool, ASSET_USDC, 10_000_000n);
+  const expired = { ...quote, expiresAt: new Date(Date.now() - 1000).toISOString() };
+  await assert.rejects(() => claimLinkToSolver(wallet, matching, expired, submit),
+    (e: any) => e instanceof SolverError && e.code === "quote_expired");
+});

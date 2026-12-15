@@ -44,3 +44,10 @@ export type AssetId = 1 | 2;
 export const addr = (a: string) => `${NETWORK.explorer}/address/${a}`;
 export const txUrl = (h: string) => `${NETWORK.explorer}/tx/${h}`;
 export const SITE = { name: "Batin", tagline: "Money with an inner side." } as const;
+
+/**
+ * Cross-chain claim solver (testnet prototype). Unset by default: with no
+ * solver URL the claim screen is exactly as before, Sei balance only.
+ * Set NEXT_PUBLIC_SOLVER_URL to the solver's base URL to offer other chains.
+ */
+export const SOLVER_URL: string | null = process.env.NEXT_PUBLIC_SOLVER_URL?.trim().replace(/\/$/, "") || null;
