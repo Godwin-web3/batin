@@ -25,7 +25,7 @@ export function ClaimShell() {
   // when a solver URL is configured. SEI links and unconfigured builds keep
   // the existing claim flow exactly as it was.
   const solverPossible = !!SOLVER_URL && !!link && !bad && link.tokenId === ASSET_USDC;
-  const { chains: solverChains, settled: solverSettled, unavailable: solverUnavailable, retry: retrySolver } = useSolverChains(solverPossible);
+  const { chains: solverChains, settled: solverSettled, unavailable: solverUnavailable, checking: solverChecking, reason: solverReason, retry: retrySolver } = useSolverChains(solverPossible);
   const [dest, setDest] = useState<"undecided" | "sei" | "solver">("undecided");
   const [solverChain, setSolverChain] = useState<SolverChain | null>(null);
 
@@ -97,7 +97,8 @@ export function ClaimShell() {
       ) : solverUnavailable ? (
         <SolverUnavailable
           amount={link.amount}
-          checking={!solverSettled}
+          checking={solverChecking}
+          reason={solverReason}
           onRetry={retrySolver}
           onSei={() => setDest("sei")}
         />

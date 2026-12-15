@@ -209,7 +209,11 @@ export class SolverClient {
     this.baseUrl = baseUrl.replace(/\/$/, "");
     const f = opts.fetch ?? (globalThis.fetch as SolverFetch | undefined);
     if (!f) throw new TypeError("no fetch available: pass one in SolverClientOptions");
-    this.fetchFn = f;
+    // Never store the bare fetch and call it as a method: in browsers,
+    // window.fetch throws "Illegal invocation" unless `this` is the window.
+    // Node's fetch tolerates any receiver, which hid this from server tests
+    // while every browser call failed instantly. Always call it plainly.
+    this.fetchFn = f.bind(globalThis) as SolverFetch;
   }
 
   private async request(path: string, init?: Parameters<SolverFetch>[1]): Promise<any> {

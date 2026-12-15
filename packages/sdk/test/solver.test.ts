@@ -225,3 +225,26 @@ test("claimLinkToSolver refuses SEI links, amount mismatches and expired quotes 
   await assert.rejects(() => claimLinkToSolver(wallet, matching, expired, submit),
     (e: any) => e instanceof SolverError && e.code === "quote_expired");
 });
+
+test("default fetch is called with the global receiver, like browsers require", async () => {
+  // Browsers throw "Illegal invocation" when window.fetch is stored and
+  // called as someone else's method; Node tolerates it. Simulate the
+  // browser rule so this regression cannot hide in server tests again.
+  const realFetch = globalThis.fetch;
+  const browserLikeFetch = function (this: unknown) {
+    if (this !== globalThis) throw new TypeError("Illegal invocation");
+    return Promise.resolve({
+      ok: true, status: 200,
+      json: async () => ({ chains: [chainJson()] }),
+    });
+  };
+  globalThis.fetch = browserLikeFetch as typeof fetch;
+  try {
+    const solver = new SolverClient("https://solver.example");
+    const chains = await solver.listChains();
+    assert.equal(chains.length, 1);
+    assert.equal(chains[0].chainId, 84532);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

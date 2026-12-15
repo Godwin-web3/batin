@@ -41,30 +41,76 @@ export function useSolverChains(enabled: boolean): {
   chains: SolverChain[];
   settled: boolean;
   unavailable: boolean;
+  checking: boolean;
+  reason: string | null;
   retry: () => void;
 } {
   const [chains, setChains] = useState<SolverChain[]>([]);
   const [settled, setSettled] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [reason, setReason] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (!enabled) { setChains([]); setSettled(false); return; }
+    if (!enabled) { setChains([]); setSettled(false); setChecking(false); return; }
     const client = solverClient();
-    if (!client) { setChains([]); setSettled(true); return; }
+    if (!client) { setChains([]); setSettled(true); setChecking(false); return; }
     let live = true;
-    setSettled(false);
+    // Checking is its own state, set synchronously by retry() too, so the
+    // unavailable screen stays mounted with a visible "Checking again…"
+    // instead of flashing back to itself when a check fails fast.
+    setChecking(true);
     const ac = new AbortController();
-    const timer = setTimeout(() => ac.abort(), 10_000);
-    client.listChains(ac.signal)
-      .then((all) => { if (live) setChains(availableSolverChains(all)); })
-      .catch(() => { if (live) setChains([]); })
-      .finally(() => { clearTimeout(timer); if (live) setSettled(true); });
-    return () => { live = false; clearTimeout(timer); ac.abort(); };
+    const sleep = (ms: number) => new Promise<void>((resolve) => {
+      const t = setTimeout(resolve, ms);
+      ac.signal.addEventListener("abort", () => { clearTimeout(t); resolve(); }, { once: true });
+    });
+    (async () => {
+      // Mobile data plus the same-origin proxy plus the solver can be slow,
+      // and one dropped request should not declare cross-chain unavailable.
+      // Try three times with backoff and a generous per-try timeout.
+      let lastError: unknown = null;
+      for (let i = 0; i < 3 && live; i++) {
+        if (i > 0) await sleep(i === 1 ? 1_000 : 2_500);
+        if (!live) return;
+        // Per-try controller: a timeout must not poison the next attempt.
+        const tryAc = new AbortController();
+        const onOuterAbort = () => tryAc.abort();
+        ac.signal.addEventListener("abort", onOuterAbort, { once: true });
+        const timer = setTimeout(() => tryAc.abort(), 25_000);
+        try {
+          const all = await client.listChains(tryAc.signal);
+          if (!live) return;
+          setChains(availableSolverChains(all));
+          setReason(null);
+          setSettled(true);
+          setChecking(false);
+          return;
+        } catch (e) {
+          lastError = e;
+          if ((e as { name?: string })?.name === "AbortError" && !live) return;
+        } finally {
+          clearTimeout(timer);
+          ac.signal.removeEventListener("abort", onOuterAbort);
+        }
+      }
+      if (!live) return;
+      setChains([]);
+      setReason(
+        lastError instanceof SolverError ? lastError.message
+          : "The cross-chain service did not answer. Check your connection and try again.",
+      );
+      setSettled(true);
+      setChecking(false);
+    })();
+    return () => { live = false; ac.abort(); };
   }, [enabled, attempt]);
   return {
     chains,
     settled,
     unavailable: settled && chains.length === 0,
-    retry: () => setAttempt((n) => n + 1),
+    checking,
+    reason,
+    retry: () => { setChecking(true); setAttempt((n) => n + 1); },
   };
 }
 
@@ -73,9 +119,10 @@ export function useSolverChains(enabled: boolean): {
  * (or offers no chain right now). Nothing has been claimed; the receiver
  * chooses to retry or to claim into Sei — the link is never spent for them.
  */
-export function SolverUnavailable({ amount, checking, onRetry, onSei }: {
+export function SolverUnavailable({ amount, checking, reason, onRetry, onSei }: {
   amount: bigint;
   checking: boolean;
+  reason?: string | null;
   onRetry: () => void;
   onSei: () => void;
 }) {
@@ -88,11 +135,12 @@ export function SolverUnavailable({ amount, checking, onRetry, onSei }: {
           has <strong>not</strong> been claimed yet. Nothing has moved. You can try the
           cross-chain check again, or claim into your private Sei balance instead.
         </p>
+        {reason ? <p>{reason}</p> : null}
       </div>
-      <button className="btn block" disabled={checking} onClick={onRetry}>
-        {checking ? "Checking again…" : "Retry cross-chain claim"}
+      <button className="btn block" disabled={checking} onClick={onRetry} aria-live="polite">
+        {checking ? "Checking again… this can take a few seconds" : "Retry cross-chain claim"}
       </button>
-      <button className="btn ghost block" onClick={onSei}>Claim into my Sei balance instead</button>
+      <button className="btn ghost block" disabled={checking} onClick={onSei}>Claim into my Sei balance instead</button>
     </div>
   );
 }
