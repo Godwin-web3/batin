@@ -231,7 +231,7 @@ export function StellarSendForm({ back, header }: { back: () => void; header?: R
       <Top title="Send" onBack={back} />
       <div className="app-col"><div className="screen">
         {header}
-        <p className="intro">Send from your private Stellar balance — as a claim link, into someone&apos;s private Stellar balance, or out to a public Stellar address. Sending from Stellar to Sei or Base isn&apos;t connected yet and will say so at quote time; nothing moves without your confirm. You&apos;ll see the exact fee and who you&apos;re trusting before you confirm anything.</p>
+        <p className="intro">Send from your private Stellar balance — as a claim link, into someone&apos;s private Stellar balance, or out to a public Stellar address. Sending from Stellar to Sei or Base isn&apos;t available yet. Nothing moves without your confirm, and you&apos;ll see the exact fee first.</p>
         {w.stellarNotWired ? (
           <div className="notice rubric withicon" role="note">
             <IconWarn width={20} height={20} aria-hidden="true" />
