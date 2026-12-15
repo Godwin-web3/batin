@@ -60,3 +60,72 @@ export const SITE = { name: "Batin", tagline: "Money with an inner side." } as c
 const solverConfigured =
   process.env.NEXT_PUBLIC_SOLVER_ENABLED === "1" || !!process.env.NEXT_PUBLIC_SOLVER_URL?.trim();
 export const SOLVER_URL: string | null = solverConfigured ? "/api/solver" : null;
+
+/**
+ * Private Base balance (phase 3, testnet prototype): the same seed/passkey
+ * controls a second Batin pool on Base Sepolia — a separate anonymity set.
+ * USDC claimed "privately on Base" shields here via CCTP; no Base wallet or
+ * ETH is needed to receive. Withdrawals are submitted by the solver as a
+ * gas sponsor (see engine.withdrawBase). Record: deployments/base-sepolia.json.
+ */
+export const BASE_NETWORK = {
+  name: "Base Sepolia",
+  chainId: 84532,
+  rpc: "https://sepolia.base.org",
+  explorer: "https://sepolia.basescan.org",
+} as const;
+export const BASE_CONTRACTS = {
+  pool: "0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27",
+  usdc: "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+  wrapper: "0x0a69AAEe3E0eB235188A549D8bd73AF793433879",
+  deployBlock: 72085444,
+} as const;
+export const baseTxUrl = (h: string) => `${BASE_NETWORK.explorer}/tx/${h}`;
+
+/**
+ * Private Stellar balance (testnet prototype): a third Batin pool, a Soroban
+ * contract on Stellar testnet — same seed/circuit, separate anonymity set.
+ * Wired: balance via event archive + RPC tail, Sei links claim privately via
+ * solver CCTP quote, sends/s1 claims sponsored by solver stellar-relay,
+ * Add shields from a seed-derived Stellar deposit account (ASP approval via
+ * solver, separate key). Sends out of Stellar to Sei/Base not yet a service.
+ *
+ * Off by default. NEXT_PUBLIC_STELLAR_ENABLED=1 turns Stellar on for preview
+ * builds only; production stays off until Godwin approves.
+ */
+export const STELLAR_ENABLED = process.env.NEXT_PUBLIC_STELLAR_ENABLED === "1";
+export const STELLAR_NETWORK = {
+  name: "Stellar testnet",
+  explorer: "https://stellar.expert/explorer/testnet",
+} as const;
+export const STELLAR_CONTRACTS = {
+  pool: "CBS5ID4Y7X4GMMDOBPVRWV7AYHMALE5ZJ7ZIP75S4WQUO5BZYD4CP6K5",
+  usdcSac: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+  xlmSac: "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+} as const;
+export const stellarTxUrl = (h: string) => `${STELLAR_NETWORK.explorer}/tx/${h}`;
+
+/**
+ * Private Elysium balance (testnet prototype): a fourth Batin pool on
+ * Elysium testnet (99801) — same seed/circuit, separate anonymity set.
+ * Asset 2 is MockUSDC: there is no canonical USDC on Elysium testnet and
+ * Elysium is not a CCTP domain, so the mock has no value. Sends/claims are
+ * sponsored by the solver elysium-relay (fee 0); Add shields MockUSDC from
+ * a browser wallet (public mint). Sei links can land here via the solver's
+ * private-elysium quote: solver inventory, NOT CCTP — after the Sei claim
+ * the solver is trusted to pay the receiver's private Elysium balance.
+ * Record: deployments/elysium-testnet.json.
+ */
+export const ELYSIUM_ENABLED = process.env.NEXT_PUBLIC_ELYSIUM_ENABLED === "1";
+export const ELYSIUM_NETWORK = {
+  name: "Elysium testnet",
+  chainId: 99801,
+  rpc: "https://testnet-rpc.elysium.kinetiq.xyz",
+  explorer: "https://elysium.kinetiq.xyz/testnet-explorer",
+} as const;
+export const ELYSIUM_CONTRACTS = {
+  pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca",
+  usdc: "0x6A57A748771f2d499E4B499B51075feB382218A2",
+  deployBlock: 36435780,
+} as const;
+export const elysiumTxUrl = (h: string) => `${ELYSIUM_NETWORK.explorer}/tx/${h}`;

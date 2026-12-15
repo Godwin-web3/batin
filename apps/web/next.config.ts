@@ -40,7 +40,7 @@ const security = [
     "font-src 'self'",
     // The cross-chain solver is reached same-origin via /api/solver, so no
     // solver hostname is ever baked into connect-src.
-    "connect-src 'self' https://evm-rpc-testnet.sei-apis.com",
+    "connect-src 'self' https://evm-rpc-testnet.sei-apis.com https://sepolia.base.org https://testnet-rpc.elysium.kinetiq.xyz https://soroban-testnet.stellar.org https://horizon-testnet.stellar.org https://friendbot.stellar.org",
     "worker-src 'self' blob:",
     "manifest-src 'self'",
     "base-uri 'self'",
@@ -63,6 +63,12 @@ const config: NextConfig = {
   // snarkjs proves on the server only for the x402 demo seller; keep it out of the bundler.
   serverExternalPackages: ["snarkjs"],
   outputFileTracingRoot: repoRoot,
+  // Seeded Stellar event archive (preview file-store fallback; see
+  // docs/stellar-event-archive.md) must ship with the archive API routes.
+  outputFileTracingIncludes: {
+    "/api/stellar-events/v1": ["./.data/stellar-events/*.json"],
+    "/api/stellar-events/v1/extend": ["./.data/stellar-events/*.json"],
+  },
   turbopack: {
     root: repoRoot,
     // the SDK lives in packages/sdk and has its own node_modules: force one copy of shared deps
@@ -72,6 +78,7 @@ const config: NextConfig = {
       "@noble/ciphers": nm("@noble/ciphers"),
       "@zk-kit/baby-jubjub": nm("@zk-kit/baby-jubjub"),
       "poseidon-lite": nm("poseidon-lite"),
+      "@stellar/stellar-sdk": nm("@stellar/stellar-sdk"),
     },
   },
   async rewrites() {

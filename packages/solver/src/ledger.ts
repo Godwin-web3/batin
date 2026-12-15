@@ -6,6 +6,10 @@
 // only; if this ever runs multi-instance, this file must become a real DB
 // with row locks (the quote state machine assumes one writer).
 //
+// Written 0600: quote terms, one-time addresses and stage state are not
+// public data, even though note blindings/seeds/keys never enter this file
+// (private-Stellar blindings derive from the solver seed + quote id).
+//
 // Shape:
 // {
 //   version: 1,
@@ -69,14 +73,16 @@ export class Ledger {
     const dir = path.dirname(this.path);
     fs.mkdirSync(dir, { recursive: true });
     const tmp = path.join(dir, `.ledger.${process.pid}.tmp`);
-    const fd = fs.openSync(tmp, "w");
+    const fd = fs.openSync(tmp, "w", 0o600);
     try {
       fs.writeFileSync(fd, JSON.stringify(this.data, null, 2) + "\n");
       fs.fsyncSync(fd);
     } finally {
       fs.closeSync(fd);
     }
+    fs.chmodSync(tmp, 0o600);
     fs.renameSync(tmp, this.path);
+    fs.chmodSync(this.path, 0o600);
   }
 
   inventoryFor(chainId: number): Inventory {

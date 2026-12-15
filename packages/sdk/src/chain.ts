@@ -1,4 +1,7 @@
-// viem glue: fetch BatinPool events, read state, submit transactions. Sei Atlantic-2 (1328) only.
+// viem glue: fetch BatinPool events, read state, submit transactions.
+// Default deployment is Sei Atlantic-2 (1328). Base Sepolia (84532) below is the phase-1
+// private-Base-claiming testnet pool: a SEPARATE anonymity set, never the default. Clients
+// must opt in explicitly (pool + chainId + allowOtherPool) to touch it.
 import { createPublicClient, http, defineChain, parseAbiItem, type Chain, type PublicClient, type Hex } from "viem";
 import { BATIN_POOL_ABI } from "./abi.ts";
 import { from0x } from "./bytes.ts";
@@ -23,8 +26,46 @@ export const DEPLOYMENT = {
 /** Relayer for DEPLOYMENT. Versioned under /v1. Deposits are not relayed. */
 export const RELAYER_URL = "https://batin.online/api/relay";
 
-export function publicClient(rpc = ATLANTIC_2.rpcUrls.default.http[0]): PublicClient {
-  return createPublicClient({ chain: ATLANTIC_2, transport: http(rpc) }) as PublicClient;
+/** Base Sepolia testnet (84532). Asset id 1 is native ETH here (SEI on Sei); asset id 2 is USDC. */
+export const BASE_SEPOLIA: Chain = defineChain({
+  id: 84532, name: "Base Sepolia (testnet)", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+  rpcUrls: { default: { http: ["https://sepolia.base.org"] } },
+  blockExplorers: { default: { name: "BaseScan Sepolia", url: "https://sepolia.basescan.org" } },
+  testnet: true,
+});
+
+/** Base Sepolia deployment (NOT FOR PRODUCTION), 15 Dec 2026. Phase 1 of private Base claiming.
+ *  Separate anonymity set from DEPLOYMENT: pass pool/chainId/fromBlock and allowOtherPool to use it.
+ *  Record: deployments/base-sepolia.json. ASP poster is the solver wallet. */
+export const BASE_SEPOLIA_DEPLOYMENT = {
+  chainId: 84532n,
+  pool: "0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27" as Hex,
+  deployBlock: 72085444n,
+  usdc: "0x036CbD53842c5426634e7929541eC2318f3dCF7e" as Hex,
+} as const;
+
+/** Elysium testnet (99801), Kinetiq's Arbitrum Orbit L2 settling to HyperEVM.
+ *  Asset id 1 is native HYPE here; asset id 2 is MockUSDC (no canonical USDC on
+ *  Elysium testnet, not a CCTP domain — mock, no value). */
+export const ELYSIUM_TESTNET: Chain = defineChain({
+  id: 99801, name: "Elysium testnet", nativeCurrency: { name: "HYPE", symbol: "HYPE", decimals: 18 },
+  rpcUrls: { default: { http: ["https://testnet-rpc.elysium.kinetiq.xyz"] } },
+  blockExplorers: { default: { name: "Elysium testnet explorer", url: "https://elysium.kinetiq.xyz/testnet-explorer" } },
+  testnet: true,
+});
+
+/** Elysium testnet deployment (NOT FOR PRODUCTION), 15 Dec 2026. Separate anonymity
+ *  set: pass pool/chainId/fromBlock and allowOtherPool to use it. ASP poster is the
+ *  solver wallet. Record: deployments/elysium-testnet.json. */
+export const ELYSIUM_TESTNET_DEPLOYMENT = {
+  chainId: 99801n,
+  pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca" as Hex,
+  deployBlock: 36435780n,
+  usdc: "0x6A57A748771f2d499E4B499B51075feB382218A2" as Hex,
+} as const;
+
+export function publicClient(rpc?: string, chain: Chain = ATLANTIC_2): PublicClient {
+  return createPublicClient({ chain, transport: http(rpc ?? chain.rpcUrls.default.http[0]) }) as PublicClient;
 }
 
 const EV = {

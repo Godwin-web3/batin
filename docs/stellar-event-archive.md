@@ -1,0 +1,111 @@
+# Stellar event archive
+
+Testnet only. Production (batin.online) is untouched by this branch; nothing
+here deploys itself.
+
+## Why
+
+Soroban RPC retains contract events for only ~7 days (~120,960 ledgers). The
+Stellar pool `CBS5ID4Y7X4GMMDOBPVRWV7AYHMALE5ZJ7ZIP75S4WQUO5BZYD4CP6K5` was
+deployed at ledger 6265134 (2026-12-15), so wallet sync from the deploy
+ledger starts failing with a retention error around 2026-12-22 unless the
+events are archived first. This is the Stellar counterpart of the EVM event
+archive (`apps/web/lib/server/archive.ts`), with one difference: the EVM
+archive stores decoded logs, this one stores the raw RPC events verbatim
+(base64 XDR topics/value), so the stored format does not depend on any
+decoder's shape and the Stellar SDK's `decodePoolEvent` consumes archived
+events unchanged.
+
+## Pieces
+
+- `packages/sdk/src/stellar-archive/index.ts` — the self-contained core (no
+  `@stellar/stellar-sdk` dependency; `getEvents` is plain JSON-RPC and the
+  integrity check parses the few topic shapes it needs itself). Kept in its
+  own directory so it does not collide with the in-flight Stellar SDK port;
+  that port can re-export or absorb it.
+  - `extendStellarArchive(store, cfg)` — the archiver. First run fetches
+    deploy ledger → tip; later runs resume from `toLedger - 20` (overlap
+    against a lagging RPC node) and dedupe by event id. Append-only: merging
+    never removes an event, the same id with different bytes is a hard
+    error, `toLedger` never moves backwards. If retention has already
+    passed the archive's end, it throws a named gap error instead of
+    papering over missing history.
+  - `syncStellarPoolEvents(cfg)` — wallet-side: archived history + RPC tail,
+    merged and integrity-checked. This is what keeps sync working after the
+    deploy ledger ages out. Falls back to RPC-only while retention still
+    covers the deploy ledger; throws rather than returning a partial
+    history when neither source covers the start.
+  - Integrity, checked on every parse/extend/sync (never trusted from the
+    stored block): leaves from `new_commitment` events contiguous from 0,
+    Poseidon root (depth 20) equal to the latest `root_added` root whose
+    `next_index` equals the leaf count.
+- `packages/sdk/scripts/stellar-archive.ts` — manual/dev archiver run against
+  a local file store (atomic tmp+rename). `--check` re-fetches the full
+  history from RPC and compares counts/root (only possible while retention
+  still covers the deploy ledger).
+- `apps/web/lib/server/stellar-archive{,-core}.ts` — the web app's store:
+  a **private** Vercel Blob store when `BATIN_STELLAR_ARCHIVE_BLOB_TOKEN` is
+  set (its own store/token, like passkey backup — do not reuse the public
+  EVM archive store, which cannot hold private blobs, or the passkey store),
+  a local file in dev / with `BATIN_STELLAR_ARCHIVE_STORE=file`, and
+  explicitly unconfigured in production otherwise.
+- `apps/web/app/api/stellar-events/v1/route.ts` — serving. `GET` full
+  archive, `GET ?from=&to=` ledger range, `GET ?meta=1` coverage. Flag-gated:
+  404 unless `NEXT_PUBLIC_STELLAR_ENABLED=1` (or server-only
+  `BATIN_STELLAR_ENABLED=1` to test the API before the UI ships).
+- `apps/web/app/api/stellar-events/v1/extend/route.ts` — the archiver tick,
+  `CRON_SECRET`-protected like the ASP sweep. Deliberately **not** gated by
+  the Stellar UI flag: history must keep accumulating while the UI is off.
+
+## Env vars
+
+| Var | Where | Meaning |
+|---|---|---|
+| `NEXT_PUBLIC_STELLAR_ENABLED=1` | web | Turns on Stellar UI + archive serving |
+| `BATIN_STELLAR_ENABLED=1` | web server | Serving override without the UI flag |
+| `BATIN_STELLAR_ARCHIVE_BLOB_TOKEN` | web server | Private Blob store token for the archive |
+| `BATIN_STELLAR_ARCHIVE_STORE=file` | web server | Force the local file store |
+| `BATIN_STELLAR_ARCHIVE_DIR` / `BATIN_STELLAR_ARCHIVE_FILE` | web/script | File store location |
+| `BATIN_STELLAR_RPC_URL` | web/script | Override the testnet RPC endpoint |
+| `CRON_SECRET` | web server | Existing secret; gates the extend route |
+
+No secret is ever returned by the API; the events are public chain data.
+
+## Scheduling (proposed, not created)
+
+Retention is ~7 days, so the archiver only has to succeed once well inside
+that window; daily is plenty and hourly is harmless (a no-change run is a
+cheap overlap re-fetch). Proposed, when this branch is preview/production
+deployed with a private Blob store configured:
+
+1. Create a private Vercel Blob store for the archive and set
+   `BATIN_STELLAR_ARCHIVE_BLOB_TOKEN` (preview first).
+2. Seed it: run the extend route once (or the script and upload), then check
+   `?meta=1` shows the expected leaf count and `rootMatches: true`.
+3. Add a Vercel cron in `apps/web/vercel.json`:
+   `{ "path": "/api/stellar-events/v1/extend", "schedule": "23 * * * *" }`
+   (hourly at :23, clear of the 06:17 ASP sweep). Vercel sends
+   `Authorization: Bearer $CRON_SECRET` automatically.
+4. Alert on a non-200 from extend — a gap error means retention passed the
+   archive end and only another archive copy can heal it.
+
+Until then, the seed archive captured 2026-12-15 (58 events, 20 leaves,
+root verified) lives outside the repo at
+`~/workspace/projects/batin-stellar-spike/archive/<pool>.json`; re-running
+the script extends it. Do not let ~7 days pass without an extend run
+somewhere durable.
+
+## Limits
+
+- Single JSON document per pool, rewritten whole on extend (like the EVM
+  archive). Fine at testnet scale (33 KB for the full history today);
+  segmenting by ledger range is the scaling step if the pool gets busy.
+- Single scheduled writer assumed. Extend re-reads and re-merges before
+  writing, so a racing second writer's events are kept, but there is no
+  lock/CAS in Blob.
+- Integrity proves the leaves hash to a root the pool emitted; it does not
+  prove every nullifier/deposit event is present (a missing nullifier would
+  overstate a balance). The root check plus append-only-from-RPC fetching is
+  the current bar, same trust shape as the EVM archive.
+- Testnet only: the core refuses any other network label, and there is no
+  mainnet pool config to point it at.

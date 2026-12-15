@@ -1,0 +1,51 @@
+{
+  "WARNING": "TESTNET ONLY. NOT FOR PRODUCTION: single-party hackathon/testnet trusted setup, unaudited. Separate anonymity set. Pool roles immutable (asp_poster=cctp_relayer=operator); key separation needs redeploy.",
+  "network": "Stellar testnet",
+  "deployedAt": "2026-12-15",
+  "deployLedger": 6265134,
+  "current": {
+    "pool": "CBS5ID4Y7X4GMMDOBPVRWV7AYHMALE5ZJ7ZIP75S4WQUO5BZYD4CP6K5",
+    "assets": [
+      "XLM",
+      "USDC (7 decimals)"
+    ],
+    "note": "Soroban pool, inline Groth16 verify (existing circuit/zkey/VK, no new setup), depth-20 Poseidon tree (soroban-poseidon, never Poseidon2), nullifiers in persistent storage with TTL extension + permissionless bump."
+  },
+  "proofs": [
+    {
+      "flow": "shield 1 USDC -> ASP approve -> private transfer -> unshield 0.4",
+      "txs": [
+        "a5a82b93\u2026",
+        "334abd01\u2026",
+        "8a54414e\u2026",
+        "380ca05e\u2026"
+      ],
+      "note": "truncated hashes; full records in batin-stellar-spike/BUILD-REPORT.md"
+    },
+    {
+      "flow": "CCTP Sei Atlantic-2 -> Stellar private claim 1 USDC, fee 0",
+      "burn": "0x25e45c4c\u2026",
+      "mintAndForward": "ab3f0e16\u2026",
+      "cctpShield": "5a50fa24\u2026"
+    },
+    {
+      "flow": "App solver route Sei -> Stellar private claim 0.5 USDC, fee 0",
+      "burn": "0xaaf81542\u2026",
+      "mint": "71a1ca9b\u2026",
+      "cctpShield": "aa90d177\u2026",
+      "aspApprove": "f92c0d57\u2026"
+    },
+    {
+      "flow": "s1 claim link from Stellar 0.2 USDC, claimed privately",
+      "create": "cfd1fd37\u2026 (ledger 6266451)",
+      "claim": "12e28c60\u2026 (ledger 6266473)"
+    },
+    {
+      "flow": "Stellar -> Base private claim 0.5 USDC fee 0 via wrapper v2",
+      "burn": "5a339a3b\u2026",
+      "wrapperExecute": "0x4bbbe342\u2026"
+    }
+  ],
+  "eventArchive": "docs/stellar-event-archive.md \u2014 RPC retention ~7 days; archive with Poseidon root integrity; durable Blob store + hourly extend cron still to connect (seed covers to 2026-12-15).",
+  "source": "batin-stellar-spike/{SPIKE,BUILD,PHASE2}-REPORT.md (outside this repo); SDK ported to packages/sdk/src/stellar, solver mode private-stellar"
+}

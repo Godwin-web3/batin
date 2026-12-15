@@ -31,7 +31,7 @@ export class PoolEventCache {
    * Reads new blocks and appends them. Public RPCs are load-balanced and a node can lag, so the last
    * `overlap` blocks are always read again and merged without duplicates.
    */
-  async update(client: PublicClient, minBlock = 0n, overlap = 30n): Promise<PoolEvents> {
+  async update(client: PublicClient, minBlock = 0n, overlap = 30n, chunk = 2000n): Promise<PoolEvents> {
     let head = await client.getBlockNumber();
     for (let i = 0; head < minBlock && i < 60; i++) {
       await new Promise((r) => setTimeout(r, 500));
@@ -40,7 +40,7 @@ export class PoolEventCache {
     let from = this.to + 1n - overlap;
     if (from < this.fromBlock) from = this.fromBlock;
     if (head < from) return this.events;
-    this.merge(await fetchPoolEvents(client, this.pool, from, 2000n, 0n, head));
+    this.merge(await fetchPoolEvents(client, this.pool, from, chunk, 0n, head));
     if (head > this.to) this.to = head;
     return this.events;
   }

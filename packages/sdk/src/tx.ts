@@ -136,9 +136,22 @@ function inputsFor(sel: OwnedNote[], tokenId: bigint): [SpendableNote, Spendable
 const total = (sel: OwnedNote[]) => sel.reduce((s, n) => s + n.note.amount, 0n);
 
 export function planShield(me: AccountKeys, tokenId: bigint, amount: bigint): TxPlan {
+  return planShieldTo(me, tokenId, amount, { ownerPub: me.ownerPub, viewPub: me.viewPub });
+}
+
+/**
+ * Shield public funds straight into someone else's Batin address. The depositor pays the
+ * public amount (extAmount) and proves the join-split; the real output note belongs to `to`
+ * and only they can scan/spend it. The zero padding output stays with `me`, so the
+ * transaction shape matches a self-shield. Used by the cross-chain solver to shield CCTP-minted
+ * USDC on Base for a receiver who never signs there (CctpShieldWrapper carries this proof in
+ * the CCTP hook data).
+ */
+export function planShieldTo(me: AccountKeys, tokenId: bigint, amount: bigint, to: Address): TxPlan {
+  if (amount <= 0n) throw new Error("shield amount must be positive");
   return {
     kind: "shield", tokenId, inputs: [dummyInput(tokenId), dummyInput(tokenId)],
-    outputs: [{ amount, to: self(me) }, { amount: 0n, to: self(me) }],
+    outputs: [{ amount, to: { kind: "address", address: to } }, { amount: 0n, to: self(me) }],
     extAmount: amount, fee: 0n, publicAssetId: tokenId, recipient: ZERO_ADDRESS, relayer: ZERO_ADDRESS,
   };
 }

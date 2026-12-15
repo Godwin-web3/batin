@@ -663,3 +663,12 @@ details.more .field { margin-top: var(--s3); }
 .app .inv-fields .field { margin: 0; }
 @media (max-width: 360px) { .app .inv-fields { grid-template-columns: 1fr; } }
 .app .list .s.late, .app .late { color: var(--rubric); }
+
+/* QR cash note */
+.cashnote{border:2px dashed var(--line,#888);border-radius:16px;padding:20px;text-align:center;background:#fff;color:#111;margin-bottom:16px}
+.cashnote-head{display:flex;justify-content:space-between;font-weight:700;letter-spacing:.12em;font-size:.8rem}
+.cashnote-amt{font-size:3rem;font-weight:800;margin:8px 0}.cashnote-amt small{font-size:1rem}
+.cashnote-qr{width:min(260px,80vw);height:auto}
+.cashnote-how{font-size:.95rem}.cashnote-meta{display:flex;justify-content:space-between;font-family:var(--mono,monospace);font-size:.85rem;margin-top:10px}
+.cashnote-warn{font-size:.8rem;opacity:.75;margin-top:10px}
+@media print{body *{visibility:hidden}#cashnote,#cashnote *{visibility:visible}#cashnote{position:absolute;inset:24px auto auto 24px;width:420px}.no-print{display:none!important}}

@@ -8,9 +8,11 @@ address on the destination chain, keeping a small fee. No circuit or
 contract change: the solver is the one crossing chains, not the proof.
 
 **Status: testnet only (Sei Atlantic-2 → destination testnets), unaudited,
-not for real funds. No live payout has happened yet.** The Sei watcher and
-the EVM payout signer are real code; what remains is funding, wiring into
-the web app, and an end-to-end testnet run (see "Remaining steps").
+not for real funds.** Public payout mode is live-proven on testnet, and so is
+private Base claiming via CCTP and private Stellar claiming (below; proof txs in
+`deployments/base-sepolia.json` and `deployments/stellar-testnet.json`).
+Web/SDK wiring is live on preview; production batin.online runs public payout
++ passkey backup only until private claiming is approved for production.
 
 ## Trust model, stated honestly
 
@@ -77,6 +79,132 @@ wallet seed.
   The pool scan carries no tx hash, so `seiClaim.seiTxHash` is null and the
   note commitment is the audit handle.
 
+### Private Base claiming via CCTP (`src/cctp.ts`, mode `"private-base"`)
+
+`POST /quotes { chainId: 84532, amount, mode: "private-base", batinAddress }`
+quotes a claim into a **private Batin balance on Base Sepolia** — the receiver
+needs no Base wallet and there is no public payout address. The fee is the
+actual Circle Forwarding Service cost from a signed-quote request (Circle
+simulates the wrapper shield to price it; ~0.057 USDC observed), capped by
+`CCTP_FEE_CAP_USDC` (default 0.50). No percentage fee, no inventory reserved:
+the payout comes from the claim itself.
+
+After the Sei claim lands, the solver unshields the one-time note to its EVM
+address (solver-signed, so it needs a SEI gas float; if SEI is low it falls
+back to the Batin relayer, whose 0.05 USDC minimum unshield fee must be
+covered by a solver USDC top-up), proves a Base-pool shield to the receiver's
+batin1 address (SDK `planShieldTo`, snarkjs over the hash-pinned circuit
+files), and burns on Sei via `depositForBurnWithHookAndFees` paying the
+forwarding fee upfront in USDC. `mintRecipient` and `destinationCaller` are
+the `CctpShieldWrapper` contract; the hook data is a `cctp-forward` frame plus
+a `batin-shield` frame carrying the shield proof. Circle forwards
+`wrapper.execute(message, attestation)`, which mints and shields atomically;
+the solver then ASP-approves the pending deposit. Quote `cctp` state persists
+every stage/tx hash, so restarts resume without re-burning.
+
+Recovery: if forwarding fails or times out after attestation, the solver
+self-relays `wrapper.execute` itself (mint+shield stays atomic; it only pays
+Base gas and never holds the funds). If the shield is skipped/fails inside
+the wrapper, funds sit in the wrapper for owner rescue + manual re-issue and
+the quote parks for reconciliation. Trust is unchanged from v1 for the Sei
+leg: the solver is trusted to unshield and burn correctly. Enable with
+`PRIVATE_BASE=1` (needs `SEI_WATCHER=sdk`, `PAYOUT_MODE=evm`, SEI gas on the
+solver wallet for the unshield + burn — the burn alone used ~1.15M gas on
+Atlantic-2 — and Base ETH for ASP approval/self-relay).
+
+Phase 3 (web/SDK): the SDK client speaks private-base quotes
+(`createPrivateBaseQuote`, CCTP stage parsing, `claimLinkPrivateBaseViaSolver`)
+and the web claim screen offers Sei / private Base / public address. The
+wallet syncs the Base pool with the same seed (200-block log chunks) and shows
+a private Base balance. Base is a full origin pool: sending from it needs no
+Base ETH. `GET /base-relay/info` + `POST /base-relay/transact` sponsor
+submission of a fee-0 USDC proof naming the solver as relayer — private sends
+(`extAmount == 0`: transfer / claim-link creation / claim, zero-address
+recipient) and unshields (`extAmount < 0`, non-zero recipient), simulated
+first and rate limited; recipient and amount are bound in the proof. Shields
+(`extAmount > 0`) are never sponsored. `POST /base-relay/approve
+{id, commitments}` ASP-approves a pending Base deposit (idempotent:
+already-approved returns `{hash: null, alreadyApproved: true}`); `/health`
+reports `baseSendAvailable` when the relay is on. Self-submit with your own
+Base ETH is the future trustless path.
+
+The same relay class serves the Elysium testnet pool (chain 99801, pool
+`0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca`, ASP poster = solver wallet)
+under `/elysium-relay/info|transact|approve`, only when `ELYSIUM_RELAY=1`
+(optional `ELYSIUM_RPC_URL`, default
+`https://testnet-rpc.elysium.kinetiq.xyz`); otherwise those routes answer
+503 and nothing else changes.
+
+Gas floats (checked 2026-12-15): one private claim burns ~0.10 SEI of solver
+gas in total (unshield ~0.035, approve, burn ~1.146M gas). The Batin sponsor
+drip tops the solver to ~0.064 SEI once a day when it holds >= 0.5 USDC, so
+keep a solver Sei USDC float >= 0.05 (relayer-unshield fallback) and a
+pre-approved TokenMessengerWithFees allowance; the burn then fits the drip.
+Base ETH float covers ASP approval, self-relay and withdrawal sponsorship.
+
+Live-proven end to end on testnet 2026-12-15 (Circle forwarding, not
+self-relay): burn `0x8834b4331f6619315f8ea8d4614c0afb48ad7cbe704322b8f7317d29d9c81e1a`
+on Sei, forward+shield `0x4cc789d57e6cfed43397e6cdc36705cfe03f40be4b23a4fe1ba4c344dbd8134a`
+on Base Sepolia ~15 s later, ASP approval, receiver private balance verified
+by scan and 0.5 USDC withdrawn. Full tx chain in
+`deployments/base-sepolia.json`; script `packages/e2e/scripts/private-base-claim.ts`.
+
+### Private Stellar claiming via CCTP (`src/privateStellar.ts`, mode `"private-stellar"`)
+
+`POST /quotes { amount, mode: "private-stellar", batinAddress }` (chainId 0)
+quotes a claim into a **private Batin balance on Stellar testnet** — the
+receiver needs no Stellar wallet or XLM and there is no public payout
+address. The fee is the live Iris CCTP fee (Sei domain 16 -> Stellar domain
+27, `minimumFee` bps at finality 1000, ceil) plus `STELLAR_SERVICE_FEE_USDC`
+(default 0), capped by `CCTP_FEE_CAP_USDC` (default 0.50). No percentage
+fee, no inventory reserved: the payout comes from the claim itself.
+`payoutAmount` is 6-decimal USDC; `payoutAmount7 = payoutAmount * 10` is the
+exact 7-decimal Stellar pool amount. Limits default to 0.1–100 USDC (100 =
+pool max deposit). Quotes are HMAC-signed (stellar terms included),
+`Idempotency-Key` replay returns the same quote (different parameters =
+409), and every quote carries the plain-words `trustDisclosure` the UI must
+show before confirming. `GET /health` and `GET /chains` report
+`privateStellarAvailable` + a `stellar` descriptor (pool, relayer, ASP
+poster, limits, disclosure). **Off by default: `PRIVATE_STELLAR=1`.**
+
+Claim intake is watcher-driven, exactly like private-Base: the receiver
+claims the Sei link into the quote's one-time solver address, the Sei
+watcher fires `claim_seen`, and the executor runs unshield (Sei) -> burn
+(`depositForBurnWithHook`, mintRecipient = destinationCaller =
+CctpForwarder, hook = relayer strkey + commitment0, `maxFee` = quoted CCTP
+fee exactly) -> Iris attestation -> message verification against the signed
+quote (domains, forwarder pins, amount, maxFee, hook recipient +
+commitment, mint >= payout) -> `mint_and_forward` to the relayer ->
+`cctp_shield` (PENDING deposit, note encrypted to the receiver, self-checked)
+-> ASP approve. The note (commitment0/1) is fixed at quote time and
+commitment0 rides in the CCTP hook, so the attested message binds the burn
+to that exact note. Note blindings derive deterministically from the solver
+seed + quote id, so the ledger (written 0600) holds no secrets.
+
+Trust, honestly: **not trustless.** Between mint and shield the USDC sits in
+the relayer's Stellar account and the pool does not verify the Circle
+attestation on-chain (`cctp_shield` is relayer-gated, no proof). There is no
+on-chain refund if the relayer stalls; mitigations are the signed quote,
+small limits, stage-persisted ledger, and reconciliation parking instead of
+blind retries. Circle + relayer see amount and timing; the shielded note
+hides the receiver. The relayer and ASP poster are **separate Stellar
+keys/accounts** (`STELLAR_RELAYER_*` vs `STELLAR_ASP_*`, env value or 0600
+key file outside the repo; same account for both refuses to start, as do
+group/world-readable key files). Enablement also needs `SEI_WATCHER=sdk` +
+`PAYOUT_MODE=evm`, SEI gas for unshield + burn, and XLM on both Stellar
+accounts (the relayer's USDC trustline is created on first mint if missing).
+
+Recovery: `quote.stellar` persists stage/txs/intent before and after every
+external tx. Attestation timeout parks resumable and `recover()` resumes
+without re-burning. A crash with an intent marker but no tx hash at
+burn/mint/shield stays parked in `needsReconciliation` for a human (a blind
+`cctp_shield` retry could double-deposit); ASP approval is idempotent via
+`deposit_state`. Proven live on testnet by the phase-2 spike route (0.5
+USDC, fee 0: burn `0xe435429e…`, mint `c5ddea53…`, shield `16072435…`,
+approve `18db3567…`, receiver note exact) — that proof used one test
+account for relayer+ASP; the separate-key wiring here is unit-tested with
+mock adapters and still needs a live run with split keys before preview.
+
 ### Payout (`src/payout.ts`, `src/evmSigner.ts`)
 
 - `PAYOUT_MODE=evm`: viem wallet client, key from `SOLVER_EVM_KEY_FILE` /
@@ -114,7 +242,7 @@ wallet seed.
 |---|---|
 | `GET /health` | Service status, demo/payout/watcher mode, available chains |
 | `GET /chains` | `{ chains: [{ chainId, name, asset, usdcAddress, explorerUrl, enabled, available, inventoryAvailable, inventoryReserved, minClaim, maxClaim, feeBps, feeMin }] }` — amounts are base-unit strings |
-| `POST /quotes` | Create a signed quote. Body `{ chainId, destinationAddress, amount }`, amount in USDC base units. Rate limited per IP. Returns `201 { quote }`. |
+| `POST /quotes` | Create a signed quote. Body `{ chainId, destinationAddress, amount }`, amount in USDC base units; private modes `{ mode: "private-base" \| "private-stellar", batinAddress, amount }` (Stellar: chainId 0). `Idempotency-Key` header supported. Rate limited per IP. Returns `201 { quote }`. |
 | `GET /quotes/:id` | `{ quote }` — status `quoted → claim_seen → paying → paid / failed / expired` |
 | `POST /quotes/:id/confirm-claim` | **Demo only.** Simulates the Sei note arriving. 403 outside demo mode. |
 
@@ -194,3 +322,24 @@ until `paid`. See `.env.example` for every variable.
    unshield so unshields do not match individual claims).
 6. Audit. This is unaudited testnet code; nothing here should touch
    mainnet or real funds.
+
+## ASP approval for solver-posted pools (`src/aspApprove.ts`)
+
+Phase 1 of private Base claiming deployed a Batin pool on Base Sepolia
+(`deployments/base-sepolia.json`); its ASP poster is the solver wallet. On Sei,
+approval is triggered over HTTP (`POST /api/asp/v1/approve` in the web app,
+which checks the pending deposit and calls `BatinPool.approve`). For Base (and
+Elysium, when enabled) the solver process exposes the same flow itself:
+`POST /base-relay/approve` / `POST /elysium-relay/approve` with
+`{id: "<numeric string>", commitments: ["0x<64 hex>", "0x<64 hex>"]}`,
+returning `{hash, alreadyApproved, id}` (`hash: null, alreadyApproved: true`
+on retry of an approved deposit). Underneath, `approveDeposits({pool,
+privateKey, items, chain, chainId})` generalizes the original
+`approveBaseSepoliaDeposits({ pool, privateKey, items })` (still exported,
+pinned to 84532, used by the CCTP executor). It refuses RPCs reporting any
+other chain, verifies the signer is the pool's ASP poster, and applies the
+same gate as the web route (deposit PENDING + commitments hash match) before
+sending one `approve` tx; the contract re-checks everything. The key is
+passed in by the caller and never logged or committed. Proven live by
+`packages/e2e/scripts/base-sepolia-smoke.ts`
+(shield → approve → scan → unshield, all mined txs).

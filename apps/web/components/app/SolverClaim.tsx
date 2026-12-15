@@ -14,7 +14,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  SolverClient, SolverError, availableSolverChains, formatUsdcAmount, isSolverQuoteExpired,
+  SolverClient, SolverError, formatUsdcAmount, isSolverQuoteExpired,
   type Link as BLink, type SolverChain, type SolverQuote,
 } from "@batin/sdk";
 import { useWallet } from "./WalletProvider";
@@ -80,7 +80,9 @@ export function useSolverChains(enabled: boolean): {
         try {
           const all = await client.listChains(tryAc.signal);
           if (!live) return;
-          setChains(availableSolverChains(all));
+          // Public payout needs inventory; private-Base needs none (CCTP carries
+          // the money), so a chain offering either is worth showing.
+          setChains(all.filter((c) => (c.enabled && c.available) || c.privateBaseAvailable || c.privateElysiumAvailable));
           setReason(null);
           setSettled(true);
           setChecking(false);
@@ -119,12 +121,14 @@ export function useSolverChains(enabled: boolean): {
  * (or offers no chain right now). Nothing has been claimed; the receiver
  * chooses to retry or to claim into Sei — the link is never spent for them.
  */
-export function SolverUnavailable({ amount, checking, reason, onRetry, onSei }: {
+export function SolverUnavailable({ amount, checking, reason, onRetry, onSei, onPrivateStellar }: {
   amount: bigint;
   checking: boolean;
   reason?: string | null;
   onRetry: () => void;
   onSei: () => void;
+  /** Offered even while the solver is unreachable, so Sei is never the only way forward. */
+  onPrivateStellar?: () => void;
 }) {
   return (
     <div style={{ display: "grid", gap: 16 }}>
@@ -140,29 +144,82 @@ export function SolverUnavailable({ amount, checking, reason, onRetry, onSei }: 
       <button className="btn block" disabled={checking} onClick={onRetry} aria-live="polite">
         {checking ? "Checking again… this can take a few seconds" : "Retry cross-chain claim"}
       </button>
+      {onPrivateStellar ? (
+        <button className="btn ghost block" disabled={checking} onClick={onPrivateStellar}>Claim privately on Stellar</button>
+      ) : null}
       <button className="btn ghost block" disabled={checking} onClick={onSei}>Claim into my Sei balance instead</button>
     </div>
   );
 }
 
 /** The destination choice shown before any claim starts. Sei is the default. */
-export function SolverDestinationChoice({ chains, amount, onSei, onChain }: {
+export function SolverDestinationChoice({ chains, amount, onSei, onChain, onPrivateBase, onPrivateStellar, stellarNotWired, onPrivateElysium }: {
   chains: SolverChain[];
   amount: bigint;
   onSei: () => void;
   onChain: (chain: SolverChain) => void;
+  onPrivateBase: (chain: SolverChain) => void;
+  /** Claim privately on Stellar (preview flag only). Absent = choice not offered. */
+  onPrivateStellar?: () => void;
+  /** Adapter is still a stub: the choice is shown, honestly labelled, and leads to a screen that says so — never a silent Sei claim instead. */
+  stellarNotWired?: boolean;
+  /** Claim privately on Elysium (preview flag only; MockUSDC, solver inventory). */
+  onPrivateElysium?: (chain: SolverChain) => void;
 }) {
+  const privateBase = chains.find((c) => c.privateBaseAvailable);
+  const privateElysium = chains.find((c) => c.privateElysiumAvailable);
   return (
     <div style={{ display: "grid", gap: 16 }}>
       <div className="field">
         <p className="label">Where should it land?</p>
         <p className="help">
-          You can claim this {usdc(amount)} into your private Sei balance, as usual. Or Batin&apos;s
-          solver can pay it out as USDC on another chain, for a fee. Nothing has been claimed yet.
+          Nothing has been claimed yet. Pick where this {usdc(amount)} goes — you will see the
+          exact fee before you confirm anything.
         </p>
       </div>
       <button className="btn block" onClick={onSei}>Claim into my Sei balance</button>
-      {chains.map((c) => {
+      {privateBase ? (() => {
+        const tooSmall = amount < privateBase.minClaim;
+        const tooBig = privateBase.maxClaim > 0n && amount > privateBase.maxClaim;
+        const blocked = tooSmall || tooBig;
+        return (
+          <div style={{ display: "grid", gap: 6 }}>
+            <button className="btn ghost block" disabled={blocked} onClick={() => onPrivateBase(privateBase)}>
+              Claim privately on Base
+            </button>
+            <p className="tiny">
+              {blocked
+                ? tooSmall ? `Private Base claims start at ${usdc(privateBase.minClaim)}.`
+                  : `Private Base claims are capped at ${usdc(privateBase.maxClaim)} for now.`
+                : "Lands in your private Batin balance on Base Sepolia — same wallet, no Base address or ETH needed. Small network fee only."}
+            </p>
+          </div>
+        );
+      })() : null}
+      {onPrivateElysium && privateElysium ? (
+        <div style={{ display: "grid", gap: 6 }}>
+          <button className="btn ghost block" onClick={() => onPrivateElysium(privateElysium)}>
+            Claim privately on Elysium
+          </button>
+          <p className="tiny">
+            Lands in your private Batin balance on Elysium testnet — same wallet, no Elysium address or HYPE needed.
+            Elysium has no real USDC yet, so you receive MockUSDC (no value) from Batin&apos;s solver inventory. No fee on testnet.
+          </p>
+        </div>
+      ) : null}
+      {onPrivateStellar ? (
+        <div style={{ display: "grid", gap: 6 }}>
+          <button className="btn ghost block" onClick={onPrivateStellar}>
+            Claim privately on Stellar
+          </button>
+          <p className="tiny">
+            {stellarNotWired
+              ? "Preview: the Stellar pool is live on testnet, but claiming there from this app isn't connected yet. Tap to see exactly where it stands — nothing will be claimed into Sei instead."
+              : "Lands in your private Batin balance on Stellar testnet — same wallet, no Stellar address or XLM needed. Small network fee only; you will see it exactly before you confirm."}
+          </p>
+        </div>
+      ) : null}
+      {chains.filter((c) => c.enabled && c.available).map((c) => {
         const tooSmall = amount < c.minClaim;
         const tooBig = c.maxClaim > 0n && amount > c.maxClaim;
         const noInventory = amount > c.inventoryAvailable;
@@ -170,7 +227,7 @@ export function SolverDestinationChoice({ chains, amount, onSei, onChain }: {
         return (
           <div key={c.chainId} style={{ display: "grid", gap: 6 }}>
             <button className="btn ghost block" disabled={blocked} onClick={() => onChain(c)}>
-              Claim on {c.name} instead
+              Public {c.name} address
             </button>
             {blocked ? (
               <p className="tiny">
@@ -178,11 +235,13 @@ export function SolverDestinationChoice({ chains, amount, onSei, onChain }: {
                   : tooBig ? `${c.name} claims are capped at ${usdc(c.maxClaim)} for now.`
                   : `The solver does not hold enough USDC on ${c.name} for this claim right now.`}
               </p>
-            ) : null}
+            ) : (
+              <p className="tiny">Paid out publicly to an address you enter. Anyone can see that payment on {c.name}.</p>
+            )}
           </div>
         );
       })}
-      <p className="tiny">Testnet only. Claiming on another chain means trusting Batin&apos;s solver to pay out after your Sei claim lands. You will see the exact fee before you confirm.</p>
+      <p className="tiny">Testnet only. Claiming on another chain means trusting Batin&apos;s solver for part of the journey. You will see exactly what that means, and the exact fee, before you confirm.</p>
     </div>
   );
 }
@@ -198,12 +257,45 @@ const STATUS_WORDS: Record<string, string> = {
   expired: "This quote expired.",
 };
 
-export function SolverClaimPanel({ link, chain, onBack, onUseSei }: {
+const CCTP_STAGE_WORDS: Record<string, string> = {
+  quoted: "Waiting for your Sei claim to land…",
+  unshielding: "Solver saw your claim. Moving the USDC out of the Sei pool…",
+  unshielded: "USDC is out of the Sei pool. Sending it to Base…",
+  burning: "Sending the USDC to Base through Circle…",
+  burned: "On its way to Base through Circle. This usually takes under a minute…",
+  forwarded: "It reached Base and is being shielded into your private balance…",
+  approved: "In your private Base balance.",
+};
+
+const ELYSIUM_STAGE_WORDS: Record<string, string> = {
+  quoted: "Waiting for your Sei claim to land…",
+  minting: "Solver saw your claim. Minting MockUSDC inventory…",
+  minted: "MockUSDC ready. Shielding it into your private Elysium balance…",
+  shielding: "Shielding MockUSDC into your private Elysium balance…",
+  shielded: "Shielded. Waiting for approval…",
+  approving: "Approving your private Elysium deposit…",
+  approved: "In your private Elysium balance.",
+};
+
+function statusWords(q: SolverQuote): string {
+  if (q.mode === "private-base" && q.cctp && q.status !== "failed" && q.status !== "expired") {
+    return CCTP_STAGE_WORDS[q.cctp.stage] ?? STATUS_WORDS[q.status] ?? q.status;
+  }
+  if (q.mode === "private-elysium" && q.elysium && q.status !== "failed" && q.status !== "expired") {
+    return ELYSIUM_STAGE_WORDS[q.elysium.stage] ?? STATUS_WORDS[q.status] ?? q.status;
+  }
+  return STATUS_WORDS[q.status] ?? q.status;
+}
+
+export function SolverClaimPanel({ link, chain, mode = "public", onBack, onUseSei }: {
   link: BLink;
   chain: SolverChain;
+  mode?: "public" | "private-base" | "private-elysium";
   onBack: () => void;
   onUseSei: () => void;
 }) {
+  const priv = mode !== "public";
+  const elysium = mode === "private-elysium";
   const w = useWallet();
   const op = useOp();
   const client = useMemo(solverClient, []);
@@ -230,10 +322,14 @@ export function SolverClaimPanel({ link, chain, onBack, onUseSei }: {
   const secondsLeft = quote ? Math.max(0, Math.floor((Date.parse(quote.expiresAt) - now) / 1000)) : 0;
 
   async function getQuote() {
-    if (!client || !destOk) return;
+    if (!client || (priv ? !w.address : !destOk)) return;
     setBusy(true); setError(null);
     try {
-      const q = await client.createQuote({ chainId: chain.chainId, destinationAddress: dest.trim(), amount: link.amount });
+      const q = elysium
+        ? await client.createPrivateElysiumQuote({ batinAddress: w.address!, amount: link.amount })
+        : priv
+        ? await client.createPrivateBaseQuote({ chainId: chain.chainId, batinAddress: w.address!, amount: link.amount })
+        : await client.createQuote({ chainId: chain.chainId, destinationAddress: dest.trim(), amount: link.amount });
       setQuote(q); setNow(Date.now()); setPhase("quoted");
     } catch (e) {
       setError(e instanceof SolverError ? e.message : explain(e).message);
@@ -252,7 +348,7 @@ export function SolverClaimPanel({ link, chain, onBack, onUseSei }: {
         { id: "find", label: "Find the payment in the pool" },
         { id: "prove", label: "Prove the claim on this device" },
         { id: "submit", label: "Claim privately on Sei, into the solver's address" },
-        { id: "payout", label: `Wait for the payout on ${chain.name}` },
+        { id: "payout", label: elysium ? "Shield MockUSDC into your private Elysium balance" : priv ? "Move it to your private Base balance" : `Wait for the payout on ${chain.name}` },
       ],
       async (report) => {
         const claim = await claimLinkForSolver(w.wallet!, relayer, link, quote, report);
@@ -284,12 +380,41 @@ export function SolverClaimPanel({ link, chain, onBack, onUseSei }: {
     setClaimStatus(res.claim.status);
     if (res.final) setQuote(res.final);
     if (res.claim.status === "claimed-to-solver") {
-      await w.log({ kind: "claim", asset: 2, amount: link.amount.toString(), hash: res.claim.hash });
+      await w.log({ kind: "claim", asset: 2, amount: link.amount.toString(), hash: res.claim.hash, note: elysium ? "claimed privately on Elysium" : priv ? "claimed privately on Base" : undefined });
       w.refresh();
+      if (priv && !elysium && res.final?.status === "paid") w.syncBase().catch(() => {});
+      if (elysium && res.final?.status === "paid") w.syncElysium().catch(() => {});
     }
   }
 
-  const trustCopy = quote ? (
+  const trustCopy = quote ? (elysium ? (
+    <div className="notice" role="note">
+      <p><strong>Before you confirm, plainly:</strong> Elysium testnet has no real USDC, so you will receive
+        MockUSDC, which has <strong>no value</strong>. Batin runs this solver. When you confirm, your {usdc(quote.amount)} is
+        claimed privately on Sei into Batin&apos;s solver address, and the solver shields {formatUsdcAmount(quote.payoutAmount)} MockUSDC
+        from its own testnet inventory into your private Batin balance on Elysium. Elysium is not connected to Circle,
+        so this leg is the solver&apos;s own move, not a bridge — for it you trust Batin&apos;s solver, and there is no
+        automatic refund if it does not happen. Testnet only, so no real money is at stake.</p>
+      <p>What stays private: the shielded deposit on Elysium shows the amount publicly, but the note itself hides
+        that it is yours. The solver learns the amount, your Batin address and the timing. It does not learn who sent
+        this link, and the sender does not learn you claimed on Elysium. The Elysium pool is small on testnet, so
+        this hides you among few people for now.</p>
+      {quote.trustDisclosure ? <p>{quote.trustDisclosure}</p> : null}
+    </div>
+  ) : priv ? (
+    <div className="notice" role="note">
+      <p><strong>Before you confirm, plainly:</strong> Batin runs this solver. When you confirm, your {usdc(quote.amount)} is
+        claimed privately on Sei into Batin&apos;s solver address. The solver then moves it to Base through Circle
+        (USDC&apos;s issuer) and shields {usdc(quote.payoutAmount)} into your private Batin balance on Base Sepolia.
+        For that middle leg you trust Batin&apos;s solver to do it correctly — this is not trustless, and there is no
+        automatic refund if it does not. Testnet only, so no real money is at stake.</p>
+      <p>What stays private: the shielded deposit on Base shows the amount publicly, but the note itself hides
+        that it is yours — only your wallet can see and spend it. Circle sees the amount and timing of the move
+        to Base, and the solver learns the amount, your Batin address and the timing. Neither learns who sent
+        this link, and the sender does not learn you claimed on Base. The Base pool is small on testnet, so
+        this hides you among few people for now.</p>
+    </div>
+  ) : (
     <div className="notice" role="note">
       <p><strong>Before you confirm, plainly:</strong> Batin runs this solver. When you confirm, your {usdc(quote.amount)} is
         claimed privately on Sei into Batin&apos;s solver address, and from that moment you trust Batin to send {usdc(quote.payoutAmount)} to
@@ -299,18 +424,27 @@ export function SolverClaimPanel({ link, chain, onBack, onUseSei }: {
         this link, and the sender does not learn your destination. The payout on {chain.name} is a normal public USDC
         transfer, so a fresh address there keeps it harder to link back to you.</p>
     </div>
-  ) : null;
+  )) : null;
 
   if (phase === "done" && quote?.status === "paid") {
-    const txLink = quote.explorerUrl && quote.payoutTxHash
-      ? `${quote.explorerUrl.replace(/\/$/, "")}/tx/${quote.payoutTxHash}` : null;
+    const hash = elysium ? (quote.elysium?.txs.shield ?? quote.payoutTxHash) : priv ? (quote.cctp?.forwardTxHash ?? quote.payoutTxHash) : quote.payoutTxHash;
+    const txLink = quote.explorerUrl && hash
+      ? `${quote.explorerUrl.replace(/\/$/, "")}/tx/${hash}` : null;
     return (
       <div className="result">
         <Success />
-        <p className="big">{usdc(quote.payoutAmount)} landed on {chain.name}.</p>
+        <p className="big">{elysium
+          ? `${formatUsdcAmount(quote.payoutAmount)} MockUSDC is in your private Elysium balance.`
+          : priv
+          ? `${usdc(quote.payoutAmount)} is in your private Base balance.`
+          : `${usdc(quote.payoutAmount)} landed on ${chain.name}.`}</p>
         <p className="muted">
-          Sent to {short(quote.destinationAddress)}. The Sei side stayed private; this payout is public on {chain.name}.
-          {txLink ? <> <a href={txLink} target="_blank" rel="noreferrer">View the payout transaction</a></> : null}
+          {elysium
+            ? "Same wallet, Elysium side. MockUSDC has no value. Open your wallet to see it under Private Elysium balance — you can send from there or withdraw to a public Elysium address."
+            : priv
+            ? "Same wallet, Base side. Open your wallet to see it under Private Base balance — you can withdraw it to a public Base address from there."
+            : `Sent to ${short(quote.destinationAddress)}. The Sei side stayed private; this payout is public on ${chain.name}.`}
+          {txLink ? <> <a href={txLink} target="_blank" rel="noreferrer">View the {elysium ? "Elysium" : priv ? "Base" : "payout"} transaction</a></> : null}
         </p>
         <Link href="/app" className="btn block">Open your wallet</Link>
       </div>
@@ -355,18 +489,32 @@ export function SolverClaimPanel({ link, chain, onBack, onUseSei }: {
   return (
     <div style={{ display: "grid", gap: 16 }}>
       <div className="field">
-        <p className="label">Claim on {chain.name}</p>
+        <p className="label">{elysium ? "Claim privately on Elysium" : priv ? "Claim privately on Base" : `Claim on ${chain.name}`}</p>
+        {elysium ? (
+          <p className="help">
+            This lands in your private Batin balance on Elysium testnet — the same wallet you are using now.
+            No Elysium address, no HYPE, nothing to enter. Elysium has no real USDC yet, so you receive MockUSDC,
+            which has no value. No fee on testnet; you will see the exact amounts before you confirm.
+          </p>
+        ) : priv ? (
+          <p className="help">
+            This lands in your private Batin balance on Base Sepolia — the same wallet you are using now.
+            No Base address, no ETH, nothing to enter. The only fee is Circle&apos;s actual cost of moving
+            the USDC to Base (about 0.06 USDC); you will see the exact fee before you confirm.
+          </p>
+        ) : (
         <p className="help">
           Enter the {chain.name} address that should receive the USDC. Use a fresh address you control —
           one you have not used for anything that names you — because the payout there is public.
           Double-check it: a payout to the wrong address cannot be pulled back.
         </p>
-        <input
+        )}
+        {!priv ? <input
           className="input mono" value={dest} onChange={(e) => { setDest(e.target.value); if (phase === "quoted") { setPhase("form"); setQuote(null); } }}
           placeholder="0x…" autoComplete="off" autoCapitalize="off" spellCheck={false}
           aria-label={`${chain.name} destination address`} disabled={phase === "claiming" || phase === "watching"}
-        />
-        {dest.trim() && !destOk ? <p className="tiny">That doesn&apos;t look like an EVM address. It should start with 0x and have 40 characters after it.</p> : null}
+        /> : null}
+        {!priv && dest.trim() && !destOk ? <p className="tiny">That doesn&apos;t look like an EVM address. It should start with 0x and have 40 characters after it.</p> : null}
       </div>
 
       {error ? (
@@ -375,8 +523,8 @@ export function SolverClaimPanel({ link, chain, onBack, onUseSei }: {
 
       {phase === "form" ? (
         <>
-          <button className="btn block" disabled={!destOk || busy} onClick={getQuote}>
-            {busy ? "Asking the solver…" : "Get a quote"}
+          <button className="btn block" disabled={(priv ? !w.address : !destOk) || busy} onClick={getQuote}>
+            {busy ? (elysium ? "Asking the solver…" : priv ? "Pricing the move to Base… this can take about 20 seconds" : "Asking the solver…") : "Get a quote"}
           </button>
           <button className="btn ghost block" onClick={onBack}>Back</button>
           <p className="tiny">Getting a quote claims nothing. You will see the fee and decide before anything moves.</p>
@@ -387,11 +535,11 @@ export function SolverClaimPanel({ link, chain, onBack, onUseSei }: {
         <>
           <dl className="kv">
             <dt>You claim on Sei</dt><dd>{usdc(quote.amount)}</dd>
-            <dt>Solver fee</dt><dd>{usdc(quote.fee)}</dd>
-            <dt>You receive on {chain.name}</dt><dd>{usdc(quote.payoutAmount)}</dd>
-            <dt>To</dt><dd className="mono">{short(quote.destinationAddress)}</dd>
+            <dt>{elysium ? "Fee" : priv ? "Fee (Circle's move to Base)" : "Solver fee"}</dt><dd>{usdc(quote.fee)}</dd>
+            <dt>{elysium ? "Into your private Elysium balance" : priv ? "Into your private Base balance" : `You receive on ${chain.name}`}</dt><dd>{elysium ? `${formatUsdcAmount(quote.payoutAmount)} MockUSDC (no value)` : usdc(quote.payoutAmount)}</dd>
+            <dt>To</dt><dd className="mono">{elysium ? "your private Elysium balance" : priv ? "your private Base balance" : short(quote.destinationAddress)}</dd>
             {phase === "quoted" ? <><dt>Quote holds for</dt><dd>{quoteExpired ? "expired" : `${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, "0")}`}</dd></> : null}
-            {phase === "watching" || phase === "claiming" ? <><dt>Status</dt><dd>{STATUS_WORDS[quote.status] ?? quote.status}</dd></> : null}
+            {phase === "watching" || phase === "claiming" ? <><dt>Status</dt><dd>{statusWords(quote)}</dd></> : null}
           </dl>
           {phase === "quoted" ? trustCopy : null}
           {op.view}
@@ -403,15 +551,19 @@ export function SolverClaimPanel({ link, chain, onBack, onUseSei }: {
             </>
           ) : phase === "quoted" ? (
             <>
-              <button className="btn block" onClick={confirm}>Confirm and claim on {chain.name}</button>
+              <button className="btn block" onClick={confirm}>{elysium ? "Confirm — claim privately on Elysium" : priv ? "Confirm — claim privately on Base" : `Confirm and claim on ${chain.name}`}</button>
               <button className="btn ghost block" onClick={onBack}>Back</button>
             </>
           ) : phase === "done" && claimLanded ? (
             // Claim landed but watching stopped (timeout or error in op.view).
             <div style={{ display: "grid", gap: 8 }}>
               <p className="help">
-                Your Sei claim landed. The payout may still arrive at {short(quote.destinationAddress)} on {chain.name} —
-                check that address, and keep this quote reference: {quote.id}.
+                Your Sei claim landed. {elysium
+                  ? "The shield into Elysium may still finish — check your private Elysium balance in the wallet in a minute."
+                  : priv
+                  ? "The move to Base may still finish — check your private Base balance in the wallet in a minute."
+                  : `The payout may still arrive at ${short(quote.destinationAddress)} on ${chain.name} — check that address.`}
+                Keep this quote reference: {quote.id}.
               </p>
               <Link href="/app" className="btn ghost block">Go to the wallet</Link>
             </div>

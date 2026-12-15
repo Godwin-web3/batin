@@ -4,8 +4,9 @@ import { useWallet } from "./WalletProvider";
 import { useViews } from "./op";
 import { RestoreFlow, Unlock } from "./Onboarding";
 import { StartFlow, type NewWalletHow } from "./Start";
-import { Home, Receive, Add, Send, Withdraw, ActivityScreen, Settings, type View } from "./Screens";
+import { Home, Receive, Add, Send, Withdraw, ActivityScreen, Settings, type View, type ChainChoice } from "./Screens";
 import { Payroll } from "./Payroll";
+import { QrCash } from "./QrCash";
 import { Top } from "./ui";
 import { Busy } from "./chrome";
 import { WalletFrame } from "./Sidebar";
@@ -15,6 +16,11 @@ export type Intent = { kind: "open" } | { kind: "new"; how: NewWalletHow; done: 
 export function AppShell({ intent, onExit }: { intent: Intent; onExit: () => void }) {
   const w = useWallet();
   const { view, go, back, reset } = useViews<View>("home");
+  // Which pool Send/Add open on. Plain navigation means Sei; the private
+  // Base balance card passes "base" explicitly.
+  const [chain, setChain] = useState<ChainChoice>("sei");
+  const goView = (v: View) => { if (v === "send" || v === "add") setChain("sei"); go(v); };
+  const goChain = (v: View, c: ChainChoice) => { setChain(c); go(v); };
   // unlocking always lands on the balance, not on whatever screen was open when it locked
   useEffect(() => { if (w.phase === "locked") reset(); }, [w.phase, reset]);
   const [ob, setOb] = useState<"none" | "restore">(intent.kind === "restore" ? "restore" : "none");
@@ -39,14 +45,15 @@ export function AppShell({ intent, onExit }: { intent: Intent; onExit: () => voi
   else {
     ready = true;
     body = view === "receive" ? <Receive back={back} />
-      : view === "add" ? <Add back={back} />
-      : view === "send" ? <Send back={back} />
+      : view === "add" ? <Add key={chain} back={back} initialChain={chain} />
+      : view === "send" ? <Send key={chain} back={back} initialChain={chain} />
       : view === "withdraw" ? <Withdraw back={back} />
       : view === "activity" ? <ActivityScreen back={back} />
       : view === "settings" ? <Settings back={back} />
       : view === "payroll" ? <Payroll back={back} />
-      : <Home go={go} />;
+      : view === "cash" ? <QrCash back={back} />
+      : <Home go={goView} goChain={goChain} />;
   }
-  if (ready) return <WalletFrame view={view} go={go} reset={reset}>{body}</WalletFrame>;
+  if (ready) return <WalletFrame view={view} go={goView} reset={reset}>{body}</WalletFrame>;
   return <div className="app"><main id="main">{body}</main></div>;
 }

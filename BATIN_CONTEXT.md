@@ -1,0 +1,369 @@
+# BATIN_CONTEXT.md — universal AI handoff
+
+> **Read this first, whichever AI/agent you are.** Godwin works with several
+> AIs. This file is the single shared state: what Batin is, where it is, where
+> it's going, and the rules that keep work from getting confused or undone.
+> **Update this file after every build/session** (date + what changed + proof),
+> and keep README/CHANGELOG/docs in sync. If this file disagrees with code or
+> chain state, verify on-chain/in-repo and fix this file — never report stale
+> state as fact.
+>
+> **Last updated: 2026-12-15 evening (Africa/Lagos).**
+
+## 1. What Batin is
+
+Batin (Arabic *bātin*, "the hidden, inner side"; formerly "Sei Private Pay",
+renamed 2026-11-18) is a phone-first **private payments network** built by
+Godwin (public credit/display name **GodwinXbt**; real name only where a job/
+legal form requires it). Shielded pools per chain, private transfers, claim
+links the **receiver** can land on the chain of their choice — privately, to a
+public address, or (roadmap) to local-currency cash — with passkey self-custody
+and no seed phrase. Headline: **"Send privately, claim privately on any chain —
+or take it back until it's claimed."**
+
+**Testnet only. Unaudited. Not for real funds.** Groth16 verifier is from a
+single-party hackathon/testnet trusted setup whose operator could forge proofs.
+Never present Batin as mainnet-ready or trustless (see §7).
+
+## 2. Positioning vs Gloam — differentiation is existential
+
+- The private-payments idea came via Godwin's friend **Duke**, founder of
+  **Gloam** (live on six mainnets incl. Robinhood Chain, Base, Ethereum,
+  Elysium, BNB, Tempo, plus Solana/Starknet in app; Relay bridge landing
+  **public**, payroll, private swaps, SDK/partner API, MCP/x402 agent payments,
+  post-quantum vaults, 0.5% cash-out fee). Duke is a friend and authorized
+  Godwin to security-test Gloam; findings are disclosed to him directly.
+- Godwin **does not want Batin to look like a Gloam clone**; one edge is not
+  enough. This concern has delayed Batin before — respect it in every design.
+- Agreed lane: **Gloam = private infrastructure for apps/agents. Batin = money
+  that behaves like money, for people.** Receiver-first claim experience (any
+  chain, privately, no wallet, partial/later claim), recourse (take back until
+  claimed; payments can't go to the wrong chain), passkey/no-seed recovery,
+  QR/offline cash, group money (ajo/esusu), local-currency cash-out in Africa
+  first and worldwide (partners discussed: MoneyGram/Stellar anchors, Yellow
+  Card, Kotani Pay, Fonbnk), near-zero fees, cheap-Android performance.
+- Frontier thesis (2026-12-15, `~/workspace/proactivity/batin-frontier-map-2026-12-15.md`):
+  stablecoins dropped everything else money does — recourse, spendability,
+  identity/context, time, social layer, offline reality. Privacy is the
+  substrate, not the product. Top wedges: (1) recourse + recipient choice,
+  (2) trustless ajo/esusu, (3) offline/QR cash. Moonshot: bearer private notes
+  circulating hand-to-hand, claimable into any chain or local currency.
+  Godwin's instruction: **build real use cases people want, don't just ideate.**
+
+## 3. Chains and pools (all testnet, live, proven 2026-12-15)
+
+Each pool is a **separate anonymity set**; notes don't move between pools,
+value does. Full records: `deployments/*.json`.
+
+| Chain | Pool | Assets | Send | Claim into | Cross-chain |
+|---|---|---|---|---|---|
+| Sei Atlantic-2 (1328) | `0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D` | SEI (id 1), USDC (id 2) | yes | private/public | origin: solver payout + CCTP routes |
+| Base Sepolia (84532) | `0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27` | ETH, USDC `0x036CbD53842c5426634e7929541eC2318f3dCF7e` | yes (full origin) | private/public | CCTP in from Sei + Stellar via wrapper v2 |
+| Elysium testnet (99801) | `0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca` | HYPE, MockUSDC `0x6A57A748771f2d499E4B499B51075feB382218A2` | relay (solver-only; **app UI wiring in flight**) | private | no CCTP; Relay/HyperEVM routes later |
+| Stellar testnet | `CBS5ID4Y7X4GMMDOBPVRWV7AYHMALE5ZJ7ZIP75S4WQUO5BZYD4CP6K5` | XLM, USDC (7dp) | yes | private | CCTP in from Sei; out to Base private |
+| BNB Chain testnet (97) | **not deployed** | MockUSDC planned | — | — | hackathon prep; blocker: 0 tBNB |
+
+Key contracts: Base `CctpShieldWrapper` **v2**
+`0x0a69AAEe3E0eB235188A549D8bd73AF793433879` (source-domain allowlist
+{Sei 16, Stellar 27} fixed at construction, **no setter**; supersedes v1
+`0xF0873772…`). Elysium verifier `0x4451f936…`, PoseidonT3
+`0x7E2364aF14A317EdCc107ECbC64C6BeD10A62614` (same CREATE2 address Sei/Base/
+Elysium). Stellar pool roles are **immutable**
+(`asp_poster = cctp_relayer = operator`); key separation needs a redeploy that
+would orphan balances/links/archive. Elysium mainnet stablecoin is bridged
+USDC (from HyperEVM native); testnet has none, hence MockUSDC. Batin holds
+**USDC, never USDT** (locked decision, §9).
+
+## 4. What works today (proven live on testnet, not simulated)
+
+- **Shield / private transfer / claim link / unshield**: Sei, Base, Stellar.
+  Elysium pool deployed + smoke-proven (shield 1 MockUSDC → ASP approve →
+  unshield 0.4, 0.6 private left, real Groth16 proofs).
+- **Cross-chain public payout (solver)**: Sei note claimed into a per-quote
+  one-time solver address; solver pays public USDC on Base Sepolia.
+  Fee max(0.5%, 0.10 USDC). First live 5 → 4.90 USDC; Godwin's own-account
+  claim 2026-12-15 payout tx
+  `0xfbac299d87d4483b61695762379ea1f21b1965d503a175700964e1150967ff8d`.
+- **Private Base claiming via CCTP**: unshield → CCTP burn with hook → Circle
+  Forwarding → mint+shield atomically via wrapper. Receiver needs **no Base
+  wallet**. Proven 3 → 2.94276 USDC private, fee 0.05717, ~15s forwarding.
+- **Private Stellar claiming via CCTP**: Sei → Stellar pool fee 0 (0.5 USDC
+  through app solver route); Stellar → Base private via wrapper v2 (0.5 USDC,
+  fee 0, solver self-relayed `execute` — Circle Forwarding from Stellar
+  unverified; attestation authorizes mint, caller cannot redirect).
+- **Send from Base** (full origin): direct shield, private sends, Base-funded
+  claim links. Base-link → Sei landing **not yet** (reverse CCTP pending).
+  Elysium relay sponsors private sends behind `ELYSIUM_RELAY=1` (solver-only).
+- **Send/claim on Stellar**: `s1` claim links, shield-into-Stellar Add UI,
+  balance sync via event archive + RPC tail; never silently claim into Sei.
+- **Passkey cloud backup**: seed sealed by passkey PRF (HKDF → AES-256-GCM),
+  only encrypted blob uploaded, PRF-derived write token; file restore kept.
+  `docs/passkey-cloud-backup.md`. Passkeys are hostname-bound; phone→laptop
+  restore on one hostname still needs Godwin's confirmation.
+- **Fast quotes**: private-Base quotes ~2–3s via preview proxy (was 51s;
+  incremental chunked watcher scans + cached Circle fee + 90s proxy timeout).
+  CCTP is keyless — no Circle account/API key speeds anything up.
+- **Stellar event archive**: pool events archived with Poseidon root integrity
+  (RPC retention ~7 days). `docs/stellar-event-archive.md`. Durable Blob store
+  created but **unconnected**; hourly extend cron still to wire (deadline §11).
+- **Safety UX**: claim screen stops safely when solver unreachable ("not been
+  claimed yet, nothing has moved", Retry or explicit Sei claim); a USDC link is
+  **never silently spent** into Sei. App strips link secret from address bar —
+  reloading `/c` loses it; reopen the original link text to retry.
+
+In flight at last update: **QR cash + recourse** (`feat/qr-cash-recourse`:
+printable bearer QR notes, sent list, take-back until claimed) and **Elysium
+app wiring** (balance card, shield/send/claim UI). Treat both as unproven
+until their build reports + proof txs land; then update this file + CHANGELOG.
+
+## 5. Architecture in one page
+
+- Join-split notes, Poseidon Merkle tree depth 20, Groth16 proofs generated
+  **on the user's device**. Same seed/keys/`batin1…` address across EVM and
+  Stellar. Circuit: circom 2.1.9, 12,606 constraints, 11 public inputs;
+  existing proofs verify natively on Soroban (no new circuit/setup for Stellar;
+  `soroban-poseidon`, **never Poseidon2** for Batin hashes).
+- **Claim links are bearer cash**: secret in URL fragment; payload binds chain,
+  pool, token, amount. Anyone with the link can claim until a claim proof
+  lands; sender reclaim vs claim races resolve by nullifier, first included
+  wins. Warn users accordingly; never open a link on the wrong origin first.
+- **ASP** approves deposits before spendable (pending deposits can
+  ragequit-refund). **Relayer/sponsor** pays gas for private ops.
+- **Solver** (`packages/solver`): signed quotes, per-quote one-time addresses
+  (`invoiceKeys(seed, ref)`), inventory reserve/release, atomic JSON ledger,
+  state machine `quoted → claim_seen → paying → paid/failed/expired`,
+  idempotent payout, restart recovery, `needsReconciliation` parking,
+  rate-limited quotes, demo confirm gated off by default. Modes: public payout,
+  `private-base`/`private-stellar` CCTP routes, Base/Elysium/Stellar relays.
+- **CCTP**: Sei domain 16, Base 6, Stellar 27, HyperEVM 19; **not Elysium**.
+  USDC only. Standard transfer from Sei: no protocol fee; forwarding into Base
+  ~$0.055; true claim cost ~$0.01–0.06 flat. Stellar USDC is 7dp vs 6dp
+  elsewhere (conversion exact); Stellar mint must go through Circle
+  `CctpForwarder` with real recipient in hook data — wrong encoding is
+  **permanently unrecoverable**; use the spike builder safeguards.
+- **Relay**: does **not** support Sei (verified live chains API). Later option
+  for pool-to-pool routes between Relay-supported chains, delivering into
+  shield wrappers so value lands **private** (Gloam's Relay bridge lands
+  public — that's an edge). Relay solvers see amount/destination/timing.
+- Web app: Next.js (`apps/web`), same-origin `/api/solver` proxy with
+  allowlist, CSP `connect-src 'self'` + Sei RPC. Preview proxies
+  events/relay/asp/sponsor/names to batin.online via `BATIN_API_ORIGIN`
+  (preview-only env; unset in production).
+
+## 6. Branches, previews, production state
+
+- **Production**: https://batin.online (Vercel project `batin`), main at
+  `e257fb3` lineage; live features = Sei pool + cross-chain **public** payout +
+  passkey backup (PR #2 merge `c0ae310`). Private Base/Stellar claiming,
+  send-from-Base, QR cash are **preview-only until Godwin approves production**.
+  Rollback deployment + procedure: `~/workspace/projects/batin-crosschain-claim/preview/README.md`.
+- **Previews** (Vercel project `batin-preview`): stellar-wiring alias
+  https://batin-preview-git-feat-stellar-wiring-godwin-web3s-projects.vercel.app
+  (commit `d3e524a`); private-base alias
+  https://batin-preview-git-feat-private-base-claim-godwin-web3s-projects.vercel.app.
+  Watchdog cron redeploys preview (and production solver env) on solver tunnel
+  rotation (~35–40 min, 1–2 min safe gaps). Stable solver hosting is still owed.
+- **Branches/worktrees** (verify before use; builds run in parallel):
+  `feat/crosschain-claim-solver` (merged), `feat/private-base-claim`,
+  `feat/stellar-wiring` (worktree `~/workspace/projects/batin-stellar-integrate`),
+  `docs/audit-2026-12-15` (worktree `~/workspace/projects/batin-docs`; README/
+  CHANGELOG/architecture/deployments fixed there — **needs merge** into
+  stellar-wiring, then main when private claiming ships),
+  `feat/qr-cash-recourse`, Elysium wiring branch (check name/state live).
+  Main tree may be dirty with an in-flight build — **use a separate
+  worktree/branch; never clobber another build's tree.**
+- **CI**: GitHub Actions test job green (SDK/circuits/relayer/web/contracts);
+  deploy job fails until Godwin adds `VERCEL_TOKEN` Actions secret; solver tests
+  not in CI (GitHub App lacks workflows permission). Manual/watchdog deploys work.
+- Solver inventory: public Base payout USDC low/ledger discrepancy
+  (~0.55 actual vs 2.8 ledger at last check) — reconcile before others test;
+  private routes need no inventory.
+
+## 7. Trust and privacy limits (state plainly, never overclaim)
+
+Full version: `docs/architecture.md`. Marketing must not contradict it.
+
+- Solver/relayer/ASP are **Batin-operated in v1**; after claiming into a solver
+  one-time address the receiver trusts the solver to complete the destination
+  leg. Signed quotes are evidence, not a guarantee; no on-chain refund yet.
+- Single-party trusted setup: operator could forge proofs. Testnet until
+  ceremony + audit.
+- Wrapper owner (solver wallet) can rescue stuck mints to itself; cannot change
+  source allowlist. Stellar pool roles immutable (above).
+- Passkey backup server stores only a sealed blob it cannot read; hostname-bound.
+- Shield/unshield amounts + timing are public; commitments hide receiver, not
+  amount. Cross-chain amount+timing can link sides. Solver/Circle see amount,
+  destination, timing — not sender, not link secret. Testnet anonymity sets tiny.
+- QR cash is a bearer instrument: first claim wins, treat printed notes like
+  cash; small denominations + expiry + reclaim mitigate.
+
+## 8. Secrets — locations by name only, never values
+
+Never print, commit, paste into chat/web pages, or copy into the repo/Vercel.
+Testnet-only keys; never send real funds to these wallets; never reuse on mainnet.
+
+- Solver/dev wallet `0xd53802c416195560bdba2b63FfB91F657cDEC6ff` key + watcher
+  seed: `~/workspace/projects/batin-crosschain-claim/solver-wallet.env` (0600).
+- Live-run secrets: `…/batin-crosschain-claim/live-run/secrets.json` (0600).
+- Tunnel HMAC: `…/test-link/hmac.env` (0600). Preview cron secret:
+  `…/preview-cron-secret.env` (0600).
+- Stellar ASP/relayer keys: `…/stellar-{asp,relayer}.env` (0600).
+- Vercel env **names** only: `SOLVER_URL`, `NEXT_PUBLIC_SOLVER_URL`,
+  `NEXT_PUBLIC_SOLVER_ENABLED`, `BATIN_API_ORIGIN` (preview), 
+  `NEXT_PUBLIC_STELLAR_ENABLED`, `BATIN_STELLAR_ARCHIVE_STORE`,
+  `BATIN_BACKUP_BLOB_TOKEN`, `BATIN_ARCHIVE_BLOB_TOKEN`, `CRON_SECRET`.
+  No solver key/seed/HMAC in Vercel, ever.
+- Godwin's logins live in Secure Vault / connected accounts — use approved
+  flows, never ask him to paste keys/codes into chat.
+
+## 9. Decisions locked (don't relitigate without Godwin)
+
+- **USDC only**, no USDT. CCTP-backed solver-lite for Sei routes; Relay later
+  pool-to-pool. **Near-zero fees** (proposed: free ≤$100, 0.1% capped $1 above,
+  $5 min claim, spam guardrails).
+- **Receiver-first**: receiver chooses chain/privacy/cash; no wallet required.
+- Every chain is a **home** (shield/hold/send), not just a claim destination.
+- Recourse + QR cash are headline wedges; build real use cases over ideation.
+- Preview first; **no batin.online deploy without Godwin's explicit approval.**
+- Public credit **GodwinXbt**. Quality over volume everywhere (see §12).
+
+## 10. Hackathons, beta, mainnet gates
+
+Nothing is registered/submitted in Godwin's name until he approves exact text.
+
+- **BNB Chain Privacy Hackathon**: $65k+, 15 Dec 2026–15 Jan 2027 23:59 UTC,
+  judging to 22 Jan. Tracks: five $10k (NEAR Intents — best prize/fit,
+  cross-chain claiming is an intent; Zama; Shielded Labs×NoirWallet; AnomaPay;
+  Nym), Flap/Four.meme $5k, Privacy Pools/Hinkal $2.5k (literal fit, small).
+  Needs codebase + app site + X post + video. Deploy script ready in
+  `~/workspace/projects/batin-bnb-hackathon/`; blocker 0 tBNB (faucet wants
+  mainnet BNB). Godwin must: HackQuest account/register, claim tBNB, approve
+  track/X post/submission. Report: `~/workspace/proactivity/bnb-privacy-hackathon-2026-12-15.md`.
+- **Elysium Precompiles Hackathon**: $100k+ prizes, $500k+ builder benefits,
+  ~2 weeks (deadline ~29 Dec assumed; exact dates/rules unconfirmed —
+  registration link in X thread). Angle: **Batin Private Margin Desk** (private
+  claim → Elysium pool → fresh trading address → EL1Read-gated HyperCore order
+  via CoreWriter → profits re-shielded). Precompiles documented (EL1Read,
+  CoreWriter; agent can trade, never withdraw) but **not yet activated** on
+  testnet at expected addresses; probe contract deployed to catch activation.
+  Report: `~/workspace/proactivity/elysium-hackathon-2026-12-15.md`.
+- **Codegeist 2026** (Atlassian Forge, due 22 Dec 2026 21:00 WAT): top pick
+  **Disclosure Desk** (bug-bounty inbox in Jira; stacks Rovo/MCP/Teamwork
+  Graph/Marketplace bonuses; zero LLM cost) awaiting Godwin's choice.
+  Report: `~/workspace/proactivity/codegeist-ideation-2026-12-15.md`.
+- **Stellar SCF grant**: scan done, nothing submitted; decisions pending
+  (testnet-complete/mainnet-gated framing, open-source, real name/KYC).
+- **Private beta** (testnet, real users) after QR cash + Elysium wiring +
+  stable solver hosting. **Mainnet gates**: audit, trusted-setup ceremony,
+  ASP/relayer separation, Stellar rent keeper + durable archive, inventory/
+  ledger reconciliation, legal/compliance, off-ramp partners (KYC at cash-out).
+
+## 11. Deadlines and open items
+
+- **Stellar event archive**: connect durable Blob store
+  (`BATIN_STELLAR_ARCHIVE_BLOB_TOKEN`) + hourly extend cron well before
+  **~2026-12-22** RPC retention expiry (seed covers to 2026-12-15).
+- **Domain**: batin.online Namecheap contact verification due 2026-12-17 or
+  suspension; Godwin believes he fixed it with Claude Code (2026-12-15) —
+  site live, but registrar status not externally verifiable; confirmation
+  email is the proof.
+- Codegeist decision/build (due 22 Dec); Elysium registration/deadline confirm;
+  BNB tBNB claim + registration; `VERCEL_TOKEN` Actions secret (Godwin);
+  solver inventory top-up/reconcile; stable solver host; passkey phone→laptop
+  restore confirmation; Godwin's preview phone tests (private Base claim,
+  send-from-Base, QR cash, Elysium).
+- Pending Godwin decisions: Codegeist idea, SCF grant framing, differentiation
+  wedge order, production deploy of private claiming, beta invite list/timing.
+
+## 12. Working rules for any agent
+
+1. **Testnet only.** No mainnet, no real funds, audit warnings stay in UI/docs.
+2. **No production deploy/push/merge to main without Godwin's explicit approval**
+   in chat. Preview first, proof txs, then ask.
+3. **Stop before any final Submit/Send in his name** (applications, disclosures,
+   hackathon entries, posts, emails): show exact text first. He said
+   "Show me before submitting."
+4. **Do setup/tests yourself** on your own computer; don't hand Godwin packages
+   or steps. Collect sign-in codes via approved email flow, never ask him to
+   paste keys/codes. When a step truly needs him, one plain sentence: where,
+   what to tap.
+5. **Verify before reporting**, especially good news. Check live chain/site/
+   dashboard state; distinguish triaged vs duplicate, proven vs planned.
+   Never invent facts, severity, status, addresses, or payout figures.
+   Copy identifiers character-for-character from source.
+6. **Explain plainly first**, then mechanism. Godwin writes short/direct
+   (often voice notes); reply warm, brief, normal human sentences — no
+   compressed bot shorthand. One concrete decision at a time; tappable options
+   work. Progress updates during long builds — no two-hour silences.
+7. **Document everything**: update this file, CHANGELOG, README, deployments,
+   and relevant report after every build, with proof txs and honest limits.
+8. **Quality over volume**: one proven thing beats several conditional ones.
+   Kill weak ideas/findings yourself; check Marketplace/competitors before
+   pitching; research first, ideate second.
+9. Security research (separate thread): own accounts/sandbox/testnet only,
+   solid findings only, PoCs inline never attachments, report format
+   Title/Summary/Root cause/Proof/Severity/Fix, copy-ready message only when
+   he asks to send it himself. Detail: `~/memory/topics/security-research.md`.
+10. Don't disturb parallel builds: separate worktrees/branches, check git status
+    first, report merge needs honestly.
+
+## 13. Repo layout and where things live
+
+| Path | What |
+|---|---|
+| `BATIN_CONTEXT.md` | this file — read first, update always |
+| `README.md`, `CHANGELOG.md` | overview + build log (proof dates) |
+| `spec/Spec-v2.1.md` | foundation spec (domain labels keep `sei-private-pay/v1/…`) |
+| `docs/` | architecture/trust, passkey backup, Stellar event archive |
+| `deployments/` | per-chain addresses + deploy/proof txs (JSON) |
+| `apps/web/` | Next.js app (wallet, claim, solver proxy, backup/archive APIs) |
+| `packages/sdk/` | TS SDK (keys, tree, witnesses, scanner, `BatinWallet`, Stellar wallet, solver client) |
+| `packages/contracts/` | Foundry: `BatinPool.sol`, `CctpShieldWrapper.sol`, verifier |
+| `packages/circuits/` | join-split circuit + single-party testnet setup |
+| `packages/solver/` | cross-chain solver + relays (own README) |
+| `packages/relayer/` | relayer/sponsor + ASP auto-approver |
+| `packages/e2e/` | live testnet proof scripts |
+| `packages/mcp/` | MCP package |
+| `test-vectors/` | shared SDK↔Foundry vectors |
+
+Outside repo (workspace): `~/workspace/projects/batin-crosschain-claim/`
+(plan, solver prototype, live-run proof, preview/test-link ops),
+`batin-stellar-spike/` (SPIKE/BUILD/PHASE2 reports, pool, sdk, route),
+`batin-elysium-spike/` (SPIKE-REPORT, hackathon probe), `batin-bnb-hackathon/`
+(deploy script), `~/workspace/proactivity/` (hackathon/frontier/ideation
+reports, beta pack), `~/memory/topics/batin.md` (long-form memory),
+`~/MEMORY.md` (curated facts). GitHub: `github.com/Godwin-web3/batin`;
+portfolio godwinxbt.vercel.app; X @GodwinXbt.
+
+## 14. Run the checks
+
+Node ≥ 22.18, Foundry; clone `--recurse-submodules` for forge-std. Keys from
+env files outside repo only.
+
+```sh
+cd packages/sdk && npm ci && npm test && npm run typecheck
+cd ../solver && npm ci && npm test && npm run typecheck
+cd ../circuits && npm ci && npm test
+cd ../contracts && forge test
+cd ../relayer && npm ci && npm test
+```
+
+Last full green (2026-12-15): SDK 90/90, solver 74/74, contracts forge 70/70,
+web adapter+archive 6/6, typecheck clean, web build flag on/off. Live e2e:
+`packages/e2e/scripts/` (smoke, private-base-claim, stellar-wiring, qr-cash).
+
+## 15. Session update log (append, newest first)
+
+- **2026-12-15 night**: Godwin approved merge to main + deploy batin.online.
+  Elysium wiring (incl. QR cash) + docs consolidated to `main`, deployed to
+  production. Testnet only. Lean mode: one build at a time.
+
+- **2026-12-15 evening**: This context file created at Godwin's request (one
+  file so any AI can pick up the work). Docs audit fixed stale Sei-only README
+  on `docs/audit-2026-12-15`. QR cash + recourse and Elysium app wiring in
+  flight. BNB + Elysium hackathon prep done, nothing registered. Frontier
+  direction set (recourse/ajo/QR cash). Stellar wired + wrapper v2 proven;
+  archive durability + Dec 22 deadline open.
+- **2026-12-15 day**: Multi-chain day — solver public payout to production,
+  passkey backup, private Base claiming (CCTP), send-from-Base, Elysium pool,
+  Stellar pool + wiring, quote speed fix. See CHANGELOG for proof detail.

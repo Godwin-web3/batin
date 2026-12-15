@@ -1,0 +1,54 @@
+# Batin build log
+
+Testnet only throughout. Dates are when work was proven live, not when started.
+
+## 2026-12-15 — multi-chain day
+
+- **Production deploy (evening)**: private Base, Stellar, Elysium wiring, QR
+  cash + recourse (proof passed: claim, double-claim rejected, reclaim,
+  claim-after-reclaim rejected) and docs merged to `main` and deployed to
+  batin.online. Testnet pools only.
+
+- **Cross-chain solver (public payout)**: Sei private note → public USDC on Base
+  Sepolia, signed quotes, one-time receiving addresses, restart-safe ledger.
+  First live claim 5 → 4.90 USDC. Deployed to production batin.online with
+  passkey cloud backup (PR #2, merge `c0ae310`).
+- **Passkey cloud backup v1**: PRF-sealed seed blob, write-token auth, file
+  restore kept. `docs/passkey-cloud-backup.md`.
+- **CI fix**: PR #3 merged (`e257fb3`); CI auto-deploy still needs the
+  `VERCEL_TOKEN` Actions secret (manual/watchdog deploys work).
+- **Private Base claiming**: Base Sepolia pool deployed
+  (`0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27`), `CctpShieldWrapper` v1,
+  CCTP + Circle forwarding mint+shield proven (3 → 2.94276 USDC private,
+  fee 0.05717). SDK/web claim choice, Base balance, sponsored withdraw. Preview only.
+- **Quote speed fix**: 51s → ~2–3s (incremental chunked watcher scans, cached
+  Circle fee, proxy timeout 90s). Commit `60008a2`.
+- **Elysium pool**: bridged test HYPE HyperEVM → Elysium, pool deployed
+  (`0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca`, MockUSDC), smoke passed.
+  `deployments/elysium-testnet.json`.
+- **Send from Base**: direct shield, private sends, Base-funded claim links;
+  Elysium relay. Commit `a5f2dac`.
+- **Stellar pool**: Soroban pool deployed
+  (`CBS5ID4Y7X4GMMDOBPVRWV7AYHMALE5ZJ7ZIP75S4WQUO5BZYD4CP6K5`), Groth16 verify +
+  Poseidon native, shield/transfer/unshield proven, CCTP Sei → Stellar private
+  claim proven. `deployments/stellar-testnet.json`.
+- **Stellar wiring**: SDK port, solver `private-stellar` mode, real web adapter,
+  `s1` claim links, shield-into-Stellar, event archive (RPC retention ~7 days).
+  Branch `feat/stellar-wiring`, preview only.
+- **Wrapper v2 multi-source**: Base wrapper
+  `0x0a69AAEe3E0eB235188A549D8bd73AF793433879`, allowlist {Sei 16, Stellar 27}
+  fixed at construction; Stellar → Base private claim proven (0.5 USDC, fee 0).
+- **QR cash + recourse**: in progress on `feat/qr-cash-recourse` (printable
+  bearer notes, take-back until claimed). Not yet proven/merged at this log entry.
+- **Hackathon prep**: BNB Chain Privacy + Elysium Precompiles entries prepared,
+  nothing registered/submitted yet. BNB pool not deployed (no test BNB).
+
+## 2026-11-27 — Sei pool
+
+- Join-split circuit (12,606 constraints, 11 public inputs) and `BatinPool`
+  deployed on Sei Atlantic-2 (`0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D`).
+  First pool retired. Single-party testnet setup.
+
+## 2026-11-18 — rename
+
+- "Sei Private Pay" → Batin; repo renamed. Domain-separation labels unchanged.

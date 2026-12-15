@@ -4,12 +4,24 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
-import { createSolverServer, buildSolver } from "../src/server.ts";
+import { createSolverServer, buildSolver, buildElysiumRelay } from "../src/server.ts";
 import { loadConfig } from "../src/config.ts";
 import { loadEvmPrivateKey, createViemSigner } from "../src/evmSigner.ts";
+import { BaseRelay, ELYSIUM_POOL, elysiumChain } from "../src/baseRelay.ts";
+import type { ApproveOptions } from "../src/aspApprove.ts";
+import type { Hex } from "viem";
 import { DEST } from "./helpers.ts";
 
-async function startTestServer(envOverrides: Record<string, string> = {}) {
+// Hardhat account #0 — a public test key, never use for real funds.
+const TEST_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
+const TEST_ADDR = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
+const C0 = "0x" + "11".repeat(32);
+const C1 = "0x" + "22".repeat(32);
+
+async function startTestServer(
+  envOverrides: Record<string, string> = {},
+  relays: { baseRelay?: BaseRelay | null; elysiumRelay?: BaseRelay | null } = {},
+) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "batin-solver-http-"));
   const config = loadConfig({
     DEMO_MODE: "1",
@@ -20,7 +32,7 @@ async function startTestServer(envOverrides: Record<string, string> = {}) {
     ...envOverrides,
   });
   const solver = await buildSolver(config);
-  const server = createSolverServer({ config, solver });
+  const server = createSolverServer({ config, solver, ...relays });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return { base, server, solver, config };
@@ -216,4 +228,175 @@ test("evm signer: key loading and address derivation (well-known test key)", () 
     rpcUrls: { 84532: "http://127.0.0.1:9/unused" },
   });
   assert.equal(signer.address, "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+});
+
+function fakeRelay(over: Record<string, unknown> = {}): BaseRelay {
+  return new BaseRelay({
+    evmPrivateKey: TEST_KEY,
+    approveDeposits: async (opts: ApproveOptions) => {
+      const id = opts.items[0].id;
+      if (id === 8n) throw new Error("AlreadyApproved: deposit 8 is already approved");
+      if (id !== 7n) throw new Error(`NotPending: deposit ${id} does not exist`);
+      return ("0x" + "ab".repeat(32)) as Hex;
+    },
+    ...over,
+  } as any);
+}
+
+function postJson(body: unknown): RequestInit {
+  return {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  };
+}
+
+test("relay routes answer 503 and health flags are false without relays", async (t) => {
+  const { base, server } = await startTestServer();
+  t.after(() => server.close());
+
+  const health = await jsonFetch(base, "/health");
+  assert.equal(health.body.baseRelayAvailable, false);
+  assert.equal(health.body.baseSendAvailable, false);
+  assert.equal(health.body.elysiumRelayAvailable, false);
+  assert.equal(health.body.elysiumSendAvailable, false);
+
+  for (const [route, init, code] of [
+    ["/base-relay/info", undefined, "BASE_RELAY_DISABLED"],
+    ["/base-relay/transact", postJson({}), "BASE_RELAY_DISABLED"],
+    ["/base-relay/approve", postJson({ id: "7", commitments: [C0, C1] }), "BASE_RELAY_DISABLED"],
+    ["/elysium-relay/info", undefined, "ELYSIUM_RELAY_DISABLED"],
+    ["/elysium-relay/transact", postJson({}), "ELYSIUM_RELAY_DISABLED"],
+    ["/elysium-relay/approve", postJson({ id: "7", commitments: [C0, C1] }), "ELYSIUM_RELAY_DISABLED"],
+  ] as const) {
+    const r = await jsonFetch(base, route, init);
+    assert.equal(r.status, 503, route);
+    assert.equal(r.body.error.code, code, route);
+  }
+});
+
+test("base + elysium relay HTTP: info, approve, idempotent approve, gate errors", async (t) => {
+  const { base, server } = await startTestServer({}, {
+    baseRelay: fakeRelay(),
+    elysiumRelay: fakeRelay({ chain: elysiumChain, pool: ELYSIUM_POOL, label: "Elysium testnet" }),
+  });
+  t.after(() => server.close());
+
+  const health = await jsonFetch(base, "/health");
+  assert.equal(health.body.baseRelayAvailable, true);
+  assert.equal(health.body.baseSendAvailable, true);
+  assert.equal(health.body.elysiumRelayAvailable, true);
+  assert.equal(health.body.elysiumSendAvailable, true);
+
+  const info = await jsonFetch(base, "/base-relay/info");
+  assert.equal(info.status, 200);
+  assert.equal(info.body.relayer, TEST_ADDR);
+  assert.equal(info.body.chainId, 84532);
+  assert.equal(info.body.pool, "0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27");
+  assert.equal(info.body.fee, "0");
+  assert.equal(info.body.capabilities.privateSend, true);
+  assert.equal(info.body.capabilities.unshield, true);
+  assert.equal(info.body.capabilities.aspApprove, true);
+  assert.equal(info.body.capabilities.shield, false);
+
+  const approved = await jsonFetch(base, "/base-relay/approve", postJson({ id: "7", commitments: [C0, C1] }));
+  assert.equal(approved.status, 200);
+  assert.deepEqual(approved.body, {
+    hash: "0x" + "ab".repeat(32), alreadyApproved: false, id: "7",
+  });
+
+  const again = await jsonFetch(base, "/base-relay/approve", postJson({ id: "8", commitments: [C0, C1] }));
+  assert.equal(again.status, 200);
+  assert.deepEqual(again.body, { hash: null, alreadyApproved: true, id: "8" });
+
+  const notPending = await jsonFetch(base, "/base-relay/approve", postJson({ id: "9", commitments: [C0, C1] }));
+  assert.equal(notPending.status, 422);
+  assert.equal(notPending.body.error.code, "DEPOSIT_NOT_PENDING");
+
+  const badId = await jsonFetch(base, "/base-relay/approve", postJson({ id: 7, commitments: [C0, C1] }));
+  assert.equal(badId.status, 422);
+  assert.equal(badId.body.error.code, "BAD_DEPOSIT_ID");
+
+  const badCommitments = await jsonFetch(base, "/base-relay/approve", postJson({ id: "7", commitments: [C0] }));
+  assert.equal(badCommitments.status, 422);
+  assert.equal(badCommitments.body.error.code, "BAD_COMMITMENTS");
+
+  const elyInfo = await jsonFetch(base, "/elysium-relay/info");
+  assert.equal(elyInfo.status, 200);
+  assert.equal(elyInfo.body.chainId, 99801);
+  assert.equal(elyInfo.body.pool, "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca");
+  assert.equal(elyInfo.body.capabilities.privateSend, true);
+
+  const elyApproved = await jsonFetch(base, "/elysium-relay/approve", postJson({ id: "7", commitments: [C0, C1] }));
+  assert.equal(elyApproved.status, 200);
+  assert.equal(elyApproved.body.alreadyApproved, false);
+});
+
+test("base-relay transact gate rejects shields and junk before any RPC", async (t) => {
+  const { base, server } = await startTestServer({}, { baseRelay: fakeRelay() });
+  t.after(() => server.close());
+
+  const junk = await jsonFetch(base, "/base-relay/transact", postJson({}));
+  assert.equal(junk.status, 422);
+  assert.equal(junk.body.error.code, "BAD_TX");
+
+  const proved = (extAmount: string, recipient: string, publicAssetId = "2") => ({
+    kind: "shield",
+    proof: { a: ["1", "2"], b: [["1", "2"], ["3", "4"]], c: ["1", "2"] },
+    publicSignals: ["1"], nullifiers: ["1", "2"], commitments: ["1", "2"],
+    extAmount, fee: "0", publicAssetId,
+    ext: {
+      recipient, relayer: TEST_ADDR,
+      encryptedOutput0Hex: "0x00", encryptedOutput1Hex: "0x00",
+    },
+    proveMs: 0,
+  });
+  const shield = await jsonFetch(
+    base, "/base-relay/transact",
+    postJson(proved("500000", "0x0000000000000000000000000000000000000000")),
+  );
+  assert.equal(shield.status, 422);
+  assert.equal(shield.body.error.code, "SHIELD_NOT_SPONSORED");
+
+  const sendToPublic = await jsonFetch(
+    base, "/base-relay/transact",
+    postJson(proved("0", "0x1111111111111111111111111111111111111111", "0")),
+  );
+  assert.equal(sendToPublic.status, 422);
+  assert.equal(sendToPublic.body.error.code, "BAD_RECIPIENT");
+});
+
+test("base-relay approve is rate limited like transact", async (t) => {
+  const { base, server } = await startTestServer(
+    { RATE_LIMIT_PER_MINUTE: "1" },
+    { baseRelay: fakeRelay() },
+  );
+  t.after(() => server.close());
+
+  const first = await jsonFetch(base, "/base-relay/approve", postJson({ id: "7", commitments: [C0, C1] }));
+  assert.equal(first.status, 200);
+  const second = await jsonFetch(base, "/base-relay/approve", postJson({ id: "7", commitments: [C0, C1] }));
+  assert.equal(second.status, 429);
+  assert.equal(second.body.error.code, "RATE_LIMITED");
+});
+
+test("elysium relay enablement: ELYSIUM_RELAY=1 only, never in demo mode", () => {
+  const off = loadConfig({ SOLVER_HMAC_SECRET: "x" });
+  assert.equal(off.elysiumRelayEnabled, false);
+  assert.equal(buildElysiumRelay(off), null);
+
+  const demo = loadConfig({ DEMO_MODE: "1", ELYSIUM_RELAY: "1", SOLVER_EVM_PRIVATE_KEY: TEST_KEY });
+  assert.equal(demo.elysiumRelayEnabled, true);
+  assert.equal(buildElysiumRelay(demo), null);
+
+  const on = loadConfig({ ELYSIUM_RELAY: "1", SOLVER_EVM_PRIVATE_KEY: TEST_KEY });
+  assert.equal(on.elysiumRpcUrl, "https://testnet-rpc.elysium.kinetiq.xyz");
+  const relay = buildElysiumRelay(on);
+  assert.ok(relay);
+  assert.equal(relay.info().chainId, 99801);
+  assert.equal(relay.info().pool, "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca");
+  assert.equal(relay.info().relayer, TEST_ADDR);
+
+  const noKey = loadConfig({ ELYSIUM_RELAY: "1" });
+  assert.throws(() => buildElysiumRelay(noKey), /SOLVER_EVM_PRIVATE_KEY or SOLVER_EVM_KEY_FILE/);
 });

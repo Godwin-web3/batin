@@ -1,0 +1,41 @@
+{
+  "WARNING": "TESTNET ONLY. NOT FOR PRODUCTION: single-party hackathon/testnet trusted setup, unaudited, MockUSDC (no canonical testnet USDC). Separate anonymity set.",
+  "chainId": 99801,
+  "network": "Elysium testnet",
+  "deployedAt": "2026-12-15",
+  "rpc": "https://testnet-rpc.elysium.kinetiq.xyz",
+  "current": {
+    "BatinPool": "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca",
+    "MockUSDC": "0x6A57A748771f2d499E4B499B51075feB382218A2",
+    "Groth16Verifier": "0x4451f9364AC7CF3f4a1791b6C613F471A969AB45",
+    "PoseidonT3": "0x7E2364aF14A317EdCc107ECbC64C6BeD10A62614",
+    "deployTx": "0x564cbd79f8bcba105164974109b2bb6bb28f83bf6bc71b4e341455a01b32f012"
+  },
+  "funding": {
+    "note": "0.1 test HYPE sent on HyperEVM testnet (998), 0.01 bridged via canonical Inbox depositEth, credited ~1 min",
+    "inbox": "0x11178Df40CBf87a4343f4B3F8B09B366ceFA8Ec0",
+    "bridgeTx": "0xfff57e404306c2216d0cab821cc6ed258c56c937072c54f964498901f4477638"
+  },
+  "smokeTest": {
+    "date": "2026-12-15",
+    "note": "Real Groth16 proofs: shield 1 MockUSDC, ASP approve, unshield 0.4 to fresh recipient, 0.6 private left. Gas 2,851,072 = 0.000285 HYPE.",
+    "txs": [
+      {
+        "step": "shield 1 MockUSDC",
+        "tx": "0xbf4e7cab67d51ea8de54f56c75bc6a87fb86c97d7890fa83a807421101a9616c"
+      },
+      {
+        "step": "aspApprove",
+        "tx": "0xf57ef0eda35eeb6a218e67d9c9274f2a304678fe3eea71508eed574b4025dd54"
+      },
+      {
+        "step": "unshield 0.4",
+        "tx": "0x48d1b35b0aef6173eb5b0e524aec062c174481e9a70add9938f1b859487167bc"
+      }
+    ]
+  },
+  "relay": {
+    "note": "Solver Elysium relay sponsors private sends (extAmount<=0) behind ELYSIUM_RELAY=1, MockUSDC, solver-only, no web UI yet. Proof: link 0.2 created 0xf82905dc\u2026, claimed 0xd5c73adc\u2026 (full hashes in solver run records outside repo)."
+  },
+  "source": "Spike + deploy script history: batin-elysium-spike/SPIKE-REPORT.md (outside this repo)"
+}

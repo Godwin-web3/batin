@@ -23,13 +23,21 @@ import { CHAINS, chainById, type ChainConfig } from "./chains.ts";
 import { Ledger } from "./ledger.ts";
 import { SolverError } from "./errors.ts";
 import type { SolverConfig } from "./config.ts";
+import { decodeAddress } from "../../sdk/src/keys.ts";
 import type {
+  CctpState,
   ChainInfo,
   ClaimSeenEvent,
   PayoutAdapter,
+  PrivateBaseAdapter,
+  PrivateStellarAdapter,
+  PrivateElysiumAdapter,
+  ElysiumState,
   Quote,
+  QuoteMode,
   QuoteStatus,
   SeiWatcher,
+  StellarState,
 } from "./types.ts";
 
 const EVM_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
@@ -45,6 +53,7 @@ export function computeFee(amountIn: string | bigint, feeBps: number, feeMin: st
 function canonicalQuoteFields(q: Quote): string {
   return JSON.stringify({
     id: q.id,
+    mode: q.mode ?? "public",
     chainId: q.chainId,
     destinationAddress: q.destinationAddress,
     amountIn: q.amountIn,
@@ -52,6 +61,23 @@ function canonicalQuoteFields(q: Quote): string {
     payoutAmount: q.payoutAmount,
     batinReceivingAddress: q.batinReceivingAddress,
     expiresAt: q.expiresAt,
+    // Private-stellar terms are signed too (note commitment, pool, relayer,
+    // fee split). Conditional so pre-Stellar quotes keep verifying as-is.
+    ...((q.mode ?? "public") === "private-stellar" && q.stellar
+      ? {
+          stellar: {
+            poolId: q.stellar.poolId,
+            relayer: q.stellar.relayer,
+            aspPoster: q.stellar.aspPoster,
+            cctpFee: q.stellar.cctpFee,
+            serviceFee: q.stellar.serviceFee,
+            maxFee: q.stellar.maxFee,
+            payoutAmount7: q.stellar.payoutAmount7,
+            commitment0: q.stellar.commitment0,
+            commitment1: q.stellar.commitment1,
+          },
+        }
+      : {}),
   });
 }
 
@@ -59,6 +85,12 @@ export interface SolverOptions {
   config: SolverConfig;
   payoutAdapter: PayoutAdapter;
   seiWatcher: SeiWatcher;
+  /** CCTP private-Base leg. Absent = private-base quotes are refused. */
+  privateBaseAdapter?: PrivateBaseAdapter | null;
+  /** CCTP private-Stellar leg. Absent = private-stellar quotes are refused. */
+  privateStellarAdapter?: PrivateStellarAdapter | null;
+  /** Solver-inventory private-Elysium leg. Absent = private-elysium quotes refused. */
+  privateElysiumAdapter?: PrivateElysiumAdapter | null;
   nowFn?: () => number;
   /** Shared ledger instance (the Sei watcher persists its cursor/seen notes in the same file). */
   ledger?: Ledger;
@@ -68,16 +100,22 @@ export class Solver {
   config: SolverConfig;
   payoutAdapter: PayoutAdapter;
   seiWatcher: SeiWatcher;
+  privateBaseAdapter: PrivateBaseAdapter | null;
+  privateStellarAdapter: PrivateStellarAdapter | null;
+  privateElysiumAdapter: PrivateElysiumAdapter | null;
   nowFn: () => number;
   ledger: Ledger;
   processing: Set<string>;
   workerTimer: ReturnType<typeof setInterval> | null;
 
-  constructor({ config, payoutAdapter, seiWatcher, nowFn = () => Date.now(), ledger }: SolverOptions) {
+  constructor({ config, payoutAdapter, seiWatcher, privateBaseAdapter = null, privateStellarAdapter = null, privateElysiumAdapter = null, nowFn = () => Date.now(), ledger }: SolverOptions) {
     if (!config.hmacSecret) throw new Error("Solver needs config.hmacSecret (SOLVER_HMAC_SECRET).");
     this.config = config;
     this.payoutAdapter = payoutAdapter;
     this.seiWatcher = seiWatcher;
+    this.privateBaseAdapter = privateBaseAdapter;
+    this.privateStellarAdapter = privateStellarAdapter;
+    this.privateElysiumAdapter = privateElysiumAdapter;
     this.nowFn = nowFn;
     this.ledger = ledger ?? new Ledger(config.ledgerPath, config.inventory);
     this.processing = new Set(); // quote ids currently being paid
@@ -124,6 +162,9 @@ export class Solver {
         feeBps: this.config.feeBps,
         feeMin: this.config.feeMin,
         demoInventory: Boolean(this.config.demoInventorySeeded && chain.chainId === 84532),
+        privateBaseAvailable: Boolean(this.privateBaseAdapter) && chain.chainId === 84532,
+        privateStellarAvailable: Boolean(this.privateStellarAdapter),
+        privateElysiumAvailable: Boolean(this.privateElysiumAdapter) && chain.chainId === 99801,
       };
     });
   }
@@ -132,62 +173,220 @@ export class Solver {
 
   async createQuote(input: {
     chainId: number;
-    destinationAddress: string;
+    destinationAddress?: string;
     amount: string;
+    mode?: QuoteMode;
+    /** Private modes: receiver batin1 address (no EVM address needed). */
+    batinAddress?: string;
+    /** Replay-safe creation: same key + same parameters returns the same
+     *  quote; same key + different parameters is a 409. */
+    idempotencyKey?: string | null;
   }): Promise<Quote> {
     this.sweepExpired();
-    const { chainId, destinationAddress, amount } = input;
-
-    const chain = chainById(chainId);
-    if (!chain) throw new SolverError("UNKNOWN_CHAIN", `Unknown destination chain: ${chainId}`);
-    if (!this.chainEnabled(chain)) {
-      throw new SolverError(
-        "CHAIN_DISABLED",
-        `${chain.name} is not enabled yet. It turns on when the solver holds USDC inventory there.`,
-      );
+    const { amount } = input;
+    const mode: QuoteMode = input.mode ?? "public";
+    if (mode !== "public" && mode !== "private-base" && mode !== "private-stellar" && mode !== "private-elysium") {
+      throw new SolverError("BAD_MODE", `Unknown quote mode: ${String(input.mode)}`);
     }
-    if (typeof destinationAddress !== "string" || !EVM_ADDRESS_RE.test(destinationAddress)) {
-      throw new SolverError("BAD_ADDRESS", "Destination address must be a valid EVM address (0x + 40 hex characters).");
+    // Private-stellar has no EVM chain id; chainId 0 + chainName carry it.
+    const chainId = mode === "private-stellar" ? 0 : input.chainId;
+    const destinationAddress = mode === "public" ? input.destinationAddress : input.batinAddress;
+
+    if (input.idempotencyKey) {
+      const existing = Object.values(this.ledger.data.quotes)
+        .filter((q) => q.idempotencyKey === input.idempotencyKey)
+        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
+      if (existing && existing.status !== "expired" && existing.status !== "failed") {
+        const sameParams =
+          (existing.mode ?? "public") === mode &&
+          existing.chainId === chainId &&
+          existing.amountIn === String(amount) &&
+          existing.destinationAddress.toLowerCase() ===
+            String(destinationAddress ?? "").toLowerCase();
+        if (!sameParams) {
+          throw new SolverError(
+            "IDEMPOTENCY_CONFLICT",
+            "Idempotency-Key already used with different quote parameters.", 409,
+          );
+        }
+        return existing;
+      }
+    }
+
+    const chain = mode === "private-stellar" ? null : chainById(chainId);
+    if (mode !== "private-stellar" && !chain) {
+      throw new SolverError("UNKNOWN_CHAIN", `Unknown destination chain: ${chainId}`);
+    }
+    if (mode === "private-base") {
+      if (chain!.chainId !== 84532) {
+        throw new SolverError("PRIVATE_BASE_UNSUPPORTED", "Private claiming is only available on Base Sepolia for now.");
+      }
+      if (!this.privateBaseAdapter) {
+        throw new SolverError("PRIVATE_BASE_DISABLED", "Private Base claiming is not enabled on this solver.", 503);
+      }
+      if (typeof destinationAddress !== "string" || !destinationAddress.startsWith("batin1")) {
+        throw new SolverError("BAD_ADDRESS", "Private Base claiming needs the receiver's batin1 address.");
+      }
+    } else if (mode === "private-elysium") {
+      if (chain!.chainId !== 99801) {
+        throw new SolverError("PRIVATE_ELYSIUM_UNSUPPORTED", "Private Elysium claiming is only available on Elysium testnet.");
+      }
+      if (!this.privateElysiumAdapter) {
+        throw new SolverError("PRIVATE_ELYSIUM_DISABLED", "Private Elysium claiming is not enabled on this solver.", 503);
+      }
+      if (typeof destinationAddress !== "string" || !destinationAddress.startsWith("batin1")) {
+        throw new SolverError("BAD_ADDRESS", "Private Elysium claiming needs the receiver's batin1 address.");
+      }
+      try { decodeAddress(destinationAddress); } catch {
+        throw new SolverError("BAD_ADDRESS", "Receiver batin1 address does not decode (bad checksum?).");
+      }
+    } else if (mode === "private-stellar") {
+      if (!this.privateStellarAdapter) {
+        throw new SolverError("PRIVATE_STELLAR_DISABLED", "Private Stellar claiming is not enabled on this solver.", 503);
+      }
+      if (typeof destinationAddress !== "string" || !destinationAddress.startsWith("batin1")) {
+        throw new SolverError("BAD_ADDRESS", "Private Stellar claiming needs the receiver's batin1 address.");
+      }
+      try {
+        decodeAddress(destinationAddress);
+      } catch {
+        throw new SolverError("BAD_ADDRESS", "Receiver batin1 address does not decode (bad checksum?).");
+      }
+    } else {
+      if (!this.chainEnabled(chain!)) {
+        throw new SolverError(
+          "CHAIN_DISABLED",
+          `${chain!.name} is not enabled yet. It turns on when the solver holds USDC inventory there.`,
+        );
+      }
+      if (typeof destinationAddress !== "string" || !EVM_ADDRESS_RE.test(destinationAddress)) {
+        throw new SolverError("BAD_ADDRESS", "Destination address must be a valid EVM address (0x + 40 hex characters).");
+      }
     }
     if (typeof amount !== "string" || !AMOUNT_RE.test(amount)) {
       throw new SolverError("BAD_AMOUNT", "Amount must be an integer string in USDC base units (6 decimals).");
     }
     const amountIn = BigInt(amount);
-    if (amountIn < BigInt(this.config.minClaim)) {
-      throw new SolverError("BELOW_MINIMUM", `Minimum claim is ${this.config.minClaim} USDC base units.`);
+    const minClaim = mode === "private-stellar" ? this.config.stellarMinClaimUsdc : this.config.minClaim;
+    const maxClaim = mode === "private-stellar" ? this.config.stellarMaxClaimUsdc : this.config.maxClaim;
+    if (amountIn < BigInt(minClaim)) {
+      throw new SolverError("BELOW_MINIMUM", `Minimum claim is ${minClaim} USDC base units.`);
     }
-    if (amountIn > BigInt(this.config.maxClaim)) {
-      throw new SolverError("ABOVE_MAXIMUM", `Maximum claim is ${this.config.maxClaim} USDC base units.`);
+    if (amountIn > BigInt(maxClaim)) {
+      throw new SolverError("ABOVE_MAXIMUM", `Maximum claim is ${maxClaim} USDC base units.`);
     }
-    const fee = computeFee(amountIn, this.config.feeBps, this.config.feeMin);
-    if (fee >= amountIn) {
-      throw new SolverError("FEE_TOO_HIGH", "The fee would eat the whole claim. Claim a larger amount.");
-    }
-    const payoutAmount = amountIn - fee;
-
-    const inventory = this.ledger.ensureInventory(chain.chainId);
-    if (BigInt(inventory.available) < payoutAmount) {
-      throw new SolverError(
-        "INSUFFICIENT_INVENTORY",
-        `The solver does not currently hold enough USDC on ${chain.name} for this claim.`,
-        503,
-      );
-    }
-
     const quoteId = randomUUID();
     const receiving = await this.seiWatcher.createReceivingAddress({
       quoteId,
       amountIn: amountIn.toString(),
-      chainId: chain.chainId,
+      chainId,
     });
+
+    // Public mode keeps the inventory fee (0.5% / minimum). Private-base charges only the
+    // actual Circle forwarding cost, quoted by the CCTP adapter and capped there; the
+    // payout comes from the claim itself via CCTP, so no inventory is reserved.
+    let fee: bigint;
+    let payoutAmount: bigint;
+    let stellarState: StellarState | null = null;
+    let trustDisclosure: string | null = null;
+    if (mode === "private-stellar") {
+      const priced = await this.privateStellarAdapter!.quoteFee({
+        quoteId,
+        invoiceRef: receiving.ref ?? null,
+        amountIn: amountIn.toString(),
+        receiverBatinAddress: destinationAddress as string,
+      });
+      fee = BigInt(priced.fee);
+      payoutAmount = BigInt(priced.payoutAmount);
+      if (fee < 0n || payoutAmount <= 0n || fee + payoutAmount !== amountIn ||
+          BigInt(priced.payoutAmount7) !== payoutAmount * 10n) {
+        throw new SolverError("BAD_FEE_QUOTE", "Private Stellar fee quote does not add up.", 503);
+      }
+      trustDisclosure = priced.trustDisclosure;
+      stellarState = {
+        stage: "quoted",
+        poolId: priced.poolId,
+        relayer: priced.relayer,
+        aspPoster: priced.aspPoster,
+        cctpFee: priced.cctpFee,
+        serviceFee: priced.serviceFee,
+        maxFee: priced.maxFee,
+        minimumFeeBps: priced.minimumFeeBps,
+        payoutAmount7: priced.payoutAmount7,
+        commitment0: priced.commitment0,
+        commitment1: priced.commitment1,
+        txs: { unshield: null, burn: null, mint: null, cctpShield: null, aspApprove: null },
+        intent: null,
+        attestation: null,
+        messageHash: null,
+        feeExecuted: null,
+        mintAmount7: null,
+        depositId: null,
+        firstLeaf: null,
+      };
+    } else if (mode === "private-elysium") {
+      const priced = await this.privateElysiumAdapter!.quoteFee({
+        quoteId,
+        invoiceRef: receiving.ref ?? null,
+        amountIn: amountIn.toString(),
+        receiverBatinAddress: destinationAddress as string,
+      });
+      fee = BigInt(priced.fee);
+      payoutAmount = BigInt(priced.payoutAmount);
+      if (fee < 0n || payoutAmount <= 0n || fee + payoutAmount !== amountIn) {
+        throw new SolverError("BAD_FEE_QUOTE", "Private Elysium fee quote does not add up.", 503);
+      }
+      trustDisclosure = priced.trustDisclosure;
+    } else if (mode === "private-base") {
+      const priced = await this.privateBaseAdapter!.quoteFee({
+        quoteId,
+        invoiceRef: receiving.ref ?? null,
+        amountIn: amountIn.toString(),
+        receiverBatinAddress: destinationAddress as string,
+      });
+      fee = BigInt(priced.fee);
+      payoutAmount = BigInt(priced.payoutAmount);
+      if (fee < 0n || payoutAmount <= 0n || fee + payoutAmount !== amountIn) {
+        throw new SolverError("BAD_FEE_QUOTE", "Private Base fee quote does not add up.", 503);
+      }
+    } else {
+      fee = computeFee(amountIn, this.config.feeBps, this.config.feeMin);
+      if (fee >= amountIn) {
+        throw new SolverError("FEE_TOO_HIGH", "The fee would eat the whole claim. Claim a larger amount.");
+      }
+      payoutAmount = amountIn - fee;
+      const inventory = this.ledger.ensureInventory(chain!.chainId);
+      if (BigInt(inventory.available) < payoutAmount) {
+        throw new SolverError(
+          "INSUFFICIENT_INVENTORY",
+          `The solver does not currently hold enough USDC on ${chain!.name} for this claim.`,
+          503,
+        );
+      }
+    }
 
     const now = this.nowFn();
     const quote: Quote = {
       id: quoteId,
       status: "quoted",
-      chainId: chain.chainId,
-      chainName: chain.name,
-      destinationAddress: destinationAddress.toLowerCase(),
+      mode,
+      chainId,
+      chainName: mode === "private-stellar" ? "Stellar Testnet" : chain!.name,
+      destinationAddress: mode === "public"
+        ? (destinationAddress as string).toLowerCase()
+        : (destinationAddress as string),
+      cctp: mode === "private-base"
+        ? {
+            stage: "quoted", unshieldTxHash: null, burnTxHash: null, forwardTxHash: null,
+            selfRelayed: false, depositId: null, commitments: null, feePaid: null,
+          }
+        : null,
+      stellar: stellarState,
+      elysium: mode === "private-elysium"
+        ? { stage: "quoted", depositId: null, commitments: null, txs: { mint: null, shield: null, aspApprove: null }, intent: null }
+        : null,
+      trustDisclosure,
+      idempotencyKey: input.idempotencyKey ?? null,
       amountIn: amountIn.toString(),
       fee: fee.toString(),
       payoutAmount: payoutAmount.toString(),
@@ -207,9 +406,12 @@ export class Solver {
     };
     quote.signature = this.signQuote(quote);
 
-    // Reserve inventory, then persist quote + reservation together.
-    inventory.available = (BigInt(inventory.available) - payoutAmount).toString();
-    inventory.reserved = (BigInt(inventory.reserved) + payoutAmount).toString();
+    // Reserve inventory (public mode only), then persist quote + reservation together.
+    if (mode === "public") {
+      const inventory = this.ledger.ensureInventory(chain!.chainId);
+      inventory.available = (BigInt(inventory.available) - payoutAmount).toString();
+      inventory.reserved = (BigInt(inventory.reserved) + payoutAmount).toString();
+    }
     this.ledger.data.quotes[quote.id] = quote;
     this.ledger.save();
 
@@ -326,6 +528,51 @@ export class Solver {
       this.ledger.save();
 
       try {
+        if ((quote.mode ?? "public") === "private-base") {
+          if (!this.privateBaseAdapter) {
+            throw new Error("private-base quote but no CCTP adapter configured; refusing to pay");
+          }
+          const { txHash } = await this.privateBaseAdapter.execute(quote, (patch: Partial<CctpState>) => {
+            quote.cctp = { ...(quote.cctp as CctpState), ...patch };
+            if (patch.forwardTxHash) quote.payoutTxHash = patch.forwardTxHash;
+            this.ledger.save();
+          });
+          quote.payoutTxHash = txHash;
+          this.#markPaid(quote);
+          return quote;
+        }
+        if ((quote.mode ?? "public") === "private-stellar") {
+          if (!this.privateStellarAdapter) {
+            throw new Error("private-stellar quote but no Stellar adapter configured; refusing to pay");
+          }
+          const { txHash } = await this.privateStellarAdapter.execute(
+            quote, (patch: Partial<StellarState>) => {
+              quote.stellar = { ...(quote.stellar as StellarState), ...patch };
+              const destTx = quote.stellar.txs.aspApprove ?? quote.stellar.txs.cctpShield;
+              if (destTx) quote.payoutTxHash = destTx;
+              this.ledger.save();
+            },
+          );
+          quote.payoutTxHash = txHash;
+          this.#markPaid(quote);
+          return quote;
+        }
+        if ((quote.mode ?? "public") === "private-elysium") {
+          if (!this.privateElysiumAdapter) {
+            throw new Error("private-elysium quote but no Elysium adapter configured; refusing to pay");
+          }
+          const { txHash } = await this.privateElysiumAdapter.execute(
+            quote, (patch: Partial<ElysiumState>) => {
+              quote.elysium = { ...(quote.elysium as ElysiumState), ...patch };
+              const destTx = quote.elysium.txs.aspApprove ?? quote.elysium.txs.shield;
+              if (destTx) quote.payoutTxHash = destTx;
+              this.ledger.save();
+            },
+          );
+          quote.payoutTxHash = txHash;
+          this.#markPaid(quote);
+          return quote;
+        }
         const { txHash } = await this.payoutAdapter.pay({
           chainId: quote.chainId,
           to: quote.destinationAddress,
@@ -373,7 +620,41 @@ export class Solver {
       if (quote.status === "quoted") {
         this.seiWatcher.watchQuote(quote, (claim) => this.handleClaimSeen(claim));
       } else if (quote.status === "paying") {
-        if (quote.payoutTxHash && typeof this.payoutAdapter.getTxStatus === "function") {
+        if ((quote.mode ?? "public") === "private-base" && this.privateBaseAdapter) {
+          // CCTP leg is resumable from persisted stage state; never re-burns.
+          quote.status = "claim_seen";
+          this.ledger.save();
+        } else if ((quote.mode ?? "public") === "private-elysium" && this.privateElysiumAdapter) {
+          // Resumable unless shield intent has no hash (double-pay risk).
+          if (quote.elysium?.intent?.stage === "shielding" && !quote.elysium.txs.shield) {
+            quote.needsReconciliation = true;
+            quote.lastError = quote.lastError ??
+              "Crash after Elysium shield intent with no tx hash; manual reconciliation required.";
+          } else {
+            quote.status = "claim_seen";
+            quote.needsReconciliation = false;
+          }
+          this.ledger.save();
+        } else if ((quote.mode ?? "public") === "private-stellar" && this.privateStellarAdapter) {
+          // Resumable from persisted stage state UNLESS an intent marker has
+          // no tx hash at burn/mint/shield: that parks for a human instead
+          // of blind-retrying (double-deposit risk at cctp_shield).
+          const st = quote.stellar;
+          const intentStage = st?.intent?.stage;
+          const intentTx = intentStage === "burning" ? st?.txs.burn
+            : intentStage === "minting" ? st?.txs.mint
+            : intentStage === "shielding" ? st?.txs.cctpShield
+            : "n/a";
+          if (intentStage && intentTx === null) {
+            quote.needsReconciliation = true;
+            quote.lastError = quote.lastError ??
+              `Crash after ${intentStage} intent with no tx hash; manual reconciliation required.`;
+          } else {
+            quote.status = "claim_seen";
+            quote.needsReconciliation = false;
+          }
+          this.ledger.save();
+        } else if (quote.payoutTxHash && typeof this.payoutAdapter.getTxStatus === "function") {
           let status: string = "pending";
           try {
             status = await this.payoutAdapter.getTxStatus(quote.chainId, quote.payoutTxHash);
@@ -421,6 +702,7 @@ export class Solver {
   }
 
   #releaseReservation(quote: Quote): void {
+    if ((quote.mode ?? "public") !== "public") return; // nothing was reserved
     const inventory = this.ledger.ensureInventory(quote.chainId);
     const payout = BigInt(quote.payoutAmount);
     const reserved = BigInt(inventory.reserved);
@@ -431,10 +713,12 @@ export class Solver {
 
   #markPaid(quote: Quote): void {
     if (quote.status === "paid") return; // inventory moves exactly once
-    const inventory = this.ledger.ensureInventory(quote.chainId);
-    const payout = BigInt(quote.payoutAmount);
-    inventory.reserved = (BigInt(inventory.reserved) - payout).toString();
-    inventory.paidOut = (BigInt(inventory.paidOut) + payout).toString();
+    if ((quote.mode ?? "public") === "public") {
+      const inventory = this.ledger.ensureInventory(quote.chainId);
+      const payout = BigInt(quote.payoutAmount);
+      inventory.reserved = (BigInt(inventory.reserved) - payout).toString();
+      inventory.paidOut = (BigInt(inventory.paidOut) + payout).toString();
+    }
     quote.needsReconciliation = false;
     quote.lastError = null;
     this.#transition(quote, "paid");
@@ -467,15 +751,28 @@ export class Solver {
  */
 export function publicQuote(quote: Quote | null): Record<string, unknown> | null {
   if (!quote) return null;
-  const { viewKeyRef: _viewKeyRef, ...rest } = quote;
+  const { viewKeyRef: _viewKeyRef, idempotencyKey: _idempotencyKey, ...rest } = quote;
   const chain = chainById(quote.chainId);
+  const mode = quote.mode ?? "public";
+  const isStellar = mode === "private-stellar";
   return {
     ...rest,
+    mode,
+    destinationBatinAddress: mode === "public" ? null : quote.destinationAddress,
     amount: quote.amountIn,
     asset: "USDC",
     batinAddress: quote.batinReceivingAddress,
-    explorerUrl: chain ? chain.explorerUrl : null,
-    payoutTxUrl:
-      quote.payoutTxHash && chain ? `${chain.explorerUrl}/tx/${quote.payoutTxHash}` : null,
+    // Private-Stellar convenience fields for the web adapter (7-dec payout,
+    // note commitment, stage) — the full stellar state rides along too.
+    payoutAmount7: isStellar ? (quote.stellar?.payoutAmount7 ?? null) : null,
+    commitment0: isStellar ? (quote.stellar?.commitment0 ?? null) : null,
+    explorerUrl: isStellar
+      ? "https://stellar.expert/explorer/testnet"
+      : chain ? chain.explorerUrl : null,
+    payoutTxUrl: quote.payoutTxHash
+      ? isStellar
+        ? `https://stellar.expert/explorer/testnet/tx/${quote.payoutTxHash}`
+        : chain ? `${chain.explorerUrl}/tx/${quote.payoutTxHash}` : null
+      : null,
   };
 }
