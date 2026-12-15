@@ -32,7 +32,7 @@ import {
 
 const LINK = BigInt(process.env.LINK_USDC ?? "3000000"); // 3 USDC
 const UNSHIELD = 500_000n; // 0.5 USDC
-const WRAPPER = (process.env.CCTP_WRAPPER_ADDRESS ?? "0xF0873772F0fA5c9c1ad22017F267a8eDB95D69B1") as Hex;
+const WRAPPER = (process.env.CCTP_WRAPPER_ADDRESS ?? "0x0a69AAEe3E0eB235188A549D8bd73AF793433879") as Hex;
 const BASE_RPC = process.env.BASE_SEPOLIA_RPC ?? "https://sepolia.base.org";
 const SEI_RPC = process.env.SEI_RPC_URL ?? ATLANTIC_2.rpcUrls.default.http[0];
 const PORT = Number(process.env.SOLVER_PORT ?? "8789");

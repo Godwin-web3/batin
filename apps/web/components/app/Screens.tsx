@@ -21,7 +21,8 @@ import {
   depositBase, connectInjectedBase, publicBaseBalances, type Funder,
 } from "@/lib/wallet/engine";
 import { txIndex, depositCommitments } from "@/lib/wallet/events";
-import { ASSETS, NETWORK, CONTRACTS, LEGACY_POOL, txUrl, addr, baseTxUrl, SOLVER_URL, type AssetId } from "@/lib/config";
+import { ASSETS, NETWORK, CONTRACTS, LEGACY_POOL, txUrl, addr, baseTxUrl, stellarTxUrl, SOLVER_URL, STELLAR_ENABLED, type AssetId } from "@/lib/config";
+import { StellarBalanceCard, StellarSendForm, StellarAddForm } from "./Stellar";
 import type { Activity } from "@/lib/wallet/activity";
 import { parseLink, linkCommitment, formatRequest, requestFor, formatTag } from "@batin/sdk";
 import { findTag, myListedName, myTagName, rememberListed } from "@/lib/wallet/tags";
@@ -29,16 +30,19 @@ import { ownName, readName, resolvePayee } from "@/lib/names";
 
 export type View = "home" | "receive" | "add" | "send" | "withdraw" | "activity" | "settings" | "payroll";
 type Go = (v: View) => void;
-/** Which pool a Send/Add screen works on. Base only exists when a solver is configured. */
-export type ChainChoice = "sei" | "base";
+/** Which pool a Send/Add screen works on. Base only when a solver is configured; Stellar only when its preview flag is on. */
+export type ChainChoice = "sei" | "base" | "stellar";
 export type GoChain = (v: View, c: ChainChoice) => void;
 
-function ChainSeg({ value, onChange, label }: { value: ChainChoice; onChange: (c: ChainChoice) => void; label: string }) {
-  if (!SOLVER_URL) return null;
+function ChainSeg({ value, onChange, label, chains = ["sei", "base"] }: { value: ChainChoice; onChange: (c: ChainChoice) => void; label: string; chains?: ChainChoice[] }) {
+  const shown = chains.filter((c) => c === "sei" || (c === "base" && !!SOLVER_URL) || (c === "stellar" && STELLAR_ENABLED));
+  if (shown.length < 2) return null;
+  const name: Record<ChainChoice, string> = { sei: "Sei", base: "Base", stellar: "Stellar" };
   return (
     <div className="seg" role="group" aria-label={label}>
-      <button type="button" aria-pressed={value === "sei"} onClick={() => onChange("sei")}>Sei</button>
-      <button type="button" aria-pressed={value === "base"} onClick={() => onChange("base")}>Base</button>
+      {shown.map((c) => (
+        <button key={c} type="button" aria-pressed={value === c} onClick={() => onChange(c)}>{name[c]}</button>
+      ))}
     </div>
   );
 }
@@ -119,6 +123,7 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
           <SyncLine />
         </section>
         {SOLVER_URL ? <BaseBalanceCard goChain={goChain ?? ((v) => go(v))} /> : null}
+        {STELLAR_ENABLED ? <StellarBalanceCard onSend={() => (goChain ?? ((v) => go(v)))("send", "stellar")} onAdd={() => (goChain ?? ((v) => go(v)))("add", "stellar")} /> : null}
         {showFund && empty ? <FundingCard say={say} /> : null}
         <nav className="actions" aria-label="Actions">
           <button className="action" onClick={act("add")}><span className="ab"><IconIn /></span>Add</button>
@@ -202,7 +207,9 @@ function ActivityList({ items }: { items: Activity[] }) {
             <span className="ft">
               <b>{KIND_LABEL[a.kind]}</b>
               {a.note || a.to ? <small className="fsub">{a.note ? a.note.replace(/^payroll: /, "Team · ") : `${dir === "in" ? "From" : "To"} ${a.to}`}</small> : null}
-              <small>{when(a.at)}{a.hash ? (a.chain === "base" || /Base/.test(a.note ?? "")
+              <small>{when(a.at)}{a.hash ? (a.chain === "stellar"
+                ? <> · <a href={stellarTxUrl(a.hash)} rel="noreferrer">Stellar explorer</a></>
+                : a.chain === "base" || /Base/.test(a.note ?? "")
                 ? <> · <a href={baseTxUrl(a.hash)} rel="noreferrer">Basescan</a></>
                 : <> · <a href={txUrl(a.hash)} rel="noreferrer">Seiscan</a></>) : null}</small>
             </span>
@@ -607,7 +614,9 @@ export function Add({ back, initialChain = "sei" }: { back: () => void; initialC
   const w = useWallet();
   const op = useOp();
   const [toast, say] = useToast();
-  const [chain, setChain] = useState<ChainChoice>(SOLVER_URL ? initialChain : "sei");
+  const [chain, setChain] = useState<ChainChoice>(
+    (initialChain === "base" && !SOLVER_URL) || (initialChain === "stellar" && !STELLAR_ENABLED) ? "sei" : initialChain,
+  );
   const [asset, setAsset] = useState<AssetId>(1);
   const [amount, setAmount] = useState("");
   const [src, setSrc] = useState<"entry" | "injected">("entry");
@@ -649,7 +658,14 @@ export function Add({ back, initialChain = "sei" }: { back: () => void; initialC
 
   if (chain === "base") return (
     <>
-      <BaseAddForm back={back} header={<ChainSeg value={chain} onChange={setChain} label="Add to" />} />
+      <BaseAddForm back={back} header={<ChainSeg value={chain} onChange={setChain} label="Add to" chains={["sei", "base", "stellar"]} />} />
+      {toast}
+    </>
+  );
+
+  if (chain === "stellar") return (
+    <>
+      <StellarAddForm back={back} header={<ChainSeg value={chain} onChange={setChain} label="Add to" chains={["sei", "base", "stellar"]} />} />
       {toast}
     </>
   );
@@ -676,7 +692,7 @@ export function Add({ back, initialChain = "sei" }: { back: () => void; initialC
     <>
       <Top title="Add funds" onBack={back} />
       <div className="app-col"><div className="screen">
-        <ChainSeg value={chain} onChange={setChain} label="Add to" />
+        <ChainSeg value={chain} onChange={setChain} label="Add to" chains={["sei", "base", "stellar"]} />
         <p className="intro">Money comes in from an ordinary Sei account. The deposit itself is public. Everything you do with it afterwards is private.</p>
         <div className="field">
           <span className="lab">From</span>
@@ -726,7 +742,9 @@ export function Send({ back, initialChain = "sei" }: { back: () => void; initial
   const w = useWallet();
   const op = useOp();
   const [toast, say] = useToast();
-  const [chain, setChain] = useState<ChainChoice>(SOLVER_URL ? initialChain : "sei");
+  const [chain, setChain] = useState<ChainChoice>(
+    (initialChain === "base" && !SOLVER_URL) || (initialChain === "stellar" && !STELLAR_ENABLED) ? "sei" : initialChain,
+  );
   const [mode, setMode] = useState<"address" | "link">("link");
   const [asset, setAsset] = useState<AssetId>(2);
   const [amount, setAmount] = useState("");
@@ -802,6 +820,10 @@ export function Send({ back, initialChain = "sei" }: { back: () => void; initial
     }
   };
 
+  if (chain === "stellar") return (
+    <StellarSendForm back={back} header={<ChainSeg value={chain} onChange={(c) => { setChain(c); setErr(null); }} label="Send from" chains={["sei", "base", "stellar"]} />} />
+  );
+
   if (op.steps) return (
     <>
       <Top title="Send" onBack={op.running ? undefined : () => { op.reset(); setResult(null); }} />
@@ -847,7 +869,7 @@ export function Send({ back, initialChain = "sei" }: { back: () => void; initial
     <>
       <Top title="Send" onBack={back} />
       <div className="app-col"><div className="screen">
-        <ChainSeg value={chain} onChange={(c) => { setChain(c); setErr(null); }} label="Send from" />
+        <ChainSeg value={chain} onChange={(c) => { setChain(c); setErr(null); }} label="Send from" chains={["sei", "base", "stellar"]} />
         <div className="seg" role="group" aria-label="Send to">
           <button type="button" aria-pressed={mode === "link"} onClick={() => setMode("link")}>As a link</button>
           <button type="button" aria-pressed={mode === "address"} onClick={() => setMode("address")}>To an address</button>

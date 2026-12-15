@@ -637,6 +637,35 @@ export async function claimLinkForSolver(w: AppWallet, relayer: Hex, link: Link,
   return res;
 }
 
+/**
+ * Claims a USDC link into an arbitrary one-time Batin address (the Stellar
+ * adapter's solver address), for the claim-privately-on-Stellar flow. Same
+ * proof and sponsor submission as claimLinkForSolver; the link secret never
+ * leaves this device. Bridge: claimLinkToSolver only reads the quote's
+ * amount, expiry and batinAddress, so this builds the smallest quote shape
+ * that carries them — replace with a direct SDK claim-to-address call when
+ * the SDK exposes one. Only reachable once the Stellar adapter is wired
+ * (it needs a real quote first); the stub adapter never gets here.
+ */
+export async function claimLinkToBatinAddress(
+  w: AppWallet, relayer: Hex, link: Link,
+  to: { batinAddress: string; expiresAt: string; quoteId: string },
+  report: Reporter,
+): Promise<{ status: "claimed" | "already-claimed" | "not-found"; hash?: string }> {
+  const quote: SolverQuote = {
+    id: to.quoteId, status: "quoted", mode: "private-stellar", chainId: 0,
+    destinationAddress: to.batinAddress, destinationBatinAddress: null, cctp: null,
+    stellar: null, payoutAmount7: null, commitment0: null, trustDisclosure: null,
+    amount: link.amount, fee: 0n, payoutAmount: link.amount,
+    batinAddress: to.batinAddress, expiresAt: to.expiresAt,
+    createdAt: new Date().toISOString(), payoutTxHash: null, explorerUrl: null, raw: {},
+  };
+  const res = await claimLinkForSolver(w, relayer, link, quote, report);
+  if (res.status === "claimed-to-solver") return { status: "claimed", hash: res.hash };
+  if (res.status === "wrong-network") throw new OpError("This link is for a different pool.");
+  return { status: res.status };
+}
+
 export async function withdraw(w: AppWallet, relayer: Hex, asset: AssetId, amount: bigint, recipient: Hex, report: Reporter) {
   if (!/^0x[0-9a-fA-F]{40}$/.test(recipient)) throw new OpError("Enter a Sei EVM address that starts with 0x.");
   await assertSponsorFunded();

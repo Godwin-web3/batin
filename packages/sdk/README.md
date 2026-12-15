@@ -43,3 +43,50 @@ Points at the new Atlantic-2 pool `0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D` (
 - **Invoices.** `invoiceLabel({ ref, due })` writes `INV-0042 · due 2026-12-01` into an ordinary v1 request label, and `parseInvoiceLabel` reads it back. `invoiceKeys(seed, ref)` gives an invoice its own receiving address, so a backend knows which invoice a payment settles.
 - **Disclosure for accountants.** `buildDisclosure` exports the openings of the notes you received in a date range. `verifyDisclosure` checks each one against the chain. The file holds no spend key and no view key. It can't prove that nothing was left out.
 - **Pay per call (x402 style).** `paymentRequired`, `payRequirements`, `settlePayment`: the buyer funds a one-time claim link and sends it in the `X-PAYMENT` header; the seller claims it before serving and learns only its price.
+
+## Stellar testnet pool (`src/stellar/*`)
+
+Testnet only, unaudited. `BatinStellarWallet` is the Stellar counterpart of
+`BatinWallet`: same 32-byte seed, same keys, same `batin1...` address, same
+note format and circuit — a separate pool/anonymity set on Stellar testnet
+(`CBS5ID4Y7X4GMMDOBPVRWV7AYHMALE5ZJ7ZIP75S4WQUO5BZYD4CP6K5`, deploy ledger
+6265134). Assets: `1n` XLM SAC, `2n` USDC SAC, both **7-decimal** units
+(EVM USDC notes are 6-decimal; amounts are pool-native, never mixed).
+`resolveStellarConfig` refuses a non-testnet passphrase; there is no mainnet
+config.
+
+```ts
+import { BatinStellarWallet, STELLAR_ASSET_USDC, parseStellarUsdc, parseAnyLink } from "batin-sdk";
+
+const wallet = new BatinStellarWallet(seed, {
+  prover,                 // injected Groth16 prover, like the EVM SDK
+  signer: stellarKeypair, // submits Soroban txs, pays XLM fees
+  aspPoster,              // optional: auto-approve shields (MVP operator)
+});
+wallet.address;                                   // same batin1... as EVM
+await wallet.sync();                              // getEvents -> scan -> balances
+wallet.balance(STELLAR_ASSET_USDC);               // bigint, 7-dec units
+await wallet.shield(STELLAR_ASSET_USDC, parseStellarUsdc("0.15"));
+const { url } = await wallet.createClaimLink(STELLAR_ASSET_USDC, amount); // s1 link
+await wallet.claim(url);   // {status:"claimed"|"already-claimed"|"not-found"|"wrong-network"}
+await wallet.transfer(STELLAR_ASSET_USDC, amount, "batin1...");
+await wallet.unshield(STELLAR_ASSET_USDC, amount, "G...");
+parseAnyLink(url);         // {kind:"stellar", link} | {kind:"evm", link} — route, never guess
+```
+
+Claim links use the `s1` fragment variant
+(`https://batin.online/c#s1.stellar-testnet.<pool C...>.<base64url(payload)>`)
+with the same 45-byte payload and secret derivation as EVM `v1` links; the
+fragment is the bearer secret. Lower layers are exported under the `stellar`
+namespace (`stellar.fetchStellarPoolEvents`, `stellar.scanStellarEvents`,
+`stellar.planStellarPay`, `stellar.StellarPoolClient`, …). The solver client
+also speaks private-Stellar quotes: `SolverClient.createPrivateStellarQuote`
++ `claimLinkPrivateStellarViaSolver` (see `packages/solver`).
+
+Honest limits: Soroban RPC keeps ~7 days of events — once the deploy ledger
+ages out, `sync()` throws `EventRetentionError` instead of returning a
+partial balance (an event archive/indexer is needed for production). Shields
+are PENDING until ASP approval. No relayer/sponsor service yet: the signer
+pays XLM fees and is visible as tx source; a fee-in-asset relayer must
+currently be the tx source. XLM (asset 1) is wired but not live-tested
+(USDC only). At most two input notes per tx (circuit).

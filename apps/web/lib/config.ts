@@ -77,7 +77,30 @@ export const BASE_NETWORK = {
 export const BASE_CONTRACTS = {
   pool: "0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27",
   usdc: "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
-  wrapper: "0xF0873772F0fA5c9c1ad22017F267a8eDB95D69B1",
+  wrapper: "0x0a69AAEe3E0eB235188A549D8bd73AF793433879",
   deployBlock: 72085444,
 } as const;
 export const baseTxUrl = (h: string) => `${BASE_NETWORK.explorer}/tx/${h}`;
+
+/**
+ * Private Stellar balance (testnet prototype): a third Batin pool, a Soroban
+ * contract on Stellar testnet — same seed/circuit, separate anonymity set.
+ * Wired: balance via event archive + RPC tail, Sei links claim privately via
+ * solver CCTP quote, sends/s1 claims sponsored by solver stellar-relay,
+ * Add shields from a seed-derived Stellar deposit account (ASP approval via
+ * solver, separate key). Sends out of Stellar to Sei/Base not yet a service.
+ *
+ * Off by default. NEXT_PUBLIC_STELLAR_ENABLED=1 turns Stellar on for preview
+ * builds only; production stays off until Godwin approves.
+ */
+export const STELLAR_ENABLED = process.env.NEXT_PUBLIC_STELLAR_ENABLED === "1";
+export const STELLAR_NETWORK = {
+  name: "Stellar testnet",
+  explorer: "https://stellar.expert/explorer/testnet",
+} as const;
+export const STELLAR_CONTRACTS = {
+  pool: "CBS5ID4Y7X4GMMDOBPVRWV7AYHMALE5ZJ7ZIP75S4WQUO5BZYD4CP6K5",
+  usdcSac: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+  xlmSac: "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+} as const;
+export const stellarTxUrl = (h: string) => `${STELLAR_NETWORK.explorer}/tx/${h}`;

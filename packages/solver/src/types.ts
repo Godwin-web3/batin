@@ -19,8 +19,56 @@ export interface SeiClaim {
 }
 
 /** "public": v1 inventory payout to an EVM address. "private-base": CCTP burn on Sei,
- *  wrapper mints + shields into the Base Sepolia Batin pool for a batin1 address. */
-export type QuoteMode = "public" | "private-base";
+ *  wrapper mints + shields into the Base Sepolia Batin pool for a batin1 address.
+ *  "private-stellar": CCTP burn on Sei, mint to the relayer on Stellar testnet,
+ *  cctp_shield + ASP approve into the Stellar pool for a batin1 address
+ *  (chainId 0, chainName "Stellar Testnet"; fee/payoutAmount 6-dec USDC,
+ *  stellar.payoutAmount7 is the 7-decimal pool amount). */
+export type QuoteMode = "public" | "private-base" | "private-stellar";
+
+/** Persisted CCTP leg state for private-stellar quotes (stage-by-stage, for
+ *  restart recovery). Note blindings are NOT stored: they derive
+ *  deterministically from the solver seed + quote id (src/stellarRoute.ts),
+ *  so this ledger stays non-secret-bearing. */
+export interface StellarState {
+  stage:
+    | "quoted" | "unshielding" | "unshielded" | "burning" | "burned" | "attested"
+    | "minting" | "minted" | "shielding" | "shielded" | "approving" | "approved";
+  poolId: string;
+  /** Stellar cctp_relayer account (G...) the mint forwards to. Public. */
+  relayer: string;
+  /** ASP poster account (G...), separate key from the relayer. Public. */
+  aspPoster: string;
+  /** Live Iris CCTP fee priced at quote time (6-dec), solver service fee, and
+   *  the burn maxFee (= cctpFee exactly, so feeExecuted can never exceed it). */
+  cctpFee: string;
+  serviceFee: string;
+  maxFee: string;
+  minimumFeeBps: number;
+  /** Note amount in 7-decimal Stellar pool units: payoutAmount * 10. */
+  payoutAmount7: string;
+  /** Note commitments fixed at quote time; commitment0 rides in the CCTP hook
+   *  so the attested message binds the burn to this exact note. */
+  commitment0: string;
+  commitment1: string;
+  txs: {
+    unshield: string | null;
+    burn: string | null;
+    mint: string | null;
+    cctpShield: string | null;
+    aspApprove: string | null;
+  };
+  /** {stage, at} persisted BEFORE each external tx; a crash with an intent
+   *  marker but no tx hash parks the quote in needsReconciliation. */
+  intent: { stage: string; at: string } | null;
+  /** Attested CCTP message once complete (public chain data). */
+  attestation: { message: string; attestation: string } | null;
+  messageHash: string | null;
+  feeExecuted: string | null;
+  mintAmount7: string | null;
+  depositId: string | null;
+  firstLeaf: string | null;
+}
 
 /** Persisted CCTP leg state for private-base quotes (stage-by-stage, for restart recovery). */
 export interface CctpState {
@@ -43,9 +91,15 @@ export interface Quote {
   mode?: QuoteMode;
   chainId: number;
   chainName: string;
-  /** Public mode: destination EVM address. Private-base: receiver batin1 address. */
+  /** Public mode: destination EVM address. Private modes: receiver batin1 address. */
   destinationAddress: string;
   cctp?: CctpState | null;
+  /** Private-stellar leg state. Null/absent for other modes. */
+  stellar?: StellarState | null;
+  /** Private-stellar trust disclosure, shipped in every such quote. */
+  trustDisclosure?: string | null;
+  /** Internal idempotency handle. Never exposed by the API (see publicQuote). */
+  idempotencyKey?: string | null;
   /** USDC base units the receiver claims into the one-time Batin address on Sei. */
   amountIn: string;
   fee: string;
@@ -168,6 +222,8 @@ export interface ChainInfo {
   demoInventory: boolean;
   /** Private claiming into this chain's Batin pool via CCTP (Base Sepolia only for now). */
   privateBaseAvailable: boolean;
+  /** Private claiming into the Stellar testnet pool (solver-level flag, same on every row). */
+  privateStellarAvailable: boolean;
 }
 
 /** Private-base (CCTP) leg contract. Implemented by CctpPrivateBaseExecutor (src/cctp.ts)
@@ -185,4 +241,39 @@ export interface PrivateBaseAdapter {
     quote: Quote,
     onStage: (patch: Partial<CctpState>) => void,
   ): Promise<{ txHash: string }>;
+}
+
+/** Private-stellar (CCTP Sei -> Stellar) leg contract. Implemented by
+ *  PrivateStellarExecutor (src/privateStellar.ts) and by a mock for demo
+ *  mode/tests. quoteFee prices the live Iris fee (16->27) + service fee,
+ *  capped, and fixes the note commitments; execute runs watcher-claim intake
+ *  (unshield) -> burn -> attestation -> mint_and_forward -> cctp_shield ->
+ *  ASP approve and is resumable from quote.stellar. */
+export interface PrivateStellarAdapter {
+  quoteFee(input: {
+    quoteId: string;
+    invoiceRef: string | null;
+    amountIn: string;
+    receiverBatinAddress: string;
+  }): Promise<{
+    fee: string;
+    payoutAmount: string;
+    payoutAmount7: string;
+    cctpFee: string;
+    serviceFee: string;
+    maxFee: string;
+    minimumFeeBps: number;
+    commitment0: string;
+    commitment1: string;
+    poolId: string;
+    relayer: string;
+    aspPoster: string;
+    trustDisclosure: string;
+  }>;
+  execute(
+    quote: Quote,
+    onStage: (patch: Partial<StellarState>) => void,
+  ): Promise<{ txHash: string }>;
+  /** Public descriptor for /health + /chains (no secrets). */
+  info?(): Record<string, unknown>;
 }

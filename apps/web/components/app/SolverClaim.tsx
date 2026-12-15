@@ -121,12 +121,14 @@ export function useSolverChains(enabled: boolean): {
  * (or offers no chain right now). Nothing has been claimed; the receiver
  * chooses to retry or to claim into Sei — the link is never spent for them.
  */
-export function SolverUnavailable({ amount, checking, reason, onRetry, onSei }: {
+export function SolverUnavailable({ amount, checking, reason, onRetry, onSei, onPrivateStellar }: {
   amount: bigint;
   checking: boolean;
   reason?: string | null;
   onRetry: () => void;
   onSei: () => void;
+  /** Offered even while the solver is unreachable, so Sei is never the only way forward. */
+  onPrivateStellar?: () => void;
 }) {
   return (
     <div style={{ display: "grid", gap: 16 }}>
@@ -142,18 +144,25 @@ export function SolverUnavailable({ amount, checking, reason, onRetry, onSei }: 
       <button className="btn block" disabled={checking} onClick={onRetry} aria-live="polite">
         {checking ? "Checking again… this can take a few seconds" : "Retry cross-chain claim"}
       </button>
+      {onPrivateStellar ? (
+        <button className="btn ghost block" disabled={checking} onClick={onPrivateStellar}>Claim privately on Stellar</button>
+      ) : null}
       <button className="btn ghost block" disabled={checking} onClick={onSei}>Claim into my Sei balance instead</button>
     </div>
   );
 }
 
 /** The destination choice shown before any claim starts. Sei is the default. */
-export function SolverDestinationChoice({ chains, amount, onSei, onChain, onPrivateBase }: {
+export function SolverDestinationChoice({ chains, amount, onSei, onChain, onPrivateBase, onPrivateStellar, stellarNotWired }: {
   chains: SolverChain[];
   amount: bigint;
   onSei: () => void;
   onChain: (chain: SolverChain) => void;
   onPrivateBase: (chain: SolverChain) => void;
+  /** Claim privately on Stellar (preview flag only). Absent = choice not offered. */
+  onPrivateStellar?: () => void;
+  /** Adapter is still a stub: the choice is shown, honestly labelled, and leads to a screen that says so — never a silent Sei claim instead. */
+  stellarNotWired?: boolean;
 }) {
   const privateBase = chains.find((c) => c.privateBaseAvailable);
   return (
@@ -184,6 +193,18 @@ export function SolverDestinationChoice({ chains, amount, onSei, onChain, onPriv
           </div>
         );
       })() : null}
+      {onPrivateStellar ? (
+        <div style={{ display: "grid", gap: 6 }}>
+          <button className="btn ghost block" onClick={onPrivateStellar}>
+            Claim privately on Stellar
+          </button>
+          <p className="tiny">
+            {stellarNotWired
+              ? "Preview: the Stellar pool is live on testnet, but claiming there from this app isn't connected yet. Tap to see exactly where it stands — nothing will be claimed into Sei instead."
+              : "Lands in your private Batin balance on Stellar testnet — same wallet, no Stellar address or XLM needed. Small network fee only; you will see it exactly before you confirm."}
+          </p>
+        </div>
+      ) : null}
       {chains.filter((c) => c.enabled && c.available).map((c) => {
         const tooSmall = amount < c.minClaim;
         const tooBig = c.maxClaim > 0n && amount > c.maxClaim;

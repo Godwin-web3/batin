@@ -12,7 +12,9 @@ import { readAsks, writeAsks, applyMatch, ownNotes, leafHigh, type PaymentAsk, t
 import { readPayroll, writePayroll, EMPTY_PAYROLL } from "@/lib/wallet/payroll-store";
 import type { PayrollBook } from "@/lib/wallet/payroll";
 import { txIndex } from "@/lib/wallet/events";
-import { CONTRACTS } from "@/lib/config";
+import { CONTRACTS, STELLAR_ENABLED } from "@/lib/config";
+import { getStellarAdapter, isStellarNotWired, registerStellarWallet, type StellarBalance } from "@/lib/wallet/stellar-adapter";
+import { workerProver } from "@/lib/wallet/prover";
 import type { ProveProgress } from "@/lib/wallet/prover";
 import type { SyncInfo } from "@/lib/wallet/events";
 
@@ -59,6 +61,13 @@ interface Ctx {
   baseSyncError: string | null;
   syncBase: () => Promise<void>;
   refreshBase: () => void;
+  /** Private Stellar balance: same seed, third pool (Stellar testnet), behind NEXT_PUBLIC_STELLAR_ENABLED. Null until synced — never a fake zero. */
+  stellarBalance: StellarBalance | null;
+  stellarSyncing: boolean;
+  stellarSyncError: string | null;
+  stellarNotWired: boolean;
+  syncStellar: () => Promise<void>;
+  refreshStellar: () => void;
   log: (a: Omit<Activity, "at">) => Promise<void>;
   savePayroll: (book: PayrollBook) => Promise<void>;
   saveAsk: (a: { asset: 0 | 1 | 2; amount: string; label: string }) => Promise<void>;
@@ -95,6 +104,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [baseSyncing, setBaseSyncing] = useState(false);
   const [baseSyncError, setBaseSyncError] = useState<string | null>(null);
   const baseWalletRef = useRef<AppWallet | null>(null);
+  const [stellarBalance, setStellarBalance] = useState<StellarBalance | null>(null);
+  const [stellarSyncing, setStellarSyncing] = useState(false);
+  const [stellarSyncError, setStellarSyncError] = useState<string | null>(null);
+  const [stellarNotWired, setStellarNotWired] = useState(false);
   const [relayer, setRelayer] = useState<RelayerInfo | null>(null);
   const [relayerError, setRelayerError] = useState<string | null>(null);
   const [activity, setActivity] = useState<Activity[]>([]);
@@ -187,11 +200,27 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     } finally { setBaseSyncing(false); }
   }, []);
 
+  const doSyncStellar = useCallback(async (batinAddress: string) => {
+    if (!STELLAR_ENABLED) return;
+    setStellarSyncing(true); setStellarSyncError(null);
+    try {
+      setStellarBalance(await getStellarAdapter().getBalance({ batinAddress }));
+      setStellarNotWired(false);
+    } catch (e) {
+      // Stellar failing must never
+      // break the Sei/Base wallet, and must never read as a zero balance.
+      setStellarBalance(null);
+      setStellarNotWired(isStellarNotWired(e));
+      setStellarSyncError(explain(e).message);
+    } finally { setStellarSyncing(false); }
+  }, []);
+
   const open = useCallback(async (seed: Uint8Array, v: StoredVault) => {
     const { wallet: w, address: a } = openWallet(seed, client, onProve);
     const bw = openBaseWallet(w.keys, onProve);
     baseWalletRef.current = bw; setBaseWallet(bw); setBaseState(null);
     lk.current = localKey(seed); seedRef.current = seed;
+    registerStellarWallet({ keys: w.keys, seed, prover: workerProver(onProve) as never });
     walletRef.current = w;
     setVault(v); setWallet(w); setAddress(a); setEntry(entryAccount(seed));
     setActivity(await readActivity(lk.current));
@@ -201,11 +230,14 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     getRelayer().catch(() => {});
     doSync(w);
     doSyncBase(bw);
-  }, [client, onProve, doSync, doSyncBase, getRelayer]);
+    doSyncStellar(a);
+  }, [client, onProve, doSync, doSyncBase, doSyncStellar, getRelayer]);
 
   const lock = useCallback(() => {
     setWallet(null); setAddress(null); setEntry(null); setState(null); setActivity([]); setAsks([]); setPayroll(EMPTY_PAYROLL); setAmbiguous([]);
     setBaseWallet(null); setBaseState(null); setBaseSyncError(null); baseWalletRef.current = null;
+    setStellarBalance(null); setStellarSyncError(null); setStellarNotWired(false);
+    registerStellarWallet(null);
     walletRef.current = null; lk.current = null; seedRef.current?.fill(0); seedRef.current = null;
     setPhase(loadVault() ? "locked" : "none");
   }, []);
@@ -265,11 +297,14 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     unlockPasskey: async () => { const v = loadVault(); if (!v) throw new Error("No wallet on this device."); await open(await unlockWithPasskey(v), v); },
     unlockPassphrase: async (p) => { const v = loadVault(); if (!v) throw new Error("No wallet on this device."); await open(await unlockWithPassphrase(v, p), v); },
     lock,
-    sync: async () => { if (wallet) await doSync(wallet); if (baseWalletRef.current) await doSyncBase(baseWalletRef.current); },
+    sync: async () => { if (wallet) await doSync(wallet); if (baseWalletRef.current) await doSyncBase(baseWalletRef.current); if (address) await doSyncStellar(address); },
     refresh: () => { if (wallet) { setState(wallet.state ?? null); setInfo(wallet.info ?? null); } setTick((t) => t + 1); },
     baseWallet, baseState, baseSyncing, baseSyncError,
     syncBase: async () => { if (baseWalletRef.current) await doSyncBase(baseWalletRef.current); },
     refreshBase: () => { if (baseWalletRef.current) setBaseState(baseWalletRef.current.state ?? null); setTick((t) => t + 1); },
+    stellarBalance, stellarSyncing, stellarSyncError, stellarNotWired,
+    syncStellar: async () => { if (address) await doSyncStellar(address); },
+    refreshStellar: () => { if (address) void doSyncStellar(address); setTick((t) => t + 1); },
     log: async (a) => { if (!lk.current) return; setActivity(await appendActivity(lk.current, { ...a, at: new Date().toISOString() })); },
     savePayroll: async (book) => {
       const key = lk.current;

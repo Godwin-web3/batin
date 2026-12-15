@@ -20,3 +20,6 @@ packages/sdk/dist/
 
 # passkey cloud backup local store
 apps/web/.data/
+
+# stellar event archive local store (seeded copies live outside the repo)
+packages/sdk/.data/

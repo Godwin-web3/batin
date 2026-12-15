@@ -238,7 +238,7 @@ test("default fetch is called with the global receiver, like browsers require", 
       json: async () => ({ chains: [chainJson()] }),
     });
   };
-  globalThis.fetch = browserLikeFetch as typeof fetch;
+  globalThis.fetch = browserLikeFetch as unknown as typeof fetch;
   try {
     const solver = new SolverClient("https://solver.example");
     const chains = await solver.listChains();
@@ -297,4 +297,45 @@ test("listChains surfaces privateBaseAvailable", async () => {
   const solver = new SolverClient("https://solver.example", { fetch: fetchFn });
   const [c] = await solver.listChains();
   assert.equal(c.privateBaseAvailable, true);
+});
+
+test("private-stellar quote: chainId 0, idempotency header, 7-dec payout + trust disclosure", async () => {
+  const receiverKeys = deriveKeys(generateSeed());
+  const receiver = encodeAddress(receiverKeys);
+  const stellar = {
+    stage: "quoted", poolId: "CBS5ID4Y7X4GMMDOBPVRWV7AYHMALE5ZJ7ZIP75S4WQUO5BZYD4CP6K5",
+    relayer: "GDN2NMB3QIJARRLVVGDRYUCZ5T3PR6IWXJOAQHWFHFSLN3IUYD6NMRFE",
+    cctpFee: "0", serviceFee: "0", maxFee: "0", payoutAmount7: "5000000",
+    commitment0: "0x" + "11".repeat(32), commitment1: "0x" + "22".repeat(32),
+    txs: { unshield: null, burn: null, mint: null, cctpShield: null, aspApprove: null },
+    depositId: null, feeExecuted: null,
+  };
+  const { fetchFn, calls } = mockFetch([{
+    body: { quote: quoteJson({
+      mode: "private-stellar", chainId: 0, destinationAddress: receiver,
+      destinationBatinAddress: receiver, amount: "500000", fee: "0",
+      payoutAmount: "500000", payoutAmount7: "5000000",
+      commitment0: stellar.commitment0, stellar,
+      trustDisclosure: "Testnet only, unaudited. This is NOT trustless: ...",
+      explorerUrl: null,
+    }) },
+  }]);
+  const solver = new SolverClient("https://solver.example", { fetch: fetchFn });
+  const q = await solver.createPrivateStellarQuote({
+    batinAddress: receiver, amount: 500_000n, idempotencyKey: "k-stellar-1",
+  });
+  const sent = JSON.parse(calls[0].init.body);
+  assert.equal(sent.mode, "private-stellar");
+  assert.equal(sent.chainId, 0);
+  assert.equal(sent.batinAddress, receiver);
+  assert.equal(calls[0].init.headers["idempotency-key"], "k-stellar-1");
+  assert.equal(q.mode, "private-stellar");
+  assert.equal(q.payoutAmount7, 5_000_000n);
+  assert.equal(q.commitment0, stellar.commitment0);
+  assert.equal(q.stellar?.stage, "quoted");
+  assert.ok(q.trustDisclosure?.includes("NOT trustless"));
+  await assert.rejects(
+    () => solver.createPrivateStellarQuote({ batinAddress: DEST, amount: 1n }),
+    TypeError,
+  );
 });

@@ -1,20 +1,24 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { parseLink, ASSET_USDC, type Link as BLink, type SolverChain } from "@batin/sdk";
+import { parseAnyLink, ASSET_USDC, type Link as BLink, type SolverChain, type StellarLink } from "@batin/sdk";
 import { useWallet } from "./WalletProvider";
 import { SolverClaimPanel, SolverDestinationChoice, SolverUnavailable, useSolverChains } from "./SolverClaim";
+import { StellarClaimPanel, StellarLinkClaimPanel } from "./Stellar";
+import { fmtStellar } from "@/lib/wallet/stellar-adapter";
+import { getStellarAdapter } from "@/lib/wallet/stellar-adapter";
 import { RestoreFlow, Unlock } from "./Onboarding";
 import { StartFlow } from "./Start";
 import { useClaim, useBaseClaim } from "./Screens";
 import { Top, Success, Skeleton } from "./ui";
 import { fmt, isBaseLink } from "@/lib/wallet/engine";
-import { ASSETS, NETWORK, CONTRACTS, BASE_NETWORK, SOLVER_URL, txUrl, baseTxUrl, type AssetId } from "@/lib/config";
+import { ASSETS, NETWORK, CONTRACTS, BASE_NETWORK, SOLVER_URL, STELLAR_ENABLED, txUrl, baseTxUrl, type AssetId } from "@/lib/config";
 import { IconWarn } from "./icons";
 
 export function ClaimShell() {
   const w = useWallet();
   const [link, setLink] = useState<BLink | null>(null);
+  const [stellarLink, setStellarLink] = useState<{ link: StellarLink; url: string } | null>(null);
   const [bad, setBad] = useState<string | null>(null);
   const [gone, setGone] = useState(false);
   const [ob, setOb] = useState<"welcome" | "restore">("welcome");
@@ -31,8 +35,13 @@ export function ClaimShell() {
   // when a solver URL is configured. SEI links and unconfigured builds keep
   // the existing claim flow exactly as it was.
   const solverPossible = !!SOLVER_URL && !!link && !bad && !baseLink && link.chainId === BigInt(NETWORK.chainId) && link.tokenId === ASSET_USDC;
+  // Private Stellar claiming (preview flag): same USDC Sei links. Offered
+  // whether or not a solver is configured, and — like the solver choices —
+  // its mere presence stops the auto-claim: the receiver picks, always.
+  const stellarPossible = STELLAR_ENABLED && !!link && !bad && !baseLink && link.chainId === BigInt(NETWORK.chainId) && link.tokenId === ASSET_USDC;
+  const stellarNotWired = !getStellarAdapter().wired;
   const { chains: solverChains, settled: solverSettled, unavailable: solverUnavailable, checking: solverChecking, reason: solverReason, retry: retrySolver } = useSolverChains(solverPossible);
-  const [dest, setDest] = useState<"undecided" | "sei" | "solver">("undecided");
+  const [dest, setDest] = useState<"undecided" | "sei" | "solver" | "stellar">("undecided");
   const [solverChain, setSolverChain] = useState<SolverChain | null>(null);
   const [solverMode, setSolverMode] = useState<"public" | "private-base">("public");
 
@@ -44,7 +53,16 @@ export function ClaimShell() {
     if (h) history.replaceState(history.state, "", location.pathname);
     if (!h || h.length < 2) { setGone(true); return; }
     try {
-      const l = parseLink(h);
+      const any = parseAnyLink(h);
+      if (any.kind === "stellar") {
+        // s1 link: claims into private Stellar balance only, never Sei.
+        if (!STELLAR_ENABLED) setBad("This is a Stellar link. Stellar claiming isn't enabled in this build, so it can't be claimed here — and it will not be claimed into Sei instead.");
+        else if (any.link.pool !== "CBS5ID4Y7X4GMMDOBPVRWV7AYHMALE5ZJ7ZIP75S4WQUO5BZYD4CP6K5") setBad("This Stellar link is for a different pool than this app.");
+        else if (any.link.tokenId !== 1n && any.link.tokenId !== 2n) setBad("This Stellar link names an asset Batin doesn't know.");
+        setStellarLink({ link: any.link, url: h });
+        return;
+      }
+      const l = any.link;
       const seiLink = l.chainId === BigInt(NETWORK.chainId) && l.pool.toLowerCase() === CONTRACTS.pool.toLowerCase();
       if (isBaseLink(l)) { /* Base USDC link: claimed on Base below, on an explicit tap. */ }
       else if (l.chainId === BigInt(BASE_NETWORK.chainId)) setBad("This Base link names an asset or pool Batin doesn't handle yet. On Base, only USDC links into the Batin pool can be claimed here.");
@@ -62,15 +80,17 @@ export function ClaimShell() {
     // screen. Only their explicit "Claim into my Sei balance" tap (dest
     // "sei") starts the existing Sei flow. SEI links and builds with no
     // solver configured keep the original auto-claim exactly as before.
-    if (solverPossible && dest !== "sei") return;
+    if ((solverPossible || stellarPossible) && dest !== "sei") return;
     // Base links are never auto-claimed: private Base balance or a public
     // Base address is the receiver's explicit choice.
     if (baseLink) return;
     started.current = true; start();
-  }, [w.phase, link, bad, start, solverPossible, dest, baseLink]);
+  }, [w.phase, link, bad, start, solverPossible, stellarPossible, dest, baseLink]);
 
   const a = link ? (Number(link.tokenId) as AssetId) : 1;
-  const amount = link && (a === 1 || a === 2) ? `${fmt(link.amount, a)} ${ASSETS[a].symbol}` : "";
+  const amount = stellarLink
+    ? `${fmtStellar(stellarLink.link.amount)} ${stellarLink.link.tokenId === 1n ? "XLM" : "USDC"}`
+    : link && (a === 1 || a === 2) ? `${fmt(link.amount, a)} ${ASSETS[a].symbol}` : "";
 
   if (ob === "restore" && w.phase === "none") return <div className="app"><RestoreFlow onDone={() => setOb("welcome")} onBack={() => setOb("welcome")} /></div>;
 
@@ -83,14 +103,23 @@ export function ClaimShell() {
     </div>
   );
   else if (bad) body = <div className="screen"><h2>Can&apos;t use this link</h2><div className="notice rubric withicon" role="alert"><IconWarn width={20} height={20} aria-hidden="true" /><p>{bad}</p></div><Link href="/app" className="btn ghost block">Go to the wallet</Link></div>;
-  else if (!link || w.phase === "loading") body = <div className="screen"><div className="gift"><Skeleton w={120} h={120} r={16} /><div style={{ display: "grid", gap: 10 }}><Skeleton w="6rem" h={12} /><Skeleton w="9rem" h={30} r={8} /></div></div><p className="tiny" aria-live="polite">Reading the link…</p></div>;
+  else if ((!link && !stellarLink) || w.phase === "loading") body = <div className="screen"><div className="gift"><Skeleton w={120} h={120} r={16} /><div style={{ display: "grid", gap: 10 }}><Skeleton w="6rem" h={12} /><Skeleton w="9rem" h={30} r={8} /></div></div><p className="tiny" aria-live="polite">Reading the link…</p></div>;
   else if (w.phase === "none") {
     return <div className="app"><Top title="Payment link" /><div className="app-col">
           <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Someone sent you</p><p className="gift-amt">{amount}</p></div></div>
           {baseLink ? <p className="intro">This link holds USDC in Batin&apos;s Base Sepolia pool. Claiming lands on Base — into a private Base balance, or out to a public Base address — not on Sei. Nothing is claimed until you choose.</p> : null}
+          {stellarLink ? <p className="intro">This link holds funds in Batin&apos;s Stellar testnet pool. After you set up your wallet it claims into your private Stellar balance — never onto Sei. Nothing is claimed until you tap.</p> : null}
+          {stellarPossible ? <p className="intro">After you set up your wallet you&apos;ll choose where this lands — your private Sei balance, or privately on Stellar{stellarNotWired ? " (preview: Stellar claiming isn't connected yet)" : ""}. Nothing is claimed until you choose; it never lands on Sei by itself.</p> : null}
           <StartFlow context="claim" onWallet={(how) => w.create(how)} onRestore={() => setOb("restore")} />
         </div></div>;
   } else if (w.phase === "locked") return <div className="app"><Unlock /></div>;
+  else if (stellarLink && !bad) body = (
+    <div className="screen">
+      <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Payment link · Stellar</p><h2 className="gift-amt">{amount}</h2></div></div>
+      <StellarLinkClaimPanel linkUrl={stellarLink.url} amountLabel={amount} />
+      <p className="tiny">Testnet funds only. A link works once; the first claim wins.</p>
+    </div>
+  );
   else if (baseLink && link) body = (
     <div className="screen">
       <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Payment link · Base</p><h2 className="gift-amt">{amount}</h2></div></div>
@@ -152,6 +181,17 @@ export function ClaimShell() {
       <p className="tiny">Testnet funds only. A link works once; the first claim wins.</p>
     </div>
   );
+  else if (stellarPossible && dest === "stellar" && link) body = (
+    <div className="screen">
+      <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Payment link</p><h2 className="gift-amt">{amount}</h2></div></div>
+      <StellarClaimPanel
+        link={link}
+        onBack={() => setDest("undecided")}
+        onUseSei={() => setDest("sei")}
+      />
+      <p className="tiny">Testnet funds only. A link works once; the first claim wins.</p>
+    </div>
+  );
   else if (solverPossible && dest === "solver" && solverChain && link) body = (
     <div className="screen">
       <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Payment link</p><h2 className="gift-amt">{amount}</h2></div></div>
@@ -177,6 +217,7 @@ export function ClaimShell() {
           reason={solverReason}
           onRetry={retrySolver}
           onSei={() => setDest("sei")}
+          onPrivateStellar={stellarPossible ? () => setDest("stellar") : undefined}
         />
       ) : (
         <SolverDestinationChoice
@@ -185,8 +226,25 @@ export function ClaimShell() {
           onSei={() => setDest("sei")}
           onChain={(c) => { setSolverChain(c); setSolverMode("public"); setDest("solver"); }}
           onPrivateBase={(c) => { setSolverChain(c); setSolverMode("private-base"); setDest("solver"); }}
+          onPrivateStellar={stellarPossible ? () => setDest("stellar") : undefined}
+          stellarNotWired={stellarNotWired}
         />
       )}
+      <p className="tiny">Testnet funds only. A link works once; the first claim wins.</p>
+    </div>
+  );
+  else if (stellarPossible && dest === "undecided" && link) body = (
+    <div className="screen">
+      <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Payment link</p><h2 className="gift-amt">{amount}</h2></div></div>
+      <SolverDestinationChoice
+        chains={[]}
+        amount={link.amount}
+        onSei={() => setDest("sei")}
+        onChain={() => {}}
+        onPrivateBase={() => {}}
+        onPrivateStellar={() => setDest("stellar")}
+        stellarNotWired={stellarNotWired}
+      />
       <p className="tiny">Testnet funds only. A link works once; the first claim wins.</p>
     </div>
   );

@@ -95,7 +95,10 @@ contract CctpShieldWrapperTest is Test {
         usdc = new MockUSDC();
         transmitter = new MockMessageTransmitter(usdc);
         pool = new MockShieldPool(usdc);
-        wrapper = new CctpShieldWrapper(address(transmitter), address(usdc), address(pool), owner, 16, 6);
+        uint32[] memory sources = new uint32[](2);
+        sources[0] = 16; // Sei Atlantic-2
+        sources[1] = 27; // Stellar testnet
+        wrapper = new CctpShieldWrapper(address(transmitter), address(usdc), address(pool), owner, sources, 6);
         transmitter.setMint(AMOUNT);
     }
 
@@ -173,6 +176,12 @@ contract CctpShieldWrapperTest is Test {
         return _message(address(wrapper), address(wrapper), AMOUNT, _hookData(AMOUNT));
     }
 
+    function _messageFromDomain(uint32 sourceDomain) internal view returns (bytes memory) {
+        bytes memory m = _goodMessage();
+        _put32(m, 4, sourceDomain);
+        return m;
+    }
+
     // ------------------------------------------------------------- happy path
 
     function test_execute_mintsAndShieldsExactAmount() public {
@@ -223,10 +232,80 @@ contract CctpShieldWrapperTest is Test {
         wrapper.execute(m, "");
 
         m = _goodMessage();
-        _put32(m, 4, 0); // source domain Ethereum, not Sei
+        _put32(m, 4, 0); // source domain Ethereum, not in the allowlist
         vm.expectRevert(CctpShieldWrapper.WrongDomain.selector);
         wrapper.execute(m, "");
         assertEq(transmitter.calls(), 0); // nothing minted on any rejection
+    }
+
+    // ------------------------------------------------------------- multi-source allowlist
+
+    function test_allowlistIsSeiAndStellar() public view {
+        assertTrue(wrapper.allowedSourceDomain(16));
+        assertTrue(wrapper.allowedSourceDomain(27));
+        assertFalse(wrapper.allowedSourceDomain(0));
+        assertFalse(wrapper.allowedSourceDomain(6)); // destination is never a source
+        assertEq(wrapper.sourceDomainCount(), 2);
+        assertEq(wrapper.sourceDomains(0), 16);
+        assertEq(wrapper.sourceDomains(1), 27);
+        assertEq(wrapper.destinationDomain(), 6);
+    }
+
+    function test_execute_acceptsStellarSourceDomain27() public {
+        vm.expectEmit(true, false, false, true, address(wrapper));
+        emit Shielded(7, AMOUNT, bytes32(uint256(0xdd)), bytes32(uint256(0xee)));
+        vm.prank(anyone); // self-relay: attestation authorizes, not the caller
+        assertTrue(wrapper.execute(_messageFromDomain(27), "attestation"));
+        assertEq(usdc.balanceOf(address(wrapper)), 0);
+        assertEq(usdc.balanceOf(address(pool)), AMOUNT);
+    }
+
+    function test_execute_acceptsSeiSourceDomain16() public {
+        assertTrue(wrapper.execute(_messageFromDomain(16), "attestation"));
+        assertEq(usdc.balanceOf(address(pool)), AMOUNT);
+    }
+
+    function test_execute_rejectsUnknownSourceDomains() public {
+        uint32[4] memory bad = [uint32(0), 6, 26, 999];
+        for (uint256 i = 0; i < bad.length; i++) {
+            vm.expectRevert(CctpShieldWrapper.WrongDomain.selector);
+            wrapper.execute(_messageFromDomain(bad[i]), "");
+        }
+        // Wrong destination is rejected even from an allowed source.
+        bytes memory m = _messageFromDomain(27);
+        _put32(m, 8, 16);
+        vm.expectRevert(CctpShieldWrapper.WrongDomain.selector);
+        wrapper.execute(m, "");
+        assertEq(transmitter.calls(), 0); // nothing minted on any rejection
+        assertEq(usdc.balanceOf(address(pool)), 0);
+    }
+
+    function test_constructorRejectsBadAllowlists() public {
+        uint32[] memory empty = new uint32[](0);
+        vm.expectRevert(bytes("no source domains"));
+        new CctpShieldWrapper(address(transmitter), address(usdc), address(pool), owner, empty, 6);
+
+        uint32[] memory dup = new uint32[](2);
+        dup[0] = 16;
+        dup[1] = 16;
+        vm.expectRevert(bytes("duplicate source domain"));
+        new CctpShieldWrapper(address(transmitter), address(usdc), address(pool), owner, dup, 6);
+
+        uint32[] memory selfSource = new uint32[](1);
+        selfSource[0] = 6;
+        vm.expectRevert(bytes("source == destination"));
+        new CctpShieldWrapper(address(transmitter), address(usdc), address(pool), owner, selfSource, 6);
+    }
+
+    function test_execute_replayRevertsAtTransmitter() public {
+        // Replay protection is MessageTransmitterV2 consuming the nonce: the second
+        // execute of the same message reverts inside receiveMessage, before any shield.
+        assertTrue(wrapper.execute(_messageFromDomain(27), "attestation"));
+        transmitter.setRevert(true); // nonce already used
+        vm.expectRevert(bytes("bad attestation"));
+        wrapper.execute(_messageFromDomain(27), "attestation");
+        assertEq(usdc.balanceOf(address(pool)), AMOUNT); // shielded exactly once
+        assertEq(usdc.balanceOf(address(wrapper)), 0);
     }
 
     function test_execute_rejectsBadFrames() public {

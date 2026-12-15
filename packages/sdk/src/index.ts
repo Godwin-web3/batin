@@ -21,3 +21,18 @@ export * from "./disclosure.ts";
 export * from "./x402.ts";
 export * from "./solver.ts";
 export { BATIN_POOL_ABI } from "./abi.ts";
+// Stellar testnet pool (src/stellar/*): explicit names + namespace, so EVM
+// defaults never silently switch pools. Amounts there are 7-decimal SAC units.
+export * as stellar from "./stellar/index.ts";
+export {
+  BatinStellarWallet, STELLAR_TESTNET, STELLAR_ASSET_USDC, STELLAR_ASSET_XLM,
+  STELLAR_DECIMALS, resolveStellarConfig, parseStellarUsdc, formatStellarUsdc,
+  newStellarLink, formatStellarLink, parseStellarLink, parseAnyLink,
+  stellarLinkCommitment, stellarLinkNote, EventRetentionError,
+  stellarProvedTxToJSON, stellarProvedTxFromJSON, deriveStellarDepositKeypair,
+  stellarPoolEventsFromRaw, collectStellarPoolEvents,
+  type StellarLink, type StellarConfig, type BatinStellarWalletOptions,
+  type StellarClaimResult,
+} from "./stellar/index.ts";
+export * as stellarArchive from "./stellar-archive/index.ts";
+export { syncStellarPoolEvents, extendStellarArchive, parseStellarArchive, type StellarArchive, type RawStellarEvent } from "./stellar-archive/index.ts";

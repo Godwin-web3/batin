@@ -40,7 +40,7 @@ const security = [
     "font-src 'self'",
     // The cross-chain solver is reached same-origin via /api/solver, so no
     // solver hostname is ever baked into connect-src.
-    "connect-src 'self' https://evm-rpc-testnet.sei-apis.com https://sepolia.base.org",
+    "connect-src 'self' https://evm-rpc-testnet.sei-apis.com https://sepolia.base.org https://soroban-testnet.stellar.org https://horizon-testnet.stellar.org https://friendbot.stellar.org",
     "worker-src 'self' blob:",
     "manifest-src 'self'",
     "base-uri 'self'",
@@ -72,6 +72,7 @@ const config: NextConfig = {
       "@noble/ciphers": nm("@noble/ciphers"),
       "@zk-kit/baby-jubjub": nm("@zk-kit/baby-jubjub"),
       "poseidon-lite": nm("poseidon-lite"),
+      "@stellar/stellar-sdk": nm("@stellar/stellar-sdk"),
     },
   },
   async rewrites() {

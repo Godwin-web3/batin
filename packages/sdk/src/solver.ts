@@ -65,13 +65,18 @@ export interface SolverChain {
   feeMin: bigint;
   /** Private claiming into this chain's Batin pool via CCTP (Base Sepolia). No inventory needed. */
   privateBaseAvailable: boolean;
+  /** Private claiming into the Stellar testnet Batin pool via CCTP (solver-level, not per EVM chain). */
+  privateStellarAvailable?: boolean;
 }
 
 export type SolverQuoteStatus = "quoted" | "claim_seen" | "paying" | "paid" | "failed" | "expired";
 
 /** "public": payout to an EVM address from solver inventory. "private-base": CCTP burn on Sei,
- *  wrapper mints + shields into the Base Batin pool for the receiver's batin1 address. */
-export type SolverQuoteMode = "public" | "private-base";
+ *  wrapper mints + shields into the Base Batin pool for the receiver's batin1 address.
+ *  "private-stellar": CCTP burn on Sei, mint to the solver relayer on Stellar,
+ *  cctp_shield + ASP approve into the Stellar pool for the receiver's batin1
+ *  address (chainId 0; amounts: fee/payoutAmount 6-dec, payoutAmount7 7-dec). */
+export type SolverQuoteMode = "public" | "private-base" | "private-stellar";
 
 /** CCTP leg stage for private-base quotes, in order. */
 export type SolverCctpStage = "quoted" | "unshielding" | "unshielded" | "burning" | "burned" | "forwarded" | "approved";
@@ -86,7 +91,32 @@ export interface SolverCctpState {
   feePaid: bigint | null;
 }
 
-/** A signed quote from the solver. Amounts are USDC base units (6 decimals). */
+/** CCTP leg stage for private-stellar quotes, in order. */
+export type SolverStellarStage =
+  | "quoted" | "unshielding" | "unshielded" | "burning" | "burned" | "attested"
+  | "minting" | "minted" | "shielding" | "shielded" | "approving" | "approved";
+
+export interface SolverStellarState {
+  stage: SolverStellarStage;
+  poolId: string;
+  relayer: string;
+  /** CCTP fee priced at quote time (6-dec), service fee, and the burn maxFee. */
+  cctpFee: bigint;
+  serviceFee: bigint;
+  maxFee: bigint;
+  payoutAmount7: bigint;
+  commitment0: string;
+  commitment1: string;
+  txs: {
+    unshield: string | null; burn: string | null; mint: string | null;
+    cctpShield: string | null; aspApprove: string | null;
+  };
+  depositId: string | null;
+  feeExecuted: bigint | null;
+}
+
+/** A signed quote from the solver. Amounts are USDC base units (6 decimals,
+ *  except payoutAmount7 which is 7-decimal Stellar pool units). */
 export interface SolverQuote {
   id: string;
   status: SolverQuoteStatus;
@@ -98,6 +128,14 @@ export interface SolverQuote {
   destinationBatinAddress: string | null;
   /** Private-base only: CCTP leg progress. */
   cctp: SolverCctpState | null;
+  /** Private-stellar only: CCTP leg progress. */
+  stellar: SolverStellarState | null;
+  /** Private-stellar only: payout in 7-decimal Stellar pool units. */
+  payoutAmount7: bigint | null;
+  /** Private-stellar only: note commitment fixed at quote time (rides in the CCTP hook). */
+  commitment0: string | null;
+  /** Trust disclosure the UI must show before confirming (private-stellar). */
+  trustDisclosure: string | null;
   /** What the receiver claims on Sei (the full link amount). */
   amount: bigint;
   /** What the solver keeps. */
@@ -151,6 +189,7 @@ function chainOf(j: any): SolverChain {
     feeBps: Number.isInteger(j.feeBps) ? j.feeBps : 0,
     feeMin: amountOf(j.feeMin ?? "0", "feeMin"),
     privateBaseAvailable: j.privateBaseAvailable === true,
+    privateStellarAvailable: j.privateStellarAvailable === true,
   };
 }
 
@@ -171,14 +210,47 @@ function cctpOf(j: any): SolverCctpState | null {
   };
 }
 
+const STELLAR_STAGES: readonly string[] = [
+  "quoted", "unshielding", "unshielded", "burning", "burned", "attested",
+  "minting", "minted", "shielding", "shielded", "approving", "approved",
+];
+
+function stellarOf(j: any): SolverStellarState | null {
+  if (j === null || j === undefined) return null;
+  if (typeof j !== "object" || !STELLAR_STAGES.includes(j.stage)) throw bad("stellar stage");
+  const hash = (v: unknown) => (typeof v === "string" && v ? v : null);
+  const txs = (j.txs ?? {}) as Record<string, unknown>;
+  return {
+    stage: j.stage,
+    poolId: typeof j.poolId === "string" ? j.poolId : "",
+    relayer: typeof j.relayer === "string" ? j.relayer : "",
+    cctpFee: amountOf(j.cctpFee ?? "0", "stellar cctpFee"),
+    serviceFee: amountOf(j.serviceFee ?? "0", "stellar serviceFee"),
+    maxFee: amountOf(j.maxFee ?? "0", "stellar maxFee"),
+    payoutAmount7: amountOf(j.payoutAmount7 ?? "0", "stellar payoutAmount7"),
+    commitment0: typeof j.commitment0 === "string" ? j.commitment0 : "",
+    commitment1: typeof j.commitment1 === "string" ? j.commitment1 : "",
+    txs: {
+      unshield: hash(txs.unshield), burn: hash(txs.burn), mint: hash(txs.mint),
+      cctpShield: hash(txs.cctpShield), aspApprove: hash(txs.aspApprove),
+    },
+    depositId: j.depositId === null || j.depositId === undefined ? null : String(j.depositId),
+    feeExecuted: j.feeExecuted === null || j.feeExecuted === undefined
+      ? null : amountOf(j.feeExecuted, "stellar feeExecuted"),
+  };
+}
+
 function quoteOf(j: any): SolverQuote {
   if (!j || typeof j !== "object") throw bad("quote");
   if (typeof j.id !== "string" || !j.id) throw bad("quote id");
   if (!QUOTE_STATUSES.includes(j.status)) throw bad("quote status");
   const mode: SolverQuoteMode = j.mode === undefined ? "public" : j.mode;
-  if (mode !== "public" && mode !== "private-base") throw bad("quote mode");
-  if (!Number.isInteger(j.chainId) || j.chainId <= 0) throw bad("quote chainId");
-  if (mode === "private-base") {
+  if (mode !== "public" && mode !== "private-base" && mode !== "private-stellar") throw bad("quote mode");
+  // Private-stellar has no EVM chain id (chainId 0); every other mode needs one.
+  if (!Number.isInteger(j.chainId) || (mode === "private-stellar" ? j.chainId !== 0 : j.chainId <= 0)) {
+    throw bad("quote chainId");
+  }
+  if (mode === "private-base" || mode === "private-stellar") {
     // Destination is the receiver's own batin1 address; it must decode, or the
     // shielded note would be unspendable by anyone.
     if (typeof j.destinationAddress !== "string" || !j.destinationAddress.startsWith("batin1")) throw bad("destinationAddress");
@@ -195,10 +267,17 @@ function quoteOf(j: any): SolverQuote {
     mode,
     chainId: j.chainId,
     destinationAddress: j.destinationAddress,
-    destinationBatinAddress: mode === "private-base"
+    destinationBatinAddress: mode === "private-base" || mode === "private-stellar"
       ? (typeof j.destinationBatinAddress === "string" ? j.destinationBatinAddress : j.destinationAddress)
       : null,
     cctp: cctpOf(j.cctp),
+    stellar: stellarOf(j.stellar),
+    payoutAmount7: j.payoutAmount7 === null || j.payoutAmount7 === undefined
+      ? (typeof j.stellar?.payoutAmount7 === "string" ? amountOf(j.stellar.payoutAmount7, "payoutAmount7") : null)
+      : amountOf(j.payoutAmount7, "payoutAmount7"),
+    commitment0: typeof j.commitment0 === "string" ? j.commitment0
+      : (typeof j.stellar?.commitment0 === "string" ? j.stellar.commitment0 : null),
+    trustDisclosure: typeof j.trustDisclosure === "string" ? j.trustDisclosure : null,
     amount: amountOf(j.amount, "amount"),
     fee: amountOf(j.fee, "fee"),
     payoutAmount: amountOf(j.payoutAmount, "payoutAmount"),
@@ -219,6 +298,11 @@ export function availableSolverChains(chains: readonly SolverChain[]): SolverCha
 /** Chains offering private-Base claiming (no solver inventory involved). */
 export function privateBaseChains(chains: readonly SolverChain[]): SolverChain[] {
   return chains.filter((c) => c.privateBaseAvailable);
+}
+
+/** True when the solver offers private-Stellar claiming (health/chains flag). */
+export function privateStellarAvailable(chains: readonly SolverChain[]): boolean {
+  return chains.some((c) => c.privateStellarAvailable);
 }
 
 export function isSolverQuoteExpired(q: SolverQuote, now = Date.now()): boolean {
@@ -244,13 +328,16 @@ export interface SolverClientOptions {
 }
 
 export interface CreateQuoteRequest {
+  /** EVM destination chain. Private-stellar: 0 (or omit via createPrivateStellarQuote). */
   chainId: number;
   /** Public mode: destination EVM address. */
   destinationAddress?: string;
-  /** Default "public". "private-base" shields into the Base Batin pool instead. */
+  /** Default "public". "private-base"/"private-stellar" shield into that pool instead. */
   mode?: SolverQuoteMode;
-  /** Private-base mode: receiver batin1 address (their own; same seed both chains). */
+  /** Private modes: receiver batin1 address (their own; same seed every chain). */
   batinAddress?: string;
+  /** Replay-safe quote creation: same key + same parameters returns the same quote. */
+  idempotencyKey?: string;
   /** Link amount in USDC base units. */
   amount: bigint;
 }
@@ -310,29 +397,37 @@ export class SolverClient {
 
   /** Asks for a quote. Nothing is claimed yet; the quote can simply expire. */
   async createQuote(req: CreateQuoteRequest, signal?: AbortSignal): Promise<SolverQuote> {
-    if (!Number.isInteger(req.chainId) || req.chainId <= 0) throw new TypeError("chainId must be a positive integer");
     const mode: SolverQuoteMode = req.mode ?? "public";
-    if (mode !== "public" && mode !== "private-base") throw new TypeError(`unknown quote mode: ${String(req.mode)}`);
-    if (mode === "private-base") {
+    if (mode !== "public" && mode !== "private-base" && mode !== "private-stellar") {
+      throw new TypeError(`unknown quote mode: ${String(req.mode)}`);
+    }
+    if (mode === "private-stellar") {
+      if (req.chainId !== 0) throw new TypeError("private-stellar quotes use chainId 0 (no EVM chain)");
+    } else if (!Number.isInteger(req.chainId) || req.chainId <= 0) {
+      throw new TypeError("chainId must be a positive integer");
+    }
+    if (mode === "private-base" || mode === "private-stellar") {
       if (typeof req.batinAddress !== "string" || !req.batinAddress.startsWith("batin1")) {
-        throw new TypeError("private-base quotes need batinAddress (the receiver's batin1 address)");
+        throw new TypeError(`${mode} quotes need batinAddress (the receiver's batin1 address)`);
       }
       try { decodeAddress(req.batinAddress); } catch { throw new TypeError("batinAddress does not decode (bad checksum?)"); }
     } else if (!req.destinationAddress || !/^0x[0-9a-fA-F]{40}$/.test(req.destinationAddress)) {
       throw new TypeError("destinationAddress must be an EVM address (0x followed by 40 hex characters)");
     }
     if (req.amount <= 0n) throw new TypeError("amount must be above zero");
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (req.idempotencyKey) headers["idempotency-key"] = req.idempotencyKey;
     const body = await this.request("/quotes", {
       method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(mode === "private-base"
-        ? { chainId: req.chainId, mode, batinAddress: req.batinAddress, amount: req.amount.toString() }
-        : { chainId: req.chainId, destinationAddress: req.destinationAddress, amount: req.amount.toString() }),
+      headers,
+      body: JSON.stringify(mode === "public"
+        ? { chainId: req.chainId, destinationAddress: req.destinationAddress, amount: req.amount.toString() }
+        : { chainId: req.chainId, mode, batinAddress: req.batinAddress, amount: req.amount.toString() }),
       signal,
     });
     const quote = quoteOf(body?.quote ?? body);
     if (quote.mode !== mode) throw bad("quote mode mismatch");
-    if (mode === "private-base" && quote.destinationAddress !== req.batinAddress) throw bad("quote destination mismatch");
+    if (mode !== "public" && quote.destinationAddress !== req.batinAddress) throw bad("quote destination mismatch");
     return quote;
   }
 
@@ -341,6 +436,20 @@ export class SolverClient {
    *  so this can take ~20 seconds. Nothing is claimed by asking. */
   async createPrivateBaseQuote(req: { chainId?: number; batinAddress: string; amount: bigint }, signal?: AbortSignal): Promise<SolverQuote> {
     return this.createQuote({ chainId: req.chainId ?? 84532, mode: "private-base", batinAddress: req.batinAddress, amount: req.amount }, signal);
+  }
+
+  /** Private-Stellar quote: fee is the live Iris CCTP fee (16->27, capped)
+   *  plus any solver service fee; payout shields into the receiver's private
+   *  Stellar balance (payoutAmount7, 7-dec). The quote carries the trust
+   *  disclosure the UI must show before confirming. Nothing is claimed by asking. */
+  async createPrivateStellarQuote(
+    req: { batinAddress: string; amount: bigint; idempotencyKey?: string },
+    signal?: AbortSignal,
+  ): Promise<SolverQuote> {
+    return this.createQuote({
+      chainId: 0, mode: "private-stellar", batinAddress: req.batinAddress,
+      amount: req.amount, idempotencyKey: req.idempotencyKey,
+    }, signal);
   }
 
   async getQuote(id: string, signal?: AbortSignal): Promise<SolverQuote> {
@@ -508,6 +617,27 @@ export async function claimLinkPrivateBaseViaSolver(
 ): Promise<{ claim: SolverClaimResult; quote: SolverQuote }> {
   if (quote.mode !== "private-base") {
     throw new SolverError("This quote is not a private-Base quote. Ask for one with mode \"private-base\".", { code: "wrong_mode", quote });
+  }
+  return claimLinkViaSolver(solver, wallet, urlOrLink, quote, submit, opts);
+}
+
+/**
+ * Private-Stellar variant of claimLinkViaSolver: same Sei claim into the
+ * solver's one-time address (watcher intake, no open claim endpoint), then
+ * poll through the Stellar stages (unshield -> burn -> attestation -> mint ->
+ * cctp_shield -> ASP approval) until the private Stellar balance is spendable
+ * ("paid"). The receiver needs no Stellar wallet or XLM.
+ */
+export async function claimLinkPrivateStellarViaSolver(
+  solver: SolverClient,
+  wallet: BatinWallet,
+  urlOrLink: string | Link,
+  quote: SolverQuote,
+  submit: Submitter,
+  opts: PollQuoteOptions & { relayer?: string } = {},
+): Promise<{ claim: SolverClaimResult; quote: SolverQuote }> {
+  if (quote.mode !== "private-stellar") {
+    throw new SolverError("This quote is not a private-Stellar quote. Ask for one with mode \"private-stellar\".", { code: "wrong_mode", quote });
   }
   return claimLinkViaSolver(solver, wallet, urlOrLink, quote, submit, opts);
 }

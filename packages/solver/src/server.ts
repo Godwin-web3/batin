@@ -10,6 +10,9 @@
 //   POST /base-relay/approve        ASP-approve a pending Base deposit {id, commitments}
 //   GET|POST /elysium-relay/...     same three routes for Elysium testnet,
 //                                   only when ELYSIUM_RELAY=1 (else 503)
+// Private-Stellar claiming is mode "private-stellar" on POST /quotes
+// (PRIVATE_STELLAR=1, off by default); claim intake is the Sei watcher,
+// never an open HTTP endpoint. Idempotency-Key header supported on quotes.
 //
 // The confirm-claim hook exists so the full flow can be exercised without
 // the real Sei watcher. It is gated behind DEMO_MODE=1 and returns 403
@@ -31,9 +34,17 @@ import {
 } from "./seiWatcher.ts";
 import { Ledger } from "./ledger.ts";
 import { SolverError } from "./errors.ts";
-import type { PayoutAdapter, PrivateBaseAdapter, QuoteMode, SeiWatcher } from "./types.ts";
+import type {
+  PayoutAdapter, PrivateBaseAdapter, PrivateStellarAdapter, QuoteMode, SeiWatcher,
+} from "./types.ts";
 import { CctpPrivateBaseExecutor, MockPrivateBaseAdapter, createSnarkjsProver } from "./cctp.ts";
+import {
+  MockPrivateStellarAdapter, PrivateStellarExecutor,
+  loadStellarKeypair, makeStellarRouteAdapters,
+} from "./privateStellar.ts";
+import { STELLAR_ROUTE_DEFAULTS } from "./stellarRoute.ts";
 import { BaseRelay, ELYSIUM_POOL, elysiumChain } from "./baseRelay.ts";
+import { StellarRelay } from "./stellarRelay.ts";
 
 function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
   const payload = JSON.stringify(body);
@@ -80,10 +91,13 @@ export function createSolverServer(opts: {
   baseRelay?: BaseRelay | null;
   /** Elysium testnet relay, same shape; null/absent = /elysium-relay/* 503. */
   elysiumRelay?: BaseRelay | null;
+  /** Stellar relay sponsor + ASP approver; null/absent = /stellar-relay/* 503. */
+  stellarRelay?: StellarRelay | null;
 }): http.Server {
   const { config, solver } = opts;
   const baseRelay = opts.baseRelay ?? null;
   const elysiumRelay = opts.elysiumRelay ?? null;
+  const stellarRelay = opts.stellarRelay ?? null;
   const quoteHits = new Map<string, number[]>(); // ip -> timestamps (ms)
   function rateLimited(ip: string): boolean {
     const now = Date.now();
@@ -136,7 +150,7 @@ export function createSolverServer(opts: {
         res.writeHead(204, {
           "access-control-allow-origin": "*",
           "access-control-allow-methods": "GET, POST, OPTIONS",
-          "access-control-allow-headers": "content-type",
+          "access-control-allow-headers": "content-type, idempotency-key",
         });
         return res.end();
       }
@@ -160,18 +174,25 @@ export function createSolverServer(opts: {
           watcherMode: config.watcherMode,
           chainsAvailable: solver.listChains().filter((c) => c.available).map((c) => c.chainId),
           privateBaseAvailable: solver.listChains().some((c) => c.privateBaseAvailable),
+          privateStellarAvailable: Boolean(solver.privateStellarAdapter),
+          stellar: solver.privateStellarAdapter?.info?.() ?? null,
           baseRelayAvailable: Boolean(baseRelay),
           // Base is a full origin: private sends from Base are sponsored and
           // Base deposits ASP-approved whenever the Base relay is present.
           baseSendAvailable: Boolean(baseRelay),
           elysiumRelayAvailable: Boolean(elysiumRelay),
           elysiumSendAvailable: Boolean(elysiumRelay),
+          stellarRelayAvailable: Boolean(stellarRelay),
+          stellarSendAvailable: Boolean(stellarRelay),
           time: new Date().toISOString(),
         });
       }
 
       if (req.method === "GET" && route === "/chains") {
-        return sendJson(res, 200, { chains: solver.listChains() });
+        return sendJson(res, 200, {
+          chains: solver.listChains(),
+          stellar: solver.privateStellarAdapter?.info?.() ?? null,
+        });
       }
 
       if (req.method === "POST" && route === "/quotes") {
@@ -180,11 +201,14 @@ export function createSolverServer(opts: {
         }
         const body = await readJsonBody(req);
         const quote = await solver.createQuote({
-          chainId: body.chainId as number,
+          chainId: (body.chainId as number | undefined) ?? 0,
           destinationAddress: body.destinationAddress as string | undefined,
           amount: body.amount as string,
           mode: body.mode as QuoteMode | undefined,
           batinAddress: body.batinAddress as string | undefined,
+          idempotencyKey:
+            (req.headers["idempotency-key"] as string | undefined) ??
+            (body.idempotencyKey as string | undefined) ?? null,
         });
         return sendJson(res, 201, { quote: publicQuote(quote) });
       }
@@ -225,6 +249,21 @@ export function createSolverServer(opts: {
         "ELYSIUM_RELAY_DISABLED",
         "Elysium relay is not enabled on this solver (ELYSIUM_RELAY=1).",
       )) return;
+
+      if (route.startsWith("/stellar-relay/")) {
+        if (!stellarRelay) throw new SolverError("STELLAR_RELAY_DISABLED",
+          "Stellar relay (private-send sponsorship and ASP approval) is not enabled on this solver (PRIVATE_STELLAR=1).", 503);
+        if (req.method === "GET" && route === "/stellar-relay/info") {
+          return sendJson(res, 200, stellarRelay.info());
+        }
+        if (req.method === "POST" && (route === "/stellar-relay/transact" || route === "/stellar-relay/approve")) {
+          if (rateLimited(req.socket.remoteAddress ?? "unknown"))
+            throw new SolverError("RATE_LIMITED", "Too many requests. Wait a minute and try again.", 429);
+          const body = await readJsonBody(req);
+          if (route.endsWith("/transact")) return sendJson(res, 200, await stellarRelay.transact(body));
+          return sendJson(res, 200, await stellarRelay.approveDeposit(body.id, body.commitments));
+        }
+      }
 
       throw new SolverError("NOT_FOUND", `No route for ${req.method} ${route}.`, 404);
     } catch (err) {
@@ -303,7 +342,81 @@ export async function buildSolver(config: SolverConfig): Promise<Solver> {
     }
   }
 
-  const solver = new Solver({ config, payoutAdapter, seiWatcher, privateBaseAdapter, ledger });
+  let privateStellarAdapter: PrivateStellarAdapter | null = null;
+  if (config.privateStellarEnabled) {
+    if (config.demoMode) {
+      privateStellarAdapter = new MockPrivateStellarAdapter();
+    } else {
+      if (config.watcherMode !== "sdk" || config.payoutMode !== "evm") {
+        throw new Error(
+          "PRIVATE_STELLAR=1 needs SEI_WATCHER=sdk and PAYOUT_MODE=evm (real seed + solver EVM key for the Sei unshield/burn).",
+        );
+      }
+      // Separate Stellar keys: relayer (mint/shield) vs ASP poster (approve).
+      // Env values or 0600 key files outside the repo; never logged.
+      const relayerKp = loadStellarKeypair({
+        secret: config.stellarRelayerSecret,
+        keyFile: config.stellarRelayerKeyFile,
+        label: "Stellar relayer",
+        envNames: ["STELLAR_RELAYER_SECRET"],
+      });
+      const aspKp = loadStellarKeypair({
+        secret: config.stellarAspSecret,
+        keyFile: config.stellarAspKeyFile,
+        label: "Stellar ASP poster",
+        envNames: ["STELLAR_ASP_SECRET"],
+      });
+      if (relayerKp.publicKey() === aspKp.publicKey()) {
+        throw new Error(
+          "STELLAR_RELAYER and STELLAR_ASP keys are the same account; " +
+          "the ASP poster must be a separate key/account from the relayer.",
+        );
+      }
+      const seed = loadSolverSeed(config);
+      privateStellarAdapter = new PrivateStellarExecutor({
+        seed,
+        adapters: makeStellarRouteAdapters({
+          seed,
+          evmPrivateKey: loadEvmPrivateKey(config),
+          irisUrl: config.irisUrl,
+          seiRpcUrl: config.seiRpcUrl,
+          stellarRpcUrl: config.stellarRpcUrl,
+          stellarHorizonUrl: config.stellarHorizonUrl,
+          poolId: config.stellarPoolId,
+          forwarderId: config.stellarForwarderId,
+          relayerKp,
+          aspKp,
+          prover: createSnarkjsProver({
+            wasmPath: config.circuitWasmPath, zkeyPath: config.circuitZkeyPath,
+          }),
+          sponsorUrl: config.sponsorUrl,
+          relayerUrl: config.relayerUrl,
+          feeCapUsdc: config.cctpFeeCapUsdc,
+        }),
+        poolId: config.stellarPoolId,
+        // Quote "relayer" = CCTP forward recipient = pool cctp_relayer =
+        // operator/ASP account (immutable pool config); the separate relayer
+        // key submits mint + sponsors transacts. See privateStellar.ts.
+        relayer: aspKp.publicKey(),
+        aspPoster: aspKp.publicKey(),
+        routeConfig: {
+          ...STELLAR_ROUTE_DEFAULTS,
+          minClaim6: BigInt(config.stellarMinClaimUsdc),
+          maxClaim6: BigInt(config.stellarMaxClaimUsdc),
+          serviceFee6: BigInt(config.stellarServiceFeeUsdc),
+          feeCap6: BigInt(config.cctpFeeCapUsdc),
+        },
+      });
+      console.log(
+        `private-Stellar enabled: pool=${config.stellarPoolId} ` +
+        `relayer=${relayerKp.publicKey()} asp=${aspKp.publicKey()}`,
+      );
+    }
+  }
+
+  const solver = new Solver({
+    config, payoutAdapter, seiWatcher, privateBaseAdapter, privateStellarAdapter, ledger,
+  });
   await solver.recover();
   return solver;
 }
@@ -334,5 +447,22 @@ export function buildElysiumRelay(config: SolverConfig): BaseRelay | null {
     pool: ELYSIUM_POOL,
     rpcUrl: config.elysiumRpcUrl,
     label: "Elysium testnet",
+  });
+}
+
+/** Stellar relay sponsor + ASP approver, when private-Stellar is on with
+ *  separate relayer/ASP keys (same keys the executor uses). */
+export function buildStellarRelay(config: SolverConfig): StellarRelay | null {
+  if (!config.privateStellarEnabled || config.demoMode) return null;
+  const relayerKp = loadStellarKeypair({
+    secret: config.stellarRelayerSecret, keyFile: config.stellarRelayerKeyFile,
+    label: "Stellar relayer", envNames: ["STELLAR_RELAYER_SECRET"],
+  });
+  const aspKp = loadStellarKeypair({
+    secret: config.stellarAspSecret, keyFile: config.stellarAspKeyFile,
+    label: "Stellar ASP poster", envNames: ["STELLAR_ASP_SECRET"],
+  });
+  return new StellarRelay({
+    relayerKp, aspKp, rpcUrl: config.stellarRpcUrl, poolId: config.stellarPoolId,
   });
 }

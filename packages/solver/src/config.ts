@@ -43,7 +43,8 @@ export interface SolverConfig {
   /** Private Base claiming via CCTP (PRIVATE_BASE=1). Needs the sdk watcher + evm payout
    *  key (the solver wallet is burner, wrapper rescue owner and Base ASP poster). */
   privateBaseEnabled: boolean;
-  /** CctpShieldWrapper on Base Sepolia (deployments/base-sepolia.json). */
+  /** Multi-source CctpShieldWrapper on Base Sepolia, source domains Sei 16 + Stellar 27
+   *  (deployments/base-sepolia.json). Supersedes the single-source 0xF087... wrapper. */
   cctpWrapperAddress: string;
   /** Circle Iris sandbox (testnet attestation + quote API). */
   irisUrl: string;
@@ -62,6 +63,32 @@ export interface SolverConfig {
   elysiumRelayEnabled: boolean;
   /** Elysium testnet RPC (ELYSIUM_RPC_URL override). */
   elysiumRpcUrl: string;
+  /** Private Stellar claiming via CCTP (PRIVATE_STELLAR=1, off by default).
+   *  Needs the sdk watcher + evm payout key (Sei unshield/burn) plus separate
+   *  Stellar relayer and ASP poster keys below. */
+  privateStellarEnabled: boolean;
+  /** Stellar testnet Soroban RPC + Horizon (trustline/balance checks). */
+  stellarRpcUrl: string;
+  stellarHorizonUrl: string;
+  /** Batin pool contract id on Stellar testnet (C... strkey). */
+  stellarPoolId: string;
+  /** Circle CctpForwarder on Stellar testnet (mintRecipient/destinationCaller pin). */
+  stellarForwarderId: string;
+  /** Stellar cctp_relayer secret: env value, or a 0600 file outside the repo
+   *  containing the S... secret seed. Exactly one when PRIVATE_STELLAR=1
+   *  outside demo mode. Never logged. */
+  stellarRelayerSecret: string | null;
+  stellarRelayerKeyFile: string | null;
+  /** Stellar ASP poster secret: SEPARATE key/account from the relayer.
+   *  Same env/file forms. Never logged. */
+  stellarAspSecret: string | null;
+  stellarAspKeyFile: string | null;
+  /** Solver service fee on top of the CCTP fee, 6-dec USDC base units. Default 0. */
+  stellarServiceFeeUsdc: string;
+  /** Private-Stellar claim limits, 6-dec USDC base units. Defaults 0.1 / 100
+   *  USDC (100 = pool max deposit). */
+  stellarMinClaimUsdc: string;
+  stellarMaxClaimUsdc: string;
 }
 
 function parseBool(value: string | undefined): boolean {
@@ -165,7 +192,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     evmKeyFile: env.SOLVER_EVM_KEY_FILE || null,
     seiUsdcTokenId: "2",
     privateBaseEnabled: parseBool(env.PRIVATE_BASE),
-    cctpWrapperAddress: env.CCTP_WRAPPER_ADDRESS || "0xF0873772F0fA5c9c1ad22017F267a8eDB95D69B1",
+    cctpWrapperAddress: env.CCTP_WRAPPER_ADDRESS || "0x0a69AAEe3E0eB235188A549D8bd73AF793433879",
     irisUrl: env.IRIS_URL || "https://iris-api-sandbox.circle.com",
     cctpFeeCapUsdc: parseAmountEnv(env, "CCTP_FEE_CAP_USDC", "500000"), // 0.50 USDC cap
     circuitWasmPath:
@@ -175,5 +202,17 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     relayerUrl: env.RELAYER_URL || "https://batin.online/api/relay",
     elysiumRelayEnabled: parseBool(env.ELYSIUM_RELAY),
     elysiumRpcUrl: env.ELYSIUM_RPC_URL || "https://testnet-rpc.elysium.kinetiq.xyz",
+    privateStellarEnabled: parseBool(env.PRIVATE_STELLAR),
+    stellarRpcUrl: env.STELLAR_RPC_URL || "https://soroban-testnet.stellar.org",
+    stellarHorizonUrl: env.STELLAR_HORIZON_URL || "https://horizon-testnet.stellar.org",
+    stellarPoolId: env.STELLAR_POOL_ID || "CBS5ID4Y7X4GMMDOBPVRWV7AYHMALE5ZJ7ZIP75S4WQUO5BZYD4CP6K5",
+    stellarForwarderId: env.STELLAR_FORWARDER_ID || "CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ",
+    stellarRelayerSecret: env.STELLAR_RELAYER_SECRET || null,
+    stellarRelayerKeyFile: env.STELLAR_RELAYER_KEY_FILE || null,
+    stellarAspSecret: env.STELLAR_ASP_SECRET || null,
+    stellarAspKeyFile: env.STELLAR_ASP_KEY_FILE || null,
+    stellarServiceFeeUsdc: parseAmountEnv(env, "STELLAR_SERVICE_FEE_USDC", "0"),
+    stellarMinClaimUsdc: parseAmountEnv(env, "STELLAR_MIN_CLAIM_USDC", "100000"), // 0.1 USDC
+    stellarMaxClaimUsdc: parseAmountEnv(env, "STELLAR_MAX_CLAIM_USDC", "100000000"), // 100 USDC
   };
 }

@@ -2,29 +2,38 @@
   "WARNING": "TESTNET ONLY. NOT FOR PRODUCTION: the verifier comes from a single-party hackathon/testnet trusted setup that its operator could use to forge proofs; contracts are unaudited. This pool is a separate anonymity set from the Sei Atlantic-2 pool.",
   "aspPoster": "0xd53802c416195560bdba2b63FfB91F657cDEC6ff",
   "cctpShieldWrapper": {
-    "address": "0xF0873772F0fA5c9c1ad22017F267a8eDB95D69B1",
+    "address": "0x0a69AAEe3E0eB235188A549D8bd73AF793433879",
     "cctpTestnetContracts": {
       "iris": "https://iris-api-sandbox.circle.com",
       "messageTransmitterV2": "0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275",
-      "note": "Same addresses on Sei Atlantic-2 and Base Sepolia (code presence verified on both). Sei domain 16, Base domain 6. Burn via depositForBurnWithHookAndFees with the forwarding fee paid upfront; destinationCaller = mintRecipient = wrapper; hook = cctp-forward frame + batin-shield frame (v1, 32-byte headers).",
+      "note": "Multi-source: source-domain allowlist {Sei 16, Stellar 27} fixed at construction, no setter (owner-managed rejected: admin-key surface for no benefit, new source = reviewed redeploy). Sei burns keep the upfront-forwarding-fee path; Stellar burns self-relay wrapper.execute (Circle Forwarding from Stellar unverified), hook = cctp-forward frame + batin-shield frame (v1, 32-byte headers) from every source. Same CCTP testnet addresses on Sei Atlantic-2 and Base Sepolia.",
       "tokenMessengerV2": "0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA",
       "tokenMessengerWithFees": "0x8745D906D67C346E5eb1aEEED38Eb87F34DF0C0A"
     },
     "contract": "packages/contracts/src/CctpShieldWrapper.sol",
-    "deployBlock": 72090895,
-    "deployTx": "0xaaaee6473668bcdea3caff677c61ad9dbb9ba2576c50a27df9821313f629910f",
+    "deployBlock": 72156686,
+    "deployTx": "0xdbab988a3b057a53813f60856bc84f9969d187cda6f02943aa88f0b16a3a319e",
     "deployedAt": "2026-12-15",
-    "gasUsed": 1367877,
+    "gasUsed": 1504405,
     "immutables": {
       "destinationDomain": 6,
       "messageTransmitter": "0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275",
       "pool": "0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27",
-      "sourceDomain": 16,
+      "sourceDomains": [
+        16,
+        27
+      ],
       "usdc": "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
     },
     "owner": "0xd53802c416195560bdba2b63FfB91F657cDEC6ff",
-    "ownerNote": "Solver wallet; rescue() only pays the owner and exists for shield-skipped/failed mints stuck in the wrapper. Testnet trust assumption, documented in the contract.",
-    "script": "packages/contracts/script/DeployCctpShieldWrapper.s.sol"
+    "ownerNote": "Solver wallet; rescue() only pays the owner and exists for shield-skipped/failed mints stuck in the wrapper. Testnet trust assumption, documented in the contract. The owner cannot change the source-domain allowlist.",
+    "script": "packages/contracts/script/DeployCctpShieldWrapper.s.sol",
+    "supersedes": {
+      "address": "0xF0873772F0fA5c9c1ad22017F267a8eDB95D69B1",
+      "deployBlock": 72090895,
+      "deployTx": "0xaaaee6473668bcdea3caff677c61ad9dbb9ba2576c50a27df9821313f629910f",
+      "note": "Single-source wrapper (immutable sourceDomain=16) rejected Stellar-sourced (domain 27) messages. Superseded 2026-12-15; held 0 USDC at supersede time. In-flight Sei claims addressed to it can still execute there; new burns must target the multi-source wrapper (solver CCTP_WRAPPER_ADDRESS / default updated in this branch)."
+    }
   },
   "chainId": 84532,
   "current": {
@@ -181,5 +190,69 @@
   },
   "purpose": "Phase 1 of private Base claiming: a Batin pool on Base Sepolia so a receiver can claim privately on Base (no Base wallet needed for the public payout). Same contracts, circuit and verifier as Sei Atlantic-2; asset id 1 is native ETH here (SEI on Sei), asset id 2 is USDC.",
   "rpc": "https://sepolia.base.org",
+  "stellarToBasePrivateE2E": {
+    "amountUsdc": "0.5",
+    "baseDepositId": 3,
+    "commitments": [
+      "0x20e3fedaf55f402a49900693213e45aa83e4094125429d0ba3fbdd08f93121f8",
+      "0x0743089e8ccec1883f59c3757091d7f8fa6744ee9f8925c05965aafaf7054d53"
+    ],
+    "date": "2026-12-15",
+    "feePaidUsdc": "0",
+    "note": "Fresh receiver wallet. Stellar relayer held 0 USDC, so the solver first stocked it with a 0.5 USDC Base Sepolia -> Stellar CCTP burn + CctpForwarder mint_and_forward (funding leg only; attestation at finality 2000 took ~18 min waiting on Base/L1 finality). Claim leg: shield proof to receiver batin1 (1056-byte hook), Stellar TokenMessengerMinter deposit_for_burn_with_hook 5,000,000 (7-dec) domain 27->6, mintRecipient = destinationCaller = multi-source wrapper, maxFee 0, feeExecuted 0; Iris attestation ~seconds; solver self-relayed wrapper.execute (Circle Forwarding from Stellar unverified; attestation authorizes the mint, caller cannot redirect it), mint+shield atomic, deposit 3 PENDING then ASP-approved by solver; receiver view-key scan 0.5 USDC private, 0.1 unshielded to fresh public address, 0.4 private remains (seed held outside the repo), wrapper residual 0. Trust: relayer held the USDC publicly on Stellar before the burn; privacy starts at the Base pool shield.",
+    "receiverBatin": "batin1EvOehcjGmA2KR8uwoiXEcszZqliHoMuywyxnKGYISTw_rm9IgEh_KxUYgKwe1jLoTUDOqB6k6R1Sr3XOqDDLBmlon5I",
+    "receiverPublicBase": "0x0d809d881ea9375839dfcb6A7E6a6FaD30f18F69",
+    "script": "packages/e2e/scripts/stellar-to-base-private.ts",
+    "stellarRelayer": "GDN2NMB3QIJARRLVVGDRYUCZ5T3PR6IWXJOAQHWFHFSLN3IUYD6NMRFE",
+    "txs": [
+      {
+        "block": 72157336,
+        "chain": "Base Sepolia",
+        "gasUsed": 112940,
+        "step": "funding leg: CCTP burn 0.5 USDC Base -> Stellar",
+        "tx": "0x412b06fc5b296aec5edfe821b62286b961d277407c84fa72d19064eb82fcef4e"
+      },
+      {
+        "chain": "Stellar testnet",
+        "ledger": 6266148,
+        "step": "funding leg: CctpForwarder mint_and_forward to relayer",
+        "tx": "677eb75dfe4a355afd8ebbfa955723a54bac911d51f8fb0f6c1b3da3af3a7562"
+      },
+      {
+        "chain": "Stellar testnet",
+        "ledger": 6266157,
+        "step": "SAC approve 0.5 USDC to TokenMessengerMinter",
+        "tx": "847bd504c33e01cdd1c4c6f5dd51e078f906f85989c3bd1a4d6129b03fd9b8e3"
+      },
+      {
+        "chain": "Stellar testnet",
+        "ledger": 6266158,
+        "step": "CCTP burn deposit_for_burn_with_hook (shield hook, wrapper pinned)",
+        "tx": "5a339a3bdb3539e40f22e74c80d5680105d746a24ad8593a3c8c03e64b9a8383"
+      },
+      {
+        "block": 72162927,
+        "chain": "Base Sepolia",
+        "from": "0xd53802c416195560bdba2b63FfB91F657cDEC6ff",
+        "gasUsed": 627432,
+        "step": "self-relay wrapper.execute mint+shield (deposit 3)",
+        "tx": "0x4bbbe34246cf6e03c5ee692c4dd7f564a20c42bf7ed928d672a5712d3aa489fb"
+      },
+      {
+        "block": 72162936,
+        "chain": "Base Sepolia",
+        "gasUsed": 778255,
+        "step": "ASP approve Base deposit 3",
+        "tx": "0x9fe5822d86fbcb2df4ce7a02271f2a18d94a50338a5c7056641a57ee7ee64071"
+      },
+      {
+        "block": 72163005,
+        "chain": "Base Sepolia",
+        "gasUsed": 1139846,
+        "step": "receiver unshield 0.1 USDC to public Base address",
+        "tx": "0x6634d4085f52ef24560ec22a08867b3c6be9c9e37114900f2d741f3260b699ce"
+      }
+    ]
+  },
   "usdc": "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
 }

@@ -48,6 +48,9 @@
       ],
       "@zk-kit/baby-jubjub": [
         "./node_modules/@zk-kit/baby-jubjub"
+      ],
+      "@stellar/stellar-sdk": [
+        "./node_modules/@stellar/stellar-sdk"
       ]
     }
   },

@@ -58,6 +58,21 @@ interface IBatinPoolShield {
 ///      the caller, authorizes the mint), which is also the retry path if forwarding fails:
 ///      fetch message + attestation from Iris and call execute again.
 ///
+///      Multi-source: the constructor fixes an allowlist of CCTP source domains (Sei 16 and
+///      Stellar 27 on this deployment) and there is deliberately no setter. An owner-managed
+///      allowlist would add an admin-key surface for no benefit: the owner is already trusted
+///      only for rescuing stuck funds, a new source chain is a reviewed redeploy either way,
+///      and a compromised owner key must not be able to widen what this contract accepts.
+///      Every other check is source-agnostic and unchanged: destination domain, destination
+///      caller and mint recipient pinned to this contract, hook frames, shield amount equal
+///      to the burn amount, minted USDC delta equal to the shield amount (this is also what
+///      makes a non-USDC burn token harmless: it cannot produce a USDC delta, so the shield
+///      is skipped and the mint is held for rescue), and replay protection from
+///      MessageTransmitterV2 consuming the message nonce in receiveMessage. Stellar burns
+///      arrive by self-relay (Circle Forwarding from Stellar is unverified): the relayer
+///      calls execute with the Iris message + attestation and pays Base gas; the hook still
+///      carries both v1 frames so one format serves every source.
+///
 ///      Failure handling is deliberate: once receiveMessage succeeds the CCTP message is consumed
 ///      forever, so execute never reverts after that point. If the minted amount differs from
 ///      the shield proof's extAmount, or the pool shield itself reverts (cap, bad proof), the
@@ -95,8 +110,13 @@ contract CctpShieldWrapper {
     IBatinPoolShield public immutable pool;
     /// @notice Rescue owner. On testnet this is the solver wallet (also the pool's ASP poster).
     address public immutable owner;
-    uint32 public immutable sourceDomain; // Sei = 16
     uint32 public immutable destinationDomain; // Base = 6
+    /// @notice CCTP source domains accepted by execute, fixed at construction (Sei 16,
+    ///         Stellar 27 on this deployment). No setter exists: widening the set is a
+    ///         reviewed redeploy, never an owner action (see contract doc).
+    mapping(uint32 => bool) public allowedSourceDomain;
+    /// @notice The allowlist as deployed, for enumeration/audit.
+    uint32[] public sourceDomains;
 
     uint256 private _lock = 1;
 
@@ -131,19 +151,30 @@ contract CctpShieldWrapper {
         address _usdc,
         address _pool,
         address _owner,
-        uint32 _sourceDomain,
+        uint32[] memory _sourceDomains,
         uint32 _destinationDomain
     ) {
         require(
             _messageTransmitter != address(0) && _usdc != address(0) && _pool != address(0) && _owner != address(0),
             "zero address"
         );
+        require(_sourceDomains.length > 0, "no source domains");
         messageTransmitter = IMessageTransmitterV2(_messageTransmitter);
         usdc = IERC20Wrapper(_usdc);
         pool = IBatinPoolShield(_pool);
         owner = _owner;
-        sourceDomain = _sourceDomain;
         destinationDomain = _destinationDomain;
+        for (uint256 i = 0; i < _sourceDomains.length; i++) {
+            uint32 d = _sourceDomains[i];
+            require(d != _destinationDomain, "source == destination");
+            require(!allowedSourceDomain[d], "duplicate source domain");
+            allowedSourceDomain[d] = true;
+            sourceDomains.push(d);
+        }
+    }
+
+    function sourceDomainCount() external view returns (uint256) {
+        return sourceDomains.length;
     }
 
     /// @notice Forwarding Service entrypoint (also the permissionless retry path).
@@ -151,7 +182,10 @@ contract CctpShieldWrapper {
     ///      shields exactly the minted amount. See the contract doc for post-mint failures.
     function execute(bytes calldata message, bytes calldata attestation) external nonReentrant returns (bool) {
         if (message.length < OFF_HOOK_DATA) revert BadMessage();
-        if (_u32(message, OFF_SOURCE_DOMAIN) != sourceDomain || _u32(message, OFF_DEST_DOMAIN) != destinationDomain) {
+        if (
+            !allowedSourceDomain[_u32(message, OFF_SOURCE_DOMAIN)]
+                || _u32(message, OFF_DEST_DOMAIN) != destinationDomain
+        ) {
             revert WrongDomain();
         }
         if (_addr(message, OFF_DESTINATION_CALLER) != address(this)) revert WrongCaller();

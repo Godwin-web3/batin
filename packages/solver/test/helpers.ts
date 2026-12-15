@@ -47,6 +47,18 @@ export function makeConfig(overrides: Partial<SolverConfig> = {}): SolverConfig 
     relayerUrl: "http://127.0.0.1:9/unused",
     elysiumRelayEnabled: false,
     elysiumRpcUrl: "http://127.0.0.1:9/unused",
+    privateStellarEnabled: false,
+    stellarRpcUrl: "http://127.0.0.1:9/unused",
+    stellarHorizonUrl: "http://127.0.0.1:9/unused",
+    stellarPoolId: "CBS5ID4Y7X4GMMDOBPVRWV7AYHMALE5ZJ7ZIP75S4WQUO5BZYD4CP6K5",
+    stellarForwarderId: "CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ",
+    stellarRelayerSecret: null,
+    stellarRelayerKeyFile: null,
+    stellarAspSecret: null,
+    stellarAspKeyFile: null,
+    stellarServiceFeeUsdc: "0",
+    stellarMinClaimUsdc: "100000",
+    stellarMaxClaimUsdc: "100000000",
     ...overrides,
   };
 }
