@@ -109,7 +109,7 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
     if (v > max) {
       if (splitBlocks(w.state ?? undefined, asset, v)) return setErr(`This amount is split across ${noteCount(w.state ?? undefined, asset)} notes. One payment can spend two.`);
       return setErr(max === 0n
-        ? `You have no ${ASSETS[asset].symbol} in your hidden balance yet. Add some, then come back to this page.`
+        ? `You have no ${ASSETS[asset].symbol} in your private balance yet. Add some, then come back to this page.`
         : `You can pay up to ${fmt(max, asset)} ${ASSETS[asset].symbol} in one payment.`);
     }
     let relayer: Hex;
@@ -167,7 +167,7 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
       {done ? (
         <div className="result">
           <Success />
-          <p className="big">{done.amount} is on its way into their hidden balance.</p>
+          <p className="big">{done.amount} is on its way into their private balance.</p>
           <p className="muted">On Sei this is two tags and two hashes. No amount, no asset, no recipient. They see it the next time their app syncs. <a href={txUrl(done.hash)}>View the transaction</a>.</p>
           <Link href="/app" className="btn block">Open your wallet</Link>
         </div>

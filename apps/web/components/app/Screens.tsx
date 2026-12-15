@@ -24,13 +24,14 @@ import {
 import { txIndex, depositCommitments } from "@/lib/wallet/events";
 import { ASSETS, NETWORK, CONTRACTS, LEGACY_POOL, txUrl, addr, baseTxUrl, stellarTxUrl, elysiumTxUrl, SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, type AssetId } from "@/lib/config";
 import { StellarBalanceCard, StellarSendForm, StellarAddForm } from "./Stellar";
+import { fmtStellar, stellar7ToUsdc6, getStellarAdapter, type StellarDepositAccount } from "@/lib/wallet/stellar-adapter";
 import { ElysiumBalanceCard, ElysiumAddForm } from "./Elysium";
 import type { Activity } from "@/lib/wallet/activity";
 import { parseLink, linkCommitment, formatRequest, requestFor, formatTag } from "@batin/sdk";
 import { findTag, myListedName, myTagName, rememberListed } from "@/lib/wallet/tags";
 import { ownName, readName, resolvePayee } from "@/lib/names";
 
-export type View = "home" | "receive" | "add" | "send" | "withdraw" | "activity" | "settings" | "payroll" | "cash";
+export type View = "home" | "chain" | "receive" | "add" | "send" | "withdraw" | "activity" | "settings" | "payroll" | "cash";
 type Go = (v: View) => void;
 /** Which pool a Send/Add screen works on. Base only when a solver is configured; Stellar only when its preview flag is on. */
 export type ChainChoice = "sei" | "base" | "stellar" | "elysium";
@@ -64,23 +65,37 @@ function friendlySync(e: string) {
   return e;
 }
 
+const CHAIN_NAME: Record<ChainChoice, string> = { sei: "Sei", base: "Base", stellar: "Stellar", elysium: "Elysium" };
+const chainAvailable = (c: ChainChoice) => c === "sei" || (c === "base" && !!SOLVER_URL) || (c === "stellar" && STELLAR_ENABLED) || (c === "elysium" && ELYSIUM_ENABLED);
+
+/** One global sync across every pool, Elysium included. A chain that fails is named, never silently dropped. */
 function SyncLine() {
   const w = useWallet();
-  const state = w.syncing ? "busy" : w.syncError ? "bad" : w.info ? "ok" : "idle";
+  const pools: { c: ChainChoice; busy: boolean; err: string | null; done: boolean }[] = [
+    { c: "sei", busy: w.syncing, err: w.syncError, done: !!w.info },
+    ...(SOLVER_URL ? [{ c: "base" as ChainChoice, busy: w.baseSyncing, err: w.baseSyncError, done: !!w.baseState }] : []),
+    ...(STELLAR_ENABLED ? [{ c: "stellar" as ChainChoice, busy: w.stellarSyncing, err: w.stellarSyncError, done: !!w.stellarBalance }] : []),
+    ...(ELYSIUM_ENABLED ? [{ c: "elysium" as ChainChoice, busy: w.elysiumSyncing, err: w.elysiumSyncError, done: !!w.elysiumState }] : []),
+  ];
+  const busy = pools.some((p) => p.busy);
+  const failed = pools.filter((p) => p.err && !p.busy);
+  const state = busy ? "busy" : failed.length ? "bad" : pools.every((p) => p.done) ? "ok" : "idle";
   return (
     <div className="syncline" data-s={state} aria-live="polite">
       <span className="sync-dot" aria-hidden="true" />
-      <span className="sync-t" title={w.syncError ?? undefined}>
-        {w.syncing ? (w.syncProgress ? `Reading the pool · ${Math.round((w.syncProgress.done / Math.max(1, w.syncProgress.total)) * 100)}%` : "Reading the pool…")
-          : w.syncError ? friendlySync(w.syncError)
-          : w.info ? <>Up to date · hidden among {w.info.leaves.toLocaleString("en-US")} notes</> : "Not synced yet"}
+      <span className="sync-t">
+        {busy ? (w.syncProgress ? `Reading your pools · ${Math.round((w.syncProgress.done / Math.max(1, w.syncProgress.total)) * 100)}%` : "Reading your pools…")
+          : failed.length ? <>{failed.map((p) => CHAIN_NAME[p.c]).join(" and ")} couldn&apos;t sync. Your money is safe — tap sync to retry.</>
+          : pools.every((p) => p.done) ? <>Up to date · private across {pools.length} {pools.length === 1 ? "chain" : "chains"}</> : "Not synced yet"}
       </span>
-      <button type="button" className="sync-b" onClick={() => { haptic(); w.sync(); }} disabled={w.syncing} aria-label={w.syncing ? "Syncing" : "Sync now"}><IconSync className={w.syncing ? "spin" : undefined} /></button>
+      <button type="button" className="sync-b" onClick={() => { haptic(); w.sync(); }} disabled={busy} aria-label={busy ? "Syncing" : "Sync all chains"}><IconSync className={busy ? "spin" : undefined} /></button>
     </div>
   );
 }
 
 // ------------------------------------------------------------------ home
+type AssetRow = { key: string; chain: ChainChoice; title: string; sub: string; amount: string | null; sym: string; zero: boolean; unavailable?: boolean; badge?: string };
+
 export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
   const w = useWallet();
   const menu = useMenu();
@@ -90,12 +105,45 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
   const openLinks = st?.notes.filter((n) => n.kind === "link" && !n.spent) ?? [];
   const auto = useAuto();
   const [toast, say] = useToast();
-  const empty = !!st && bal(1) === 0n && bal(2) === 0n && pending.length === 0;
+  const [showEmpty, setShowEmpty] = useState(false);
+  const gc: GoChain = goChain ?? ((v) => go(v));
+
+  const seiUsdc = st ? bal(2) : null;
+  const baseUsdc = SOLVER_URL ? (w.baseState ? w.baseState.balances["2"] ?? 0n : null) : null;
+  const stellarUsdc = STELLAR_ENABLED ? (w.stellarBalance ? stellar7ToUsdc6(w.stellarBalance.usdc) : null) : null;
+  const elysiumMock = ELYSIUM_ENABLED ? (w.elysiumState ? w.elysiumState.balances["2"] ?? 0n : null) : null;
+  // Unified total: real testnet USDC only. Elysium MockUSDC has no value and is never summed in.
+  const parts = [seiUsdc, ...(SOLVER_URL ? [baseUsdc] : []), ...(STELLAR_ENABLED ? [stellarUsdc] : [])];
+  const totalKnown = parts.every((p) => p !== null);
+  const total = parts.reduce<bigint>((s, p) => s + (p ?? 0n), 0n);
+  const anyMoney = total > 0n || bal(1) > 0n || (w.stellarBalance?.xlm ?? 0n) > 0n || (elysiumMock ?? 0n) > 0n;
+  const empty = totalKnown && !anyMoney && pending.length === 0;
   const showFund = empty || !["watching", "off"].includes(auto.auto.s);
-  // the larger holding leads; with nothing yet, USDC leads because a dollar figure reads at a glance
-  const order: AssetId[] = st && bal(1) > 0n && bal(2) === 0n ? [1, 2] : [2, 1];
   const act = (v: View) => () => { haptic(); go(v); };
+  // Send/Withdraw open on the chain holding the most USDC, never silently Sei.
+  const richest: ChainChoice = ([["sei", seiUsdc], ["base", baseUsdc], ["stellar", stellarUsdc]] as [ChainChoice, bigint | null][])
+    .filter(([c, v]) => chainAvailable(c) && v !== null)
+    .sort((a, b) => (b[1]! > a[1]! ? 1 : -1))[0]?.[0] ?? "sei";
   const payday = w.payroll.schedule && w.payroll.draft?.trim() ? duePayday(w.payroll.schedule) : null;
+
+  const rows: AssetRow[] = [
+    { key: "sei-usdc", chain: "sei", title: "USDC · Sei", sub: pending.length ? `${pending.length} deposit${pending.length === 1 ? "" : "s"} waiting for approval` : "Private balance", amount: seiUsdc === null ? null : fmt(seiUsdc, 2), sym: "USDC", zero: seiUsdc === 0n, badge: openLinks.length ? `${openLinks.length} unclaimed link${openLinks.length === 1 ? "" : "s"}` : undefined },
+    { key: "sei-sei", chain: "sei", title: "SEI · Sei", sub: "Private balance", amount: st ? fmt(bal(1), 1) : null, sym: "SEI", zero: bal(1) === 0n },
+    SOLVER_URL
+      ? { key: "base", chain: "base" as ChainChoice, title: "USDC · Base", sub: w.baseSyncError ? "Couldn't sync — tap to retry" : "Private balance · Base Sepolia", amount: baseUsdc === null ? null : fmt(baseUsdc, 2), sym: "USDC", zero: baseUsdc === 0n }
+      : { key: "base", chain: "base" as ChainChoice, title: "USDC · Base", sub: "Unavailable in this build — any balance there is not shown, not gone", amount: null, sym: "USDC", zero: false, unavailable: true },
+    STELLAR_ENABLED
+      ? { key: "stellar", chain: "stellar" as ChainChoice, title: "USDC · Stellar", sub: w.stellarSyncError ? "Couldn't sync — tap to retry" : "Private balance · Stellar testnet", amount: w.stellarBalance ? fmtStellar(w.stellarBalance.usdc) : null, sym: "USDC", zero: w.stellarBalance?.usdc === 0n }
+      : { key: "stellar", chain: "stellar" as ChainChoice, title: "USDC · Stellar", sub: "Unavailable in this build — any balance there is not shown, not gone", amount: null, sym: "USDC", zero: false, unavailable: true },
+    ...(STELLAR_ENABLED && (w.stellarBalance?.xlm ?? 0n) > 0n
+      ? [{ key: "stellar-xlm", chain: "stellar" as ChainChoice, title: "XLM · Stellar", sub: "Private balance", amount: fmtStellar(w.stellarBalance!.xlm), sym: "XLM", zero: false }] : []),
+    ELYSIUM_ENABLED
+      ? { key: "elysium", chain: "elysium" as ChainChoice, title: "MockUSDC · Elysium", sub: w.elysiumSyncError ? "Couldn't sync — tap to retry" : "Test money, no value · not in your total", amount: elysiumMock === null ? null : fmt(elysiumMock, 2), sym: "MockUSDC", zero: elysiumMock === 0n }
+      : { key: "elysium", chain: "elysium" as ChainChoice, title: "MockUSDC · Elysium", sub: "Unavailable in this build — any balance there is not shown, not gone", amount: null, sym: "MockUSDC", zero: false, unavailable: true },
+  ];
+  const visibleRows = rows.filter((r) => showEmpty || empty || !r.zero || r.unavailable);
+  const hiddenCount = rows.length - visibleRows.length;
+
   return (
     <>
       <header className="app-top">
@@ -110,30 +158,43 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
       <div className="app-col"><div className="screen home">
         <h1 className="visually-hidden">Your Batin wallet</h1>
         <div className="home-main">
-        <section className="balance vault" aria-label="Private Sei balance">
+        <section className="balance vault" aria-label="Unified private balance">
           <div className="vault-head">
-            <p className="label">Private balance · Sei</p>
+            <p className="label">Private balance</p>
             <button type="button" className="vault-eye" aria-label={w.conceal ? "Show balances" : "Hide balances"} aria-pressed={w.conceal} onClick={() => { haptic(); w.setConceal(!w.conceal); }}>{w.conceal ? <IconEye /> : <IconConceal />}</button>
           </div>
-          {order.map((a, i) => (
-            <div className={i === 0 ? "row lead" : "row"} key={a}>
-              <TokenLogo a={a} size={i === 0 ? 36 : 32} />
-              <span className="amt" style={st && !w.conceal ? { ["--n" as string]: fmt(bal(a), a).length } : undefined}>{w.conceal ? <span className="concealed" aria-label="hidden" /> : st ? <CountUp v={bal(a)} a={a} /> : <Skeleton w={i === 0 ? "9rem" : "5rem"} h={i === 0 ? 34 : 22} r={8} />}</span>
-              <span className="sym">{ASSETS[a].symbol}</span>
-            </div>
-          ))}
+          <div className="row lead">
+            <TokenLogo a={2} size={36} />
+            <span className="amt">{w.conceal ? <span className="concealed" aria-label="hidden" /> : totalKnown ? <CountUp v={total} a={2} /> : <Skeleton w="9rem" h={34} r={8} />}</span>
+            <span className="sym">USDC</span>
+          </div>
+          <p className="tiny" style={{ color: "var(--vault-muted)", margin: 0 }}>
+            {totalKnown ? "Across Sei, Base and Stellar. Elysium MockUSDC is test money and stays out of this total." : "Reading every pool before showing a total — no partial sums."}
+            {bal(1) > 0n && !w.conceal ? <> Plus {fmt(bal(1), 1)} SEI{(w.stellarBalance?.xlm ?? 0n) > 0n ? <> and {fmtStellar(w.stellarBalance!.xlm)} XLM</> : null}, private.</> : null}
+          </p>
           <SyncLine />
         </section>
-        {SOLVER_URL ? <BaseBalanceCard goChain={goChain ?? ((v) => go(v))} /> : null}
-        {ELYSIUM_ENABLED ? <ElysiumBalanceCard goChain={goChain ?? ((v) => go(v))} /> : null}
-        {STELLAR_ENABLED ? <StellarBalanceCard onSend={() => (goChain ?? ((v) => go(v)))("send", "stellar")} onAdd={() => (goChain ?? ((v) => go(v)))("add", "stellar")} /> : null}
-        {showFund && empty ? <FundingCard say={say} /> : null}
         <nav className="actions" aria-label="Actions">
           <button className="action" onClick={act("add")}><span className="ab"><IconIn /></span>Add</button>
-          <button className="action" onClick={act("send")}><span className="ab"><IconSend /></span>Send</button>
+          <button className="action" onClick={() => { haptic(); gc("send", richest); }}><span className="ab"><IconSend /></span>Send</button>
           <button className="action" onClick={act("receive")}><span className="ab"><IconReceive /></span>Receive</button>
-          <button className="action" onClick={act("withdraw")}><span className="ab"><IconOut /></span>Withdraw</button>
+          <button className="action" onClick={() => { haptic(); gc("withdraw", richest); }}><span className="ab"><IconOut /></span>Withdraw</button>
         </nav>
+        {showFund && empty ? <FundingCard say={say} /> : null}
+        <div className="h-sec"><h3>Your money, by chain</h3></div>
+        <ul className="asset-rows">
+          {visibleRows.map((r) => (
+            <li key={r.key}>
+              <button type="button" className="asset-row" disabled={r.unavailable} onClick={() => { haptic(); gc("chain", r.chain); }} aria-label={r.unavailable ? `${r.title}, unavailable` : `${r.title}, open chain`}>
+                <span className="ar-t"><b>{r.title}</b><small>{r.sub}{r.badge ? <> · {r.badge}</> : null}</small></span>
+                <span className="ar-v">{r.unavailable ? <span className="pill mute">Unavailable</span> : w.conceal ? <span className="concealed" aria-label="hidden" /> : r.amount === null ? "…" : <>{r.amount} <span className="sym">{r.sym}</span></>}</span>
+                {r.unavailable ? null : <IconChevron className="rl-c" />}
+              </button>
+            </li>
+          ))}
+        </ul>
+        {hiddenCount > 0 ? <button type="button" className="textbtn" onClick={() => setShowEmpty(true)}>Show empty chains ({hiddenCount})</button> : null}
+        {showEmpty && !empty ? <button type="button" className="textbtn" onClick={() => setShowEmpty(false)}>Hide empty chains</button> : null}
         <button className="rowlink" type="button" onClick={act("cash")}>
           <span className="rl-i"><IconLink /></span>
           <span className="rl-t"><b>QR cash</b><small>Print a note, hand it over. They scan and choose where it lands. Take it back until claimed.</small></span>
@@ -141,7 +202,7 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
         </button>
         <button className="rowlink" type="button" onClick={act("payroll")}>
           <span className="rl-i"><IconTeam /></span>
-          <span className="rl-t"><b>Pay a team</b><small>{payday ? `Payday is due, ${dueText(payday)}` : "Several people in one go, each paid privately"}</small></span>
+          <span className="rl-t"><b>Pay a team</b><small>{payday ? `Payday is due, ${dueText(payday)}` : "Several people in one go, each paid privately (Sei)"}</small></span>
           <IconChevron className="rl-c" />
         </button>
         <BackupStatus onSettings={() => go("settings")} />
@@ -171,6 +232,73 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
     </>
   );
 }
+
+// ------------------------------------------------------------------ chain detail
+/** One template per chain: private balance, deposit address, and Add/Send/Withdraw routed to this chain. */
+export function ChainDetail({ chain, back, go, goChain }: { chain: ChainChoice; back: () => void; go: Go; goChain: GoChain }) {
+  const w = useWallet();
+  const [toast, say] = useToast();
+  const [stellarAcct, setStellarAcct] = useState<StellarDepositAccount | null>(null);
+  const [stellarErr, setStellarErr] = useState<string | null>(null);
+  useEffect(() => {
+    if (chain !== "stellar" || !w.address) return;
+    let live = true;
+    getStellarAdapter().depositAccount({ batinAddress: w.address })
+      .then((a) => { if (live) setStellarAcct(a); })
+      .catch((e) => { if (live) setStellarErr(explain(e).message); });
+    return () => { live = false; };
+  }, [chain, w.address]);
+  const name = CHAIN_NAME[chain];
+  const evmAddr = chain !== "stellar" ? w.entry?.address : undefined;
+  return (
+    <>
+      <Top title={`${name} balance`} onBack={back} />
+      <div className="app-col"><div className="screen">
+        <section className="balance" aria-label={`Deposit address on ${name}`} style={{ display: "grid", gap: 8 }}>
+          <p className="label">Your deposit address · {name}</p>
+          {chain === "stellar" ? (
+            stellarAcct ? <>
+              <p className="addr" style={{ fontSize: "0.8125rem", wordBreak: "break-all" }}>{stellarAcct.address}</p>
+              <p className="tiny">{stellarAcct.exists && stellarAcct.usdcTrustline
+                ? <>Ready to receive. Public balance: {fmtStellar(stellarAcct.usdc)} USDC · {fmtStellar(stellarAcct.xlm)} XLM. Shield it in Add to make it private.</>
+                : "Not set up yet — open Add and Batin creates the account and USDC trustline before you send anything."}</p>
+              <ShareCopy value={stellarAcct.address} toast={say} label="Copy Stellar deposit address" />
+            </> : <p className="tiny">{stellarErr ?? "Reading your Stellar deposit account…"}</p>
+          ) : evmAddr ? <>
+            <p className="addr" style={{ fontSize: "0.8125rem", wordBreak: "break-all" }}>{evmAddr}</p>
+            <p className="tiny">{chain === "sei"
+              ? "Send SEI or USDC here and it moves into your private Sei balance by itself."
+              : `Public ${chain === "elysium" ? "MockUSDC" : "USDC"} sent here on ${name} is not private until you shield it in Add. Same address as Sei, different network — check the network before sending.`}</p>
+            <ShareCopy value={evmAddr} toast={say} label={`Copy ${name} deposit address`} />
+          </> : <p className="tiny">Unlock the wallet to see your deposit address.</p>}
+        </section>
+        <nav className="actions" aria-label={`${name} actions`}>
+          <button className="action" onClick={() => { haptic(); goChain("add", chain); }}><span className="ab"><IconIn /></span>Add</button>
+          <button className="action" onClick={() => { haptic(); goChain("send", chain); }}><span className="ab"><IconSend /></span>Send</button>
+          <button className="action" onClick={() => { haptic(); go("receive"); }}><span className="ab"><IconReceive /></span>Receive</button>
+          <button className="action" onClick={() => { haptic(); goChain("withdraw", chain); }}><span className="ab"><IconOut /></span>Withdraw</button>
+        </nav>
+        {chain === "base" ? <BaseBalanceCard goChain={goChain} /> : null}
+        {chain === "elysium" ? <ElysiumBalanceCard goChain={goChain} /> : null}
+        {chain === "stellar" ? <StellarBalanceCard onSend={() => goChain("send", "stellar")} onAdd={() => goChain("add", "stellar")} /> : null}
+        {chain === "sei" ? (
+          <section className="balance" aria-label="Private Sei balance" style={{ display: "grid", gap: 8 }}>
+            <div className="vault-head"><p className="label">Private balance · Sei</p>
+              <button type="button" className="textbtn" onClick={() => w.sync()} disabled={w.syncing}>{w.syncing ? "Syncing…" : "Sync"}</button></div>
+            <div className="row"><span className="amt">{w.conceal ? <span className="concealed" aria-label="hidden" /> : w.state ? fmt(w.state.balances["2"] ?? 0n, 2) : "…"}</span><span className="sym">USDC</span></div>
+            <div className="row"><span className="amt">{w.conceal ? <span className="concealed" aria-label="hidden" /> : w.state ? fmt(w.state.balances["1"] ?? 0n, 1) : "…"}</span><span className="sym">SEI</span></div>
+            <p className="tiny">{w.syncError ? "Couldn't read the Sei pool just now. Your money is safe — tap Sync to retry."
+              : w.info ? <>Hidden among {w.info.leaves.toLocaleString("en-US")} notes in the Sei pool. Links you sent and deposits waiting for approval are managed in Activity.</>
+              : "Reading the Sei pool…"}</p>
+            <button className="btn ghost block" onClick={() => go("activity")}>Links, deposits and take-back</button>
+          </section>
+        ) : null}
+      </div></div>
+      {toast}
+    </>
+  );
+}
+
 
 const KIND_ICON: Record<Activity["kind"], (p: React.SVGProps<SVGSVGElement>) => React.ReactElement> = {
   deposit: IconIn, approval: IconShield, payment: IconSend, link: IconLink, claim: IconReceive,
@@ -957,7 +1085,16 @@ function PayeeLine({ input, client }: { input: string; client: ReturnType<typeof
 }
 
 // ------------------------------------------------------------------ withdraw
-export function Withdraw({ back }: { back: () => void }) {
+export function Withdraw({ back, initialChain = "sei", goChain }: { back: () => void; initialChain?: ChainChoice; goChain?: GoChain }) {
+  const [chain, setChain] = useState<ChainChoice>(chainAvailable(initialChain) ? initialChain : "sei");
+  const seg = <ChainSeg value={chain} onChange={setChain} label="Withdraw from" chains={["sei", "base", "stellar", "elysium"]} />;
+  if (chain === "base") return (<><Top title="Withdraw" onBack={back} /><div className="app-col"><div className="screen">{seg}<p className="intro">Move USDC out of your private Base balance to any Base address. The withdrawal is public: recipient and amount.</p><BaseBalanceCard goChain={goChain ?? (() => {})} /></div></div></>);
+  if (chain === "elysium") return (<><Top title="Withdraw" onBack={back} /><div className="app-col"><div className="screen">{seg}<p className="intro">Move MockUSDC out of your private Elysium balance to any Elysium address. Test money, no value. The withdrawal is public.</p><ElysiumBalanceCard goChain={goChain ?? (() => {})} /></div></div></>);
+  if (chain === "stellar") return <StellarSendForm back={back} header={<>{seg}<p className="intro">Withdraw from Stellar: choose a public Stellar address as the destination below. The withdrawal is public: recipient and amount.</p></>} />;
+  return <WithdrawSei back={back} seg={seg} />;
+}
+
+function WithdrawSei({ back, seg }: { back: () => void; seg?: React.ReactNode }) {
   const w = useWallet();
   const op = useOp();
   const [asset, setAsset] = useState<AssetId>(2);
@@ -1026,7 +1163,7 @@ export function Withdraw({ back }: { back: () => void }) {
     <>
       <Top title="Withdraw" onBack={back} />
       <div className="app-col"><div className="screen">
-        <p className="intro">Move money out of the pool to any Sei address. The withdrawal is public: recipient, asset and amount. Use a fresh address and a round amount, and leave time after your deposit.</p>
+        {seg}<p className="intro">Move money out of the pool to any Sei address. The withdrawal is public: recipient, asset and amount. Use a fresh address and a round amount, and leave time after your deposit.</p>
         <AssetSeg value={asset} onChange={(a) => { setAsset(a); setAmount(""); }} />
         <AmountField asset={asset} value={amount} onChange={setAmount} max={notes > 2 ? (hiddenBalance(w.state ?? undefined, asset) > fee ? hiddenBalance(w.state ?? undefined, asset) - fee : 0n) : maxOut} help={<>Relayer fee: {fmt(fee, asset)} {ASSETS[asset].symbol}, taken from your private Sei balance. A private payment has no fee. This one is only for leaving the pool.</>} />
         <div className="field">

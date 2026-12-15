@@ -4,6 +4,11 @@ Testnet only throughout. Dates are when work was proven live, not when started.
 
 ## 2026-12-15 — multi-chain day
 
+- **UI Phase 0+1 (night)**: unified private balance home (Sei+Base+Stellar
+  USDC total, Elysium MockUSDC separate), asset rows + chain detail pages,
+  global sync incl. Elysium, no Sei reset on Send/Withdraw, unavailable-chain
+  rows, terminology sweep. Deployed batin.online.
+
 - **Production deploy (evening)**: private Base, Stellar, Elysium wiring, QR
   cash + recourse (proof passed: claim, double-claim rejected, reclaim,
   claim-after-reclaim rejected) and docs merged to `main` and deployed to

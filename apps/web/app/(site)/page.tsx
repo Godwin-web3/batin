@@ -43,7 +43,7 @@ const features = [
   { k: "03", t: "Payment requests", p: "Ask for an exact amount with a request link. It holds no money, only where to pay, and your wallet marks it paid when the payment arrives." },
   { k: "04", t: "Passkey self-custody", p: "The seed is made on your phone and wrapped by a passkey, so Face ID or a fingerprint opens the wallet. Your backup is a file sealed with a passphrase you choose." },
   { k: "05", t: "Approval, with a refund", p: "New deposits wait for an approval service before they join the pool. It can delay or refuse a deposit. It cannot move funds, and only the depositor can take a refused deposit back." },
-  { k: "06", t: "Pay a team", p: "Fill in a table of names, addresses and amounts, and pay everyone from the hidden balance. Each payment is its own private transfer." },
+  { k: "06", t: "Pay a team", p: "Fill in a table of names, addresses and amounts, and pay everyone from the private balance. Each payment is its own private transfer." },
 ];
 
 function PhoneMock() {
@@ -60,7 +60,7 @@ function PhoneMock() {
         <div className="mock-top"><span className="mock-burger" /><span className="mock-wm">Batin</span><span className="mock-net">Testnet</span></div>
         <div className="mock-body">
           <div className="mock-vault">
-            <p className="mock-lab">Private balance · Sei</p>
+            <p className="mock-lab">Private balance</p>
             <div className="mock-bal"><img src="/tokens/usdc.svg" alt="" width={32} height={32} /><span>148.20</span><small>USDC</small></div>
             <div className="mock-bal"><img src="/tokens/sei.svg" alt="" width={32} height={32} /><span>12.50</span><small>SEI</small></div>
             <p className="mock-sync"><i /> Up to date</p>
@@ -153,7 +153,7 @@ export default function Home() {
                 <h2 id="how-h">Five steps, two layers.</h2>
               </div>
               <p>
-                Each step has a public part that Sei records and checks, and a hidden part that stays encrypted on your
+                Each step has a public part that the chain records and checks, and a hidden part that stays encrypted on your
                 device. The top half of each column is what an observer gets. The hatched half is what they don&apos;t.
               </p>
             </div>
@@ -165,7 +165,7 @@ export default function Home() {
                     <h3>{s.t}</h3>
                     <p>{s.p}</p>
                     <div className="sees">
-                      <div className="pub"><span className="label quiet k">Sei sees</span>{s.pub}</div>
+                      <div className="pub"><span className="label quiet k">The chain sees</span>{s.pub}</div>
                       <div className="hid hatch"><span className="label k">Hidden</span>{s.hid}</div>
                     </div>
                   </div>

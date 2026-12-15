@@ -230,7 +230,7 @@ export function Payroll({ back }: { back: () => void }) {
   const blockers = [
     parsed.fileError && parsed.fileError !== "Add at least one person." ? parsed.fileError : null,
     bad ? "Fix the rows marked in red before paying." : null,
-    !parsed.fileError && !bad && shortfall ? `This list is ${fmt(sum, asset)} ${sym}. Your hidden balance is ${fmt(hiddenBalance(w.state ?? undefined, asset), asset)} ${sym}.` : null,
+    !parsed.fileError && !bad && shortfall ? `This list is ${fmt(sum, asset)} ${sym}. Your private balance is ${fmt(hiddenBalance(w.state ?? undefined, asset), asset)} ${sym}.` : null,
     stuckAt !== null ? `${rows[stuckAt].name || "One person"} needs more than one payment can spend at that point in the list. Put smaller payments first, or combine notes so the balance sits in fewer notes.` : null,
     overCap,
   ].filter(Boolean) as string[];
@@ -249,7 +249,7 @@ export function Payroll({ back }: { back: () => void }) {
               <div><dt>People</dt><dd>{rows.length}</dd></div>
               <div><dt>By address</dt><dd>{rows.length - links}</dd></div>
               <div><dt>By claim link</dt><dd>{links}</dd></div>
-              <div className="wide"><dt>Left in your hidden balance</dt><dd>{fmt(have - sum, asset)} {sym}</dd></div>
+              <div className="wide"><dt>Left in your private balance</dt><dd>{fmt(have - sum, asset)} {sym}</dd></div>
             </dl>
           </section>
           <ul className="people">
@@ -275,7 +275,7 @@ export function Payroll({ back }: { back: () => void }) {
     <>
       <Top title="Pay a team" onBack={back} />
       <div className="app-col"><div className="screen pay">
-        <p className="intro">Pay several people from your hidden balance. On Sei each payment is a private transfer with no name and no amount. Leave an address blank and that person gets a claim link.</p>
+        <p className="intro">Pay several people from your private balance. On Sei each payment is a private transfer with no name and no amount. Leave an address blank and that person gets a claim link.</p>
         <AssetSeg value={asset} onChange={setAsset} />
 
         <section className="pay-sec" aria-labelledby="people-h">

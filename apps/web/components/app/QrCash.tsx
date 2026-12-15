@@ -36,7 +36,7 @@ export function QrCash({ back }: { back: () => void }) {
   const start = async () => {
     setErr(null);
     if (amount > max) return setErr(max === 0n
-      ? "You have no USDC in your hidden balance. Add some first, or claim a link into it."
+      ? "You have no USDC in your private balance. Add some first, or claim a link into it."
       : `You can print up to ${fmt(max, 2)} USDC in one note. Combine notes in Activity if your balance is split.`);
     let relayer: Hex;
     try { relayer = (w.relayer ?? (await w.getRelayer())).relayer; } catch (e) { return setErr(explain(e).message); }
@@ -98,7 +98,7 @@ export function QrCash({ back }: { back: () => void }) {
               <button key={d} type="button" aria-pressed={denom === d} onClick={() => setDenom(d)}>{d}</button>
             ))}
           </div>
-          <p className="help">In your hidden balance: {fmt(w.state?.balances["2"] ?? 0n, 2)} USDC. Small notes, like cash.</p>
+          <p className="help">In your private balance: {fmt(w.state?.balances["2"] ?? 0n, 2)} USDC. Small notes, like cash.</p>
         </div>
         <div className="field">
           <label>Claim by</label>

@@ -6,7 +6,7 @@ import Link from "next/link";
 import { Wordmark, Mark } from "@/components/Brand";
 import { Drawer } from "@/components/Drawer";
 import { useWallet } from "./WalletProvider";
-import { IconHome, IconIn, IconSend, IconReceive, IconOut, IconTeam, IconList, IconGear, IconBook, IconLock, IconPanel, IconClose } from "./icons";
+import { IconHome, IconIn, IconSend, IconReceive, IconOut, IconTeam, IconList, IconGear, IconBook, IconLock, IconPanel, IconClose, IconLink } from "./icons";
 import type { View } from "./Screens";
 
 const ITEMS: { v: View; label: string; Icon: (p: React.SVGProps<SVGSVGElement>) => React.ReactElement }[] = [
@@ -15,7 +15,8 @@ const ITEMS: { v: View; label: string; Icon: (p: React.SVGProps<SVGSVGElement>) 
   { v: "send", label: "Send", Icon: IconSend },
   { v: "receive", label: "Receive and request", Icon: IconReceive },
   { v: "withdraw", label: "Withdraw", Icon: IconOut },
-  { v: "payroll", label: "Pay a team", Icon: IconTeam },
+  { v: "cash", label: "QR cash", Icon: IconLink },
+  { v: "payroll", label: "Pay a team (Sei)", Icon: IconTeam },
   { v: "activity", label: "Activity", Icon: IconList },
   { v: "settings", label: "Backup and settings", Icon: IconGear },
 ];

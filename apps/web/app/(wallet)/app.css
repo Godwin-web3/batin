@@ -673,3 +673,15 @@ details.more .field { margin-top: var(--s3); }
 .cashnote-how{font-size:.95rem}.cashnote-meta{display:flex;justify-content:space-between;font-family:var(--mono,monospace);font-size:.85rem;margin-top:10px}
 .cashnote-warn{font-size:.8rem;opacity:.75;margin-top:10px}
 @media print{body *{visibility:hidden}#cashnote,#cashnote *{visibility:visible}#cashnote{position:absolute;inset:24px auto auto 24px;width:420px}.no-print{display:none!important}}
+
+/* unified home: asset rows by chain */
+.asset-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
+.asset-row { display: flex; align-items: center; gap: var(--s3); width: 100%; padding: var(--s3) var(--s4); border: 0; border-radius: var(--r2); background: var(--surface); box-shadow: var(--e1), inset 0 0 0 1px var(--line); color: var(--text); text-align: left; cursor: pointer; transition: transform 120ms var(--ease); }
+.asset-row:active { transform: scale(0.99); }
+.asset-row[disabled] { cursor: default; opacity: 0.75; }
+.ar-t { flex: 1; display: grid; gap: 2px; min-width: 0; }
+.ar-t b { font-weight: 600; font-size: 0.9375rem; }
+.ar-t small { color: var(--muted); font-size: 0.8125rem; }
+.ar-v { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.ar-v .sym { font: 600 0.75rem/1 var(--sans); letter-spacing: 0.06em; color: var(--muted); }
+.ar-v .concealed { display: inline-block; width: 7ch; height: 0.7em; border-radius: 6px; background: repeating-linear-gradient(135deg, rgba(127,127,127,0.35) 0 1px, transparent 1px 6px); }

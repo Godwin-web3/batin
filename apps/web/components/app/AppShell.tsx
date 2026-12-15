@@ -4,7 +4,7 @@ import { useWallet } from "./WalletProvider";
 import { useViews } from "./op";
 import { RestoreFlow, Unlock } from "./Onboarding";
 import { StartFlow, type NewWalletHow } from "./Start";
-import { Home, Receive, Add, Send, Withdraw, ActivityScreen, Settings, type View, type ChainChoice } from "./Screens";
+import { Home, ChainDetail, Receive, Add, Send, Withdraw, ActivityScreen, Settings, type View, type ChainChoice } from "./Screens";
 import { Payroll } from "./Payroll";
 import { QrCash } from "./QrCash";
 import { Top } from "./ui";
@@ -16,10 +16,10 @@ export type Intent = { kind: "open" } | { kind: "new"; how: NewWalletHow; done: 
 export function AppShell({ intent, onExit }: { intent: Intent; onExit: () => void }) {
   const w = useWallet();
   const { view, go, back, reset } = useViews<View>("home");
-  // Which pool Send/Add open on. Plain navigation means Sei; the private
-  // Base balance card passes "base" explicitly.
+  // Which pool Send/Add/Withdraw open on. Navigation keeps the last chain
+  // the user was on; home and chain detail pass a chain explicitly.
   const [chain, setChain] = useState<ChainChoice>("sei");
-  const goView = (v: View) => { if (v === "send" || v === "add") setChain("sei"); go(v); };
+  const goView = (v: View) => { go(v); };
   const goChain = (v: View, c: ChainChoice) => { setChain(c); go(v); };
   // unlocking always lands on the balance, not on whatever screen was open when it locked
   useEffect(() => { if (w.phase === "locked") reset(); }, [w.phase, reset]);
@@ -47,7 +47,8 @@ export function AppShell({ intent, onExit }: { intent: Intent; onExit: () => voi
     body = view === "receive" ? <Receive back={back} />
       : view === "add" ? <Add key={chain} back={back} initialChain={chain} />
       : view === "send" ? <Send key={chain} back={back} initialChain={chain} />
-      : view === "withdraw" ? <Withdraw back={back} />
+      : view === "withdraw" ? <Withdraw key={chain} back={back} initialChain={chain} goChain={goChain} />
+      : view === "chain" ? <ChainDetail chain={chain} back={back} go={goView} goChain={goChain} />
       : view === "activity" ? <ActivityScreen back={back} />
       : view === "settings" ? <Settings back={back} />
       : view === "payroll" ? <Payroll back={back} />

@@ -340,7 +340,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     unlockPasskey: async () => { const v = loadVault(); if (!v) throw new Error("No wallet on this device."); await open(await unlockWithPasskey(v), v); },
     unlockPassphrase: async (p) => { const v = loadVault(); if (!v) throw new Error("No wallet on this device."); await open(await unlockWithPassphrase(v, p), v); },
     lock,
-    sync: async () => { if (wallet) await doSync(wallet); if (baseWalletRef.current) await doSyncBase(baseWalletRef.current); if (address) await doSyncStellar(address); },
+    sync: async () => { await Promise.all([wallet ? doSync(wallet) : null, baseWalletRef.current ? doSyncBase(baseWalletRef.current) : null, elysiumWalletRef.current ? doSyncElysium(elysiumWalletRef.current) : null, address ? doSyncStellar(address) : null]); },
     refresh: () => { if (wallet) { setState(wallet.state ?? null); setInfo(wallet.info ?? null); } setTick((t) => t + 1); },
     baseWallet, baseState, baseSyncing, baseSyncError,
     elysiumWallet, elysiumState, elysiumSyncing, elysiumSyncError,

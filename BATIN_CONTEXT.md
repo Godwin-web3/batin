@@ -354,6 +354,17 @@ web adapter+archive 6/6, typecheck clean, web build flag on/off. Live e2e:
 
 ## 15. Session update log (append, newest first)
 
+- **2026-12-15 night (UI Phase 0+1 unified home)**: Godwin approved audit plan
+  Phase 0+1. Unified private balance hero (Sei+Base+Stellar USDC; Elysium
+  MockUSDC separate, never summed), asset rows by chain with unavailable
+  state instead of silent vanish, chain detail pages (deposit address +
+  Add/Send/Receive/Withdraw routed per chain), actions above fold, Send/
+  Withdraw open on richest chain (no Sei reset), global sync incl. Elysium,
+  Withdraw chain seg routing to per-chain forms, sidebar QR cash, "private
+  balance" terminology sweep, landing mock multi-chain. Phase 2-4 remain:
+  Base/Elysium deposit auto-shield, unified Activity/take-back + QR chain
+  picker, secondary surfaces. Audit: workspace/proactivity/batin-ui-audit-2026-12-15.md.
+
 - **2026-12-15 night (deposit readiness + multi-chain UI)**: Stellar Add auto-creates deposit account (friendbot testnet) + USDC trustline on open, address only shown fundable when ready, retry on failure. Home/landing/chrome copy multi-chain (Sei/Base/Stellar/Elysium), Sei card labeled private Sei balance. Fresh-account proof trustline tx aee393f2. Mainnet: sponsor must create account+trustline.
 - **2026-12-15 night (passkey restore fix)**: Godwin's restore silently failed
   for all 3 passkeys. Root asymmetry: `addPasskeyHere` sealed locally but never

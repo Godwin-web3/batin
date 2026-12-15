@@ -107,7 +107,7 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }
               {context === "claim"
                 ? "Tap Start and confirm with Face ID or your fingerprint. That makes your wallet on this device, then the payment moves into it."
                 : context === "request"
-                  ? "Tap Start and confirm with Face ID or your fingerprint. That makes your wallet on this device. The request moves nothing by itself: you pay from a hidden balance, after you add funds."
+                  ? "Tap Start and confirm with Face ID or your fingerprint. That makes your wallet on this device. The request moves nothing by itself: you pay from a private balance, after you add funds."
                   : "Hold SEI and USDC where only you can see the amounts. Pay anyone with an address or a link. One tap and Face ID or your fingerprint, and the wallet is yours."}
             </p>
           </>
