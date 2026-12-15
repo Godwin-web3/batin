@@ -238,7 +238,7 @@ test("default fetch is called with the global receiver, like browsers require", 
       json: async () => ({ chains: [chainJson()] }),
     });
   };
-  globalThis.fetch = browserLikeFetch as typeof fetch;
+  globalThis.fetch = browserLikeFetch as unknown as typeof fetch;
   try {
     const solver = new SolverClient("https://solver.example");
     const chains = await solver.listChains();
