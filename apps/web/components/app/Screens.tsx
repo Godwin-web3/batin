@@ -28,7 +28,7 @@ import { parseLink, linkCommitment, formatRequest, requestFor, formatTag } from 
 import { findTag, myListedName, myTagName, rememberListed } from "@/lib/wallet/tags";
 import { ownName, readName, resolvePayee } from "@/lib/names";
 
-export type View = "home" | "receive" | "add" | "send" | "withdraw" | "activity" | "settings" | "payroll";
+export type View = "home" | "receive" | "add" | "send" | "withdraw" | "activity" | "settings" | "payroll" | "cash";
 type Go = (v: View) => void;
 /** Which pool a Send/Add screen works on. Base only when a solver is configured; Stellar only when its preview flag is on. */
 export type ChainChoice = "sei" | "base" | "stellar";
@@ -131,6 +131,11 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
           <button className="action" onClick={act("receive")}><span className="ab"><IconReceive /></span>Receive</button>
           <button className="action" onClick={act("withdraw")}><span className="ab"><IconOut /></span>Withdraw</button>
         </nav>
+        <button className="rowlink" type="button" onClick={act("cash")}>
+          <span className="rl-i"><IconLink /></span>
+          <span className="rl-t"><b>QR cash</b><small>Print a note, hand it over. They scan and choose where it lands. Take it back until claimed.</small></span>
+          <IconChevron className="rl-c" />
+        </button>
         <button className="rowlink" type="button" onClick={act("payroll")}>
           <span className="rl-i"><IconTeam /></span>
           <span className="rl-t"><b>Pay a team</b><small>{payday ? `Payday is due, ${dueText(payday)}` : "Several people in one go, each paid privately"}</small></span>
@@ -1102,7 +1107,7 @@ export function ActivityScreen({ back }: { back: () => void }) {
           </ul>
         ) : <p className="empty">No deposits from this wallet yet.</p>}
 
-        <div className="h-sec"><h3>Links you sent</h3>{links.length ? <span className="count">{links.length}</span> : null}</div>
+        <div className="h-sec"><h3>Links and QR cash you sent</h3>{links.length ? <span className="count">{links.length}</span> : null}</div>
         {links.length ? (
           <ul className="list">
             {[...links].reverse().map((n) => {
@@ -1123,7 +1128,7 @@ export function ActivityScreen({ back }: { back: () => void }) {
               );
             })}
           </ul>
-        ) : <p className="empty">No links yet.</p>}
+        ) : <p className="empty">No links yet. Payments you send as a link or QR cash note show here until claimed, and you can take any of them back.</p>}
 
         <div className="h-sec"><h3>What your balance is made of</h3>{notes.length ? <span className="count">{notes.length}</span> : null}</div>
         {notes.length ? (

@@ -6,6 +6,7 @@ import { RestoreFlow, Unlock } from "./Onboarding";
 import { StartFlow, type NewWalletHow } from "./Start";
 import { Home, Receive, Add, Send, Withdraw, ActivityScreen, Settings, type View, type ChainChoice } from "./Screens";
 import { Payroll } from "./Payroll";
+import { QrCash } from "./QrCash";
 import { Top } from "./ui";
 import { Busy } from "./chrome";
 import { WalletFrame } from "./Sidebar";
@@ -50,6 +51,7 @@ export function AppShell({ intent, onExit }: { intent: Intent; onExit: () => voi
       : view === "activity" ? <ActivityScreen back={back} />
       : view === "settings" ? <Settings back={back} />
       : view === "payroll" ? <Payroll back={back} />
+      : view === "cash" ? <QrCash back={back} />
       : <Home go={goView} goChain={goChain} />;
   }
   if (ready) return <WalletFrame view={view} go={goView} reset={reset}>{body}</WalletFrame>;
