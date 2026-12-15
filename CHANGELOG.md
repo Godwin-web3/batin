@@ -4,6 +4,10 @@ Testnet only throughout. Dates are when work was proven live, not when started.
 
 ## 2026-12-15 — multi-chain day
 
+- **Home USDC-only (night)**: native SEI/XLM rows removed from home asset
+  list (USDC per chain + Elysium MockUSDC test row only); native private
+  balances still shown as secondary lines in chain detail so funds are
+  never invisible.
 - **Real chain logos (night)**: letter badges replaced with official
   Sei/Base/Stellar/Elysium logos (Trust Wallet asset registry; Elysium via
   ethereum-lists chain icon registry) in public/chains/, nominative use.

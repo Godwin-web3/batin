@@ -430,3 +430,5 @@ web adapter+archive 6/6, typecheck clean, web build flag on/off. Live e2e:
 
 - **2026-12-15 night**: Visual polish — real official chain logos replace
   letter badges everywhere; asset rows token logo + chain badge.
+
+- **2026-12-15 night**: Home asset list USDC-only — native SEI/XLM rows removed, secondary lines in chain detail.

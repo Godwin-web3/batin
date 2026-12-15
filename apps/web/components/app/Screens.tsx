@@ -139,15 +139,12 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
   };
   const rows: AssetRow[] = [
     { key: "sei-usdc", chain: "sei", title: "USDC · Sei", sub: arrivingUsdc > 0n ? `${fmt(arrivingUsdc, 2, 2)} USDC arriving — waiting for approval, not spendable yet` : pending.length ? `${pending.length} deposit${pending.length === 1 ? "" : "s"} waiting for approval` : "Private balance", amount: seiUsdc === null ? null : fmt(seiUsdc, 2), sym: "USDC", zero: seiUsdc === 0n, badge: openLinks.length ? `${openLinks.length} unclaimed link${openLinks.length === 1 ? "" : "s"}` : undefined },
-    { key: "sei-sei", chain: "sei", title: "SEI · Sei", sub: "Private balance", amount: st ? fmt(bal(1), 1) : null, sym: "SEI", zero: bal(1) === 0n },
     SOLVER_URL
       ? { key: "base", chain: "base" as ChainChoice, title: "USDC · Base", sub: w.baseSyncError ? "Couldn't sync — tap to retry" : "Private balance · Base Sepolia", amount: baseUsdc === null ? null : fmt(baseUsdc, 2), sym: "USDC", zero: baseUsdc === 0n && !pubBadge("base"), badge: pubBadge("base") }
       : { key: "base", chain: "base" as ChainChoice, title: "USDC · Base", sub: "Unavailable in this build — any balance there is not shown, not gone", amount: null, sym: "USDC", zero: false, unavailable: true },
     STELLAR_ENABLED
       ? { key: "stellar", chain: "stellar" as ChainChoice, title: "USDC · Stellar", sub: w.stellarSyncError ? "Couldn't sync — tap to retry" : "Private balance · Stellar testnet", amount: w.stellarBalance ? fmtStellar(w.stellarBalance.usdc) : null, sym: "USDC", zero: w.stellarBalance?.usdc === 0n && !pubBadge("stellar"), badge: pubBadge("stellar") }
       : { key: "stellar", chain: "stellar" as ChainChoice, title: "USDC · Stellar", sub: "Unavailable in this build — any balance there is not shown, not gone", amount: null, sym: "USDC", zero: false, unavailable: true },
-    ...(STELLAR_ENABLED && (w.stellarBalance?.xlm ?? 0n) > 0n
-      ? [{ key: "stellar-xlm", chain: "stellar" as ChainChoice, title: "XLM · Stellar", sub: "Private balance", amount: fmtStellar(w.stellarBalance!.xlm), sym: "XLM", zero: false }] : []),
     ELYSIUM_ENABLED
       ? { key: "elysium", chain: "elysium" as ChainChoice, title: "MockUSDC · Elysium", sub: w.elysiumSyncError ? "Couldn't sync — tap to retry" : "Test money, no value · not in your total", amount: elysiumMock === null ? null : fmt(elysiumMock, 2), sym: "MockUSDC", zero: elysiumMock === 0n && !pubBadge("elysium"), badge: pubBadge("elysium") }
       : { key: "elysium", chain: "elysium" as ChainChoice, title: "MockUSDC · Elysium", sub: "Unavailable in this build — any balance there is not shown, not gone", amount: null, sym: "MockUSDC", zero: false, unavailable: true },
@@ -181,7 +178,6 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
           </div>
           <p className="tiny" style={{ color: "var(--vault-muted)", margin: 0 }}>
             {totalKnown ? "Across Sei, Base and Stellar. Elysium MockUSDC is test money and stays out of this total." : "Reading every pool before showing a total — no partial sums."}
-            {bal(1) > 0n && !w.conceal ? <> Plus {fmt(bal(1), 1)} SEI{(w.stellarBalance?.xlm ?? 0n) > 0n ? <> and {fmtStellar(w.stellarBalance!.xlm)} XLM</> : null}, private.</> : null}
             {arrivingUsdc > 0n && !w.conceal ? <> <strong>{fmt(arrivingUsdc, 2, 2)} USDC arriving</strong> — deposited, waiting for approval, not in this total yet.</> : null}
           </p>
           <SyncLine />
@@ -274,7 +270,7 @@ export function ChainDetail({ chain, back, go, goChain }: { chain: ChainChoice; 
             <div className="vault-head"><p className="label">Private balance · Sei</p>
               <button type="button" className="textbtn" onClick={() => w.sync()} disabled={w.syncing}>{w.syncing ? "Syncing…" : "Sync"}</button></div>
             <div className="row"><span className="amt">{w.conceal ? <span className="concealed" aria-label="hidden" /> : w.state ? fmt(w.state.balances["2"] ?? 0n, 2) : "…"}</span><span className="sym">USDC</span></div>
-            <div className="row"><span className="amt">{w.conceal ? <span className="concealed" aria-label="hidden" /> : w.state ? fmt(w.state.balances["1"] ?? 0n, 1) : "…"}</span><span className="sym">SEI</span></div>
+            {(w.state?.balances["1"] ?? 0n) > 0n ? <p className="tiny">Plus {w.conceal ? "•••" : fmt(w.state!.balances["1"] ?? 0n, 1)} SEI private — native token, kept out of the USDC home list.</p> : null}
             {(w.state?.deposits ?? []).filter((d) => d.mine && d.state === "pending" && Number(d.assetId) === 2).reduce((s, d) => s + d.amount, 0n) > 0n
               ? <p className="tiny" role="status"><strong>{fmt((w.state?.deposits ?? []).filter((d) => d.mine && d.state === "pending" && Number(d.assetId) === 2).reduce((s, d) => s + d.amount, 0n), 2, 2)} USDC arriving</strong> — waiting for approval, not spendable yet. Manage it in Activity.</p>
               : null}
