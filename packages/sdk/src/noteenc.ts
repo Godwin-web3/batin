@@ -91,12 +91,23 @@ export function encryptNote(pt: Plaintext, V: Point, bind: Binding, e: bigint = 
   return { output, e, E, key, nonce, ad };
 }
 
+const viewPointCache = new Map<bigint, Point>();
+function viewPoint(viewKey: bigint): Point {
+  let V = viewPointCache.get(viewKey);
+  if (!V) {
+    V = mul(B8, viewKey);
+    if (viewPointCache.size >= 1024) viewPointCache.clear();
+    viewPointCache.set(viewKey, V);
+  }
+  return V;
+}
+
 /** Trial-decrypt with viewKey. Fails closed: any problem returns null. */
 export function decryptNote(output: Uint8Array, viewKey: bigint, bind: Binding): Plaintext | null {
   if (output.length !== CIPHERTEXT_LENGTH || output[0] !== OUTPUT_VERSION) return null;
   const E = unpackPoint(output.subarray(1, 33));
   if (!E) return null;
-  const V = mul(B8, viewKey);
+  const V = viewPoint(viewKey);
   const S = mul(E, viewKey);
   const { key, nonce } = kdf(S, E, V);
   try {

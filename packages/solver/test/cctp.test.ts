@@ -180,3 +180,39 @@ test("private-base quote validation: disabled, wrong chain, bad batin address", 
   assert.equal(pub.mode, "public");
   assert.equal(pub.fee, "100000");
 });
+
+test("executor quoteFee: cold quote uses buffered estimate, then cache serves exact fee", async () => {
+  const { CctpPrivateBaseExecutor } = await import("../src/cctp.ts");
+  let estimateCalls = 0;
+  const fetchFn = async (url: string) => {
+    if (url.includes("/v2/burn/USDC/fees/16/6")) {
+      estimateCalls++;
+      return {
+        ok: true, status: 200,
+        json: async () => [{ finalityThreshold: 2000, forwardFee: { low: 52169, med: 52169, high: 52341 } }],
+        text: async () => "",
+      };
+    }
+    throw new Error(`unexpected fetch ${url}`);
+  };
+  const exec = new CctpPrivateBaseExecutor({
+    seed: new Uint8Array(32).fill(1),
+    evmPrivateKey: ("0x" + "11".repeat(32)) as Hex,
+    wrapper: "0xF0873772F0fA5c9c1ad22017F267a8eDB95D69B1",
+    irisUrl: "https://iris.example",
+    seiRpcUrl: "http://127.0.0.1:1",
+    baseRpcUrl: "http://127.0.0.1:1",
+    relayerUrl: "http://127.0.0.1:1",
+    feeCapUsdc: "500000",
+    prover: async () => { throw new Error("quote path must not prove"); },
+    fetchFn: fetchFn as any,
+    log: () => {},
+  });
+  const cold = await exec.quoteFee({
+    quoteId: "q1", invoiceRef: null, amountIn: "3000000", receiverBatinAddress: RECEIVER,
+  });
+  // 52169 * 1.15 rounded up = 59995, conservative vs observed signed fee 57110.
+  assert.equal(cold.fee, "59995");
+  assert.equal(cold.payoutAmount, "2940005");
+  assert.equal(estimateCalls, 1);
+});

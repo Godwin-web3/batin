@@ -75,8 +75,23 @@ export function packPoint(P: Point): Uint8Array {
 }
 
 /** Strict unpack: returns null for anything that isn't a canonical, non-identity, prime-order point. */
+const unpackCache = new Map<string, Point | null>();
+
 export function unpackPoint(b: Uint8Array): Point | null {
   if (b.length !== 32) return null;
+  // Trial decryption unpacks the same ephemeral points repeatedly (every scan,
+  // every quote). Unpacking includes a subgroup check (a full scalar mul), so
+  // cache by the public packed bytes; results are immutable.
+  const cacheKey = Buffer.from(b).toString("hex");
+  const hit = unpackCache.get(cacheKey);
+  if (hit !== undefined) return hit;
+  const result = unpackPointUncached(b);
+  if (unpackCache.size >= 8192) unpackCache.clear();
+  unpackCache.set(cacheKey, result);
+  return result;
+}
+
+function unpackPointUncached(b: Uint8Array): Point | null {
   const c = Uint8Array.from(b);
   const sign = (c[31] & 0x80) !== 0;
   c[31] &= 0x7f;

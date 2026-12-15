@@ -43,7 +43,7 @@ export interface ScanResult {
   scanned: number;
 }
 
-export function scanEvents(ev: PoolEvents, keys: AccountKeys, chainId: bigint, pool: string): ScanResult {
+export function scanEvents(ev: PoolEvents, keys: AccountKeys, chainId: bigint, pool: string, fromLeafIndex = 0, toLeafIndex = Infinity): ScanResult {
   const leaves: bigint[] = [];
   const encByCm = new Map<bigint, Uint8Array>();
   for (const d of ev.deposits) {
@@ -68,7 +68,7 @@ export function scanEvents(ev: PoolEvents, keys: AccountKeys, chainId: bigint, p
     if (noteCommitment(note) !== cm) return null; // decrypts but isn't ours / is malformed: ignore
     return pt;
   };
-  for (let i = 0; i < leaves.length; i++) {
+  for (let i = Math.max(0, fromLeafIndex); i < Math.min(leaves.length, toLeafIndex); i++) {
     const cm = leaves[i];
     const pt = tryOpen(cm, encByCm.get(cm));
     if (!pt) continue;

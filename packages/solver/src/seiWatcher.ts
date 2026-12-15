@@ -279,6 +279,11 @@ export class SdkPoolScanner implements QuoteScanner {
   #cachePath: string | null;
   #cache: PoolEventCache | null = null;
   #lastSyncMs = 0;
+  /** Per-quote incremental scan cursor: trial-decrypting every leaf for every
+   *  open quote every poll saturated the solver CPU and slowed quotes/health
+   *  to seconds. First scan per quote is full (restart-safe); after that only
+   *  new leaves are tried. */
+  #scannedUpTo = new Map<string, number>();
   #chainChecked = false;
 
   constructor(opts: { rpcUrl: string; cachePath?: string | null }) {
@@ -340,10 +345,22 @@ export class SdkPoolScanner implements QuoteScanner {
     }
   }
 
-  async scan(keys: AccountKeys): Promise<FoundNote[]> {
+  async scan(keys: AccountKeys, quote?: Quote): Promise<FoundNote[]> {
     const cache = await this.#sync();
-    const result = scanEvents(cache.events, keys, DEPLOYMENT.chainId, DEPLOYMENT.pool);
-    return result.notes.map((n) => ({
+    const leafCount = cache.events.commitments.length;
+    const from = quote ? (this.#scannedUpTo.get(quote.id) ?? 0) : 0;
+    if (quote && from >= leafCount && this.#scannedUpTo.has(quote.id)) return [];
+    // Trial decryption is CPU-heavy and synchronous; scan in small chunks and
+    // yield between them so quote/health requests stay responsive while the
+    // watcher works through open quotes.
+    const notes = [];
+    for (let start = from; start < leafCount; start += 2) {
+      const part = scanEvents({ ...cache.events, deposits: [] }, keys, DEPLOYMENT.chainId, DEPLOYMENT.pool, start, start + 2);
+      notes.push(...part.notes);
+      if (start + 2 < leafCount) await new Promise((r) => setImmediate(r));
+    }
+    if (quote) this.#scannedUpTo.set(quote.id, leafCount);
+    return notes.map((n) => ({
       tokenId: n.note.tokenId,
       amount: n.note.amount,
       commitment: n.commitment,

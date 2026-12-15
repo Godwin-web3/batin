@@ -302,6 +302,8 @@ export interface CctpExecutorOptions {
   log?: (msg: string) => void;
   /** Injectable for tests. Defaults to the real ASP approval helper. */
   approveDeposits?: typeof approveBaseSepoliaDeposits;
+  /** How long a signed-quote fee stays reusable for pricing new quotes. Default 3 min. */
+  feeCacheTtlMs?: number;
 }
 
 type StagePatch = Partial<CctpState>;
@@ -311,6 +313,10 @@ export class CctpPrivateBaseExecutor implements PrivateBaseAdapter {
   #account: ReturnType<typeof privateKeyToAccount>;
   #seiCache: PoolEventCache | null = null;
   #baseCache: PoolEventCache | null = null;
+  /** Last exact signed-quote forwarding fee. The fee prices wrapper.execute gas and
+   *  barely moves minute to minute or with amount, so it is safe to price new quotes
+   *  from it briefly; the burn always re-quotes signed and drift is solver-absorbed. */
+  #feeCache: { fee: bigint; at: number } | null = null;
 
   constructor(opts: CctpExecutorOptions) {
     this.#o = {
@@ -370,25 +376,29 @@ export class CctpPrivateBaseExecutor implements PrivateBaseAdapter {
     const amountIn = BigInt(input.amountIn);
     const cap = BigInt(this.#o.feeCapUsdc);
     decodeAddress(input.receiverBatinAddress); // throws on a bad batin1 address
-    const me = invoiceKeys(this.#o.seed, input.invoiceRef ?? quoteRef(input.quoteId));
-    let fee = await estimateForwardFee({ irisUrl: this.#o.irisUrl, fetchFn: this.#o.fetchFn });
-    // Fixed point: payout = amountIn - fee, but the signed quote (which prices the real
-    // wrapper shield) is requested for the payout. Iterate until the fee stops moving.
-    for (let i = 0; i < 3; i++) {
-      const payout = amountIn - fee;
-      if (payout <= 0n) throw new Error("forwarding fee would eat the whole claim");
-      const { hookData } = await this.#buildShieldHook(me, input.receiverBatinAddress, payout);
-      const quoted = await requestForwardQuote({
-        irisUrl: this.#o.irisUrl, amount: payout, hookData, wrapper: this.#o.wrapper, fetchFn: this.#o.fetchFn,
-      });
-      if (quoted.fee > cap) {
-        throw new Error(`forwarding fee ${quoted.fee} exceeds the cap ${cap} USDC base units; refusing to quote`);
-      }
-      if (quoted.fee === fee) return { fee: fee.toString(), payoutAmount: payout.toString() };
-      fee = quoted.fee;
+    // Fast path (was 17-51s): pricing a quote used to iterate Base wallet sync +
+    // Groth16 shield proof + Circle signed quote up to 3x. None of that is needed to
+    // price: the forwarding fee is wrapper-gas-driven and stable over minutes. Use
+    // the cached exact signed fee when fresh; cold, use Circle's generic estimate
+    // with a 15% buffer (observed: estimate 52169 vs signed wrapper fee 57110, so
+    // the buffer stays conservative). Exact signed fees observed at burn time
+    // refill the cache. (No background proof refresh: proving blocked the
+    // solver event loop and slowed every other request.)
+    // The burn always re-quotes signed; small drift is absorbed by the solver,
+    // never taken from the receiver's payout.
+    const ttl = this.#o.feeCacheTtlMs ?? 180_000;
+    let fee: bigint;
+    if (this.#feeCache && Date.now() - this.#feeCache.at < ttl) {
+      fee = this.#feeCache.fee;
+    } else {
+      const estimate = await estimateForwardFee({ irisUrl: this.#o.irisUrl, fetchFn: this.#o.fetchFn });
+      fee = (estimate * 115n + 99n) / 100n;
+    }
+    if (fee > cap) {
+      throw new Error(`forwarding fee ${fee} exceeds the cap ${cap} USDC base units; refusing to quote`);
     }
     const payout = amountIn - fee;
-    if (payout <= 0n || fee > cap) throw new Error("forwarding fee did not converge under the cap");
+    if (payout <= 0n) throw new Error("forwarding fee would eat the whole claim");
     return { fee: fee.toString(), payoutAmount: payout.toString() };
   }
 
@@ -553,6 +563,7 @@ export class CctpPrivateBaseExecutor implements PrivateBaseAdapter {
       quoted = await requestForwardQuote({
         irisUrl: this.#o.irisUrl, amount: payout, hookData, wrapper: this.#o.wrapper, fetchFn: this.#o.fetchFn,
       });
+      this.#feeCache = { fee: quoted.fee, at: Date.now() };
       if (quoted.fee > cap || payout + quoted.fee > bal) {
         throw new Error(`forwarding fee ${quoted.fee} exceeds cap ${cap} or solver balance ${bal} at burn time; funds held by solver, re-issue manually`);
       }

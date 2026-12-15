@@ -64,8 +64,9 @@ async function proxy(req: Request, ctx: { params: Promise<{ path: string[] }> })
       headers: body ? { "content-type": "application/json" } : undefined,
       body,
       cache: "no-store",
-      // A private-Base quote proves a shield server-side (~20s); other calls are fast.
-      signal: AbortSignal.timeout(req.method === "POST" && path[0] === "quotes" ? 60_000 : 15_000),
+      // Private-Base quotes price from a cached/buffered Circle fee (~1s); the
+      // generous quote timeout is belt-and-braces for a cold solver/tunnel.
+      signal: AbortSignal.timeout(req.method === "POST" && path[0] === "quotes" ? 90_000 : 15_000),
     });
     const text = await upstream.text();
     return new NextResponse(text, {
