@@ -5,12 +5,58 @@
 // findable here until it shields.
 import { useWallet } from "./WalletProvider";
 import { useAuto, type DepositChain } from "./AutoShield";
-import { ShareCopy } from "./ui";
+import { ShareCopy, Steps } from "./ui";
+import type { Step } from "@/lib/wallet/engine";
 import { fmt } from "@/lib/wallet/engine";
 import { fmtStellar } from "@/lib/wallet/stellar-adapter";
 
 const NAME: Record<DepositChain, string> = { base: "Base", elysium: "Elysium", stellar: "Stellar" };
 const TOKEN: Record<DepositChain, string> = { base: "USDC", elysium: "MockUSDC (test, no value)", stellar: "USDC" };
+
+
+export type TrackerStage = "received" | "moving" | "approval" | "private" | "error" | "paused";
+/** Deposit process tracker, same on every chain: Received -> Moving -> Private. */
+export function DepositTracker({ chainName, amountLabel, stage, detail, progress }: {
+  chainName: string; amountLabel?: string; stage: TrackerStage; detail?: string;
+  progress?: { label: string; frac: number } | null;
+}) {
+  const at = stage === "received" || stage === "paused" ? 0 : stage === "private" ? 2 : 1;
+  const labels = [`Received on your ${chainName} address`, "Moving to your private balance", "Private"];
+  const steps: Step[] = labels.map((label, i) => ({
+    id: i === 1 ? "prove" : `s${i}`, label,
+    state: stage === "private" || i < at ? "done" : i === at ? (stage === "error" ? "error" : stage === "paused" ? "done" : "active") : "todo",
+    detail: i === at && stage !== "private" ? (detail ?? "") : "",
+  }));
+  return (
+    <div aria-label={`Deposit progress on ${chainName}`}>
+      <Steps steps={steps} progress={progress} />
+      {amountLabel ? <p className="tiny" aria-live="polite">{amountLabel}{stage === "private" ? " is now private." : stage === "error" ? " didn't finish moving." : stage === "paused" ? " is paused, still public." : ". Keep Batin open until it says Private."}</p> : null}
+    </div>
+  );
+}
+
+/** Home banner: any chain deposit in flight gets the tracker, not just Sei. */
+export function DepositTrackerBanner() {
+  const a = useAuto();
+  const items: React.ReactNode[] = [];
+  if (a.auto.s === "moving" || a.auto.s === "gas" || a.auto.s === "approval" || a.auto.s === "stuck") {
+    const st = a.auto;
+    items.push(<DepositTracker key="sei" chainName="Sei"
+      amountLabel={st.s === "stuck" ? undefined : `${fmt(st.amount, st.asset)} ${st.asset === 1 ? "SEI" : "USDC"}`}
+      stage={st.s === "stuck" ? "error" : st.s === "approval" ? "approval" : st.s === "gas" ? "received" : st.stage === "received" ? "received" : "moving"}
+      detail={st.s === "stuck" ? st.message : st.s === "approval" ? "Waiting for the testnet approval service" : st.s === "gas" ? "Getting gas from the testnet sponsor" : st.detail} />);
+  }
+  (Object.keys(NAME) as DepositChain[]).forEach((chain) => {
+    const d = a.chains[chain];
+    if (!["detected", "gas", "shielding", "stuck"].includes(d.status)) return;
+    items.push(<DepositTracker key={chain} chainName={NAME[chain]}
+      amountLabel={`${fmt(d.amount ?? 0n, 2, 2)} ${chain === "elysium" ? "MockUSDC" : "USDC"}`}
+      stage={d.status === "stuck" ? "error" : d.status === "detected" || d.status === "gas" ? "received" : "moving"}
+      detail={d.status === "stuck" ? d.message : d.status === "gas" ? "Getting gas from the testnet sponsor" : d.detail ?? "Shielding into your private balance"} />);
+  });
+  if (!items.length) return null;
+  return <section className="notice" aria-label="Deposit in progress">{items}</section>;
+}
 
 export function DepositCard({ chain, say, compact }: {
   chain: DepositChain; say: (m: string) => void; compact?: boolean;
@@ -51,9 +97,17 @@ export function DepositCard({ chain, say, compact }: {
           . Public means not private yet.
         </p>
       ) : null}
-      {d.status === "detected" ? <p className="tiny" role="status">{fmt(d.amount ?? 0n, 2, 2)} {chain === "elysium" ? "MockUSDC" : "USDC"} detected. Shielding starts in a moment — keep Batin open.</p> : null}
-      {d.status === "gas" ? <p className="tiny" role="status">{fmt(d.amount ?? 0n, 2, 2)} USDC arrived. The address has no {d.nativeSym} for gas, so Batin asked the testnet gas sponsor.</p> : null}
-      {d.status === "shielding" ? <p className="tiny" role="status">Shielding {fmt(d.amount ?? 0n, 2, 2)} {chain === "elysium" ? "MockUSDC" : "USDC"} into your private {name} balance… keep Batin open.</p> : null}
+      {["detected", "gas", "shielding", "private", "stuck", "paused"].includes(d.status) ? (
+        <DepositTracker chainName={name}
+          amountLabel={`${fmt(d.amount ?? 0n, 2, 2)} ${chain === "elysium" ? "MockUSDC" : "USDC"}`}
+          stage={d.status === "private" ? "private" : d.status === "stuck" ? "error" : d.status === "paused" ? "paused" : d.status === "shielding" ? "moving" : "received"}
+          detail={d.status === "gas" ? `No ${d.nativeSym} for gas — Batin asked the testnet gas sponsor`
+            : d.status === "detected" ? "Shielding starts in a moment"
+            : d.status === "shielding" ? (d.detail ?? "Shielding into your private balance")
+            : d.status === "paused" ? "Auto-shield paused so it doesn't loop back in"
+            : undefined}
+          progress={w.prove} />
+      ) : null}
       {d.status === "private" ? (
         <div className="notice ok" role="status"><p><strong>{fmt(d.amount ?? 0n, 2, 2)} {chain === "elysium" ? "MockUSDC" : "USDC"} is now private on {name}.</strong> The deposit itself was public; what you do with it from here isn&apos;t.</p></div>
       ) : null}

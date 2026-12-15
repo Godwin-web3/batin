@@ -4,6 +4,7 @@ Testnet only throughout. Dates are when work was proven live, not when started.
 
 ## 2026-12-15 — multi-chain day
 
+- **Deposit tracker restored (night)**: Received -> Moving to private balance -> Private steps on Add/chain detail/home for Sei/Base/Elysium/Stellar auto-shield, with live substatus (gas/proving/approval), failure + retry. Sei had it; other chains only had plain text.
 - **UI Phase 3+4 (night)**: unified Activity across Sei/Base/Stellar/Elysium
   (chain filter, deposits with arriving/approval, links + QR cash with
   share-again and take-back on every chain; Stellar links stored in the

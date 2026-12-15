@@ -2,9 +2,10 @@
 import { useEffect, useState } from "react";
 import { useWallet } from "./WalletProvider";
 import { useAuto } from "./AutoShield";
-import { Steps, shareText } from "./ui";
+import { shareText } from "./ui";
+import { DepositTracker } from "./Deposit";
 import { IconCopy, IconShare, IconLock } from "./icons";
-import { fmt, type Step } from "@/lib/wallet/engine";
+import { fmt } from "@/lib/wallet/engine";
 import { shareBackup, loadVault } from "@/lib/wallet/vault";
 import { suggestPassphrase, passkeySecret } from "@/lib/wallet/quick";
 import { fromB64url } from "@batin/sdk";
@@ -12,17 +13,6 @@ import { ASSETS, NETWORK, txUrl, addr } from "@/lib/config";
 
 const sym = (a: 1 | 2) => ASSETS[a].symbol;
 
-function stagesFor(stage: "received" | "moving" | "private", detail?: string, err?: boolean): Step[] {
-  const order = ["received", "moving", "private"] as const;
-  const at = order.indexOf(stage);
-  const labels = { received: "Received on your Sei address", moving: "Moving to your private balance", private: "Private" };
-  return order.map((id, i) => ({
-    id: id === "moving" ? "prove" : id, // "prove" so the proof meter shows under this row
-    label: labels[id],
-    state: i < at ? "done" : i === at ? (err ? "error" : stage === "private" ? "done" : "active") : "todo",
-    detail: i === at && stage !== "private" ? detail : "",
-  }));
-}
 
 /** The built-in funding account, shown as a normal Sei address, with what auto-deposit is doing. */
 export function FundingCard({ compact, say }: { compact?: boolean; say: (m: string) => void }) {
@@ -41,12 +31,13 @@ export function FundingCard({ compact, say }: { compact?: boolean; say: (m: stri
         <button className="btn ghost" onClick={async () => { const r = await shareText({ text: address, title: "My Sei testnet address" }); if (r === "copied") say("Address copied"); }}><IconShare className="ic" /> Share</button>
       </div>
 
-      {st.s === "moving" ? <Steps steps={stagesFor(st.stage, st.detail)} progress={w.prove} /> : null}
-      {st.s === "moving" ? <p className="tiny" aria-live="polite">{fmt(st.amount, st.asset)} {sym(st.asset)}. Keep Batin open until it says Private.</p> : null}
-      {st.s === "gas" ? <><Steps steps={stagesFor("received", "getting gas from the testnet sponsor")} /><p className="tiny">{fmt(st.amount, 2)} USDC arrived. The account has no SEI for gas, so the testnet sponsor is sending a little.</p></> : null}
+      {st.s === "moving" ? <DepositTracker chainName="Sei" amountLabel={`${fmt(st.amount, st.asset)} ${sym(st.asset)}`} stage={st.stage} detail={st.detail} progress={w.prove} /> : null}
+      {st.s === "gas" ? <DepositTracker chainName="Sei" amountLabel={`${fmt(st.amount, 2)} USDC`} stage="received" detail="No SEI for gas — the testnet sponsor is sending a little" /> : null}
+      {st.s === "private" ? <DepositTracker chainName="Sei" amountLabel={`${fmt(st.amount, st.asset)} ${sym(st.asset)}`} stage="private" /> : null}
       {st.s === "private" ? (
         <div className="notice ok" role="status"><p><strong>{fmt(st.amount, st.asset)} {sym(st.asset)} is now private.</strong> The deposit itself is public; what you do with it from here isn&apos;t. <a href={txUrl(st.hash)}>View the deposit</a></p></div>
       ) : null}
+      {st.s === "approval" ? <DepositTracker chainName="Sei" amountLabel={`${fmt(st.amount, st.asset)} ${sym(st.asset)}`} stage="approval" detail="Waiting for the testnet approval service" /> : null}
       {st.s === "approval" ? (
         <div className="notice" role="status"><p><strong>{fmt(st.amount, st.asset)} {sym(st.asset)} is in the pool, waiting for approval.</strong> The testnet approval service is slow right now. It&apos;s safe: a daily sweep approves it, and you can refund it from Activity any time.</p></div>
       ) : null}
@@ -55,9 +46,11 @@ export function FundingCard({ compact, say }: { compact?: boolean; say: (m: stri
           ? <>{fmt(st.have, 1, 3)} SEI is on this address. Moving it costs about 0.05 SEI in gas, so it waits until there&apos;s at least {fmt(st.need, 1, 2)} SEI.</>
           : <>{fmt(st.have, 2, 2)} USDC is on this address. Batin moves USDC from 0.5 up, so the gas is worth it.</>}</p></div>
       ) : null}
+      {st.s === "stuck" ? <DepositTracker chainName="Sei" stage="error" detail={st.message} /> : null}
       {st.s === "stuck" ? (
         <div className="notice rubric" role="alert"><p><strong>{st.message}</strong>{st.hint ? <> {st.hint}</> : null}</p><div className="row"><button className="btn ghost" onClick={a.retry}>Try again</button></div></div>
       ) : null}
+      {st.s === "paused" ? <DepositTracker chainName="Sei" amountLabel={`${fmt(st.amount, st.asset, 2)} ${sym(st.asset)}`} stage="paused" detail="Auto-shield paused so it doesn't loop back in" /> : null}
       {st.s === "paused" ? (
         <div className="notice" role="status">
           <p><strong>{fmt(st.amount, st.asset, 2)} {sym(st.asset)} refunded here. Auto-shield is paused for this amount</strong> so it doesn&apos;t loop back in. It stays public on this address until you shield it.</p>

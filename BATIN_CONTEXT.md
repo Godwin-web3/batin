@@ -76,6 +76,7 @@ USDC (from HyperEVM native); testnet has none, hence MockUSDC. Batin holds
 
 ## 4. What works today (proven live on testnet, not simulated)
 
+- **2026-12-15 night (deposit tracker)**: process steps restored all chains (Add/chain detail/home banner), live substatus + failure/retry. Deployed batin.online.
 - **Shield / private transfer / claim link / unshield**: Sei, Base, Stellar.
   Elysium pool deployed + smoke-proven (shield 1 MockUSDC → ASP approve →
   unshield 0.4, 0.6 private left, real Groth16 proofs).

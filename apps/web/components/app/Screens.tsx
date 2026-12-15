@@ -13,7 +13,7 @@ import { useMenu } from "./Sidebar";
 import { Wordmark } from "@/components/Brand";
 import { FundingCard, BackupNudge, BackupStatus, BackupFlow, PasskeyBackupFlow } from "./Funding";
 import { useAuto } from "./AutoShield";
-import { DepositCard } from "./Deposit";
+import { DepositCard, DepositTrackerBanner } from "./Deposit";
 import { Records } from "./Records";
 import { AddPasskeyNotice, AddPasskeyButton } from "./Onboarding";
 import {
@@ -192,6 +192,7 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
           <button className="action" onClick={act("receive")}><span className="ab"><IconReceive /></span>Receive</button>
           <button className="action" onClick={() => { haptic(); gc("withdraw", richest); }}><span className="ab"><IconOut /></span>Withdraw</button>
         </nav>
+        <DepositTrackerBanner />
         {showFund && empty ? <FundingCard say={say} /> : null}
         <div className="h-sec"><h3>Your money, by chain</h3></div>
         <ul className="asset-rows">

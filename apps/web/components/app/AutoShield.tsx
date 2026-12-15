@@ -60,6 +60,7 @@ export interface ChainDeposit {
   nativeSym: string;
   status: "watching" | "detected" | "gas" | "shielding" | "private" | "small" | "paused" | "stuck" | "off" | "unavailable";
   amount?: bigint;
+  detail?: string;
   message?: string;
   hash?: string;
   ready?: boolean; // Stellar account + trustline
@@ -89,7 +90,7 @@ export const useAuto = () => { const c = useContext(C); if (!c) throw new Error(
 
 const STEP_TEXT: Record<string, string> = {
   check: "Checking the funding account", sync: "Reading the pool", prove: "Proving the deposit on this device",
-  allow: "Letting the pool take the USDC", submit: "Sending the deposit", approve: "Waiting for the testnet approval service", final: "Updating your balance",
+  allow: "Letting the pool take the USDC", submit: "Sending the deposit", approve: "Waiting for the testnet approval service", approval: "Waiting for the testnet approval service", final: "Updating your balance",
 };
 
 function takeLock(): boolean {
@@ -311,9 +312,12 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
       setChain(chain, { ...basePatch, status: "detected", amount });
       jobs.push({
         chain, amount, logAmount: amount.toString(),
-        run: () => chain === "base"
-          ? depositBase(wallet, amount, () => {}, entry)
-          : depositElysium(wallet, amount, () => {}, entry),
+        run: () => {
+          const report = (id: string, state: string) => {
+            if (state === "active") setChain(chain, { status: "shielding", detail: STEP_TEXT[id] ?? "Shielding into your private balance" });
+          };
+          return chain === "base" ? depositBase(wallet, amount, report, entry) : depositElysium(wallet, amount, report, entry);
+        },
         done: () => (chain === "base" ? w.refreshBase() : w.refreshElysium()),
       });
     };
@@ -348,7 +352,8 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
       setChain("stellar", { ...patch, status: "detected", amount: amount / 10n });
       jobs.push({
         chain: "stellar", amount, logAmount: (amount / 10n).toString(),
-        run: () => getStellarAdapter().shieldFromDeposit({ ctx: { batinAddress: w.address! }, asset: "USDC", amount }),
+        run: () => getStellarAdapter().shieldFromDeposit({ ctx: { batinAddress: w.address! }, asset: "USDC", amount,
+          report: (id: string, state: string) => { if (state === "active") setChain("stellar", { status: "shielding", detail: STEP_TEXT[id] ?? "Shielding into your private balance" }); } }),
         done: () => w.refreshStellar(),
       });
     };
@@ -359,7 +364,7 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
     const job = jobs.find((j) => Date.now() >= chainNextAt.current[j.chain] && chainFails.current[j.chain] < 3);
     if (!job || busy.current || held.current > 0 || !takeLock()) return;
     busy.current = true; (globalThis as any).__batinAutoBusy = true;
-    setChain(job.chain, { status: "shielding" });
+    setChain(job.chain, { status: "shielding", detail: "Shielding into your private balance" });
     try {
       const r = await job.run();
       await w.log({ kind: "deposit", asset: 2, amount: job.logAmount, hash: r.hash, note: "automatic, from your deposit address", chain: job.chain });
@@ -367,7 +372,7 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
       chainFails.current[job.chain] = 0;
       delete chainGasAsked.current[job.chain];
       chainNextAt.current[job.chain] = Date.now() + 5_000;
-      setChain(job.chain, { status: "private", hash: r.hash, publicUsdc: 0n, message: undefined });
+      setChain(job.chain, { status: "private", hash: r.hash, publicUsdc: 0n, message: undefined, detail: undefined });
     } catch (e) {
       chainFails.current[job.chain]++;
       chainNextAt.current[job.chain] = Date.now() + 60_000 * chainFails.current[job.chain];
