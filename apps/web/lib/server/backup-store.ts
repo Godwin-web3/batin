@@ -32,7 +32,7 @@ function blobStore(token: string): BackupStore {
 let cached: BackupStore | null | undefined;
 export function backupStore(): BackupStore | null {
   if (cached !== undefined) return cached;
-  const token = process.env.BATIN_BACKUP_BLOB_TOKEN;
+  const token = process.env.BATIN_BACKUP_BLOB_TOKEN || process.env.BLOB_READ_WRITE_TOKEN;
   if (token) cached = blobStore(token);
   else if (process.env.BATIN_BACKUP_STORE === "file" || process.env.NODE_ENV !== "production") cached = fileBackupStore(defaultStoreDir());
   else cached = null;
