@@ -30,7 +30,7 @@ export default async function StatusPage() {
                 <p className="label">Testnet status</p>
                 <h2>{overall === "ok" ? "Everything is working." : overall === "low" ? "Working, with a warning." : "Something needs attention."}</h2>
               </div>
-              <p>Read from Sei Atlantic-2 when you opened this page, at block {s.chain.head || "—"}. Testnet only. Not audited. The proving key comes from a single-operator setup.</p>
+              <p>Read from Sei Atlantic-2 when you opened this page, at block {s.chain.head || "—"}. Batin also runs private pools on Base Sepolia, Stellar testnet and Elysium testnet; their health is checked in the app sync line, and this page details the Sei pool, relayer and approval service. Testnet only. Not audited. The proving key comes from a single-operator setup.</p>
             </div>
 
             <div className="stats">

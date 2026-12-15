@@ -67,6 +67,13 @@ export function WalletFrame({ view, go, reset, children }: { view: View; go: (v:
           {mini ? null : <p className="side-net"><span className="nq r" aria-hidden="true" /> Sei · Base · Stellar · Elysium testnets</p>}
         </aside>
         <main id="main">{children}</main>
+        <nav className="tabbar" aria-label="Wallet">
+          {([["home", "Balance", IconHome], ["add", "Add", IconIn], ["send", "Send", IconSend], ["activity", "Activity", IconList], ["cash", "QR cash", IconLink]] as const).map(([v, label, Icon]) => (
+            <button key={v} type="button" aria-current={view === v ? "page" : undefined} onClick={() => pick(v)}>
+              <Icon className="ic" /><span>{label}</span>
+            </button>
+          ))}
+        </nav>
         <Drawer open={open} onClose={close} label="Wallet menu">
           <div className="drawer-head">
             <Wordmark className="side-wm" />

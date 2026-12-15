@@ -5,7 +5,10 @@ import type { Hex } from "viem";
 import { useWallet } from "./WalletProvider";
 import { useOp } from "./op";
 import { Top, useToast } from "./ui";
-import { createLink, explain, fmt, maxSpendable } from "@/lib/wallet/engine";
+import { createLink, createLinkBase, createLinkElysium, explain, fmt, maxSpendable } from "@/lib/wallet/engine";
+import { SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED } from "@/lib/config";
+import { getStellarAdapter, usdc6ToStellar7 } from "@/lib/wallet/stellar-adapter";
+import type { ChainChoice } from "./Screens";
 import { DENOMINATIONS, EXPIRY_DAYS, expiryText, noteSerial } from "@/lib/wallet/qrcash";
 
 /**
@@ -20,10 +23,18 @@ export function QrCash({ back }: { back: () => void }) {
   const op = useOp();
   const [toast, say] = useToast();
   const [denom, setDenom] = useState<number>(5);
+  const [chain, setChain] = useState<ChainChoice>("sei");
   const [days, setDays] = useState<number>(30);
   const [err, setErr] = useState<string | null>(null);
   const [note, setNote] = useState<{ url: string; hash: string; denom: number; days: number; qr: string } | null>(null);
-  const max = maxSpendable(w.state ?? undefined, 2);
+  const max = chain === "base" ? maxSpendable(w.baseState ?? undefined, 2)
+    : chain === "elysium" ? maxSpendable(w.elysiumState ?? undefined, 2)
+    : chain === "stellar" ? (w.stellarBalance ? w.stellarBalance.maxSpendable.USDC / 10n : 0n)
+    : maxSpendable(w.state ?? undefined, 2);
+  const chainName = { sei: "Sei", base: "Base", stellar: "Stellar", elysium: "Elysium" }[chain];
+  const symbol = chain === "elysium" ? "MockUSDC" : "USDC";
+  const chains = (["sei", "base", "stellar", "elysium"] as ChainChoice[])
+    .filter((c) => c === "sei" || (c === "base" && !!SOLVER_URL) || (c === "stellar" && STELLAR_ENABLED) || (c === "elysium" && ELYSIUM_ENABLED));
   const amount = BigInt(denom) * 1_000_000n;
 
   useEffect(() => {
@@ -36,20 +47,34 @@ export function QrCash({ back }: { back: () => void }) {
   const start = async () => {
     setErr(null);
     if (amount > max) return setErr(max === 0n
-      ? "You have no USDC in your private balance. Add some first, or claim a link into it."
-      : `You can print up to ${fmt(max, 2)} USDC in one note. Combine notes in Activity if your balance is split.`);
-    let relayer: Hex;
-    try { relayer = (w.relayer ?? (await w.getRelayer())).relayer; } catch (e) { return setErr(explain(e).message); }
+      ? `You have no ${symbol} in your private ${chainName} balance. Add some first, or claim a link into it.`
+      : `You can print up to ${fmt(max, 2)} ${symbol} in one note. Combine notes in Activity if your balance is split.`);
     const defs = [
-      { id: "sync", label: "Read the pool" },
+      { id: "sync", label: `Read the ${chainName} pool` },
       { id: "prove", label: "Prove the note on this device" },
       { id: "submit", label: "Submit through the testnet sponsor" },
       { id: "final", label: "Update your balance" },
     ];
-    const r = await op.run(defs, (rep) => createLink(w.wallet!, relayer, 2, amount, rep));
+    let r: { url: string; hash: string } | null = null;
+    if (chain === "base" && w.baseWallet) r = (await op.run(defs, (rep) => createLinkBase(w.baseWallet!, amount, rep))) ?? null;
+    else if (chain === "elysium" && w.elysiumWallet) r = (await op.run(defs, (rep) => createLinkElysium(w.elysiumWallet!, amount, rep))) ?? null;
+    else if (chain === "stellar" && w.address) {
+      const q = await getStellarAdapter().quoteSendFromStellar({ ctx: { batinAddress: w.address }, asset: "USDC", amount: usdc6ToStellar7(amount), destination: { kind: "link" } }).catch((e) => { setErr(explain(e).message); return null; });
+      if (!q) return;
+      const res = await op.run(defs, (rep) => getStellarAdapter().executeSendFromStellar({
+        ctx: { batinAddress: w.address! }, quote: q,
+        report: (stage, state, detail) => rep(stage === "sync" ? "sync" : stage === "prove" ? "prove" : stage === "submit" ? "submit" : "final", state, detail),
+      }));
+      if (res?.status === "sent" && res.linkUrl) r = { url: res.linkUrl, hash: res.stellarTxHash ?? "" };
+      else if (res) return setErr("The note didn't land. Check your Stellar balance before trying again, so you don't print twice.");
+    } else if (chain === "sei") {
+      let relayer: Hex;
+      try { relayer = (w.relayer ?? (await w.getRelayer())).relayer; } catch (e) { return setErr(explain(e).message); }
+      r = (await op.run(defs, (rep) => createLink(w.wallet!, relayer, 2, amount, rep))) ?? null;
+    }
     if (r) {
-      await w.log({ kind: "link", asset: 2, amount: amount.toString(), hash: r.hash, note: `QR cash ${denom} USDC` });
-      w.refresh();
+      await w.log({ kind: "link", asset: 2, amount: amount.toString(), hash: r.hash, note: `QR cash ${denom} ${symbol}`, chain, link: chain === "stellar" ? r.url : undefined });
+      w.refresh(); if (chain === "base") w.refreshBase(); if (chain === "elysium") w.refreshElysium(); if (chain === "stellar") w.refreshStellar();
       setNote({ url: r.url, hash: r.hash, denom, days, qr: "" });
     }
   };
@@ -91,14 +116,25 @@ export function QrCash({ back }: { back: () => void }) {
       <div className="app-col"><div className="screen">
         <h2>Print money</h2>
         <p className="intro">Turn private balance into a paper note. Hand it to anyone; they scan and choose where it lands, private balance or public address, no wallet needed first. It can&apos;t go to the wrong chain, and you can take it back from Activity until it&apos;s claimed.</p>
+        {chains.length > 1 ? (
+          <div className="field">
+            <label>Fund the note from</label>
+            <div className="seg" role="group" aria-label="Fund the note from">
+              {chains.map((c) => (
+                <button key={c} type="button" aria-pressed={chain === c} onClick={() => setChain(c)}>{{ sei: "Sei", base: "Base", stellar: "Stellar", elysium: "Elysium" }[c]}</button>
+              ))}
+            </div>
+            <p className="help">The note holds {symbol} from your private {chainName} balance.{chain === "elysium" ? " MockUSDC is test money with no value." : ""} Whoever scans it claims on the claim screen.</p>
+          </div>
+        ) : null}
         <div className="field">
-          <label>Denomination (USDC, testnet)</label>
+          <label>Denomination ({symbol}, testnet)</label>
           <div className="seg" role="group" aria-label="Denomination">
             {DENOMINATIONS.map((d) => (
               <button key={d} type="button" aria-pressed={denom === d} onClick={() => setDenom(d)}>{d}</button>
             ))}
           </div>
-          <p className="help">In your private balance: {fmt(w.state?.balances["2"] ?? 0n, 2)} USDC. Small notes, like cash.</p>
+          <p className="help">In your private {chainName} balance: {fmt(chain === "base" ? w.baseState?.balances["2"] ?? 0n : chain === "elysium" ? w.elysiumState?.balances["2"] ?? 0n : chain === "stellar" ? (w.stellarBalance?.usdc ?? 0n) / 10n : w.state?.balances["2"] ?? 0n, 2)} {symbol}. Small notes, like cash.</p>
         </div>
         <div className="field">
           <label>Claim by</label>
@@ -111,7 +147,7 @@ export function QrCash({ back }: { back: () => void }) {
         </div>
         {op.steps ? op.view : null}
         {err ? <p className="field err" role="alert">{err}</p> : null}
-        <button className="btn block" onClick={start} disabled={!w.state || op.running}>Make {denom} USDC note</button>
+        <button className="btn block" onClick={start} disabled={op.running}>Make {denom} {symbol} note</button>
         <p className="tiny">Bearer instrument: whoever holds the note can claim it, first claim wins. Testnet only, unaudited, not real money.</p>
       </div></div>
       {toast}

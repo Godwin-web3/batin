@@ -902,9 +902,15 @@ export async function createLink(w: AppWallet, relayer: Hex, asset: AssetId, amo
   return { url, hash, proveMs: tx.proveMs };
 }
 
-export function linkUrlFor(n: OwnedNote): string | null {
+export function linkUrlFor(n: OwnedNote): string | null { return linkUrlForChain(n, "sei"); }
+
+/** Rebuild a sent link's URL from its scanned note, on whichever pool funded it. */
+export function linkUrlForChain(n: OwnedNote, chain: "sei" | "base" | "elysium"): string | null {
   if (n.kind !== "link" || !n.linkSecret) return null;
-  const l: Link = { chainId: BigInt(NETWORK.chainId), pool: POOL.toLowerCase(), tokenId: n.note.tokenId, amount: n.note.amount, linkSecret: n.linkSecret };
+  const cfg = chain === "base" ? { chainId: BASE_NETWORK.chainId, pool: BASE_CONTRACTS.pool }
+    : chain === "elysium" ? { chainId: ELYSIUM_NETWORK.chainId, pool: ELYSIUM_CONTRACTS.pool }
+    : { chainId: NETWORK.chainId, pool: POOL };
+  const l: Link = { chainId: BigInt(cfg.chainId), pool: cfg.pool.toLowerCase(), tokenId: n.note.tokenId, amount: n.note.amount, linkSecret: n.linkSecret };
   return formatLink(l, location.origin);
 }
 

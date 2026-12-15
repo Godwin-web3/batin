@@ -104,7 +104,7 @@ export function Records({ say }: { say: (m: string) => void }) {
         <button className="btn ghost" type="button" disabled={!ready || !!busy} onClick={() => statement("pdf")}>{busy === "pdf" ? "Making…" : "Statement (PDF)"}</button>
       </div>
       <div className="h-sec" style={{ marginTop: 8 }}><h4>For your accountant</h4></div>
-      <p className="help">A read-only link to the payments you received in these dates. Anyone with it can check each one on Sei. It can&apos;t move money and doesn&apos;t show anything outside the dates. It also can&apos;t prove you left nothing out, and it names your Batin address.</p>
+      <p className="help">A read-only link to the Sei payments you received in these dates. Records cover Sei for now, not Base, Stellar or Elysium. Anyone with it can check each one on Sei. It can&apos;t move money and doesn&apos;t show anything outside the dates. It also can&apos;t prove you left nothing out, and it names your Batin address.</p>
       {view ? (
         view.link ? <>
           <ShareCopy value={view.link} label={`Share read-only link (${view.count} payment${view.count === 1 ? "" : "s"})`} shareTitle="Batin payments, read-only" toast={say} copyWarning="Copied. Whoever has this link can see these payments, not spend them." />

@@ -4,6 +4,14 @@ Testnet only throughout. Dates are when work was proven live, not when started.
 
 ## 2026-12-15 — multi-chain day
 
+- **UI Phase 3+4 (night)**: unified Activity across Sei/Base/Stellar/Elysium
+  (chain filter, deposits with arriving/approval, links + QR cash with
+  share-again and take-back on every chain; Stellar links stored in the
+  encrypted device log), QR cash chain picker (fund note from any chain),
+  Send source-chain suggestion, phone bottom tab bar, chain marks,
+  Payroll/Records/Status/Metrics honest Sei labeling, onboarding
+  multi-chain explainer. Deployed batin.online.
+
 - **Speed sweep (night)**: extended-coordinate BabyJub arithmetic
   (mul ~65ms -> ~2.4ms), memoised trial decryption (repeat pool scan
   3.6s -> 0.4ms; cold 7.0s -> 0.68s at 80 leaves), claim find without

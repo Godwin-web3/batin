@@ -184,7 +184,7 @@ export function StellarSendForm({ back, header }: { back: () => void; header?: R
         await w.log({
           kind: quote.destination.kind === "link" ? "link" : quote.destination.kind === "public" ? "withdraw" : "payment",
           asset: STELLAR_ASSET_ID[asset], amount: amt6?.toString(),
-          hash: r.stellarTxHash, note: "private Stellar balance", chain: "stellar",
+          hash: r.stellarTxHash, note: "private Stellar balance", chain: "stellar", link: r.linkUrl,
         });
         w.refreshStellar();
       }

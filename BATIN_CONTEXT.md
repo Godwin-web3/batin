@@ -397,6 +397,7 @@ web adapter+archive 6/6, typecheck clean, web build flag on/off. Live e2e:
   MockUSDC public -> drip 0x6e164887 -> shield 0x83f5d41d -> approve
   0x33667ef9 -> private 0.6, public 0. Solver tests 79/79.
 - **2026-12-15 night (deposit readiness + multi-chain UI)**: Stellar Add auto-creates deposit account (friendbot testnet) + USDC trustline on open, address only shown fundable when ready, retry on failure. Home/landing/chrome copy multi-chain (Sei/Base/Stellar/Elysium), Sei card labeled private Sei balance. Fresh-account proof trustline tx aee393f2. Mainnet: sponsor must create account+trustline.
+- **2026-12-15 night (UI Phase 3+4)**: unified Activity + take-back all chains, QR cash chain picker, Send source suggestion, bottom tab bar, chain marks, honest Sei-only labels. Deployed batin.online.
 - **2026-12-15 night (passkey restore fix)**: Godwin's restore silently failed
   for all 3 passkeys. Root asymmetry: `addPasskeyHere` sealed locally but never
   uploaded cloud backup (new-wallet creation did); error text also unstyled

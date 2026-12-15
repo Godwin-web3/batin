@@ -275,7 +275,7 @@ export function Payroll({ back }: { back: () => void }) {
     <>
       <Top title="Pay a team" onBack={back} />
       <div className="app-col"><div className="screen pay">
-        <p className="intro">Pay several people from your private balance. On Sei each payment is a private transfer with no name and no amount. Leave an address blank and that person gets a claim link.</p>
+        <p className="intro">Pay several people from your private Sei balance. Payroll runs on Sei for now; other chains send one payment at a time from Send. On Sei each payment is a private transfer with no name and no amount. Leave an address blank and that person gets a claim link.</p>
         <AssetSeg value={asset} onChange={setAsset} />
 
         <section className="pay-sec" aria-labelledby="people-h">

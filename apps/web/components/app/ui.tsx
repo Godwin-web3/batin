@@ -116,6 +116,12 @@ export function TokenLogo({ a, size = 32 }: { a: AssetId; size?: number }) {
   );
 }
 
+/** Small chain identity mark: one letter, one colour per pool. Text label always sits beside it. */
+export function ChainMark({ chain, size = 22 }: { chain: "sei" | "base" | "stellar" | "elysium"; size?: number }) {
+  const letter = { sei: "S", base: "B", stellar: "★", elysium: "E" }[chain];
+  return <span className={`chainmark chainmark-${chain}`} style={{ width: size, height: size }} aria-hidden="true">{letter}</span>;
+}
+
 /** Counts from the last shown amount to the new one, then settles on the exact formatted value. */
 export function CountUp({ v, a }: { v: bigint; a: AssetId }) {
   const exact = fmt(v, a);

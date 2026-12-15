@@ -7,7 +7,7 @@ import { PROOF_COST_WEI, readMetrics, sponsorState } from "@/lib/server/metrics"
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Pool",
-  description: "Public counts for the Batin testnet pool. No senders, no amounts.",
+  description: "Public counts for the Batin Sei testnet pool. No senders, no amounts.",
 };
 
 function sei(wei: bigint): string {
@@ -34,7 +34,7 @@ export default async function MetricsPage() {
           <div className="wrap">
             <div className="section-head">
               <div>
-                <p className="label">Testnet pool</p>
+                <p className="label">Sei testnet pool</p>
                 <h2 id="metrics-h">What the chain can count.</h2>
               </div>
               <p>
