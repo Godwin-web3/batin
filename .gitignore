@@ -17,3 +17,6 @@ packages/circuits/build/*.sym
 .next/
 packages/sdk/dist/
 .env*
+
+# passkey cloud backup local store
+apps/web/.data/

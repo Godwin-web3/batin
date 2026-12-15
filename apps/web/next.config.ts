@@ -7,6 +7,22 @@ const pkg = JSON.parse(readFileSync(path.join(import.meta.dirname, "package.json
 const repoRoot = path.join(import.meta.dirname, "../..");
 const nm = (p: string) => `./node_modules/${p}`;
 
+// Preview deployments have no relayer/ASP/archive keys or archive store of their
+// own, so their wallet sync and gasless flows would fail against the local API
+// routes. When BATIN_API_ORIGIN is set (preview only), those testnet services
+// are proxied server-side to that origin (production, same Atlantic-2 pool).
+// Passkey backup and status are never proxied: backups must stay in the
+// deployment's own private store. Unset in production, where the local routes
+// serve everything as before.
+function apiOrigin(): string | null {
+  const raw = process.env.BATIN_API_ORIGIN?.trim().replace(/\/$/, "");
+  if (!raw) return null;
+  try {
+    const u = new URL(raw);
+    return u.protocol === "https:" ? u.origin : null;
+  } catch { return null; }
+}
+
 const security = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "no-referrer" },
@@ -22,6 +38,8 @@ const security = [
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self'",
+    // The cross-chain solver is reached same-origin via /api/solver, so no
+    // solver hostname is ever baked into connect-src.
     "connect-src 'self' https://evm-rpc-testnet.sei-apis.com",
     "worker-src 'self' blob:",
     "manifest-src 'self'",
@@ -55,6 +73,16 @@ const config: NextConfig = {
       "@zk-kit/baby-jubjub": nm("@zk-kit/baby-jubjub"),
       "poseidon-lite": nm("poseidon-lite"),
     },
+  },
+  async rewrites() {
+    const origin = apiOrigin();
+    if (!origin) return [];
+    // beforeFiles: these must win over the local API routes, which exist but
+    // are unconfigured on a preview deployment.
+    const proxied = ["events", "relay", "asp", "sponsor", "names"];
+    return {
+      beforeFiles: proxied.map((s) => ({ source: `/api/${s}/:path*`, destination: `${origin}/api/${s}/:path*` })),
+    };
   },
   async headers() {
     return [

@@ -3,10 +3,11 @@ import { useEffect, useState } from "react";
 import { useWallet } from "./WalletProvider";
 import { useAuto } from "./AutoShield";
 import { Steps, shareText } from "./ui";
-import { IconCopy, IconShare } from "./icons";
+import { IconCopy, IconShare, IconLock } from "./icons";
 import { fmt, type Step } from "@/lib/wallet/engine";
 import { shareBackup, loadVault } from "@/lib/wallet/vault";
-import { suggestPassphrase } from "@/lib/wallet/quick";
+import { suggestPassphrase, passkeySecret } from "@/lib/wallet/quick";
+import { fromB64url } from "@batin/sdk";
 import { ASSETS, NETWORK, txUrl, addr } from "@/lib/config";
 
 const sym = (a: 1 | 2) => ASSETS[a].symbol;
@@ -65,6 +66,50 @@ export function FundingCard({ compact, say }: { compact?: boolean; say: (m: stri
   );
 }
 
+
+/** Passkey cloud backup: seal the seed with the passkey, store only the sealed blob server-side.
+ *  On a new device the synced passkey fetches and unseals it. Batin can't read it. */
+export function PasskeyBackupFlow({ say }: { say: (m: string) => void }) {
+  const w = useWallet();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const pk = w.vault?.passkey;
+  if (!pk) return (
+    <p className="muted" style={{ margin: 0 }}>Passkey backup needs a passkey on this device. Set one up under Unlock below, then come back. Until then, the backup file is your way back in.</p>
+  );
+  const on = !!w.vault?.passkeyBackupAt;
+  const go = async () => {
+    setErr(null); setBusy(true);
+    try {
+      const credentialId = fromB64url(pk.credentialId);
+      const r = await passkeySecret(pk.rpId, credentialId);
+      if (r.kind !== "ok") {
+        setErr(r.kind === "no-prf"
+          ? "This browser doesn't hand Batin the passkey secret it needs (WebAuthn PRF). Keep the backup file safe instead."
+          : "That didn't go through. Tap once more.");
+        return;
+      }
+      await w.enablePasskeyBackup({ credentialId, prfOutput: r.prfOutput });
+      say("Passkey backup on");
+    } catch (e: any) { setErr(e?.message ?? "Couldn't save the passkey backup. Try again."); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div style={{ display: "grid", gap: 8 }}>
+      <p className="muted" style={{ margin: 0 }}>
+        {on
+          ? <>Passkey backup is <strong>on</strong> (saved {new Date(w.vault!.passkeyBackupAt!).toLocaleString()}). Lose this device and your synced passkey brings the wallet back. Batin stores only the sealed copy and can&apos;t read it.</>
+          : <>{w.vault?.passkeyBackupFailedAt ? <><strong>Passkey backup is not on yet.</strong> Saving it didn&apos;t go through last time ({new Date(w.vault.passkeyBackupFailedAt).toLocaleString()}). Tap below to try again. </> : null}Turn this on and your wallet, sealed with your passkey, is stored where Batin can&apos;t read it. Lose this device and your synced passkey brings it back, no file to find.</>}
+        {" "}If you lose every device with the passkey, only the backup file can save you, so keep both.
+      </p>
+      <button className={on ? "btn ghost block" : "btn block"} onClick={go} disabled={busy}>
+        <IconLock className="ic" /> {busy ? "Waiting for your passkey…" : on ? "Save passkey backup again" : "Turn on passkey backup"}
+      </button>
+      {err ? <p className="field err" role="alert">{err}</p> : null}
+    </div>
+  );
+}
+
 /** Backup: set a passphrase if the wallet doesn't have one yet, then save the sealed file via the share sheet. */
 export function BackupFlow({ onSaved, say }: { onSaved: () => void; say: (m: string) => void }) {
   const w = useWallet();
@@ -118,6 +163,42 @@ export function BackupFlow({ onSaved, say }: { onSaved: () => void; say: (m: str
   );
 }
 
+const BACKUP_OK_KEY = "batin.v1.backup-ok-dismissed";
+/** Backup status where people actually look: home. A new passkey wallet gets a clear
+ *  confirmation that backup is on (or plainly that it failed, with the retry path);
+ *  after that, one small status line stays so nobody has to guess. */
+export function BackupStatus({ onSettings }: { onSettings: () => void }) {
+  const w = useWallet();
+  const [dismissed, setDismissed] = useState(true);
+  useEffect(() => { setDismissed(sessionStorage.getItem(BACKUP_OK_KEY) === "1"); }, []);
+  const v = w.vault;
+  if (!v?.passkey) return null;
+  if (!v.passkeyBackupAt) {
+    return (
+      <section className="notice rubric" aria-label="Passkey backup is not on">
+        <p><strong>Passkey backup is not on yet.</strong> {v.passkeyBackupFailedAt
+          ? "Saving it didn't go through, so this wallet still lives only on this device."
+          : "This wallet still lives only on this device."} Turn it on and a new device can restore your wallet with your passkey, no file to find.</p>
+        <div className="row">
+          <button className="btn" onClick={onSettings}>Turn on in Settings</button>
+        </div>
+      </section>
+    );
+  }
+  const saved = new Date(v.passkeyBackupAt).toLocaleString();
+  if (w.isNew && !dismissed) {
+    return (
+      <section className="notice ok" role="status" aria-label="Passkey backup is on">
+        <p><strong>Passkey backup is on.</strong> You can restore this wallet on a new device with your passkey. Batin stores only the sealed copy and can&apos;t read it.</p>
+        <div className="row">
+          <button className="btn ghost" onClick={() => { sessionStorage.setItem(BACKUP_OK_KEY, "1"); setDismissed(true); }}>Got it</button>
+        </div>
+      </section>
+    );
+  }
+  return <p className="tiny" style={{ margin: 0 }}>Passkey backup: <strong>on</strong> · saved {saved}. Check it any time in Settings → Backup.</p>;
+}
+
 const NUDGE_KEY = "batin.v1.nudge-dismissed";
 /** After the first deposit, until a backup is saved. Dismissing hides it for this session only. */
 export function BackupNudge({ say }: { say: (m: string) => void }) {
@@ -128,10 +209,10 @@ export function BackupNudge({ say }: { say: (m: string) => void }) {
   useEffect(() => { setHidden(sessionStorage.getItem(NUDGE_KEY) === "1"); }, []);
   // a new deposit brings it back even if it was dismissed this session
   useEffect(() => { if (a.auto.s === "private") { sessionStorage.removeItem(NUDGE_KEY); setHidden(false); } }, [a.auto.s]);
-  if (w.vault?.backupSavedAt || !a.firstDepositDone || hidden) return null;
+  if (w.vault?.backupSavedAt || w.vault?.passkeyBackupAt || !a.firstDepositDone || hidden) return null;
   return (
     <section className="notice rubric nudge" aria-label="Back up your wallet">
-      <p><strong>Your wallet has money in it now. Save a backup.</strong> Until you do, it lives only in this browser. If the browser&apos;s data is cleared or you lose this device, it&apos;s gone. The file is encrypted; put it in iCloud Drive, Google Drive or Files.</p>
+      <p><strong>Your wallet has money in it now. Save a backup.</strong> Until you do, it lives only in this browser. If the browser&apos;s data is cleared or you lose this device, it&apos;s gone. Turn on passkey backup, or save the encrypted file to iCloud Drive, Google Drive or Files.</p>
       {open ? <BackupFlow onSaved={() => { w.markBackupSaved(); say("Backup saved"); }} say={say} /> : (
         <div className="row">
           <button className="btn" onClick={() => setOpen(true)}>Back up now</button>

@@ -1,14 +1,15 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { parseLink, type Link as BLink } from "@batin/sdk";
+import { parseLink, ASSET_USDC, type Link as BLink, type SolverChain } from "@batin/sdk";
 import { useWallet } from "./WalletProvider";
+import { SolverClaimPanel, SolverDestinationChoice, SolverUnavailable, useSolverChains } from "./SolverClaim";
 import { RestoreFlow, Unlock } from "./Onboarding";
 import { StartFlow } from "./Start";
 import { useClaim } from "./Screens";
 import { Top, Success, Skeleton } from "./ui";
 import { fmt } from "@/lib/wallet/engine";
-import { ASSETS, NETWORK, CONTRACTS, txUrl, type AssetId } from "@/lib/config";
+import { ASSETS, NETWORK, CONTRACTS, SOLVER_URL, txUrl, type AssetId } from "@/lib/config";
 import { IconWarn } from "./icons";
 
 export function ClaimShell() {
@@ -20,6 +21,13 @@ export function ClaimShell() {
   const read = useRef(false);
   const { op, res, start } = useClaim(link);
   const started = useRef(false);
+  // Cross-chain solver (testnet prototype): only for USDC links, and only
+  // when a solver URL is configured. SEI links and unconfigured builds keep
+  // the existing claim flow exactly as it was.
+  const solverPossible = !!SOLVER_URL && !!link && !bad && link.tokenId === ASSET_USDC;
+  const { chains: solverChains, settled: solverSettled, unavailable: solverUnavailable, checking: solverChecking, reason: solverReason, retry: retrySolver } = useSolverChains(solverPossible);
+  const [dest, setDest] = useState<"undecided" | "sei" | "solver">("undecided");
+  const [solverChain, setSolverChain] = useState<SolverChain | null>(null);
 
   useEffect(() => {
     if (read.current) return;
@@ -37,8 +45,16 @@ export function ClaimShell() {
   }, []);
 
   useEffect(() => {
-    if (w.phase === "ready" && link && !bad && !started.current) { started.current = true; start(); }
-  }, [w.phase, link, bad, start]);
+    if (w.phase !== "ready" || !link || bad || started.current) return;
+    // When a solver is configured for a USDC link, NEVER auto-claim: the
+    // receiver must first see the destination choice, or — if the solver
+    // can't be reached — the plain "couldn't be reached, nothing claimed"
+    // screen. Only their explicit "Claim into my Sei balance" tap (dest
+    // "sei") starts the existing Sei flow. SEI links and builds with no
+    // solver configured keep the original auto-claim exactly as before.
+    if (solverPossible && dest !== "sei") return;
+    started.current = true; start();
+  }, [w.phase, link, bad, start, solverPossible, dest]);
 
   const a = link ? (Number(link.tokenId) as AssetId) : 1;
   const amount = link && (a === 1 || a === 2) ? `${fmt(link.amount, a)} ${ASSETS[a].symbol}` : "";
@@ -61,6 +77,42 @@ export function ClaimShell() {
           <StartFlow context="claim" onWallet={(how) => w.create(how)} onRestore={() => setOb("restore")} />
         </div></div>;
   } else if (w.phase === "locked") return <div className="app"><Unlock /></div>;
+  else if (solverPossible && dest === "solver" && solverChain && link) body = (
+    <div className="screen">
+      <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Payment link</p><h2 className="gift-amt">{amount}</h2></div></div>
+      <SolverClaimPanel
+        link={link}
+        chain={solverChain}
+        onBack={() => { setDest("undecided"); setSolverChain(null); retrySolver(); }}
+        onUseSei={() => setDest("sei")}
+      />
+      <p className="tiny">Testnet funds only. A link works once; the first claim wins.</p>
+    </div>
+  );
+  else if (solverPossible && dest === "undecided" && link) body = (
+    <div className="screen">
+      <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Payment link</p><h2 className="gift-amt">{amount}</h2></div></div>
+      {!solverSettled ? (
+        <p className="tiny" aria-live="polite">Checking whether this can also be claimed on another chain… Nothing has been claimed yet.</p>
+      ) : solverUnavailable ? (
+        <SolverUnavailable
+          amount={link.amount}
+          checking={solverChecking}
+          reason={solverReason}
+          onRetry={retrySolver}
+          onSei={() => setDest("sei")}
+        />
+      ) : (
+        <SolverDestinationChoice
+          chains={solverChains}
+          amount={link.amount}
+          onSei={() => setDest("sei")}
+          onChain={(c) => { setSolverChain(c); setDest("solver"); }}
+        />
+      )}
+      <p className="tiny">Testnet funds only. A link works once; the first claim wins.</p>
+    </div>
+  );
   else body = (
     <div className="screen">
       <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Payment link</p><h2 className="gift-amt">{amount}</h2></div></div>

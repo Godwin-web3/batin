@@ -1,0 +1,68 @@
+// Destination chains for cross-chain claims. Testnets only.
+//
+// Base Sepolia is enabled by default. The other chains are present in config
+// but stay disabled until the operator configures USDC inventory for them
+// (INVENTORY_<chainId> env var, in USDC base units). A chain is only ever
+// shown as available when it is enabled AND the solver holds inventory there.
+
+export interface ChainConfig {
+  chainId: number;
+  name: string;
+  asset: string;
+  usdcAddress: string;
+  defaultRpcUrl: string;
+  explorerUrl: string;
+  enabledByDefault: boolean;
+}
+
+export const CHAINS: ChainConfig[] = [
+  {
+    chainId: 84532,
+    name: "Base Sepolia",
+    asset: "USDC",
+    usdcAddress: "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+    defaultRpcUrl: "https://sepolia.base.org",
+    explorerUrl: "https://sepolia.basescan.org",
+    enabledByDefault: true,
+  },
+  {
+    chainId: 421614,
+    name: "Arbitrum Sepolia",
+    asset: "USDC",
+    usdcAddress: "0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d",
+    defaultRpcUrl: "https://sepolia-rollup.arbitrum.io/rpc",
+    explorerUrl: "https://sepolia.arbiscan.io",
+    enabledByDefault: false,
+  },
+  {
+    chainId: 11155420,
+    name: "OP Sepolia",
+    asset: "USDC",
+    usdcAddress: "0x5fd84259d66Cd46123540766Be93DFE6D43130D7",
+    defaultRpcUrl: "https://sepolia.optimism.io",
+    explorerUrl: "https://sepolia-optimism.etherscan.io",
+    enabledByDefault: false,
+  },
+  {
+    chainId: 80002,
+    name: "Polygon Amoy",
+    asset: "USDC",
+    usdcAddress: "0x41E94Eb019C0762f9Bfcf9Fb1E58725BfB0e7582",
+    defaultRpcUrl: "https://rpc-amoy.polygon.technology",
+    explorerUrl: "https://amoy.polygonscan.com",
+    enabledByDefault: false,
+  },
+  {
+    chainId: 11155111,
+    name: "Ethereum Sepolia",
+    asset: "USDC",
+    usdcAddress: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+    defaultRpcUrl: "https://ethereum-sepolia-rpc.publicnode.com",
+    explorerUrl: "https://sepolia.etherscan.io",
+    enabledByDefault: false,
+  },
+];
+
+export function chainById(chainId: number | string): ChainConfig | null {
+  return CHAINS.find((c) => c.chainId === Number(chainId)) ?? null;
+}

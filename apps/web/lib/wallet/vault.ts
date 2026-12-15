@@ -18,6 +18,10 @@ export interface StoredVault {
   v: 2;
   createdAt: string;
   backupSavedAt?: string;
+  /** When the sealed seed was last uploaded as a passkey cloud backup (see docs/passkey-cloud-backup.md). */
+  passkeyBackupAt?: string;
+  /** When the last passkey-backup upload failed, so the app can say so plainly instead of guessing. */
+  passkeyBackupFailedAt?: string;
   /** `madeHere` is false when the passkey came in a backup file from another device. */
   passkey?: { rpId: string; credentialId: string; madeHere: boolean };
   prfWrapped?: Wrapped;
@@ -115,6 +119,23 @@ export async function importBackup(file: BackupFile, passphrase: string): Promis
   const v: StoredVault = { v: 2, createdAt: file.createdAt, backupSavedAt: new Date().toISOString(), passWrapped: file.passWrapped };
   // the passkey seal in the file belongs to whichever phone made it; it works here only if that passkey synced
   if (file.credentialId && file.prfWrapped) { v.passkey = { rpId: location.hostname, credentialId: file.credentialId, madeHere: false }; v.prfWrapped = file.prfWrapped; }
+  saveVault(v);
+  return { seed, vault: v };
+}
+
+/** Adopt a wallet restored from passkey cloud backup: the cloud blob becomes this device's passkey seal. */
+export function importCloudBackup(
+  seed: Uint8Array,
+  blob: { createdAt: string; prfWrapped: Wrapped },
+  prf: { rpId: string; credentialId: Uint8Array },
+): { seed: Uint8Array; vault: StoredVault } {
+  const v: StoredVault = {
+    v: 2,
+    createdAt: blob.createdAt,
+    passkeyBackupAt: new Date().toISOString(),
+    passkey: { rpId: prf.rpId, credentialId: b64url(prf.credentialId), madeHere: false },
+    prfWrapped: blob.prfWrapped,
+  };
   saveVault(v);
   return { seed, vault: v };
 }

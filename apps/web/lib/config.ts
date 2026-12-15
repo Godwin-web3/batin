@@ -44,3 +44,19 @@ export type AssetId = 1 | 2;
 export const addr = (a: string) => `${NETWORK.explorer}/address/${a}`;
 export const txUrl = (h: string) => `${NETWORK.explorer}/tx/${h}`;
 export const SITE = { name: "Batin", tagline: "Money with an inner side." } as const;
+
+/**
+ * Cross-chain claim solver (testnet prototype). Unset by default: with no
+ * solver configured the claim screen is exactly as before, Sei balance only.
+ *
+ * The browser never talks to the solver's own hostname: it calls the
+ * same-origin /api/solver proxy, and the server forwards to SOLVER_URL
+ * (falling back to NEXT_PUBLIC_SOLVER_URL). That way a stale tab or a
+ * rotated solver hostname cannot strand the claim picker on a dead URL.
+ * NEXT_PUBLIC_SOLVER_ENABLED=1 turns the picker on without baking any
+ * hostname into the bundle; NEXT_PUBLIC_SOLVER_URL still enables it for
+ * deployments configured before the proxy existed.
+ */
+const solverConfigured =
+  process.env.NEXT_PUBLIC_SOLVER_ENABLED === "1" || !!process.env.NEXT_PUBLIC_SOLVER_URL?.trim();
+export const SOLVER_URL: string | null = solverConfigured ? "/api/solver" : null;

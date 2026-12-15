@@ -1,0 +1,220 @@
+// Solver HTTP service. Node built-ins only.
+//
+//   GET  /health                    service status
+//   GET  /chains                    destination chains + live availability
+//   POST /quotes                    create a signed quote (rate limited)
+//   GET  /quotes/:id                quote status
+//   POST /quotes/:id/confirm-claim  DEMO ONLY: simulate the Sei note arriving
+//
+// The confirm-claim hook exists so the full flow can be exercised without
+// the real Sei watcher. It is gated behind DEMO_MODE=1 and returns 403
+// otherwise. Never enable demo mode anywhere near real funds: anyone could
+// confirm a claim that never happened and get paid. buildSolver also
+// refuses demo mode combined with real (evm) payouts.
+
+import http from "node:http";
+import { loadConfig, type SolverConfig } from "./config.ts";
+import { Solver, publicQuote } from "./solver.ts";
+import { MockPayoutAdapter, EvmPayoutAdapter } from "./payout.ts";
+import { createViemSigner, loadEvmPrivateKey } from "./evmSigner.ts";
+import {
+  MockSeiWatcher,
+  SdkPoolScanner,
+  SeiPoolWatcher,
+  ledgerWatcherStore,
+  loadSolverSeed,
+} from "./seiWatcher.ts";
+import { Ledger } from "./ledger.ts";
+import { SolverError } from "./errors.ts";
+import type { PayoutAdapter, SeiWatcher } from "./types.ts";
+
+function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
+  const payload = JSON.stringify(body);
+  res.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "content-length": Buffer.byteLength(payload),
+    "access-control-allow-origin": "*",
+    "x-content-type-options": "nosniff",
+  });
+  res.end(payload);
+}
+
+function sendError(res: http.ServerResponse, err: unknown): void {
+  if (err instanceof SolverError) {
+    sendJson(res, err.httpStatus, { error: { code: err.code, message: err.message } });
+  } else {
+    console.error(err);
+    sendJson(res, 500, { error: { code: "INTERNAL", message: "Internal solver error." } });
+  }
+}
+
+async function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    const buf = chunk as Buffer;
+    size += buf.length;
+    if (size > 16384) throw new SolverError("BODY_TOO_LARGE", "Request body too large.", 413);
+    chunks.push(buf);
+  }
+  if (chunks.length === 0) return {};
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
+  } catch {
+    throw new SolverError("BAD_JSON", "Request body must be valid JSON.");
+  }
+}
+
+export function createSolverServer(opts: {
+  config: SolverConfig;
+  solver: Solver;
+}): http.Server {
+  const { config, solver } = opts;
+  const quoteHits = new Map<string, number[]>(); // ip -> timestamps (ms)
+  function rateLimited(ip: string): boolean {
+    const now = Date.now();
+    const windowStart = now - 60000;
+    const hits = (quoteHits.get(ip) ?? []).filter((t) => t > windowStart);
+    hits.push(now);
+    quoteHits.set(ip, hits);
+    return hits.length > config.rateLimitPerMinute;
+  }
+
+  const server = http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url ?? "/", "http://localhost");
+      const route = url.pathname;
+
+      if (req.method === "OPTIONS") {
+        res.writeHead(204, {
+          "access-control-allow-origin": "*",
+          "access-control-allow-methods": "GET, POST, OPTIONS",
+          "access-control-allow-headers": "content-type",
+        });
+        return res.end();
+      }
+
+      if (req.method === "GET" && route === "/") {
+        return sendJson(res, 200, {
+          service: "batin-crosschain-solver",
+          demoMode: config.demoMode,
+          payoutMode: config.payoutMode,
+          watcherMode: config.watcherMode,
+          note: "Testnet only. Unaudited. Batin-operated solver; not trustless.",
+        });
+      }
+
+      if (req.method === "GET" && route === "/health") {
+        return sendJson(res, 200, {
+          ok: true,
+          service: "batin-crosschain-solver",
+          demoMode: config.demoMode,
+          payoutMode: config.payoutMode,
+          watcherMode: config.watcherMode,
+          chainsAvailable: solver.listChains().filter((c) => c.available).map((c) => c.chainId),
+          time: new Date().toISOString(),
+        });
+      }
+
+      if (req.method === "GET" && route === "/chains") {
+        return sendJson(res, 200, { chains: solver.listChains() });
+      }
+
+      if (req.method === "POST" && route === "/quotes") {
+        if (rateLimited(req.socket.remoteAddress ?? "unknown")) {
+          throw new SolverError("RATE_LIMITED", "Too many quote requests. Wait a minute and try again.", 429);
+        }
+        const body = await readJsonBody(req);
+        const quote = await solver.createQuote({
+          chainId: body.chainId as number,
+          destinationAddress: body.destinationAddress as string,
+          amount: body.amount as string,
+        });
+        return sendJson(res, 201, { quote: publicQuote(quote) });
+      }
+
+      const quoteMatch = route.match(/^\/quotes\/([0-9a-f-]{36})$/);
+      if (req.method === "GET" && quoteMatch) {
+        const quote = solver.getQuote(quoteMatch[1]);
+        if (!quote) throw new SolverError("UNKNOWN_QUOTE", "Unknown quote.", 404);
+        return sendJson(res, 200, { quote: publicQuote(quote) });
+      }
+
+      const confirmMatch = route.match(/^\/quotes\/([0-9a-f-]{36})\/confirm-claim$/);
+      if (req.method === "POST" && confirmMatch) {
+        if (!config.demoMode) {
+          throw new SolverError(
+            "DEMO_DISABLED",
+            "Demo claim confirmation is disabled. In production the Sei watcher confirms claims.",
+            403,
+          );
+        }
+        const body = await readJsonBody(req);
+        const quote = await solver.confirmClaimDemo(confirmMatch[1], {
+          amount: body.amount as string | undefined,
+          tokenId: body.tokenId as string | undefined,
+          signature: body.signature as string | undefined,
+        });
+        return sendJson(res, 200, { quote: publicQuote(quote) });
+      }
+
+      throw new SolverError("NOT_FOUND", `No route for ${req.method} ${route}.`, 404);
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+
+  return server;
+}
+
+/**
+ * Wires config into a ready solver: payout adapter, Sei watcher, ledger,
+ * restart recovery. Fails fast on unsafe or incomplete combinations rather
+ * than silently never detecting claims or paying pretend money.
+ */
+export async function buildSolver(config: SolverConfig): Promise<Solver> {
+  if (config.demoMode && config.payoutMode === "evm") {
+    throw new Error(
+      "DEMO_MODE with PAYOUT_MODE=evm is refused: the demo confirm endpoint would let anyone trigger a real payout.",
+    );
+  }
+
+  let payoutAdapter: PayoutAdapter;
+  if (config.payoutMode === "mock") {
+    if (!config.demoMode) {
+      console.warn("WARNING: PAYOUT_MODE=mock outside demo mode. Payouts are pretend; no money moves.");
+    }
+    payoutAdapter = new MockPayoutAdapter();
+  } else {
+    const signer = createViemSigner({
+      privateKey: loadEvmPrivateKey(config),
+      rpcUrls: config.rpcUrls,
+    });
+    payoutAdapter = new EvmPayoutAdapter({ rpcUrls: config.rpcUrls, signer });
+  }
+
+  const ledger = new Ledger(config.ledgerPath, config.inventory);
+
+  let seiWatcher: SeiWatcher;
+  if (config.watcherMode === "mock") {
+    if (!config.demoMode) {
+      console.warn(
+        "WARNING: SEI_WATCHER=mock outside demo mode. Real claims will not be detected.",
+      );
+    }
+    seiWatcher = new MockSeiWatcher();
+  } else {
+    seiWatcher = new SeiPoolWatcher({
+      seed: loadSolverSeed(config),
+      scanner: new SdkPoolScanner({ rpcUrl: config.seiRpcUrl, cachePath: config.seiCachePath }),
+      store: ledgerWatcherStore(ledger),
+      pollMs: config.seiPollMs,
+    });
+  }
+
+  const solver = new Solver({ config, payoutAdapter, seiWatcher, ledger });
+  await solver.recover();
+  return solver;
+}
+
+export { loadConfig };

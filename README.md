@@ -14,6 +14,7 @@ Spec: [`spec/Spec-v2.1.md`](spec/Spec-v2.1.md). It separates established cryptog
 | `packages/contracts/` | Foundry: `IncrementalMerkleTree.sol`, generated `MerkleZeros.sol`, vendored MIT `PoseidonT3`, snarkjs-generated `JoinSplitVerifier.sol` (GPL-3.0 header) |
 | `packages/contracts/src/BatinPool.sol` | Gate 4 vault: pending deposits, ASP approval, ragequit refund, transfer/claim/unshield |
 | `packages/relayer/` | Testnet relayer/sponsor with rate limits, plus the testnet ASP auto-approver ([design](packages/relayer/README.md)) |
+| `packages/solver/` | Cross-chain claim solver: claim a private USDC note on Sei into a one-time solver address, get paid USDC on a destination testnet (Base Sepolia first). Batin-operated, not trustless ([design](packages/solver/README.md)) |
 | `packages/e2e/` | Pool-flow proof vectors for Foundry, and the Atlantic-2 smoke test |
 | `deployments/` | Testnet addresses and deploy txs |
 | `packages/circuits/` | Join-split circuit (circom 2.1.9, snarkjs 0.7.4). Hackathon/testnet-only setup. GPL-3.0 provisionally (circomlib). |
