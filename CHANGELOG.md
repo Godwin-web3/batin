@@ -4,6 +4,13 @@ Testnet only throughout. Dates are when work was proven live, not when started.
 
 ## 2026-12-15 — multi-chain day
 
+- **QR cash chain selector explicit (night)**: Phase 3 picker was a small
+  segmented control defaulting silently to Sei, no balances — Godwin missed
+  it. Now step 1 lists Sei/Base/Stellar/Elysium rows with private balance,
+  selected state + check, unfunded/too-small chains disabled with reason,
+  MockUSDC labeled test money; preselects highest spendable real-USDC chain
+  visibly, never moves after user taps. Denominations above spendable
+  disabled; make button names the funding chain.
 - **Deposit tracker restored (night)**: Received -> Moving to private balance -> Private steps on Add/chain detail/home for Sei/Base/Elysium/Stellar auto-shield, with live substatus (gas/proving/approval), failure + retry. Sei had it; other chains only had plain text.
 - **UI Phase 3+4 (night)**: unified Activity across Sei/Base/Stellar/Elysium
   (chain filter, deposits with arriving/approval, links + QR cash with

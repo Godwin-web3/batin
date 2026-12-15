@@ -1,10 +1,10 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import type { Hex } from "viem";
 import { useWallet } from "./WalletProvider";
 import { useOp } from "./op";
-import { Top, useToast } from "./ui";
+import { ChainMark, Top, useToast } from "./ui";
 import { createLink, createLinkBase, createLinkElysium, explain, fmt, maxSpendable } from "@/lib/wallet/engine";
 import { SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED } from "@/lib/config";
 import { getStellarAdapter, usdc6ToStellar7 } from "@/lib/wallet/stellar-adapter";
@@ -27,15 +27,39 @@ export function QrCash({ back }: { back: () => void }) {
   const [days, setDays] = useState<number>(30);
   const [err, setErr] = useState<string | null>(null);
   const [note, setNote] = useState<{ url: string; hash: string; denom: number; days: number; qr: string } | null>(null);
-  const max = chain === "base" ? maxSpendable(w.baseState ?? undefined, 2)
-    : chain === "elysium" ? maxSpendable(w.elysiumState ?? undefined, 2)
-    : chain === "stellar" ? (w.stellarBalance ? w.stellarBalance.maxSpendable.USDC / 10n : 0n)
-    : maxSpendable(w.state ?? undefined, 2);
+  const spendable: Record<ChainChoice, bigint> = {
+    sei: maxSpendable(w.state ?? undefined, 2),
+    base: maxSpendable(w.baseState ?? undefined, 2),
+    stellar: w.stellarBalance ? w.stellarBalance.maxSpendable.USDC / 10n : 0n,
+    elysium: maxSpendable(w.elysiumState ?? undefined, 2),
+  };
+  const balance: Record<ChainChoice, bigint> = {
+    sei: w.state?.balances["2"] ?? 0n,
+    base: w.baseState?.balances["2"] ?? 0n,
+    stellar: (w.stellarBalance?.usdc ?? 0n) / 10n,
+    elysium: w.elysiumState?.balances["2"] ?? 0n,
+  };
+  const max = spendable[chain];
   const chainName = { sei: "Sei", base: "Base", stellar: "Stellar", elysium: "Elysium" }[chain];
   const symbol = chain === "elysium" ? "MockUSDC" : "USDC";
   const chains = (["sei", "base", "stellar", "elysium"] as ChainChoice[])
     .filter((c) => c === "sei" || (c === "base" && !!SOLVER_URL) || (c === "stellar" && STELLAR_ENABLED) || (c === "elysium" && ELYSIUM_ENABLED));
   const amount = BigInt(denom) * 1_000_000n;
+  const minNote = BigInt(Math.min(...DENOMINATIONS)) * 1_000_000n;
+  // Preselect the chain holding the most spendable real USDC, visibly.
+  // Once the user taps a chain themselves, never move it under them.
+  const chainTouched = useRef(false);
+  const spendKey = chains.map((c) => spendable[c].toString()).join(",");
+  useEffect(() => {
+    if (chainTouched.current) return;
+    const real = chains.filter((c) => c !== "elysium");
+    const best = [...real, ...chains.filter((c) => c === "elysium")]
+      .sort((a, b) => (spendable[b] > spendable[a] ? 1 : spendable[b] < spendable[a] ? -1 : 0))[0];
+    // Only auto-pick a real chain; Elysium test money needs an explicit tap
+    // unless it is the only funded chain.
+    if (best && spendable[best] >= minNote && (best !== "elysium" || real.every((c) => spendable[c] < minNote))) setChain(best);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spendKey]);
 
   useEffect(() => {
     if (!note || note.qr) return;
@@ -116,25 +140,44 @@ export function QrCash({ back }: { back: () => void }) {
       <div className="app-col"><div className="screen">
         <h2>Print money</h2>
         <p className="intro">Turn private balance into a paper note. Hand it to anyone; they scan and choose where it lands, private balance or public address, no wallet needed first. It can&apos;t go to the wrong chain, and you can take it back from Activity until it&apos;s claimed.</p>
-        {chains.length > 1 ? (
-          <div className="field">
-            <label>Fund the note from</label>
-            <div className="seg" role="group" aria-label="Fund the note from">
-              {chains.map((c) => (
-                <button key={c} type="button" aria-pressed={chain === c} onClick={() => setChain(c)}>{{ sei: "Sei", base: "Base", stellar: "Stellar", elysium: "Elysium" }[c]}</button>
-              ))}
-            </div>
-            <p className="help">The note holds {symbol} from your private {chainName} balance.{chain === "elysium" ? " MockUSDC is test money with no value." : ""} Whoever scans it claims on the claim screen.</p>
-          </div>
-        ) : null}
         <div className="field">
-          <label>Denomination ({symbol}, testnet)</label>
+          <label>1. Choose which chain pays for the note</label>
+          <ul className="asset-rows" role="group" aria-label="Choose which chain pays for the note">
+            {chains.map((c) => {
+              const name = { sei: "Sei", base: "Base", stellar: "Stellar", elysium: "Elysium" }[c];
+              const sym = c === "elysium" ? "MockUSDC" : "USDC";
+              const enough = spendable[c] >= minNote;
+              return (
+                <li key={c}>
+                  <button type="button" className="asset-row qr-chain" aria-pressed={chain === c} disabled={!enough}
+                    onClick={() => { chainTouched.current = true; setChain(c); setErr(null); }}
+                    aria-label={enough ? `Fund the note from ${name}, private balance ${fmt(balance[c], 2)} ${sym}` : `${name} cannot fund a note: ${spendable[c] === 0n ? "no private balance" : `only ${fmt(spendable[c], 2)} ${sym} spendable in one note`}`}>
+                    <ChainMark chain={c} />
+                    <span className="ar-t">
+                      <b>{name}{c === "elysium" ? " · test money" : ""}</b>
+                      <small>{enough
+                        ? chain === c ? "Selected — this balance pays for the note" : "Tap to fund the note from here"
+                        : spendable[c] === 0n ? "No private balance here yet" : `Only ${fmt(spendable[c], 2)} ${sym} spendable in one note — too small`}</small>
+                    </span>
+                    <span className="ar-v">{fmt(balance[c], 2)} <span className="sym">{sym}</span></span>
+                    {chain === c ? <span className="pill" aria-hidden="true">✓</span> : null}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="help">The note holds {symbol} from your private {chainName} balance.{chain === "elysium" ? " MockUSDC is test money with no value." : ""} Whoever scans it chooses where it lands on the claim screen.</p>
+        </div>
+        <div className="field">
+          <label>2. Denomination ({symbol} from {chainName}, testnet)</label>
           <div className="seg" role="group" aria-label="Denomination">
             {DENOMINATIONS.map((d) => (
-              <button key={d} type="button" aria-pressed={denom === d} onClick={() => setDenom(d)}>{d}</button>
+              <button key={d} type="button" aria-pressed={denom === d} disabled={BigInt(d) * 1_000_000n > max}
+                title={BigInt(d) * 1_000_000n > max ? `More than your spendable ${chainName} balance` : undefined}
+                onClick={() => { setDenom(d); setErr(null); }}>{d}</button>
             ))}
           </div>
-          <p className="help">In your private {chainName} balance: {fmt(chain === "base" ? w.baseState?.balances["2"] ?? 0n : chain === "elysium" ? w.elysiumState?.balances["2"] ?? 0n : chain === "stellar" ? (w.stellarBalance?.usdc ?? 0n) / 10n : w.state?.balances["2"] ?? 0n, 2)} {symbol}. Small notes, like cash.</p>
+          <p className="help">Private {chainName} balance: {fmt(balance[chain], 2)} {symbol}{max < balance[chain] ? `, up to ${fmt(max, 2)} in one note` : ""}. Small notes, like cash.</p>
         </div>
         <div className="field">
           <label>Claim by</label>
@@ -147,7 +190,10 @@ export function QrCash({ back }: { back: () => void }) {
         </div>
         {op.steps ? op.view : null}
         {err ? <p className="field err" role="alert">{err}</p> : null}
-        <button className="btn block" onClick={start} disabled={op.running}>Make {denom} {symbol} note</button>
+        {amount > max ? <p className="field err" role="alert">{max === 0n
+          ? `No spendable ${symbol} on ${chainName}. Pick a funded chain above, or Add money first.`
+          : `A ${denom} ${symbol} note is more than your spendable ${chainName} balance (${fmt(max, 2)}). Pick a smaller denomination or another chain.`}</p> : null}
+        <button className="btn block" onClick={start} disabled={op.running || amount > max}>Make {denom} {symbol} note from {chainName}</button>
         <p className="tiny">Bearer instrument: whoever holds the note can claim it, first claim wins. Testnet only, unaudited, not real money.</p>
       </div></div>
       {toast}

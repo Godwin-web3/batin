@@ -707,3 +707,7 @@ details.more .field { margin-top: var(--s3); }
   .tabbar button[aria-current="page"] { color: var(--ink); box-shadow: inset 0 2px 0 var(--rubric); }
   .app.shell main { padding-bottom: 68px; }
 }
+
+/* QR cash chain selector: selected chain must be unmistakable */
+.asset-row.qr-chain[aria-pressed="true"] { box-shadow: var(--e1), inset 0 0 0 2px var(--ink, currentColor); }
+.asset-row.qr-chain[disabled] { opacity: 0.55; }
