@@ -16,15 +16,16 @@ export function RestoreFlow({ onDone, onBack }: { onDone: () => void; onBack: ()
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const [pkBusy, setPkBusy] = useState(false);
+  const [pkStep, setPkStep] = useState<string | null>(null);
   const viaPasskey = async () => {
-    setErr(null); setPkBusy(true);
+    setErr(null); setPkBusy(true); setPkStep("Waiting for your passkey…");
     try {
       const r = await discoverPasskey();
       if (r.kind === "cancelled") setErr("That didn't go through. Tap once more, or restore from your backup file below.");
       else if (r.kind === "missing") setErr("No Batin passkey found on this device. It may not have synced here yet. Restore from your backup file below.");
       else if (r.kind === "no-prf") setErr("This browser doesn't hand Batin the passkey secret it needs (WebAuthn PRF). Restore from your backup file below.");
-      else { await w.restorePasskeyBackup(r); onDone(); }
-    } catch (e2) { setErr(explain(e2).message); } finally { setPkBusy(false); }
+      else { setPkStep("Passkey confirmed. Looking for your backup…"); await w.restorePasskeyBackup(r); onDone(); }
+    } catch (e2) { setErr(explain(e2).message); } finally { setPkBusy(false); setPkStep(null); }
   };
   return (
     <>
@@ -33,8 +34,8 @@ export function RestoreFlow({ onDone, onBack }: { onDone: () => void; onBack: ()
       <div className="screen" style={{ paddingBottom: 0 }}>
         <h2>Restore with your passkey</h2>
         <p className="intro">If passkey backup was on, your wallet is sealed with your passkey and stored where Batin can&apos;t read it. Confirm with Face ID or your fingerprint and it comes back on this device.</p>
-        <button className="btn block" onClick={viaPasskey} disabled={pkBusy}><IconLock className="ic" /> {pkBusy ? "Waiting for your passkey…" : "Restore with passkey"}</button>
-        {err ? <p className="field err" role="alert">{err}</p> : null}
+        <button className="btn block" onClick={viaPasskey} disabled={pkBusy}><IconLock className="ic" /> {pkBusy ? (pkStep ?? "Waiting for your passkey…") : "Restore with passkey"}</button>
+        {err ? <p className="restore-err" role="alert">{err}</p> : null}
       </div>
       <form className="screen" onSubmit={async (e) => {
         e.preventDefault(); setErr(null);
@@ -57,7 +58,7 @@ export function RestoreFlow({ onDone, onBack }: { onDone: () => void; onBack: ()
           <label htmlFor="rp">Backup passphrase</label>
           <input id="rp" className="input" type="password" autoComplete="current-password" value={pass} onChange={(e) => setPass(e.target.value)} required />
         </div>
-        {err ? <p className="field err" role="alert">{err}</p> : null}
+        {err ? <p className="restore-err" role="alert">{err}</p> : null}
         <button className="btn block" type="submit" disabled={busy}>{busy ? "Unlocking…" : "Restore"}</button>
       </form></div>
     </>

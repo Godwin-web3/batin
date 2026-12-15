@@ -9,7 +9,13 @@ const API = "/api/passkey-backup/v1";
 
 async function fail(r: Response, fallback: string): Promise<Error> {
   const b = await r.json().catch(() => null);
-  return new Error(b?.error || fallback);
+  return new Error(b?.error ? `${b.error} (HTTP ${r.status})` : `${fallback} (HTTP ${r.status})`);
+}
+
+/** One retry on a dropped connection: a single network blip must not read as "no backup". */
+async function fetchRetry(input: string, init?: RequestInit): Promise<Response> {
+  try { return await fetch(input, init); }
+  catch { return fetch(input, init); }
 }
 
 /** Seal the seed with this passkey and upload the blob. Returns when the server has it. */
@@ -18,7 +24,7 @@ export async function uploadCloudBackup(
   prf: { credentialId: Uint8Array; prfOutput: Uint8Array },
 ): Promise<void> {
   const { lookupId, writeToken, blob } = await makeCloudBackup(seed, prf);
-  const r = await fetch(API, {
+  const r = await fetchRetry(API, {
     method: "PUT",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ id: lookupId, writeToken, blob }),
@@ -30,8 +36,8 @@ export async function uploadCloudBackup(
 export async function downloadCloudBackup(
   prf: { credentialId: Uint8Array; prfOutput: Uint8Array },
 ): Promise<{ seed: Uint8Array; blob: CloudBackupBlob }> {
-  const r = await fetch(`${API}?id=${encodeURIComponent(cloudLookupId(prf.credentialId))}`, { cache: "no-store" });
-  if (r.status === 404) throw new Error("No passkey backup found for this passkey. It may never have been turned on, or it was made under a different passkey.");
+  const r = await fetchRetry(`${API}?id=${encodeURIComponent(cloudLookupId(prf.credentialId))}`, { cache: "no-store" });
+  if (r.status === 404) throw new Error("No passkey backup found for this passkey. Backup was never turned on for it, or it was made on a different website name. Unlock the wallet once and turn on passkey backup in Settings, or restore from your backup file below.");
   if (!r.ok) throw await fail(r, "Couldn't reach the backup service. Check your connection and try again.");
   const { blob } = await r.json();
   try {

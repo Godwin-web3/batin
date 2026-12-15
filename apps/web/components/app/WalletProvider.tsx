@@ -303,7 +303,22 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       await open(seed, v);
     },
     setBackupPassphrase: async (p) => { if (!seedRef.current) throw new Error("Unlock the wallet first."); setVault(await sealWithPassphrase(seedRef.current, p)); },
-    addPasskeyHere: async (prf) => { if (!seedRef.current) throw new Error("Unlock the wallet first."); setVault({ ...(await sealWithPasskey(seedRef.current, prf)) }); },
+    addPasskeyHere: async (prf) => {
+      if (!seedRef.current) throw new Error("Unlock the wallet first.");
+      const v = await sealWithPasskey(seedRef.current, prf);
+      // Same default as new-wallet creation: adding a passkey must also upload the
+      // cloud backup, or Restore-with-passkey later finds nothing for this passkey.
+      try {
+        await uploadCloudBackup(seedRef.current, prf);
+        v.passkeyBackupAt = new Date().toISOString();
+        delete v.passkeyBackupFailedAt;
+      } catch {
+        delete v.passkeyBackupAt;
+        v.passkeyBackupFailedAt = new Date().toISOString();
+      }
+      saveVault(v);
+      setVault({ ...v });
+    },
     restore: async (file, passphrase) => { const { seed, vault: v } = await importBackup(file, passphrase); await open(seed, v); },
     enablePasskeyBackup: async (prf) => {
       if (!seedRef.current) throw new Error("Unlock the wallet first.");

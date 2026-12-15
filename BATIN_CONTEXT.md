@@ -354,6 +354,16 @@ web adapter+archive 6/6, typecheck clean, web build flag on/off. Live e2e:
 
 ## 15. Session update log (append, newest first)
 
+- **2026-12-15 night (passkey restore fix)**: Godwin's restore silently failed
+  for all 3 passkeys. Root asymmetry: `addPasskeyHere` sealed locally but never
+  uploaded cloud backup (new-wallet creation did); error text also unstyled
+  (`.field .err` selector vs `class="field err"`). Fixed: add-passkey uploads
+  backup + records on/failed, restore shows step status + bordered error
+  banner with distinct no-backup/PRF/decrypt messages, backup fetch/upload
+  retry once on dropped connection. Prod store PUT/GET/DELETE synthetic probe
+  verified. Godwin must unlock once + Settings → Turn on passkey backup (or
+  re-add passkey) so a backup exists, then restore works.
+
 - **2026-12-15 night**: Godwin approved merge to main + deploy batin.online.
   Elysium wiring (incl. QR cash) + docs consolidated to `main`, deployed to
   production. Testnet only. Lean mode: one build at a time.

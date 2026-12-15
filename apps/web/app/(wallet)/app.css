@@ -52,7 +52,8 @@
 .field { display: grid; gap: 6px; }
 .field > label, .field > .lab { font-weight: 500; font-size: 0.9375rem; }
 .field .help { color: var(--stone); font-size: 0.8125rem; margin: 0; }
-.field .err { color: var(--rubric); font-size: 0.875rem; margin: 0; }
+.field .err, .field.err { color: var(--rubric); font-size: 0.875rem; margin: 0; }
+.restore-err { color: var(--rubric); border: 1px solid var(--rubric); border-radius: var(--r3, 12px); padding: 12px; font-size: 0.9375rem; line-height: 1.45; margin: 12px 0 0; }
 .input, .textarea {
   width: 100%; min-height: 52px; padding: 0 var(--s4); border: 1px solid var(--rule-strong); border-radius: var(--radius);
   background: var(--paper); color: var(--ink); font: 400 1.0625rem/1.4 var(--sans);
