@@ -11,7 +11,7 @@ import { Top, AssetSeg, AmountField, ShareCopy, Address, useToast, shareText, sh
 import { IconIn, IconOut, IconSend, IconReceive, IconGear, IconEye, IconConceal, IconSync, IconShare, IconLink, IconMenu, IconTeam, IconChevron, IconShield, IconUndo, IconMerge, IconCheck } from "./icons";
 import { useMenu } from "./Sidebar";
 import { Wordmark } from "@/components/Brand";
-import { FundingCard, BackupNudge, BackupFlow, PasskeyBackupFlow } from "./Funding";
+import { FundingCard, BackupNudge, BackupStatus, BackupFlow, PasskeyBackupFlow } from "./Funding";
 import { useAuto } from "./AutoShield";
 import { Records } from "./Records";
 import { AddPasskeyNotice, AddPasskeyButton } from "./Onboarding";
@@ -116,6 +116,7 @@ export function Home({ go }: { go: Go }) {
           <span className="rl-t"><b>Pay a team</b><small>{payday ? `Payday is due, ${dueText(payday)}` : "Several people in one go, each paid privately"}</small></span>
           <IconChevron className="rl-c" />
         </button>
+        <BackupStatus onSettings={() => go("settings")} />
         <BackupNudge say={say} />
         {w.ambiguous.map((a) => (
           <div className="notice" role="status" key={`${a.asset}:${a.amount}`}>

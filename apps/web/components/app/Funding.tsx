@@ -99,7 +99,7 @@ export function PasskeyBackupFlow({ say }: { say: (m: string) => void }) {
       <p className="muted" style={{ margin: 0 }}>
         {on
           ? <>Passkey backup is <strong>on</strong> (saved {new Date(w.vault!.passkeyBackupAt!).toLocaleString()}). Lose this device and your synced passkey brings the wallet back. Batin stores only the sealed copy and can&apos;t read it.</>
-          : <>Turn this on and your wallet, sealed with your passkey, is stored where Batin can&apos;t read it. Lose this device and your synced passkey brings it back, no file to find.</>}
+          : <>{w.vault?.passkeyBackupFailedAt ? <><strong>Passkey backup is not on yet.</strong> Saving it didn&apos;t go through last time ({new Date(w.vault.passkeyBackupFailedAt).toLocaleString()}). Tap below to try again. </> : null}Turn this on and your wallet, sealed with your passkey, is stored where Batin can&apos;t read it. Lose this device and your synced passkey brings it back, no file to find.</>}
         {" "}If you lose every device with the passkey, only the backup file can save you, so keep both.
       </p>
       <button className={on ? "btn ghost block" : "btn block"} onClick={go} disabled={busy}>
@@ -161,6 +161,42 @@ export function BackupFlow({ onSaved, say }: { onSaved: () => void; say: (m: str
       else setAsked(true);
     }}><IconShare className="ic" /> Save backup file</button>
   );
+}
+
+const BACKUP_OK_KEY = "batin.v1.backup-ok-dismissed";
+/** Backup status where people actually look: home. A new passkey wallet gets a clear
+ *  confirmation that backup is on (or plainly that it failed, with the retry path);
+ *  after that, one small status line stays so nobody has to guess. */
+export function BackupStatus({ onSettings }: { onSettings: () => void }) {
+  const w = useWallet();
+  const [dismissed, setDismissed] = useState(true);
+  useEffect(() => { setDismissed(sessionStorage.getItem(BACKUP_OK_KEY) === "1"); }, []);
+  const v = w.vault;
+  if (!v?.passkey) return null;
+  if (!v.passkeyBackupAt) {
+    return (
+      <section className="notice rubric" aria-label="Passkey backup is not on">
+        <p><strong>Passkey backup is not on yet.</strong> {v.passkeyBackupFailedAt
+          ? "Saving it didn't go through, so this wallet still lives only on this device."
+          : "This wallet still lives only on this device."} Turn it on and a new device can restore your wallet with your passkey, no file to find.</p>
+        <div className="row">
+          <button className="btn" onClick={onSettings}>Turn on in Settings</button>
+        </div>
+      </section>
+    );
+  }
+  const saved = new Date(v.passkeyBackupAt).toLocaleString();
+  if (w.isNew && !dismissed) {
+    return (
+      <section className="notice ok" role="status" aria-label="Passkey backup is on">
+        <p><strong>Passkey backup is on.</strong> You can restore this wallet on a new device with your passkey. Batin stores only the sealed copy and can&apos;t read it.</p>
+        <div className="row">
+          <button className="btn ghost" onClick={() => { sessionStorage.setItem(BACKUP_OK_KEY, "1"); setDismissed(true); }}>Got it</button>
+        </div>
+      </section>
+    );
+  }
+  return <p className="tiny" style={{ margin: 0 }}>Passkey backup: <strong>on</strong> · saved {saved}. Check it any time in Settings → Backup.</p>;
 }
 
 const NUDGE_KEY = "batin.v1.nudge-dismissed";

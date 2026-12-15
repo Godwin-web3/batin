@@ -20,6 +20,8 @@ export interface StoredVault {
   backupSavedAt?: string;
   /** When the sealed seed was last uploaded as a passkey cloud backup (see docs/passkey-cloud-backup.md). */
   passkeyBackupAt?: string;
+  /** When the last passkey-backup upload failed, so the app can say so plainly instead of guessing. */
+  passkeyBackupFailedAt?: string;
   /** `madeHere` is false when the passkey came in a backup file from another device. */
   passkey?: { rpId: string; credentialId: string; madeHere: boolean };
   prfWrapped?: Wrapped;

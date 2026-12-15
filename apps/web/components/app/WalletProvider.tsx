@@ -205,8 +205,13 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         try {
           await uploadCloudBackup(seed, how.prf);
           v.passkeyBackupAt = new Date().toISOString();
-          saveVault(v);
-        } catch { /* surfaced later via backup status */ }
+          delete v.passkeyBackupFailedAt;
+        } catch {
+          // Never block creation, but record it: home and Settings must say
+          // plainly that backup is not on yet, with a retry path.
+          v.passkeyBackupFailedAt = new Date().toISOString();
+        }
+        saveVault(v);
       }
       await open(seed, v);
     },
@@ -215,9 +220,15 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     restore: async (file, passphrase) => { const { seed, vault: v } = await importBackup(file, passphrase); await open(seed, v); },
     enablePasskeyBackup: async (prf) => {
       if (!seedRef.current) throw new Error("Unlock the wallet first.");
-      await uploadCloudBackup(seedRef.current, prf);
+      try {
+        await uploadCloudBackup(seedRef.current, prf);
+      } catch (e) {
+        const v = loadVault();
+        if (v) { v.passkeyBackupFailedAt = new Date().toISOString(); saveVault(v); setVault({ ...v }); }
+        throw e;
+      }
       const v = loadVault();
-      if (v) { v.passkeyBackupAt = new Date().toISOString(); saveVault(v); setVault({ ...v }); }
+      if (v) { v.passkeyBackupAt = new Date().toISOString(); delete v.passkeyBackupFailedAt; saveVault(v); setVault({ ...v }); }
     },
     restorePasskeyBackup: async (prf) => {
       const { seed, blob } = await downloadCloudBackup(prf);
