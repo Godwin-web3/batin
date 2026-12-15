@@ -5,6 +5,7 @@ import type { Hex } from "viem";
 import { useWallet } from "./WalletProvider";
 import { useOp } from "./op";
 import { ChainMark, Top, useToast } from "./ui";
+import { IconCheck } from "./icons";
 import { createLink, createLinkBase, createLinkElysium, explain, fmt, maxSpendable } from "@/lib/wallet/engine";
 import { SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED } from "@/lib/config";
 import { getStellarAdapter, usdc6ToStellar7 } from "@/lib/wallet/stellar-adapter";
@@ -160,7 +161,7 @@ export function QrCash({ back }: { back: () => void }) {
                         : spendable[c] === 0n ? "No private balance here yet" : `Only ${fmt(spendable[c], 2)} ${sym} spendable in one note — too small`}</small>
                     </span>
                     <span className="ar-v">{fmt(balance[c], 2)} <span className="sym">{sym}</span></span>
-                    {chain === c ? <span className="pill" aria-hidden="true">✓</span> : null}
+                    {chain === c ? <span className="pill" aria-hidden="true"><IconCheck width={14} height={14} /></span> : null}
                   </button>
                 </li>
               );

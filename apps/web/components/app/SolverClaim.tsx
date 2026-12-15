@@ -18,6 +18,7 @@ import {
   type Link as BLink, type SolverChain, type SolverQuote,
 } from "@batin/sdk";
 import { useWallet } from "./WalletProvider";
+import { ChainMark } from "./ui";
 import { useOp } from "./op";
 import { Success, short } from "./ui";
 import { claimLinkForSolver, explain } from "@/lib/wallet/engine";
@@ -145,7 +146,7 @@ export function SolverUnavailable({ amount, checking, reason, onRetry, onSei, on
         {checking ? "Checking again… this can take a few seconds" : "Retry cross-chain claim"}
       </button>
       {onPrivateStellar ? (
-        <button className="btn ghost block" disabled={checking} onClick={onPrivateStellar}>Claim privately on Stellar</button>
+        <button className="btn ghost block" disabled={checking} onClick={onPrivateStellar}><ChainMark chain="stellar" size={20} />Claim privately on Stellar</button>
       ) : null}
       <button className="btn ghost block" disabled={checking} onClick={onSei}>Claim into my Sei balance instead</button>
     </div>
@@ -177,7 +178,7 @@ export function SolverDestinationChoice({ chains, amount, onSei, onChain, onPriv
           exact fee before you confirm anything.
         </p>
       </div>
-      <button className="btn block" onClick={onSei}>Claim into my Sei balance</button>
+      <button className="btn block" onClick={onSei}><ChainMark chain="sei" size={20} />Claim into my Sei balance</button>
       {privateBase ? (() => {
         const tooSmall = amount < privateBase.minClaim;
         const tooBig = privateBase.maxClaim > 0n && amount > privateBase.maxClaim;
@@ -185,7 +186,7 @@ export function SolverDestinationChoice({ chains, amount, onSei, onChain, onPriv
         return (
           <div style={{ display: "grid", gap: 6 }}>
             <button className="btn ghost block" disabled={blocked} onClick={() => onPrivateBase(privateBase)}>
-              Claim privately on Base
+              <ChainMark chain="base" size={20} />Claim privately on Base
             </button>
             <p className="tiny">
               {blocked
@@ -199,7 +200,7 @@ export function SolverDestinationChoice({ chains, amount, onSei, onChain, onPriv
       {onPrivateElysium && privateElysium ? (
         <div style={{ display: "grid", gap: 6 }}>
           <button className="btn ghost block" onClick={() => onPrivateElysium(privateElysium)}>
-            Claim privately on Elysium
+            <ChainMark chain="elysium" size={20} />Claim privately on Elysium
           </button>
           <p className="tiny">
             Lands in your private Batin balance on Elysium testnet — same wallet, no Elysium address or HYPE needed.
@@ -210,7 +211,7 @@ export function SolverDestinationChoice({ chains, amount, onSei, onChain, onPriv
       {onPrivateStellar ? (
         <div style={{ display: "grid", gap: 6 }}>
           <button className="btn ghost block" onClick={onPrivateStellar}>
-            Claim privately on Stellar
+            <ChainMark chain="stellar" size={20} />Claim privately on Stellar
           </button>
           <p className="tiny">
             {stellarNotWired

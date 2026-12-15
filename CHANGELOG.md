@@ -4,6 +4,13 @@ Testnet only throughout. Dates are when work was proven live, not when started.
 
 ## 2026-12-15 — multi-chain day
 
+- **Real chain logos (night)**: letter badges replaced with official
+  Sei/Base/Stellar/Elysium logos (Trust Wallet asset registry; Elysium via
+  ethereum-lists chain icon registry) in public/chains/, nominative use.
+  ChainMark renders the logo everywhere (asset rows now token logo + chain
+  badge, chain picker, QR selector, claim choice, landing chain strip).
+  Text-glyph check replaced with the icon set.
+
 - **QR cash chain selector explicit (night)**: Phase 3 picker was a small
   segmented control defaulting silently to Sei, no balances — Godwin missed
   it. Now step 1 lists Sei/Base/Stellar/Elysium rows with private balance,

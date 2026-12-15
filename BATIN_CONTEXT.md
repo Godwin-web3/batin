@@ -427,3 +427,6 @@ web adapter+archive 6/6, typecheck clean, web build flag on/off. Live e2e:
 - **2026-12-15 day**: Multi-chain day — solver public payout to production,
   passkey backup, private Base claiming (CCTP), send-from-Base, Elysium pool,
   Stellar pool + wiring, quote speed fix. See CHANGELOG for proof detail.
+
+- **2026-12-15 night**: Visual polish — real official chain logos replace
+  letter badges everywhere; asset rows token logo + chain badge.

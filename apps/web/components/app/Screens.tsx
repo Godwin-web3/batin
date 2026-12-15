@@ -7,7 +7,7 @@ import Link from "next/link";
 import type { Hex } from "viem";
 import { useWallet } from "./WalletProvider";
 import { useOp } from "./op";
-import { Top, AssetSeg, AmountField, ShareCopy, Address, ChainMark, useToast, shareText, short, haptic, TokenLogo, CountUp, Skeleton, Success } from "./ui";
+import { Top, AssetSeg, AmountField, ShareCopy, Address, ChainMark, AssetMark, useToast, shareText, short, haptic, TokenLogo, CountUp, Skeleton, Success } from "./ui";
 import { IconIn, IconOut, IconSend, IconReceive, IconGear, IconEye, IconConceal, IconSync, IconShare, IconLink, IconMenu, IconTeam, IconChevron, IconShield, IconUndo, IconMerge, IconCheck } from "./icons";
 import { useMenu } from "./Sidebar";
 import { Wordmark } from "@/components/Brand";
@@ -199,7 +199,7 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
           {visibleRows.map((r) => (
             <li key={r.key}>
               <button type="button" className="asset-row" disabled={r.unavailable} onClick={() => { haptic(); gc("chain", r.chain); }} aria-label={r.unavailable ? `${r.title}, unavailable` : `${r.title}, open chain`}>
-                <ChainMark chain={r.chain} /><span className="ar-t"><b>{r.title}</b><small>{r.sub}{r.badge ? <> · {r.badge}</> : null}</small></span>
+                <AssetMark chain={r.chain} sym={r.sym} /><span className="ar-t"><b>{r.title}</b><small>{r.sub}{r.badge ? <> · {r.badge}</> : null}</small></span>
                 <span className="ar-v">{r.unavailable ? <span className="pill mute">Unavailable</span> : w.conceal ? <span className="concealed" aria-label="hidden" /> : r.amount === null ? "…" : <>{r.amount} <span className="sym">{r.sym}</span></>}</span>
                 {r.unavailable ? null : <IconChevron className="rl-c" />}
               </button>

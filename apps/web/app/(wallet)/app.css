@@ -687,9 +687,9 @@ details.more .field { margin-top: var(--s3); }
 .ar-v .concealed { display: inline-block; width: 7ch; height: 0.7em; border-radius: 6px; background: repeating-linear-gradient(135deg, rgba(127,127,127,0.35) 0 1px, transparent 1px 6px); }
 
 /* chain identity marks */
-.chainmark { display: inline-grid; place-items: center; border-radius: 50%; font: 700 0.65rem/1 var(--sans); color: #fff; flex: none; vertical-align: -0.3em; }
-.chainmark-sei { background: #8a3324; } .chainmark-base { background: #2151c5; }
-.chainmark-stellar { background: #1c1c1c; } .chainmark-elysium { background: #5b4a8a; }
+.chainmark { display: inline-grid; place-items: center; border-radius: 50%; background: #fff; flex: none; overflow: hidden; vertical-align: -0.3em; box-shadow: 0 0 0 1px rgba(0,0,0,0.08); }
+.chainmark img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.btn .chainmark { vertical-align: -0.35em; margin-right: 0.45em; }
 .asset-row { display: flex; align-items: center; gap: var(--s3); }
 .asset-row .ar-t { flex: 1; min-width: 0; }
 /* phone bottom tab bar; desktop keeps the sidebar */
@@ -711,3 +711,7 @@ details.more .field { margin-top: var(--s3); }
 /* QR cash chain selector: selected chain must be unmistakable */
 .asset-row.qr-chain[aria-pressed="true"] { box-shadow: var(--e1), inset 0 0 0 2px var(--ink, currentColor); }
 .asset-row.qr-chain[disabled] { opacity: 0.55; }
+
+.assetmark { position: relative; display: inline-grid; place-items: center; flex: none; }
+.assetmark-token { border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,0.06); display: block; }
+.assetmark-chain { position: absolute; right: -3px; bottom: -3px; border-radius: 50%; object-fit: cover; background: #fff; box-shadow: 0 0 0 2px var(--paper); display: block; }

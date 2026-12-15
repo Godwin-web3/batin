@@ -107,6 +107,11 @@ export default function Home() {
                 <li>Proofs made on your device</li>
                 <li>No admin key</li>
               </ul>
+              <ul className="chain-strip" aria-label="Supported chains">
+                {([["sei", "Sei"], ["base", "Base"], ["stellar", "Stellar"], ["elysium", "Elysium"]] as const).map(([c, n]) => (
+                  <li key={c}><img src={`/chains/${c}.svg`} alt="" width={22} height={22} decoding="async" />{n}</li>
+                ))}
+              </ul>
             </div>
             <div className="hero2-art">
               <PhoneMock />

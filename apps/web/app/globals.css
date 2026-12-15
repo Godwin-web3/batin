@@ -497,3 +497,8 @@ table.plain td.mono, table.plain .mono { font-family: var(--mono); font-size: 0.
 .health.ok { color: var(--verdigris); }
 .health.wait { color: var(--amber); }
 .health.bad { color: var(--rubric); }
+
+/* supported-chain logo strip (official marks, nominative use) */
+.chain-strip { display: flex; flex-wrap: wrap; gap: var(--s4); list-style: none; margin: var(--s5) 0 0; padding: 0; }
+.chain-strip li { display: inline-flex; align-items: center; gap: 8px; font: 600 0.875rem/1 var(--sans); color: var(--ink); }
+.chain-strip img { width: 22px; height: 22px; border-radius: 50%; object-fit: cover; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,0.08); }

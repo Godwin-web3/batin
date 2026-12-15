@@ -116,10 +116,13 @@ export function TokenLogo({ a, size = 32 }: { a: AssetId; size?: number }) {
   );
 }
 
-/** Small chain identity mark: one letter, one colour per pool. Text label always sits beside it. */
+/** Official chain logo (nominative use; text label always sits beside it), on a round plate. */
 export function ChainMark({ chain, size = 22 }: { chain: "sei" | "base" | "stellar" | "elysium"; size?: number }) {
-  const letter = { sei: "S", base: "B", stellar: "★", elysium: "E" }[chain];
-  return <span className={`chainmark chainmark-${chain}`} style={{ width: size, height: size }} aria-hidden="true">{letter}</span>;
+  return (
+    <span className="chainmark" style={{ width: size, height: size }} aria-hidden="true">
+      <img src={`/chains/${chain}.svg`} width={size} height={size} alt="" decoding="async" />
+    </span>
+  );
 }
 
 /** Counts from the last shown amount to the new one, then settles on the exact formatted value. */
@@ -163,4 +166,16 @@ export function Success({ tone = "ok" }: { tone?: "ok" | "wait" }) {
 
 export function Skeleton({ w = "100%", h = 14, r }: { w?: number | string; h?: number; r?: number }) {
   return <span className="skel" style={{ width: w, height: h, borderRadius: r }} aria-hidden="true" />;
+}
+
+/** Token logo with the chain logo as a corner badge, the way real wallets show USDC-on-Base. */
+export function AssetMark({ chain, sym, size = 38 }: { chain: "sei" | "base" | "stellar" | "elysium"; sym: string; size?: number }) {
+  const token = sym === "SEI" ? "/tokens/sei.svg" : "/tokens/usdc.svg";
+  const badge = Math.round(size * 0.44);
+  return (
+    <span className="assetmark" style={{ width: size, height: size }} aria-hidden="true">
+      <img className="assetmark-token" src={token} width={size} height={size} alt="" decoding="async" />
+      <img className="assetmark-chain" src={`/chains/${chain}.svg`} width={badge} height={badge} alt="" decoding="async" />
+    </span>
+  );
 }
