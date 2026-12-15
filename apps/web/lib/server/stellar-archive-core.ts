@@ -14,7 +14,8 @@
 //  - otherwise in production: unconfigured, and the API says so instead of
 //    silently writing to an ephemeral filesystem and losing history.
 import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { tmpdir } from "node:os";
 import type {
   StellarArchive,
   StellarArchiveStore,
@@ -45,21 +46,41 @@ export const stellarArchiveFilePath = (env: Record<string, string | undefined> =
   env.BATIN_STELLAR_ARCHIVE_FILE ||
   join(env.BATIN_STELLAR_ARCHIVE_DIR || join(process.cwd(), ".data", "stellar-events"), `${STELLAR_TESTNET_POOL}.json`);
 
-/** Local/dev store: one JSON file, written atomically (tmp + rename). */
+/** Local/dev store: one JSON file, written atomically (tmp + rename).
+ *  On a read-only deployment filesystem (Vercel preview with a seeded
+ *  archive file in the repo), writes fall back to a tmpdir copy and reads
+ *  prefer it — the seed covers history to deploy time, extend fills the
+ *  gap from RPC, and a redeploy re-seeds. Durable storage is the private
+ *  Blob store; this is the documented preview fallback, not production. */
 export function fileStellarArchiveStore(path: string): StellarArchiveStore {
+  const tmpCopy = join(tmpdir(), "batin-stellar-events", basename(path));
+  const readJson = async (f: string) => {
+    try {
+      return JSON.parse(await readFile(f, "utf8")) as StellarArchive;
+    } catch {
+      return null;
+    }
+  };
+  const writeJson = async (f: string, archive: StellarArchive) => {
+    await mkdir(dirname(f), { recursive: true });
+    const tmp = `${f}.${process.pid}.tmp`;
+    await writeFile(tmp, JSON.stringify(archive), { mode: 0o600 });
+    await rename(tmp, f);
+  };
   return {
     async read() {
-      try {
-        return JSON.parse(await readFile(path, "utf8")) as StellarArchive;
-      } catch {
-        return null;
-      }
+      const extended = await readJson(tmpCopy);
+      const seed = await readJson(path);
+      if (!extended) return seed;
+      if (!seed) return extended;
+      return extended.toLedger >= seed.toLedger ? extended : seed;
     },
     async write(archive) {
-      await mkdir(dirname(path), { recursive: true });
-      const tmp = `${path}.${process.pid}.tmp`;
-      await writeFile(tmp, JSON.stringify(archive), { mode: 0o600 });
-      await rename(tmp, path);
+      try {
+        await writeJson(path, archive);
+      } catch {
+        await writeJson(tmpCopy, archive);
+      }
     },
   };
 }

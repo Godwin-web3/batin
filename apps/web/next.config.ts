@@ -63,6 +63,12 @@ const config: NextConfig = {
   // snarkjs proves on the server only for the x402 demo seller; keep it out of the bundler.
   serverExternalPackages: ["snarkjs"],
   outputFileTracingRoot: repoRoot,
+  // Seeded Stellar event archive (preview file-store fallback; see
+  // docs/stellar-event-archive.md) must ship with the archive API routes.
+  outputFileTracingIncludes: {
+    "/api/stellar-events/v1": ["./.data/stellar-events/*.json"],
+    "/api/stellar-events/v1/extend": ["./.data/stellar-events/*.json"],
+  },
   turbopack: {
     root: repoRoot,
     // the SDK lives in packages/sdk and has its own node_modules: force one copy of shared deps
