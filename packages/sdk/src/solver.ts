@@ -594,7 +594,7 @@ export async function claimLinkToSolver(
   if (link.chainId !== wallet.chainId || link.pool.toLowerCase() !== wallet.pool.toLowerCase()) return { status: "wrong-network" };
   const to = decodeAddress(quote.batinAddress);
 
-  const st = await wallet.sync();
+  const st = await wallet.sync(0n, { scan: false });
   const cm = linkCommitment(link);
   const leaf = findLeaf(st.leaves, cm);
   if (leaf < 0) return { status: "not-found" };
@@ -619,7 +619,7 @@ export async function claimLinkToSolver(
     if (await isSpent(wallet.client, nf, wallet.pool)) return { status: "already-claimed" };
     throw new Error(`claim tx reverted: ${hash}`);
   }
-  const after = await wallet.sync(rc.blockNumber);
+  const after = await wallet.sync(rc.blockNumber, { scan: false });
   if (!after.leaves.includes(tx.commitments[0])) {
     throw new Error("claim tx landed but the solver output note is not in the pool view yet: check the quote status before retrying");
   }

@@ -5,7 +5,7 @@ import {
   type PublicClient, type Hex, type Account, type WalletClient,
 } from "viem";
 import {
-  BatinWallet, ATLANTIC_2, BASE_SEPOLIA, ELYSIUM_TESTNET, BATIN_POOL_ABI, callArgs, scanEvents, deriveKeys, encodeAddress, decodeAddress,
+  BatinWallet, ATLANTIC_2, BASE_SEPOLIA, ELYSIUM_TESTNET, BATIN_POOL_ABI, callArgs, scanEvents, scanEventsAsync, leavesOfEvents, deriveKeys, encodeAddress, decodeAddress,
   relayerSubmitter, provedTxToJSON, formatLink, parseLink, ZERO_ADDRESS, claimLinkToSolver,
   type ScanResult, type ProvedTx, type Link, type OwnedNote, type SolverQuote, type AccountKeys,
 } from "@batin/sdk";
@@ -79,10 +79,17 @@ export class AppWallet extends BatinWallet {
   onSyncProgress?: (done: number, total: number) => void;
   /** eth_getLogs chunk + archive use. Base Sepolia: 200-block chunks, no archive. */
   syncOpts: { chunk?: bigint; archive?: boolean } = {};
-  async sync(minBlock = 0n): Promise<ScanResult> {
+  async sync(minBlock = 0n, opts: { scan?: boolean; onProgress?: (done: number, total: number) => void } = {}): Promise<ScanResult> {
     const { events, info } = await syncPoolEvents(this.client, this.pool, this.fromBlock, minBlock, this.onSyncProgress, this.syncOpts);
     this.info = info;
-    this.state = scanEvents(events, this.keys, this.chainId, this.pool);
+    if (opts.scan === false) {
+      const leaves = leavesOfEvents(events);
+      this.state = this.state && this.state.leaves.length <= leaves.length
+        ? { ...this.state, leaves }
+        : { leaves, notes: [], deposits: [], balances: {}, scanned: 0 };
+    } else {
+      this.state = await scanEventsAsync(events, this.keys, this.chainId, this.pool, opts.onProgress);
+    }
     return this.state;
   }
 }
@@ -108,7 +115,7 @@ export function openBaseWallet(keys: AccountKeys, onProve?: (p: ProveProgress) =
     pool: BASE_CONTRACTS.pool as Hex, chainId: BigInt(BASE_NETWORK.chainId),
     fromBlock: BigInt(BASE_CONTRACTS.deployBlock), allowOtherPool: true, useArchive: false, logChunk: 200n,
   });
-  w.syncOpts = { chunk: 200n, archive: false };
+  w.syncOpts = { chunk: 200n, archive: true };
   return w;
 }
 
@@ -183,8 +190,9 @@ export async function withdrawBase(w: AppWallet, amount: bigint, recipient: Hex,
   if (!/^0x[0-9a-fA-F]{40}$/.test(recipient) || /^0x0{40}$/i.test(recipient)) {
     throw new OpError("Enter a Base address that starts with 0x.");
   }
-  report("sync", "active"); await w.sync(); report("sync", "done");
-  const info = await baseRelayInfo();
+  report("sync", "active");
+  const [info] = await Promise.all([baseRelayInfo(), w.sync()]);
+  report("sync", "done");
   report("prove", "active");
   const tx = await w.unshield(2n, amount, recipient, 0n, info.relayer);
   report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
@@ -204,8 +212,9 @@ export async function sendBase(w: AppWallet, amount: bigint, to: string, report:
   }
   let dest;
   try { dest = decodeAddress(t); } catch (e: any) { throw new OpError("That isn't a valid batin1 address.", String(e?.message ?? "")); }
-  report("sync", "active"); await w.sync(); report("sync", "done");
-  const info = await baseRelayInfo();
+  report("sync", "active");
+  const [info] = await Promise.all([baseRelayInfo(), w.sync()]);
+  report("sync", "done");
   report("prove", "active");
   const tx = await w.payAddress(2n, amount, dest, info.relayer);
   report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
@@ -218,8 +227,9 @@ export async function sendBase(w: AppWallet, amount: bigint, to: string, report:
  * into a private Base balance or out to a public Base address, not onto Sei.
  */
 export async function createLinkBase(w: AppWallet, amount: bigint, report: Reporter) {
-  report("sync", "active"); await w.sync(); report("sync", "done");
-  const info = await baseRelayInfo();
+  report("sync", "active");
+  const [info] = await Promise.all([baseRelayInfo(), w.sync()]);
+  report("sync", "done");
   report("prove", "active");
   const { url, tx } = await w.createPaymentLink(2n, amount, info.relayer, location.origin);
   report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
@@ -238,7 +248,8 @@ export function isBaseLink(link: Link): boolean {
 export async function claimBaseLink(w: AppWallet, link: Link, report: Reporter) {
   if (!isBaseLink(link)) throw new OpError("This isn't a Base USDC link this app can claim.");
   const info = await baseRelayInfo();
-  report("find", "active");
+  report("find", "active", "reading the pool");
+  w.onSyncProgress = (done, total) => { if (total > 1) report("find", "active", `reading the pool ${done}/${total}`); };
   report("prove", "todo");
   const res = await w.claim(link, async (tx) => {
     report("find", "done");
@@ -280,7 +291,7 @@ export function openElysiumWallet(keys: AccountKeys, onProve?: (p: ProveProgress
     pool: ELYSIUM_CONTRACTS.pool as Hex, chainId: BigInt(ELYSIUM_NETWORK.chainId),
     fromBlock: BigInt(ELYSIUM_CONTRACTS.deployBlock), allowOtherPool: true, useArchive: false, logChunk: 2000n,
   });
-  w.syncOpts = { chunk: 2000n, archive: false };
+  w.syncOpts = { chunk: 2000n, archive: true };
   return w;
 }
 
@@ -331,8 +342,9 @@ export async function withdrawElysium(w: AppWallet, amount: bigint, recipient: H
   if (!/^0x[0-9a-fA-F]{40}$/.test(recipient) || /^0x0{40}$/i.test(recipient)) {
     throw new OpError("Enter an Elysium address that starts with 0x.");
   }
-  report("sync", "active"); await w.sync(); report("sync", "done");
-  const info = await elysiumRelayInfo();
+  report("sync", "active");
+  const [info] = await Promise.all([elysiumRelayInfo(), w.sync()]);
+  report("sync", "done");
   report("prove", "active");
   const tx = await w.unshield(2n, amount, recipient, 0n, info.relayer);
   report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
@@ -347,8 +359,9 @@ export async function sendElysium(w: AppWallet, amount: bigint, to: string, repo
   }
   let dest;
   try { dest = decodeAddress(t); } catch (e: any) { throw new OpError("That isn't a valid batin1 address.", String(e?.message ?? "")); }
-  report("sync", "active"); await w.sync(); report("sync", "done");
-  const info = await elysiumRelayInfo();
+  report("sync", "active");
+  const [info] = await Promise.all([elysiumRelayInfo(), w.sync()]);
+  report("sync", "done");
   report("prove", "active");
   const tx = await w.payAddress(2n, amount, dest, info.relayer);
   report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
@@ -357,8 +370,9 @@ export async function sendElysium(w: AppWallet, amount: bigint, to: string, repo
 
 /** A claim link funded from the private Elysium balance (Elysium testnet link, MockUSDC). */
 export async function createLinkElysium(w: AppWallet, amount: bigint, report: Reporter) {
-  report("sync", "active"); await w.sync(); report("sync", "done");
-  const info = await elysiumRelayInfo();
+  report("sync", "active");
+  const [info] = await Promise.all([elysiumRelayInfo(), w.sync()]);
+  report("sync", "done");
   report("prove", "active");
   const { url, tx } = await w.createPaymentLink(2n, amount, info.relayer, location.origin);
   report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
@@ -377,7 +391,8 @@ export function isElysiumLink(link: Link): boolean {
 export async function claimElysiumLink(w: AppWallet, link: Link, report: Reporter) {
   if (!isElysiumLink(link)) throw new OpError("This isn't an Elysium MockUSDC link this app can claim.");
   const info = await elysiumRelayInfo();
-  report("find", "active");
+  report("find", "active", "reading the pool");
+  w.onSyncProgress = (done, total) => { if (total > 1) report("find", "active", `reading the pool ${done}/${total}`); };
   report("prove", "todo");
   const res = await w.claim(link, async (tx) => {
     report("find", "done");
@@ -867,8 +882,9 @@ async function submitAndSync(w: AppWallet, tx: ProvedTx, report: Reporter): Prom
 export async function payAddress(w: AppWallet, relayer: Hex, asset: AssetId, amount: bigint, to: string, report: Reporter) {
   let dest;
   try { dest = decodeAddress(to.trim()); } catch (e: any) { throw new OpError("That isn't a valid batin1 address.", String(e?.message ?? "")); }
-  await assertSponsorFunded();
-  report("sync", "active"); await w.sync(); report("sync", "done");
+  report("sync", "active");
+  await Promise.all([assertSponsorFunded(), w.sync()]);
+  report("sync", "done");
   report("prove", "active");
   const tx = await w.payAddress(BigInt(asset), amount, dest, relayer);
   report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
@@ -876,8 +892,9 @@ export async function payAddress(w: AppWallet, relayer: Hex, asset: AssetId, amo
 }
 
 export async function createLink(w: AppWallet, relayer: Hex, asset: AssetId, amount: bigint, report: Reporter) {
-  await assertSponsorFunded();
-  report("sync", "active"); await w.sync(); report("sync", "done");
+  report("sync", "active");
+  await Promise.all([assertSponsorFunded(), w.sync()]);
+  report("sync", "done");
   report("prove", "active");
   const { url, tx } = await w.createPaymentLink(BigInt(asset), amount, relayer, location.origin);
   report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
@@ -893,7 +910,8 @@ export function linkUrlFor(n: OwnedNote): string | null {
 
 export async function claimLink(w: AppWallet, relayer: Hex, link: Link, report: Reporter) {
   await assertSponsorFunded();
-  report("find", "active");
+  report("find", "active", "reading the pool");
+  w.onSyncProgress = (done, total) => { if (total > 1) report("find", "active", `reading the pool ${done}/${total}`); };
   report("prove", "todo");
   const res = await w.claim(link, async (tx) => {
     report("find", "done");
@@ -913,7 +931,8 @@ export async function claimLink(w: AppWallet, relayer: Hex, link: Link, report: 
  */
 export async function claimLinkForSolver(w: AppWallet, relayer: Hex, link: Link, quote: SolverQuote, report: Reporter) {
   await assertSponsorFunded();
-  report("find", "active");
+  report("find", "active", "reading the pool");
+  w.onSyncProgress = (done, total) => { if (total > 1) report("find", "active", `reading the pool ${done}/${total}`); };
   report("prove", "todo");
   const res = await claimLinkToSolver(w, link, quote, async (tx) => {
     report("find", "done");
@@ -956,9 +975,10 @@ export async function claimLinkToBatinAddress(
 
 export async function withdraw(w: AppWallet, relayer: Hex, asset: AssetId, amount: bigint, recipient: Hex, report: Reporter) {
   if (!/^0x[0-9a-fA-F]{40}$/.test(recipient)) throw new OpError("Enter a Sei EVM address that starts with 0x.");
-  await assertSponsorFunded();
   const fee = ASSETS[asset].minUnshieldFee;
-  report("sync", "active"); await w.sync(); report("sync", "done");
+  report("sync", "active");
+  await Promise.all([assertSponsorFunded(), w.sync()]);
+  report("sync", "done");
   report("prove", "active");
   const tx = await w.unshield(BigInt(asset), amount, recipient, fee, relayer);
   report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
@@ -966,8 +986,9 @@ export async function withdraw(w: AppWallet, relayer: Hex, asset: AssetId, amoun
 }
 
 export async function combine(w: AppWallet, relayer: Hex, asset: AssetId, report: Reporter) {
-  await assertSponsorFunded();
-  report("sync", "active"); await w.sync(); report("sync", "done");
+  report("sync", "active");
+  await Promise.all([assertSponsorFunded(), w.sync()]);
+  report("sync", "done");
   const total = maxSpendable(w.state, asset);
   if (noteCount(w.state, asset) < 3) throw new OpError("Nothing to combine: you have two notes or fewer.");
   report("prove", "active");

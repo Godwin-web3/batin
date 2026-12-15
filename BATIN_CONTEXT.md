@@ -354,6 +354,18 @@ web adapter+archive 6/6, typecheck clean, web build flag on/off. Live e2e:
 
 ## 15. Session update log (append, newest first)
 
+- **2026-12-15 night (speed sweep)**: Receiver stuck minutes claiming;
+  whole app slow. Root: affine BabyJub mul ~65ms (inversion per add) +
+  full re-decrypt every sync + claim scanning notes it didn't need +
+  Base fresh sync ~330 log ranges + prover artifacts downloaded in-flow.
+  Fixes: extended-coordinate mul/add (~2.4ms, cross-checked vs @zk-kit),
+  in-memory decrypt memo (repeat scan 3.6s -> 0.4ms at 80 leaves; cold
+  7.0s -> 0.68s), claim/solver-claim find = leaves only (0 decrypts),
+  chunked async scan with progress, Base/Elysium verified event archives
+  (`/api/events/v1?pool=base|elysium`, server-seeded), warmProver idle on
+  wallet open, sponsor checks parallel with sync. No privacy change;
+  view-tag design for mainnet in docs/scan-speed.md.
+
 - **2026-12-15 night (UI Phase 0+1 unified home)**: Godwin approved audit plan
   Phase 0+1. Unified private balance hero (Sei+Base+Stellar USDC; Elysium
   MockUSDC separate, never summed), asset rows by chain with unavailable

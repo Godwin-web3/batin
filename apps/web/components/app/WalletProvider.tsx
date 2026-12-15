@@ -14,7 +14,7 @@ import type { PayrollBook } from "@/lib/wallet/payroll";
 import { txIndex } from "@/lib/wallet/events";
 import { CONTRACTS, STELLAR_ENABLED, ELYSIUM_ENABLED } from "@/lib/config";
 import { getStellarAdapter, isStellarNotWired, registerStellarWallet, type StellarBalance } from "@/lib/wallet/stellar-adapter";
-import { workerProver } from "@/lib/wallet/prover";
+import { workerProver, warmProver } from "@/lib/wallet/prover";
 import type { ProveProgress } from "@/lib/wallet/prover";
 import type { SyncInfo } from "@/lib/wallet/events";
 
@@ -254,6 +254,11 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setPayroll(await readPayroll(lk.current));
     setPhase("ready");
     getRelayer().catch(() => {});
+    // Download + verify the ~18MB circuit artifacts in the background now,
+    // so the first link/send/claim doesn't pay for it. Cached after once.
+    const warm = () => { warmProver().catch(() => {}); };
+    if ("requestIdleCallback" in window) (window as any).requestIdleCallback(warm, { timeout: 4000 });
+    else setTimeout(warm, 1500);
     doSync(w);
     doSyncBase(bw);
     doSyncElysium(ew);

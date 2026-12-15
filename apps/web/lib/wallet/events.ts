@@ -68,9 +68,15 @@ async function getLogsRetry(client: PublicClient, address: Hex, fromBlock: bigin
 
 // ---- archive (public RPC nodes prune logs after a few days; see lib/server/archive.ts)
 const ARCHIVE = "/api/events/v1";
-/** Older than this and the public RPC may no longer have the blocks: start from the archive. */
-const PRUNE_RISK = 300_000n;
-let contributed = false;
+const ARCHIVE_POOL_BY_ADDRESS: Record<string, string> = {
+  "0xc0a0d2e64cb30afd4128748a34c767fd5cf1598d": "sei",
+  "0x8c60c3469bbe0ef30f8cd4be892b41fd4aeecb27": "base",
+  "0x301e4ed96fa1a6c40e1d2e750c9687b0bfcf34ca": "elysium",
+};
+const archiveUrl = (pool: string) => `${ARCHIVE}?pool=${ARCHIVE_POOL_BY_ADDRESS[pool.toLowerCase()] ?? "sei"}`;
+/** Behind by more than this: one archive fetch beats hundreds of log ranges. */
+const PRUNE_RISK = 4_000n;
+const contributed = new Set<string>();
 
 function leavesOf(logs: RawLog[]): bigint[] | null {
   const leaves: bigint[] = [];
@@ -83,7 +89,7 @@ const h32 = (x: bigint) => ("0x" + x.toString(16).padStart(64, "0")) as Hex;
 /** Loads the server's copy and keeps it only if its leaves hash to a root the pool knows. */
 async function adoptArchive(client: PublicClient, address: Hex, cache: Cache): Promise<boolean> {
   try {
-    const r = await fetch(ARCHIVE, { cache: "no-store" });
+    const r = await fetch(archiveUrl(cache.pool) + "&extend=1", { cache: "no-store" });
     if (!r.ok) return false;
     const a = (await r.json()) as Cache;
     if (a.v !== 1 || a.pool !== cache.pool || a.to <= cache.to) return false;
@@ -100,11 +106,12 @@ async function adoptArchive(client: PublicClient, address: Hex, cache: Cache): P
 
 /** Shares this phone's copy when it holds more of the history than the server (public data only). */
 function maybeContribute(cache: Cache, leaves: number) {
-  if (contributed || typeof fetch === "undefined") return;
-  contributed = true;
-  fetch(ARCHIVE + "?meta=1", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((m) => {
+  if (contributed.has(cache.pool) || typeof fetch === "undefined") return;
+  contributed.add(cache.pool);
+  const url = archiveUrl(cache.pool);
+  fetch(url + "&meta=1", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((m) => {
     if (!m || (m.leaves >= leaves && (m.to ?? 0) >= cache.to - 100_000)) return;
-    return fetch(ARCHIVE, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(cache) });
+    return fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(cache) });
   }).catch(() => {});
 }
 
@@ -140,7 +147,7 @@ export async function syncPoolEvents(
       jobs.push(() => getLogsRetry(client, address, a, b));
     }
     let done = 0;
-    const res = await pool(jobs.map((j) => async () => { const r = await j(); onProgress?.(++done, jobs.length); return r; }), 4);
+    const res = await pool(jobs.map((j) => async () => { const r = await j(); onProgress?.(++done, jobs.length); return r; }), 8);
     ranges += jobs.length;
     const seen = new Set(cache.logs.map((l) => l.k));
     for (const logs of res) for (const l of logs as any[]) {

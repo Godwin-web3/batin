@@ -2,7 +2,7 @@
 // Curve arithmetic comes from @zk-kit/baby-jubjub (MIT). Packing/unpacking is implemented here
 // so that every rejection rule in the spec is explicit: y < r, x recoverable, sign bit canonical,
 // on the curve, in the prime-order subgroup, and not the identity.
-import { Base8, addPoint, inCurve, mulPointEscalar, subOrder } from "@zk-kit/baby-jubjub";
+import { Base8, inCurve, subOrder } from "@zk-kit/baby-jubjub";
 import { FIELD } from "./constants.ts";
 import { toLE, fromLE } from "./bytes.ts";
 
@@ -57,13 +57,52 @@ function sqrt(x: bigint): bigint | null {
 
 export const isNegative = (x: bigint) => x > (p - 1n) / 2n; // circomlib/ffjavascript convention
 
+// Extended twisted-Edwards coordinates (Hisil et al.): no field inversion per
+// addition. The affine library path inverted on every add (~65ms per scalar
+// mul measured on the build VM; trial decryption crawled on cheap phones).
+// Same curve arithmetic; cross-checked against @zk-kit in tests.
+type Ext = [bigint, bigint, bigint, bigint]; // X,Y,Z,T: x=X/Z, y=Y/Z, T=XY/Z
+const toExt = (P: Point): Ext => [P[0], P[1], 1n, mod(P[0] * P[1])];
+const fromExt = (P: Ext): Point => {
+  const zi = inv(P[2]);
+  return [mod(P[0] * zi), mod(P[1] * zi)];
+};
+function extAdd(P: Ext, Q: Ext): Ext {
+  const xx = mod(P[0] * Q[0]);
+  const yy = mod(P[1] * Q[1]);
+  const ct = mod(D * P[3] * Q[3]);
+  const zz = mod(P[2] * Q[2]);
+  const e = mod((P[0] + P[1]) * (Q[0] + Q[1]) - xx - yy);
+  const f = mod(zz - ct);
+  const g = mod(zz + ct);
+  const h = mod(yy - A * xx);
+  return [mod(e * f), mod(g * h), mod(f * g), mod(e * h)];
+}
+function extDouble(P: Ext): Ext {
+  const xx = mod(P[0] * P[0]);
+  const yy = mod(P[1] * P[1]);
+  const c = mod(2n * P[2] * P[2]);
+  const dd = mod(A * xx);
+  const e = mod((P[0] + P[1]) * (P[0] + P[1]) - xx - yy);
+  const g = mod(dd + yy);
+  const f = mod(g - c);
+  const h = mod(dd - yy);
+  return [mod(e * f), mod(g * h), mod(f * g), mod(e * h)];
+}
 export function mul(P: Point, k: bigint): Point {
-  const R = mulPointEscalar(P, k);
-  return [R[0], R[1]];
+  if (k < 0n) throw new RangeError("negative scalar");
+  let R: Ext = [0n, 1n, 1n, 0n];
+  let Q = toExt(P);
+  let n = k;
+  while (n > 0n) {
+    if (n & 1n) R = extAdd(R, Q);
+    Q = extDouble(Q);
+    n >>= 1n;
+  }
+  return fromExt(R);
 }
 export function add(P: Point, Q: Point): Point {
-  const R = addPoint(P, Q);
-  return [R[0], R[1]];
+  return fromExt(extAdd(toExt(P), toExt(Q)));
 }
 export const eqPoint = (P: Point, Q: Point) => P[0] === Q[0] && P[1] === Q[1];
 

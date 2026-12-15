@@ -3,7 +3,7 @@ import type { PublicClient, Hex } from "viem";
 import { PoolEventCache, ARCHIVE_URL } from "./cache.ts";
 import { fetchPoolEvents, isKnownRoot, isSpent, DEPLOYMENT, RELAYER_URL } from "./chain.ts";
 import { BATIN_POOL_ABI } from "./abi.ts";
-import { scanEvents, findLeaf, type ScanResult, type OwnedNote } from "./scan.ts";
+import { scanEvents, scanEventsAsync, leavesOfEvents, findLeaf, type ScanResult, type OwnedNote } from "./scan.ts";
 import { buildTx, proveTx, planShield, planShieldTo, planPay, planClaim, planUnshield, ZERO_ADDRESS, type Prover, type ProvedTx, type TxPlan } from "./tx.ts";
 import { newLink, formatLink, parseLink, linkCommitment, linkKeys, type Link } from "./link.ts";
 import { formatRequest, requestFor, type PaymentRequest } from "./request.ts";
@@ -114,8 +114,13 @@ export class BatinWallet {
     return { ownerPub: this.keys.ownerPub, viewPub: this.keys.viewPub };
   }
 
-  /** Recovery and refresh: full view-key scan of the pool's events. */
-  async sync(minBlock = 0n): Promise<ScanResult> {
+  /**
+   * Recovery and refresh: view-key scan of the pool's events (memoised, so
+   * repeat syncs only decrypt new leaves). With scan:false only the leaf
+   * list is refreshed — finding a claim link needs no decryption at all,
+   * and a fresh receiver should not trial-decrypt the whole pool to claim.
+   */
+  async sync(minBlock = 0n, opts: { scan?: boolean; onProgress?: (done: number, total: number) => void } = {}): Promise<ScanResult> {
     // Public RPCs are load-balanced: a node can lag the one that returned our receipt. Retry until
     // the node has seen minBlock AND the events cover every leaf the pool reports (nextIndex).
     for (let attempt = 0; ; attempt++) {
@@ -125,7 +130,16 @@ export class BatinWallet {
       const nextIndex = (await this.client.readContract({ address: this.pool, abi: BATIN_POOL_ABI, functionName: "nextIndex" })) as bigint;
       if (BigInt(ev.commitments.length) >= nextIndex || attempt >= 20) {
         if (BigInt(ev.commitments.length) < nextIndex) throw new Error("event index is behind the pool: retry sync later");
-        this.state = scanEvents(ev, this.keys, this.chainId, this.pool);
+        if (opts.scan === false) {
+          const leaves = leavesOfEvents(ev);
+          this.state = this.state && this.state.leaves.length <= leaves.length
+            ? { ...this.state, leaves }
+            : { leaves, notes: [], deposits: [], balances: {}, scanned: 0 };
+        } else {
+          this.state = opts.onProgress
+            ? await scanEventsAsync(ev, this.keys, this.chainId, this.pool, opts.onProgress)
+            : scanEvents(ev, this.keys, this.chainId, this.pool);
+        }
         return this.state;
       }
       this.cache?.rewind();
@@ -195,7 +209,7 @@ export class BatinWallet {
     const link = typeof urlOrLink === "string" ? parseLink(urlOrLink) : urlOrLink;
     if (link.chainId !== this.chainId || link.pool.toLowerCase() !== this.pool.toLowerCase()) return { status: "wrong-network" };
     assertAsset(link.tokenId);
-    const st = await this.sync();
+    const st = await this.sync(0n, { scan: false });
     const cm = linkCommitment(link);
     const leaf = findLeaf(st.leaves, cm);
     if (leaf < 0) return { status: "not-found" };

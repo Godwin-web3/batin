@@ -1,7 +1,14 @@
 // Recovery by view-key scan (Spec v2.1 section 8.1, "Scanning"): rebuild the tree from pool events,
 // trial-decrypt every ciphertext with viewKey, and accept a note ONLY if recomputing its
 // commitment with our own ownerPub (or the link's) gives the on-chain commitment.
-import { decryptNote, plaintextToNote, KIND_LINK, type Binding } from "./noteenc.ts";
+//
+// Speed: decrypt results are memoised in memory per (chain, pool, owner, cm),
+// so repeat syncs only trial-decrypt NEW leaves. The memo never leaves the
+// device and holds no more than the notes the scan itself returns. A view-tag
+// scheme (cheap tag per note, decrypt only matches) is the mainnet design in
+// docs/scan-speed.md; it needs a ciphertext-format change, so it is not
+// retrofitted onto live testnet notes.
+import { decryptNote, plaintextToNote, KIND_LINK, type Binding, type Plaintext } from "./noteenc.ts";
 import { noteCommitment, nullifier, type Note } from "./poseidon.ts";
 import { linkKeys } from "./link.ts";
 import { toBE } from "./bytes.ts";
@@ -40,10 +47,15 @@ export interface ScanResult {
   notes: OwnedNote[];
   deposits: PendingDeposit[];
   balances: Record<string, bigint>; // tokenId -> unspent amount (excluding outgoing links)
-  scanned: number;
+  scanned: number; // actual trial decryptions this call (memo hits excluded)
 }
 
-export function scanEvents(ev: PoolEvents, keys: AccountKeys, chainId: bigint, pool: string, fromLeafIndex = 0, toLeafIndex = Infinity): ScanResult {
+const openMemo = new Map<string, Plaintext | null>();
+
+function* scanGen(
+  ev: PoolEvents, keys: AccountKeys, chainId: bigint, pool: string,
+  fromLeafIndex: number, toLeafIndex: number,
+): Generator<{ done: number; total: number }, ScanResult> {
   const leaves: bigint[] = [];
   const encByCm = new Map<bigint, Uint8Array>();
   for (const d of ev.deposits) {
@@ -58,17 +70,24 @@ export function scanEvents(ev: PoolEvents, keys: AccountKeys, chainId: bigint, p
   const spentSet = new Set(ev.nullifiers);
   const notes: OwnedNote[] = [];
   let scanned = 0;
+  const memoPrefix = `${chainId}:${pool.toLowerCase()}:${keys.ownerPub}:`;
   const tryOpen = (cm: bigint, enc: Uint8Array | undefined) => {
     if (!enc) return null;
+    const mk = memoPrefix + cm;
+    const hit = openMemo.get(mk);
+    if (hit !== undefined) return hit;
     scanned++;
     const bind: Binding = { chainId, pool, cm };
     const pt = decryptNote(enc, keys.viewKey, bind);
-    if (!pt) return null;
-    const note = plaintextToNote(pt, keys.ownerPub);
-    if (noteCommitment(note) !== cm) return null; // decrypts but isn't ours / is malformed: ignore
-    return pt;
+    const ok = pt && noteCommitment(plaintextToNote(pt, keys.ownerPub)) === cm ? pt : null;
+    if (openMemo.size >= 50_000) openMemo.clear();
+    openMemo.set(mk, ok);
+    return ok;
   };
-  for (let i = Math.max(0, fromLeafIndex); i < Math.min(leaves.length, toLeafIndex); i++) {
+  const lo = Math.max(0, fromLeafIndex);
+  const hi = Math.min(leaves.length, toLeafIndex);
+  for (let i = lo; i < hi; i++) {
+    if (i > lo && (i - lo) % 16 === 0) yield { done: i - lo, total: hi - lo };
     const cm = leaves[i];
     const pt = tryOpen(cm, encByCm.get(cm));
     if (!pt) continue;
@@ -93,6 +112,37 @@ export function scanEvents(ev: PoolEvents, keys: AccountKeys, chainId: bigint, p
     balances[k] = (balances[k] ?? 0n) + n.note.amount;
   }
   return { leaves, notes, deposits, balances, scanned };
+}
+
+export function scanEvents(ev: PoolEvents, keys: AccountKeys, chainId: bigint, pool: string, fromLeafIndex = 0, toLeafIndex = Infinity): ScanResult {
+  const g = scanGen(ev, keys, chainId, pool, fromLeafIndex, toLeafIndex);
+  let r = g.next();
+  while (!r.done) r = g.next();
+  return r.value;
+}
+
+/** Chunked scan that yields to the UI thread and reports leaf progress. */
+export async function scanEventsAsync(
+  ev: PoolEvents, keys: AccountKeys, chainId: bigint, pool: string,
+  onProgress?: (done: number, total: number) => void,
+): Promise<ScanResult> {
+  const g = scanGen(ev, keys, chainId, pool, 0, Infinity);
+  let r = g.next();
+  while (!r.done) {
+    onProgress?.(r.value.done, r.value.total);
+    await new Promise((res) => setTimeout(res, 0));
+    r = g.next();
+  }
+  onProgress?.(r.value.leaves.length, r.value.leaves.length);
+  return r.value;
+}
+
+/** Leaves only, no trial decryption: finding a claim link needs nothing else. */
+export function leavesOfEvents(ev: PoolEvents): bigint[] {
+  const leaves: bigint[] = [];
+  for (const c of ev.commitments) leaves[c.leafIndex] = c.cm;
+  for (let i = 0; i < leaves.length; i++) if (leaves[i] === undefined) throw new Error(`missing leaf ${i}: incomplete event range`);
+  return leaves;
 }
 
 /** Finds a claim link's leaf by its commitment (the recipient has no view key for it). */

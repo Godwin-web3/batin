@@ -4,6 +4,12 @@ Testnet only throughout. Dates are when work was proven live, not when started.
 
 ## 2026-12-15 — multi-chain day
 
+- **Speed sweep (night)**: extended-coordinate BabyJub arithmetic
+  (mul ~65ms -> ~2.4ms), memoised trial decryption (repeat pool scan
+  3.6s -> 0.4ms; cold 7.0s -> 0.68s at 80 leaves), claim find without
+  scanning, Base/Elysium event archives, prover warm-up on wallet open,
+  parallel sponsor checks. Detail + timings: docs/scan-speed.md.
+
 - **ASP approval fix (night)**: poster gas float exhausted caused generic
   approve reverts (deposit #12); auto top-up from relayer, plain errors,
   no failure caching, refund auto-shield suppression, arriving balance UI.
