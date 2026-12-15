@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  checkApproval, commitmentsHash, DepositState, type DepositRecord,
+  approveDeposits, baseSepoliaChain, checkApproval, commitmentsHash, DepositState,
+  type DepositRecord,
 } from "../src/aspApprove.ts";
 import type { Hex } from "viem";
 
@@ -45,4 +46,27 @@ test("wrong commitments are rejected before any tx is sent", () => {
   // Swapped order must also fail: the pool hashes (c0, c1) in leaf order.
   const swapped = checkApproval(deposit(DepositState.Pending), { id: 0n, c0: C1, c1: C0 });
   assert.equal(swapped.ok, false);
+});
+
+test("approveDeposits rejects a chain/chainId mismatch before any RPC", async () => {
+  await assert.rejects(
+    approveDeposits({
+      pool: DEPOSITOR,
+      // Hardhat account #0 — a public test key, never use for real funds.
+      privateKey: "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
+      items: [{ id: 0n, c0: C0, c1: C1 }],
+      chain: baseSepoliaChain,
+      chainId: 99801,
+      rpcUrl: "http://127.0.0.1:9/unused",
+    }),
+    /chainId 99801 does not match chain 84532/,
+  );
+  await assert.rejects(
+    approveDeposits({
+      pool: DEPOSITOR,
+      privateKey: "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
+      items: [],
+    }),
+    /nothing to approve/,
+  );
 });

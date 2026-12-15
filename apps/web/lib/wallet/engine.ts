@@ -12,6 +12,7 @@ import {
 import { syncPoolEvents, type SyncInfo } from "./events";
 import { workerProver, type ProveProgress } from "./prover";
 import { CONTRACTS, NETWORK, BASE_CONTRACTS, BASE_NETWORK, ASSETS, type AssetId } from "@/lib/config";
+import { capProblem } from "./caps";
 
 export const POOL = CONTRACTS.pool as Hex;
 export const USDC = CONTRACTS.usdc as Hex;
@@ -112,41 +113,153 @@ export function openBaseWallet(keys: AccountKeys, onProve?: (p: ProveProgress) =
 }
 
 /**
- * Withdraw private Base USDC to a public Base address. The proof is made on
- * this device; submission is sponsored by the Batin solver (it pays the Base
- * gas, fee 0, testnet only) via /api/solver/base-relay — so no Base wallet or
- * ETH is needed. The solver can only submit the exact proved transaction:
- * recipient, amount and fee are bound in the proof. It learns the recipient,
- * amount and timing, like any relayer. Self-submit with your own Base ETH is
- * the future trustless path; not wired in this prototype.
+ * Private Base operations (Base Sepolia pool, USDC only in this app). Proofs
+ * are made on this device; submission of extAmount<=0, fee-0 transactions is
+ * sponsored by the Batin solver (it pays the Base gas, testnet only) via
+ * /api/solver/base-relay — so sending, linking, claiming and withdrawing
+ * need no Base wallet or ETH. The sponsor can only submit the exact proved
+ * transaction: recipient, amount and fee are bound in the proof. It learns
+ * the timing (and, for a withdrawal, the recipient and amount), like any
+ * relayer. Shielding public USDC in is the exception: that is self-submitted
+ * from the user's own browser wallet (depositBase), because the pool takes
+ * the public funds from whoever submits. Self-submit of the sponsored
+ * operations with your own Base ETH is the future trustless path; not wired
+ * in this prototype. The Base pool is a separate, currently small anonymity
+ * set from Sei — the screens say so.
  */
+export interface BaseRelayInfo { relayer: Hex; chainId?: number; pool?: string; fee?: string }
+
+function solverErrorText(body: any, fallback: string): string {
+  const m = body?.error?.message ?? body?.error;
+  return typeof m === "string" && m ? m : fallback;
+}
+
+/** Sponsor identity, checked against this app's Base pool before anything is proved for it. */
+export async function baseRelayInfo(): Promise<BaseRelayInfo> {
+  const r = await fetch("/api/solver/base-relay/info", { cache: "no-store" }).catch(() => null);
+  const info = r ? await r.json().catch(() => ({})) : {};
+  if (!r?.ok || typeof info.relayer !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(info.relayer)) {
+    throw new OpError("The Base sponsor is unavailable right now.", "Your private Base balance is safe. Nothing was sent. Try again shortly.");
+  }
+  if (info.chainId !== undefined && Number(info.chainId) !== BASE_NETWORK.chainId) {
+    throw new OpError("The Base sponsor is pointing at a different network.", "Nothing was sent. This is a deployment problem, not your balance.");
+  }
+  if (typeof info.pool === "string" && info.pool.toLowerCase() !== BASE_CONTRACTS.pool.toLowerCase()) {
+    throw new OpError("The Base sponsor is pointing at a different pool.", "Nothing was sent. This is a deployment problem, not your balance.");
+  }
+  if (info.fee !== undefined && String(info.fee) !== "0") {
+    throw new OpError("The Base sponsor is not offering fee-free submission right now.", "Nothing was sent, and no fee was taken from your balance.");
+  }
+  return info as BaseRelayInfo;
+}
+
+/** Hands one proved fee-0 transaction to the sponsor. Returns its hash; the caller waits/syncs. */
+async function baseRelaySubmit(tx: ProvedTx): Promise<{ hash: Hex }> {
+  const r = await fetch("/api/solver/base-relay/transact", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify(provedTxToJSON(tx)),
+  }).catch(() => null);
+  const body = r ? await r.json().catch(() => ({})) : {};
+  if (!r?.ok || typeof body.hash !== "string") {
+    throw new OpError(solverErrorText(body, "The Base sponsor refused the transaction."), "Nothing left your private Base balance.");
+  }
+  return { hash: body.hash as Hex };
+}
+
+async function submitBaseAndSync(w: AppWallet, tx: ProvedTx, report: Reporter): Promise<Hex> {
+  report("submit", "active");
+  const { hash } = await baseRelaySubmit(tx);
+  const rc = await w.client.waitForTransactionReceipt({ hash });
+  if (rc.status !== "success") throw new OpError("The transaction reverted on Base.", hash);
+  report("submit", "done");
+  report("final", "active");
+  await w.sync(rc.blockNumber);
+  report("final", "done");
+  return hash;
+}
+
+/** Withdraw private Base USDC to a public Base address (sponsored, fee 0). */
 export async function withdrawBase(w: AppWallet, amount: bigint, recipient: Hex, report: Reporter) {
   if (!/^0x[0-9a-fA-F]{40}$/.test(recipient) || /^0x0{40}$/i.test(recipient)) {
     throw new OpError("Enter a Base address that starts with 0x.");
   }
   report("sync", "active"); await w.sync(); report("sync", "done");
-  const infoRes = await fetch("/api/solver/base-relay/info", { cache: "no-store" });
-  const info = await infoRes.json().catch(() => ({}));
-  if (!infoRes.ok || typeof info.relayer !== "string") {
-    throw new OpError("The Base withdrawal sponsor is unavailable right now.", "Your private Base balance is safe. Try again shortly.");
-  }
+  const info = await baseRelayInfo();
   report("prove", "active");
-  const tx = await w.unshield(2n, amount, recipient, 0n, info.relayer as Hex);
+  const tx = await w.unshield(2n, amount, recipient, 0n, info.relayer);
   report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
-  report("submit", "active");
-  const r = await fetch("/api/solver/base-relay/transact", {
-    method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify(provedTxToJSON(tx)),
-  });
-  const body = await r.json().catch(() => ({}));
-  if (!r.ok || typeof body.hash !== "string") {
-    throw new OpError(body?.error?.message ?? body?.error ?? "The Base withdrawal sponsor refused the transaction.", "Nothing left your private Base balance.");
+  return { hash: await submitBaseAndSync(w, tx, report), proveMs: tx.proveMs };
+}
+
+/**
+ * Pay a batin1 address from the private Base balance (sponsored, fee 0).
+ * @name resolution lives on Sei and is not wired for Base: the recipient's
+ * batin1 address itself is required. The same address receives on either
+ * pool, but the money lands in their private Base balance, not their Sei one.
+ */
+export async function sendBase(w: AppWallet, amount: bigint, to: string, report: Reporter) {
+  const t = to.trim();
+  if (t.startsWith("@")) {
+    throw new OpError("@names aren't resolved on Base yet.", "Ask them for their batin1 address and paste that instead. It is the same address they use on Sei; the money lands in their private Base balance.");
   }
-  const rc = await w.client.waitForTransactionReceipt({ hash: body.hash as Hex });
-  if (rc.status !== "success") throw new OpError("The Base withdrawal reverted on-chain.", body.hash);
-  report("submit", "done");
-  report("final", "active"); await w.sync(rc.blockNumber); report("final", "done");
-  return { hash: body.hash as Hex, proveMs: tx.proveMs };
+  let dest;
+  try { dest = decodeAddress(t); } catch (e: any) { throw new OpError("That isn't a valid batin1 address.", String(e?.message ?? "")); }
+  report("sync", "active"); await w.sync(); report("sync", "done");
+  const info = await baseRelayInfo();
+  report("prove", "active");
+  const tx = await w.payAddress(2n, amount, dest, info.relayer);
+  report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
+  return { hash: await submitBaseAndSync(w, tx, report), proveMs: tx.proveMs };
+}
+
+/**
+ * A claim link funded from the private Base balance. The SDK binds the link
+ * to this wallet's chainId and pool, so it is a Base Sepolia link: claimable
+ * into a private Base balance or out to a public Base address, not onto Sei.
+ */
+export async function createLinkBase(w: AppWallet, amount: bigint, report: Reporter) {
+  report("sync", "active"); await w.sync(); report("sync", "done");
+  const info = await baseRelayInfo();
+  report("prove", "active");
+  const { url, tx } = await w.createPaymentLink(2n, amount, info.relayer, location.origin);
+  report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
+  const hash = await submitBaseAndSync(w, tx, report);
+  return { url, hash, proveMs: tx.proveMs };
+}
+
+/** True for a link this app can claim on Base: Base Sepolia chain, Base pool, USDC. */
+export function isBaseLink(link: Link): boolean {
+  return link.chainId === BigInt(BASE_NETWORK.chainId)
+    && link.pool.toLowerCase() === BASE_CONTRACTS.pool.toLowerCase()
+    && link.tokenId === 2n;
+}
+
+/** Claim a Base link into your own private Base balance (sponsored, fee 0). */
+export async function claimBaseLink(w: AppWallet, link: Link, report: Reporter) {
+  if (!isBaseLink(link)) throw new OpError("This isn't a Base USDC link this app can claim.");
+  const info = await baseRelayInfo();
+  report("find", "active");
+  report("prove", "todo");
+  const res = await w.claim(link, async (tx) => {
+    report("find", "done");
+    report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
+    report("submit", "active");
+    return baseRelaySubmit(tx);
+  }, info.relayer);
+  if (res.status === "claimed") { report("submit", "done"); report("final", "done"); }
+  return res;
+}
+
+/** Merge the two largest private Base notes into one (sponsored), when a payment is split. */
+export async function combineBase(w: AppWallet, report: Reporter) {
+  report("sync", "active"); await w.sync(); report("sync", "done");
+  const total = maxSpendable(w.state, 2);
+  if (noteCount(w.state, 2) < 3) throw new OpError("Nothing to combine: you have two notes or fewer.");
+  const info = await baseRelayInfo();
+  report("prove", "active");
+  const tx = await w.payAddress(2n, total, w.address, info.relayer);
+  report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
+  return { hash: await submitBaseAndSync(w, tx, report) };
 }
 
 // ------------------------------------------------------------------ amounts
@@ -190,20 +303,29 @@ export type Funder =
   | { kind: "entry"; account: Account }
   | { kind: "injected"; address: Hex; wallet: WalletClient };
 
-export async function connectInjected(): Promise<Funder> {
+async function connectInjectedOn(chain: typeof ATLANTIC_2, noWalletHint: string): Promise<Funder> {
   const eth = (globalThis as any).ethereum;
-  if (!eth) throw new OpError("No browser wallet found on this page.", "Open Batin inside your wallet app's browser, or use the funding account instead.");
-  const wallet = createWalletClient({ chain: ATLANTIC_2, transport: custom(eth) });
+  if (!eth) throw new OpError("No browser wallet found on this page.", noWalletHint);
+  const wallet = createWalletClient({ chain, transport: custom(eth) });
   const [address] = await wallet.requestAddresses();
   try {
-    await wallet.switchChain({ id: NETWORK.chainId });
+    await wallet.switchChain({ id: chain.id });
   } catch (e: any) {
     if (e?.code === 4902 || /Unrecognized chain|not added/i.test(String(e?.message))) {
-      await wallet.addChain({ chain: ATLANTIC_2 });
-      await wallet.switchChain({ id: NETWORK.chainId });
+      await wallet.addChain({ chain });
+      await wallet.switchChain({ id: chain.id });
     } else throw e;
   }
   return { kind: "injected", address, wallet };
+}
+
+export async function connectInjected(): Promise<Funder> {
+  return connectInjectedOn(ATLANTIC_2, "Open Batin inside your wallet app's browser, or use the funding account instead.");
+}
+
+/** Browser wallet switched to Base Sepolia, for shielding public Base USDC in. */
+export async function connectInjectedBase(): Promise<Funder> {
+  return connectInjectedOn(BASE_SEPOLIA, "Shielding on Base needs a browser wallet (for example MetaMask) holding Base Sepolia USDC and a little Base Sepolia ETH for gas. Open Batin inside your wallet app's browser. Receiving and sending privately on Base need no wallet at all.");
 }
 function funderAddress(f: Funder): Hex { return f.kind === "entry" ? (f.account.address as Hex) : f.address; }
 function funderWallet(f: Funder): WalletClient {
@@ -214,13 +336,25 @@ export async function publicBalances(client: PublicClient, a: Hex) {
   return { sei, usdc };
 }
 
+export const BASE_POOL = BASE_CONTRACTS.pool as Hex;
+export const BASE_USDC = BASE_CONTRACTS.usdc as Hex;
+
+/** Public Base Sepolia balances of an address: ETH for gas, USDC to shield. */
+export async function publicBaseBalances(client: PublicClient, a: Hex) {
+  const [eth, usdc] = await Promise.all([
+    client.getBalance({ address: a }),
+    client.readContract({ address: BASE_USDC, abi: ERC20, functionName: "balanceOf", args: [a] }) as Promise<bigint>,
+  ]);
+  return { eth, usdc };
+}
+
 const GAS_BUFFER = 8n * 10n ** 16n; // 0.08 SEI covers approve + shield at testnet gas prices
 
-async function send(f: Funder, client: PublicClient, req: any): Promise<Hex> {
+async function send(f: Funder, client: PublicClient, req: any, chain: typeof ATLANTIC_2 = ATLANTIC_2): Promise<Hex> {
   const w = funderWallet(f);
   const account = f.kind === "entry" ? f.account : f.address;
   const { request } = await client.simulateContract({ ...req, account });
-  return w.writeContract({ ...(request as any), account, chain: ATLANTIC_2 });
+  return w.writeContract({ ...(request as any), account, chain });
 }
 
 // ------------------------------------------------------------------ operations
@@ -288,6 +422,130 @@ export async function deposit(
   await w.sync();
   report("final", "done");
   return { id, hash, approvedHash };
+}
+
+const fmtEth = (v: bigint) => Number(formatUnits(v, 18)).toFixed(6).replace(/0+$/, "").replace(/\.$/, ".0");
+
+/**
+ * Shield public Base Sepolia USDC into the private Base balance. Unlike the
+ * sponsored operations this is self-submitted: the pool takes the USDC from
+ * whoever submits, so the user's browser wallet (switched to Base Sepolia)
+ * approves and shields, and pays its own Base gas. Admission is then asked
+ * of the solver's approval endpoint, and the deposit state is polled until
+ * it is spendable. The deposit itself is public on Base, like any deposit.
+ */
+export async function depositBase(
+  w: AppWallet, amount: bigint, report: Reporter,
+): Promise<{ id: bigint; hash: Hex; approvedHash?: string; from: Hex }> {
+  const over = capProblem(2, amount);
+  if (over) throw new OpError(over.replace("on testnet", "on Base Sepolia testnet"));
+  const client = w.client;
+  report("check", "active");
+  // Connect here (a no-op prompt if already connected) so the wallet is
+  // definitely on Base Sepolia even if it was switched away since the
+  // screen's own connect step.
+  const f = await connectInjectedBase();
+  const from = funderAddress(f);
+  const bal = await publicBaseBalances(client, from);
+  if (bal.usdc < amount) {
+    throw new OpError(`That wallet has ${fmt(bal.usdc, 2)} USDC on Base Sepolia.`, "Get testnet USDC from Circle's faucet (Base Sepolia), then come back. USDC on Sei or another network can't be shielded here.");
+  }
+  // Approve + shield is roughly 550k gas; budget 800k at the current price.
+  const gasPrice = await client.getGasPrice().catch(() => 0n);
+  const needEth = gasPrice * 800_000n;
+  if (bal.eth === 0n || (needEth > 0n && bal.eth < needEth)) {
+    throw new OpError(
+      `That wallet needs a little Base Sepolia ETH for gas (about ${fmtEth(needEth)} ETH). It has ${fmtEth(bal.eth)}.`,
+      "Get free Base Sepolia ETH from a testnet faucet, then come back. The sponsor pays gas for private sends and claims, but a deposit is submitted by your own wallet.",
+    );
+  }
+  report("check", "done");
+
+  report("sync", "active");
+  await w.sync();
+  report("sync", "done");
+
+  report("prove", "active");
+  const tx = await w.shield(2n, amount);
+  report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
+
+  const sendBase = async (req: any): Promise<Hex> => {
+    try {
+      return await send(f, client, req, BASE_SEPOLIA);
+    } catch (e: any) {
+      if (/insufficient funds|exceeds the balance/i.test(String(e?.shortMessage ?? e?.message ?? e))) {
+        throw new OpError("Not enough Base Sepolia ETH to pay for gas.", "Top up that wallet from a Base Sepolia faucet and try again. Nothing was shielded.");
+      }
+      throw explain(e);
+    }
+  };
+
+  report("allow", "active");
+  const allowance = (await client.readContract({ address: BASE_USDC, abi: ERC20, functionName: "allowance", args: [from, BASE_POOL] })) as bigint;
+  if (allowance < amount) {
+    const h = await sendBase({ address: BASE_USDC, abi: ERC20, functionName: "approve", args: [BASE_POOL, amount] });
+    const rc = await client.waitForTransactionReceipt({ hash: h });
+    if (rc.status !== "success") throw new OpError("The USDC approval failed on Base.");
+  }
+  report("allow", "done");
+
+  report("submit", "active");
+  const hash = await sendBase({ address: BASE_POOL, abi: BATIN_POOL_ABI, functionName: "shield", args: callArgs(tx) as any, value: 0n });
+  const rc = await client.waitForTransactionReceipt({ hash });
+  if (rc.status !== "success") throw new OpError("The deposit transaction reverted on Base.", hash);
+  let id = -1n;
+  for (const l of rc.logs) {
+    try {
+      const d = decodeEventLog({ abi: BATIN_POOL_ABI, data: l.data, topics: l.topics }) as any;
+      if (d.eventName === "DepositPending") id = d.args.id;
+    } catch {}
+  }
+  if (id < 0n) {
+    throw new OpError("The deposit landed on Base but its id couldn't be read, so approval wasn't requested.", `Deposit transaction ${hash}. Your USDC is pending in the pool, not lost; only the account that deposited can refund it.`);
+  }
+  report("submit", "done", "pending");
+
+  report("approve", "active", "asking the testnet approval service");
+  const approvedHash = await requestBaseApproval(id, tx.commitments);
+  for (let i = 0; i < 60; i++) {
+    const d = (await client.readContract({ address: BASE_POOL, abi: BATIN_POOL_ABI, functionName: "deposits", args: [id] })) as any;
+    const state = Number(Array.isArray(d) ? d[3] : d.state);
+    if (state === 2) break;
+    if (state === 3) throw new OpError("This deposit was refunded instead.");
+    if (i === 59) {
+      throw new OpError("Approval is taking longer than usual.", `Your deposit (#${id}) is safe and pending on Base. It becomes spendable once approved; only the account that deposited can refund it meanwhile.`);
+    }
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+  report("approve", "done");
+  report("final", "active");
+  await w.sync();
+  report("final", "done");
+  return { id, hash, approvedHash, from };
+}
+
+/**
+ * Asks the solver (the Base pool's approval poster) to admit a pending Base
+ * deposit. Idempotent on the solver side ({alreadyApproved:true}), so a
+ * network failure is retried a few times before giving up — the deposit is
+ * already on-chain and pending either way.
+ */
+export async function requestBaseApproval(id: bigint, commitments: readonly bigint[]): Promise<string | undefined> {
+  const h32 = (x: bigint) => "0x" + x.toString(16).padStart(64, "0");
+  let last = "The approval service couldn't be reached.";
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, 2000 * attempt));
+    const r = await fetch("/api/solver/base-relay/approve", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: id.toString(), commitments: commitments.map(h32) }),
+    }).catch(() => null);
+    const j = r ? await r.json().catch(() => ({})) : {};
+    if (j?.alreadyApproved === true) return typeof j.hash === "string" ? j.hash : undefined;
+    if (r?.ok && typeof j.hash === "string") return j.hash;
+    last = solverErrorText(j, last);
+    if (r && r.status < 500) break; // a refusal, not a blip: retrying won't change it
+  }
+  throw new OpError(last, `Your deposit (#${id}) is safe and pending on Base. Approval can be asked again later; only the account that deposited can refund it meanwhile.`);
 }
 
 export async function requestApproval(id: bigint, commitments: readonly bigint[]): Promise<string | undefined> {

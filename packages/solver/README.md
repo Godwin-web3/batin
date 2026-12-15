@@ -115,11 +115,24 @@ Phase 3 (web/SDK): the SDK client speaks private-base quotes
 (`createPrivateBaseQuote`, CCTP stage parsing, `claimLinkPrivateBaseViaSolver`)
 and the web claim screen offers Sei / private Base / public address. The
 wallet syncs the Base pool with the same seed (200-block log chunks) and shows
-a private Base balance. Withdrawing it needs no Base ETH: `GET /base-relay/info`
-+ `POST /base-relay/transact` sponsor submission of a fee-0 USDC unshield
-proof naming the solver as relayer (simulated first, rate limited; recipient
-and amount are bound in the proof). Self-submit with your own Base ETH is the
-future trustless path.
+a private Base balance. Base is a full origin pool: sending from it needs no
+Base ETH. `GET /base-relay/info` + `POST /base-relay/transact` sponsor
+submission of a fee-0 USDC proof naming the solver as relayer — private sends
+(`extAmount == 0`: transfer / claim-link creation / claim, zero-address
+recipient) and unshields (`extAmount < 0`, non-zero recipient), simulated
+first and rate limited; recipient and amount are bound in the proof. Shields
+(`extAmount > 0`) are never sponsored. `POST /base-relay/approve
+{id, commitments}` ASP-approves a pending Base deposit (idempotent:
+already-approved returns `{hash: null, alreadyApproved: true}`); `/health`
+reports `baseSendAvailable` when the relay is on. Self-submit with your own
+Base ETH is the future trustless path.
+
+The same relay class serves the Elysium testnet pool (chain 99801, pool
+`0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca`, ASP poster = solver wallet)
+under `/elysium-relay/info|transact|approve`, only when `ELYSIUM_RELAY=1`
+(optional `ELYSIUM_RPC_URL`, default
+`https://testnet-rpc.elysium.kinetiq.xyz`); otherwise those routes answer
+503 and nothing else changes.
 
 Gas floats (checked 2026-12-15): one private claim burns ~0.10 SEI of solver
 gas in total (unshield ~0.035, approve, burn ~1.146M gas). The Batin sponsor
@@ -253,18 +266,23 @@ until `paid`. See `.env.example` for every variable.
 6. Audit. This is unaudited testnet code; nothing here should touch
    mainnet or real funds.
 
-## ASP approval for the Base Sepolia pool (`src/aspApprove.ts`)
+## ASP approval for solver-posted pools (`src/aspApprove.ts`)
 
 Phase 1 of private Base claiming deployed a Batin pool on Base Sepolia
 (`deployments/base-sepolia.json`); its ASP poster is the solver wallet. On Sei,
 approval is triggered over HTTP (`POST /api/asp/v1/approve` in the web app,
-which checks the pending deposit and calls `BatinPool.approve`). Base has no
-such service yet and phase 1 does not need one: the solver process or an
-operator script calls `approveBaseSepoliaDeposits({ pool, privateKey, items })`
-directly. It refuses non-84532 RPCs, verifies the signer is the pool's ASP
-poster, and applies the same gate as the web route (deposit PENDING +
-commitments hash match) before sending one `approve` tx; the contract
-re-checks everything. The key is passed in by the caller and never logged or
-committed. A later phase can wrap this in an HTTP route identical to Sei's.
-Proven live by `packages/e2e/scripts/base-sepolia-smoke.ts`
+which checks the pending deposit and calls `BatinPool.approve`). For Base (and
+Elysium, when enabled) the solver process exposes the same flow itself:
+`POST /base-relay/approve` / `POST /elysium-relay/approve` with
+`{id: "<numeric string>", commitments: ["0x<64 hex>", "0x<64 hex>"]}`,
+returning `{hash, alreadyApproved, id}` (`hash: null, alreadyApproved: true`
+on retry of an approved deposit). Underneath, `approveDeposits({pool,
+privateKey, items, chain, chainId})` generalizes the original
+`approveBaseSepoliaDeposits({ pool, privateKey, items })` (still exported,
+pinned to 84532, used by the CCTP executor). It refuses RPCs reporting any
+other chain, verifies the signer is the pool's ASP poster, and applies the
+same gate as the web route (deposit PENDING + commitments hash match) before
+sending one `approve` tx; the contract re-checks everything. The key is
+passed in by the caller and never logged or committed. Proven live by
+`packages/e2e/scripts/base-sepolia-smoke.ts`
 (shield → approve → scan → unshield, all mined txs).

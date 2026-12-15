@@ -1,21 +1,197 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkBaseUnshield } from "../src/baseRelay.ts";
+import {
+  BaseRelay, checkBaseSponsored, checkBaseUnshield, parseApproveDepositInput,
+  ELYSIUM_CHAIN_ID, ELYSIUM_POOL, elysiumChain,
+} from "../src/baseRelay.ts";
+import { SolverError } from "../src/errors.ts";
+import type { ApproveOptions } from "../src/aspApprove.ts";
+import type { Hex } from "viem";
 
 const RELAYER = "0xd53802c416195560bdba2b63FfB91F657cDEC6ff";
+const ZERO = "0x0000000000000000000000000000000000000000";
+const SOMEONE = "0x1111111111111111111111111111111111111111";
+// Hardhat account #0 — a public test key, never use for real funds.
+const TEST_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
+const TEST_ADDR = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
+const C0 = "0x" + "11".repeat(32);
+const C1 = "0x" + "22".repeat(32);
+
 function tx(over: Record<string, unknown> = {}): any {
   return {
     extAmount: -500000n, fee: 0n, publicAssetId: 2n,
-    ext: { recipient: "0x1111111111111111111111111111111111111111", relayer: RELAYER },
+    ext: { recipient: SOMEONE, relayer: RELAYER },
     ...over,
   };
 }
-test("base relay sponsors only fee-0 USDC unshields naming the solver", () => {
+function sendTx(over: Record<string, unknown> = {}): any {
+  // SDK planPay/planClaim: extAmount 0 carries publicAssetId 0 (ASSET_NONE).
+  return tx({ extAmount: 0n, publicAssetId: 0n, ext: { recipient: ZERO, relayer: RELAYER }, ...over });
+}
+
+test("relay sponsors fee-0 USDC unshields naming the solver (unchanged)", () => {
+  assert.doesNotThrow(() => checkBaseSponsored(tx(), RELAYER));
+  assert.throws(() => checkBaseSponsored(tx({ publicAssetId: 1n }), RELAYER), /Only USDC/);
+  assert.throws(() => checkBaseSponsored(tx({ fee: 1n }), RELAYER), /fee 0/);
+  assert.throws(
+    () => checkBaseSponsored(tx({ ext: { recipient: ZERO, relayer: RELAYER } }), RELAYER),
+    /non-zero/,
+  );
+  assert.throws(
+    () => checkBaseSponsored(tx({ ext: { recipient: "nope", relayer: RELAYER } }), RELAYER),
+    /non-zero/,
+  );
+  assert.throws(
+    () => checkBaseSponsored(tx({ ext: { recipient: SOMEONE, relayer: "0x2222222222222222222222222222222222222222" } }), RELAYER),
+    /different relayer/,
+  );
+});
+
+test("relay sponsors private sends: extAmount 0 with zero recipient", () => {
+  assert.doesNotThrow(() => checkBaseSponsored(sendTx(), RELAYER));
+  // A private send naming a public recipient would leak value out of the pool
+  // shape the proof was checked for; reject anything but the zero address.
+  assert.throws(
+    () => checkBaseSponsored(sendTx({ ext: { recipient: SOMEONE, relayer: RELAYER } }), RELAYER),
+    /zero address/,
+  );
+  assert.throws(
+    () => checkBaseSponsored(sendTx({ ext: { recipient: "nope", relayer: RELAYER } }), RELAYER),
+    /zero address/,
+  );
+  // Private sends must carry ASSET_NONE; fee/relayer rules as unshields.
+  assert.throws(() => checkBaseSponsored(sendTx({ publicAssetId: 2n }), RELAYER), /publicAssetId 0/);
+  assert.throws(() => checkBaseSponsored(sendTx({ publicAssetId: 1n }), RELAYER), /publicAssetId 0/);
+  assert.throws(() => checkBaseSponsored(sendTx({ fee: 1n }), RELAYER), /fee 0/);
+  assert.throws(
+    () => checkBaseSponsored(sendTx({ ext: { recipient: ZERO, relayer: SOMEONE } }), RELAYER),
+    /different relayer/,
+  );
+});
+
+test("relay never sponsors shields", () => {
+  for (const extAmount of [1n, 500000n]) {
+    assert.throws(
+      () => checkBaseSponsored(tx({ extAmount, ext: { recipient: ZERO, relayer: RELAYER } }), RELAYER),
+      (e: any) => e instanceof SolverError && e.code === "SHIELD_NOT_SPONSORED" && e.httpStatus === 422,
+    );
+  }
+});
+
+test("checkBaseUnshield alias keeps working with the widened gate", () => {
+  assert.equal(checkBaseUnshield, checkBaseSponsored);
   assert.doesNotThrow(() => checkBaseUnshield(tx(), RELAYER));
-  assert.throws(() => checkBaseUnshield(tx({ extAmount: 0n }), RELAYER), /Only withdrawals/);
-  assert.throws(() => checkBaseUnshield(tx({ extAmount: 5n }), RELAYER), /Only withdrawals/);
-  assert.throws(() => checkBaseUnshield(tx({ publicAssetId: 1n }), RELAYER), /Only USDC/);
-  assert.throws(() => checkBaseUnshield(tx({ fee: 1n }), RELAYER), /fee 0/);
-  assert.throws(() => checkBaseUnshield(tx({ ext: { recipient: "0x0000000000000000000000000000000000000000", relayer: RELAYER } }), RELAYER), /non-zero/);
-  assert.throws(() => checkBaseUnshield(tx({ ext: { recipient: "0x1111111111111111111111111111111111111111", relayer: "0x2222222222222222222222222222222222222222" } }), RELAYER), /different relayer/);
+  assert.doesNotThrow(() => checkBaseUnshield(sendTx(), RELAYER));
+});
+
+test("parseApproveDepositInput validates id and commitments", () => {
+  assert.deepEqual(parseApproveDepositInput("0", [C0, C1]), { id: 0n, c0: C0, c1: C1 });
+  assert.deepEqual(parseApproveDepositInput("123", [C0.toUpperCase().replace("0X", "0x"), C1]).id, 123n);
+  for (const badId of ["", "-1", "1.5", "0x10", "abc", 12, null, undefined]) {
+    assert.throws(
+      () => parseApproveDepositInput(badId, [C0, C1]),
+      (e: any) => e instanceof SolverError && e.code === "BAD_DEPOSIT_ID" && e.httpStatus === 422,
+      `id ${String(badId)}`,
+    );
+  }
+  for (const bad of [[C0], [C0, C1, C0], [C0, "0x1234"], [C0, C1.slice(2)], "nope", null, [C0, 5]]) {
+    assert.throws(
+      () => parseApproveDepositInput("1", bad),
+      (e: any) => e instanceof SolverError && e.code === "BAD_COMMITMENTS" && e.httpStatus === 422,
+    );
+  }
+});
+
+function relayWithApprove(approve: (opts: ApproveOptions) => Promise<Hex>, over = {}) {
+  const calls: ApproveOptions[] = [];
+  const relay = new BaseRelay({
+    evmPrivateKey: TEST_KEY,
+    approveDeposits: async (opts) => { calls.push(opts); return approve(opts); },
+    ...over,
+  });
+  return { relay, calls };
+}
+
+test("BaseRelay defaults: Base Sepolia info with send/approve capabilities", () => {
+  const { relay } = relayWithApprove(async () => ("0x" + "ab".repeat(32)) as Hex);
+  const info = relay.info();
+  assert.equal(info.relayer, TEST_ADDR);
+  assert.equal(info.chainId, 84532);
+  assert.equal(info.pool, "0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27");
+  assert.equal(info.fee, "0");
+  assert.equal(info.publicAssetId, 2);
+  assert.equal(info.testnetOnly, true);
+  assert.deepEqual(info.capabilities, {
+    privateSend: true, unshield: true, aspApprove: true, shield: false,
+  });
+  assert.match(info.note, /private sends/);
+  assert.match(info.note, /Shields are never sponsored/);
+});
+
+test("approveDeposit approves via the ASP helper with solver key + pool", async () => {
+  const hash = ("0x" + "cd".repeat(32)) as Hex;
+  const { relay, calls } = relayWithApprove(async () => hash);
+  const result = await relay.approveDeposit("7", [C0, C1]);
+  assert.deepEqual(result, { hash, alreadyApproved: false, id: "7" });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].pool, relay.pool);
+  assert.equal(calls[0].chainId, 84532);
+  assert.equal(calls[0].chain?.id, 84532);
+  assert.deepEqual(calls[0].items, [{ id: 7n, c0: C0, c1: C1 }]);
+  assert.equal(calls[0].privateKey, TEST_KEY);
+});
+
+test("approveDeposit is idempotent: already-approved is not an error", async () => {
+  const { relay } = relayWithApprove(async () => {
+    throw new Error("AlreadyApproved: deposit 7 is already approved");
+  });
+  assert.deepEqual(await relay.approveDeposit("7", [C0, C1]), {
+    hash: null, alreadyApproved: true, id: "7",
+  });
+});
+
+test("approveDeposit maps gate failures to 422 and RPC failures to 502", async () => {
+  const notPending = relayWithApprove(async () => {
+    throw new Error("NotPending: deposit 7 does not exist");
+  }).relay;
+  await assert.rejects(notPending.approveDeposit("7", [C0, C1]),
+    (e: any) => e instanceof SolverError && e.code === "DEPOSIT_NOT_PENDING" && e.httpStatus === 422);
+
+  const mismatch = relayWithApprove(async () => {
+    throw new Error("CommitmentsMismatch: commitments do not match deposit 7");
+  }).relay;
+  await assert.rejects(mismatch.approveDeposit("7", [C0, C1]),
+    (e: any) => e instanceof SolverError && e.code === "COMMITMENTS_MISMATCH" && e.httpStatus === 422);
+
+  const rpcDown = relayWithApprove(async () => {
+    throw new Error("refusing to approve: RPC is chain 1, not Base Sepolia (84532)");
+  }).relay;
+  await assert.rejects(rpcDown.approveDeposit("7", [C0, C1]),
+    (e: any) => e instanceof SolverError && e.code === "ASP_APPROVE_FAILED" && e.httpStatus === 502);
+});
+
+test("approveDeposit validates before any RPC/approval call", async () => {
+  const { relay, calls } = relayWithApprove(async () => ("0x" + "ab".repeat(32)) as Hex);
+  await assert.rejects(relay.approveDeposit("x", [C0, C1]), /numeric string/);
+  await assert.rejects(relay.approveDeposit("1", [C0]), /two 32-byte/);
+  assert.equal(calls.length, 0);
+});
+
+test("Elysium instance: same class, Elysium chain/pool, approve pinned to 99801", async () => {
+  const hash = ("0x" + "ef".repeat(32)) as Hex;
+  const { relay, calls } = relayWithApprove(async () => hash, {
+    chain: elysiumChain, pool: ELYSIUM_POOL, label: "Elysium testnet",
+  });
+  const info = relay.info();
+  assert.equal(info.chainId, ELYSIUM_CHAIN_ID);
+  assert.equal(info.pool, "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca");
+  assert.equal(info.label, "Elysium testnet");
+  assert.equal(info.capabilities.privateSend, true);
+  assert.equal(info.capabilities.aspApprove, true);
+  assert.deepEqual(await relay.approveDeposit("3", [C0, C1]), {
+    hash, alreadyApproved: false, id: "3",
+  });
+  assert.equal(calls[0].chainId, 99801);
+  assert.equal(calls[0].pool, ELYSIUM_POOL);
+  assert.equal(calls[0].rpcUrl, "https://testnet-rpc.elysium.kinetiq.xyz");
 });

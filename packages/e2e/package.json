@@ -10,7 +10,9 @@
     "smoke": "node scripts/smoke-testnet.ts",
     "e2e:gate5": "node scripts/e2e-gate5.ts",
     "smoke:base-sepolia": "node scripts/base-sepolia-smoke.ts",
-    "e2e:private-base": "node scripts/private-base-claim.ts"
+    "e2e:private-base": "node scripts/private-base-claim.ts",
+    "e2e:send-from-base": "node scripts/send-from-base.ts",
+    "e2e:send-from-elysium": "node scripts/send-from-elysium.ts"
   },
   "devDependencies": {
     "@noble/hashes": "2.4.0",

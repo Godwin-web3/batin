@@ -1,22 +1,23 @@
-// ASP approval for the Base Sepolia Batin pool (phase 1 of private Base claiming).
+// ASP approval for a Batin pool whose ASP poster is the solver wallet (Base Sepolia by
+// default; Elysium testnet via the chain/chainId options).
 // TESTNET ONLY, unaudited, single-party trusted setup (see deployments/base-sepolia.json).
 //
 // On Sei, approval is triggered by the web app: POST /api/asp/v1/approve re-supplies a
 // pending deposit's two commitments and the server (holding the ASP poster key) checks the
 // on-chain record and calls BatinPool.approve (apps/web/app/api/asp/v1/approve/route.ts,
-// apps/web/lib/server/chain.ts approveDeposits). There is no such HTTP service for Base yet,
-// and phase 1 does not need one: the ASP poster is the solver wallet itself, so the solver
-// process (or an operator script) approves directly with this helper. The checks mirror the
-// web route exactly: deposit must be PENDING and the re-supplied commitments must hash to
-// the stored commitmentsHash; the contract re-checks both, so a bad request only wastes a
-// call. A later phase can wrap this in an HTTP route identical to the Sei one.
+// apps/web/lib/server/chain.ts approveDeposits). For Base/Elysium the same flow is exposed
+// by the solver process itself (POST /base-relay/approve, /elysium-relay/approve in
+// server.ts, via BaseRelay.approveDeposit in baseRelay.ts), because the ASP poster is the
+// solver wallet. The checks mirror the web route exactly: deposit must be PENDING and the
+// re-supplied commitments must hash to the stored commitmentsHash; the contract re-checks
+// both, so a bad request only wastes a call.
 //
 // The key is passed in by the caller (loaded from the solver wallet env file / secret
 // store); it is never read from disk, logged, or committed here.
 
 import {
   createPublicClient, createWalletClient, defineChain, encodeAbiParameters, http, keccak256,
-  parseAbi, type Hex,
+  parseAbi, type Chain, type Hex,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 
@@ -87,21 +88,46 @@ export interface ApproveOptions {
   privateKey: Hex;
   items: ApprovalItem[];
   rpcUrl?: string;
+  /** Expected chain id. Default: Base Sepolia (84532). The RPC must report
+   *  exactly this chain or approval is refused before anything is sent. */
+  chainId?: number;
+  /** viem chain for the clients. Default: Base Sepolia, or a minimal testnet
+   *  chain built from chainId + rpcUrl when only chainId is given. */
+  chain?: Chain;
 }
 
 /**
- * Approves pending deposits on the Base Sepolia pool in one BatinPool.approve call.
- * Refuses to run on any other chain, verifies every deposit first (pending + hash match),
- * and verifies the caller really is the pool's ASP poster before sending anything.
+ * Approves pending deposits on a Batin pool in one BatinPool.approve call.
+ * Defaults to Base Sepolia; pass chainId (and usually chain) for another
+ * testnet pool. Refuses to run when the RPC reports any other chain,
+ * verifies every deposit first (pending + hash match), and verifies the
+ * caller really is the pool's ASP poster before sending anything.
  * Returns the approval tx hash once mined successfully.
  */
-export async function approveBaseSepoliaDeposits(opts: ApproveOptions): Promise<Hex> {
+export async function approveDeposits(opts: ApproveOptions): Promise<Hex> {
   if (opts.items.length === 0) throw new Error("nothing to approve");
-  const rpcUrl = opts.rpcUrl ?? baseSepoliaChain.rpcUrls.default.http[0];
-  const pub = createPublicClient({ chain: baseSepoliaChain, transport: http(rpcUrl) });
+  const expectedChainId = opts.chainId ?? opts.chain?.id ?? BASE_SEPOLIA_CHAIN_ID;
+  if (opts.chain && opts.chain.id !== expectedChainId) {
+    throw new Error(`chainId ${expectedChainId} does not match chain ${opts.chain.id}`);
+  }
+  const rpcUrl = opts.rpcUrl ?? opts.chain?.rpcUrls.default.http[0] ?? baseSepoliaChain.rpcUrls.default.http[0];
+  const chain: Chain = opts.chain ?? (expectedChainId === BASE_SEPOLIA_CHAIN_ID
+    ? baseSepoliaChain
+    : defineChain({
+        id: expectedChainId,
+        name: `Chain ${expectedChainId} (testnet)`,
+        nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+        rpcUrls: { default: { http: [rpcUrl] } },
+        testnet: true,
+      }));
+  const pub = createPublicClient({ chain, transport: http(rpcUrl) });
   const chainId = await pub.getChainId();
-  if (chainId !== BASE_SEPOLIA_CHAIN_ID) {
-    throw new Error(`refusing to approve: RPC is chain ${chainId}, not Base Sepolia (${BASE_SEPOLIA_CHAIN_ID})`);
+  if (chainId !== expectedChainId) {
+    throw new Error(
+      expectedChainId === BASE_SEPOLIA_CHAIN_ID
+        ? `refusing to approve: RPC is chain ${chainId}, not Base Sepolia (${BASE_SEPOLIA_CHAIN_ID})`
+        : `refusing to approve: RPC is chain ${chainId}, not expected chain ${expectedChainId}`,
+    );
   }
   const account = privateKeyToAccount(opts.privateKey);
   const poster = await pub.readContract({ address: opts.pool, abi: POOL_ASP_ABI, functionName: "aspPoster" });
@@ -118,7 +144,7 @@ export async function approveBaseSepoliaDeposits(opts: ApproveOptions): Promise<
     const check = checkApproval(deposit, item);
     if (!check.ok) throw new Error(`${check.code}: ${check.error}`);
   }
-  const wallet = createWalletClient({ chain: baseSepoliaChain, transport: http(rpcUrl), account });
+  const wallet = createWalletClient({ chain, transport: http(rpcUrl), account });
   const { request } = await pub.simulateContract({
     address: opts.pool, abi: POOL_ASP_ABI, functionName: "approve", account,
     args: [opts.items.map((i) => i.id), opts.items.map((i) => [i.c0, i.c1] as [Hex, Hex])],
@@ -127,4 +153,12 @@ export async function approveBaseSepoliaDeposits(opts: ApproveOptions): Promise<
   const receipt = await pub.waitForTransactionReceipt({ hash, timeout: 120_000 });
   if (receipt.status !== "success") throw new Error(`approve reverted: ${hash}`);
   return hash;
+}
+
+/** Base Sepolia only: approveDeposits pinned to chain 84532. Existing callers
+ *  (CCTP executor) keep the exact pre-generalization behavior. */
+export async function approveBaseSepoliaDeposits(
+  opts: Omit<ApproveOptions, "chain" | "chainId">,
+): Promise<Hex> {
+  return approveDeposits({ ...opts, chain: baseSepoliaChain, chainId: BASE_SEPOLIA_CHAIN_ID });
 }

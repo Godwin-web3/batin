@@ -45,6 +45,8 @@ export function makeConfig(overrides: Partial<SolverConfig> = {}): SolverConfig 
     circuitZkeyPath: "/unused/joinsplit_final.zkey",
     sponsorUrl: "http://127.0.0.1:9/unused",
     relayerUrl: "http://127.0.0.1:9/unused",
+    elysiumRelayEnabled: false,
+    elysiumRpcUrl: "http://127.0.0.1:9/unused",
     ...overrides,
   };
 }

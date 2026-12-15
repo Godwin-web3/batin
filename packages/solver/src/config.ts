@@ -55,6 +55,13 @@ export interface SolverConfig {
   /** Batin gas sponsor URL; tops up solver SEI for the unshield/burn when low. */
   sponsorUrl: string;
   relayerUrl: string;
+  /** Elysium testnet relay (ELYSIUM_RELAY=1): second BaseRelay instance for the
+   *  Elysium pool (chain 99801), sponsoring private sends/unshields and
+   *  ASP-approving deposits with the solver wallet. Off unless explicitly set;
+   *  the production process is unchanged without it. */
+  elysiumRelayEnabled: boolean;
+  /** Elysium testnet RPC (ELYSIUM_RPC_URL override). */
+  elysiumRpcUrl: string;
 }
 
 function parseBool(value: string | undefined): boolean {
@@ -166,5 +173,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     circuitZkeyPath: env.CIRCUIT_ZKEY || path.join(solverRoot, "..", "circuits", "build", "joinsplit_final.zkey"),
     sponsorUrl: env.SPONSOR_URL || "https://batin.online/api/sponsor/v1/gas",
     relayerUrl: env.RELAYER_URL || "https://batin.online/api/relay",
+    elysiumRelayEnabled: parseBool(env.ELYSIUM_RELAY),
+    elysiumRpcUrl: env.ELYSIUM_RPC_URL || "https://testnet-rpc.elysium.kinetiq.xyz",
   };
 }

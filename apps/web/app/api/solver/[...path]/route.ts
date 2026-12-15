@@ -31,14 +31,16 @@ function solverOrigin(): string | null {
 }
 
 // GET /chains, POST /quotes, GET /quotes/:id, GET /health, plus the Base
-// withdrawal sponsor (GET /base-relay/info, POST /base-relay/transact with a
-// proved unshield) — nothing else.
+// sponsor (GET /base-relay/info, POST /base-relay/transact with a proved
+// fee-0 transaction, POST /base-relay/approve to admit a pending Base
+// deposit the user shielded themselves) — nothing else.
 function allowed(method: string, parts: string[]): boolean {
   if (parts.length === 1 && (parts[0] === "chains" || parts[0] === "health")) return method === "GET";
   if (parts.length === 1 && parts[0] === "quotes") return method === "POST";
   if (parts.length === 2 && parts[0] === "quotes" && /^[A-Za-z0-9_-]{1,128}$/.test(parts[1])) return method === "GET";
   if (parts.length === 2 && parts[0] === "base-relay" && parts[1] === "info") return method === "GET";
   if (parts.length === 2 && parts[0] === "base-relay" && parts[1] === "transact") return method === "POST";
+  if (parts.length === 2 && parts[0] === "base-relay" && parts[1] === "approve") return method === "POST";
   return false;
 }
 
@@ -66,7 +68,13 @@ async function proxy(req: Request, ctx: { params: Promise<{ path: string[] }> })
       cache: "no-store",
       // Private-Base quotes price from a cached/buffered Circle fee (~1s); the
       // generous quote timeout is belt-and-braces for a cold solver/tunnel.
-      signal: AbortSignal.timeout(req.method === "POST" && path[0] === "quotes" ? 90_000 : 15_000),
+      // Base deposit approval submits an on-chain transaction solver-side, so
+      // it gets longer than a plain relay submit too.
+      signal: AbortSignal.timeout(
+        req.method === "POST" && path[0] === "quotes" ? 90_000
+        : req.method === "POST" && path[0] === "base-relay" && path[1] === "approve" ? 60_000
+        : 15_000,
+      ),
     });
     const text = await upstream.text();
     return new NextResponse(text, {

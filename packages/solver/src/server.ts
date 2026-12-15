@@ -5,6 +5,11 @@
 //   POST /quotes                    create a signed quote (rate limited)
 //   GET  /quotes/:id                quote status
 //   POST /quotes/:id/confirm-claim  DEMO ONLY: simulate the Sei note arriving
+//   GET  /base-relay/info           Base Sepolia relay: relayer/pool/capabilities
+//   POST /base-relay/transact       sponsor a proved private send / USDC unshield
+//   POST /base-relay/approve        ASP-approve a pending Base deposit {id, commitments}
+//   GET|POST /elysium-relay/...     same three routes for Elysium testnet,
+//                                   only when ELYSIUM_RELAY=1 (else 503)
 //
 // The confirm-claim hook exists so the full flow can be exercised without
 // the real Sei watcher. It is gated behind DEMO_MODE=1 and returns 403
@@ -28,7 +33,7 @@ import { Ledger } from "./ledger.ts";
 import { SolverError } from "./errors.ts";
 import type { PayoutAdapter, PrivateBaseAdapter, QuoteMode, SeiWatcher } from "./types.ts";
 import { CctpPrivateBaseExecutor, MockPrivateBaseAdapter, createSnarkjsProver } from "./cctp.ts";
-import { BaseRelay } from "./baseRelay.ts";
+import { BaseRelay, ELYSIUM_POOL, elysiumChain } from "./baseRelay.ts";
 
 function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
   const payload = JSON.stringify(body);
@@ -70,11 +75,15 @@ async function readJsonBody(req: http.IncomingMessage): Promise<Record<string, u
 export function createSolverServer(opts: {
   config: SolverConfig;
   solver: Solver;
-  /** Base withdrawal gas sponsor; null/absent = endpoint answers 503. */
+  /** Base Sepolia relay (private-send/unshield sponsor + ASP approver);
+   *  null/absent = /base-relay/* answers 503. */
   baseRelay?: BaseRelay | null;
+  /** Elysium testnet relay, same shape; null/absent = /elysium-relay/* 503. */
+  elysiumRelay?: BaseRelay | null;
 }): http.Server {
   const { config, solver } = opts;
   const baseRelay = opts.baseRelay ?? null;
+  const elysiumRelay = opts.elysiumRelay ?? null;
   const quoteHits = new Map<string, number[]>(); // ip -> timestamps (ms)
   function rateLimited(ip: string): boolean {
     const now = Date.now();
@@ -83,6 +92,39 @@ export function createSolverServer(opts: {
     hits.push(now);
     quoteHits.set(ip, hits);
     return hits.length > config.rateLimitPerMinute;
+  }
+
+  /** One relay's three routes: GET info, POST transact, POST approve.
+   *  transact/approve share the quote rate-limit bucket, as before.
+   *  Returns true when the route belonged to this relay. */
+  async function handleRelayRoute(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    route: string,
+    prefix: string,
+    relay: BaseRelay | null,
+    disabledCode: string,
+    disabledMessage: string,
+  ): Promise<boolean> {
+    const isInfo = req.method === "GET" && route === `${prefix}/info`;
+    const isTransact = req.method === "POST" && route === `${prefix}/transact`;
+    const isApprove = req.method === "POST" && route === `${prefix}/approve`;
+    if (!isInfo && !isTransact && !isApprove) return false;
+    if (!relay) throw new SolverError(disabledCode, disabledMessage, 503);
+    if (isInfo) {
+      sendJson(res, 200, relay.info());
+      return true;
+    }
+    if (rateLimited(req.socket.remoteAddress ?? "unknown")) {
+      throw new SolverError("RATE_LIMITED", "Too many requests. Wait a minute and try again.", 429);
+    }
+    const body = await readJsonBody(req);
+    if (isTransact) {
+      sendJson(res, 200, await relay.transact(body));
+    } else {
+      sendJson(res, 200, await relay.approveDeposit(body.id, body.commitments));
+    }
+    return true;
   }
 
   const server = http.createServer(async (req, res) => {
@@ -119,6 +161,11 @@ export function createSolverServer(opts: {
           chainsAvailable: solver.listChains().filter((c) => c.available).map((c) => c.chainId),
           privateBaseAvailable: solver.listChains().some((c) => c.privateBaseAvailable),
           baseRelayAvailable: Boolean(baseRelay),
+          // Base is a full origin: private sends from Base are sponsored and
+          // Base deposits ASP-approved whenever the Base relay is present.
+          baseSendAvailable: Boolean(baseRelay),
+          elysiumRelayAvailable: Boolean(elysiumRelay),
+          elysiumSendAvailable: Boolean(elysiumRelay),
           time: new Date().toISOString(),
         });
       }
@@ -167,19 +214,17 @@ export function createSolverServer(opts: {
         return sendJson(res, 200, { quote: publicQuote(quote) });
       }
 
-      if (req.method === "GET" && route === "/base-relay/info") {
-        if (!baseRelay) throw new SolverError("BASE_RELAY_DISABLED", "Base withdrawal sponsorship is not enabled on this solver.", 503);
-        return sendJson(res, 200, baseRelay.info());
-      }
+      if (await handleRelayRoute(
+        req, res, route, "/base-relay", baseRelay,
+        "BASE_RELAY_DISABLED",
+        "Base relay (private-send sponsorship and ASP approval) is not enabled on this solver.",
+      )) return;
 
-      if (req.method === "POST" && route === "/base-relay/transact") {
-        if (!baseRelay) throw new SolverError("BASE_RELAY_DISABLED", "Base withdrawal sponsorship is not enabled on this solver.", 503);
-        if (rateLimited(req.socket.remoteAddress ?? "unknown")) {
-          throw new SolverError("RATE_LIMITED", "Too many requests. Wait a minute and try again.", 429);
-        }
-        const body = await readJsonBody(req);
-        return sendJson(res, 200, await baseRelay.transact(body));
-      }
+      if (await handleRelayRoute(
+        req, res, route, "/elysium-relay", elysiumRelay,
+        "ELYSIUM_RELAY_DISABLED",
+        "Elysium relay is not enabled on this solver (ELYSIUM_RELAY=1).",
+      )) return;
 
       throw new SolverError("NOT_FOUND", `No route for ${req.method} ${route}.`, 404);
     } catch (err) {
@@ -265,11 +310,29 @@ export async function buildSolver(config: SolverConfig): Promise<Solver> {
 
 export { loadConfig };
 
-/** Base withdrawal sponsor, when private-Base is on with the real solver key. */
+/** Base relay (private-send/unshield sponsor + ASP approver), when
+ *  private-Base is on with the real solver key. Unchanged enablement. */
 export function buildBaseRelay(config: SolverConfig): BaseRelay | null {
   if (!config.privateBaseEnabled || config.demoMode) return null;
   return new BaseRelay({
     evmPrivateKey: loadEvmPrivateKey(config),
     baseRpcUrl: config.rpcUrls[84532],
+  });
+}
+
+/**
+ * Elysium testnet relay: same BaseRelay class against the Elysium pool
+ * (chain 99801), ASP poster = solver wallet. Only when ELYSIUM_RELAY=1 and
+ * not in demo mode; enabling it without a solver EVM key fails fast at
+ * startup (loadEvmPrivateKey throws) rather than answering 503 forever.
+ */
+export function buildElysiumRelay(config: SolverConfig): BaseRelay | null {
+  if (!config.elysiumRelayEnabled || config.demoMode) return null;
+  return new BaseRelay({
+    evmPrivateKey: loadEvmPrivateKey(config),
+    chain: elysiumChain,
+    pool: ELYSIUM_POOL,
+    rpcUrl: config.elysiumRpcUrl,
+    label: "Elysium testnet",
   });
 }

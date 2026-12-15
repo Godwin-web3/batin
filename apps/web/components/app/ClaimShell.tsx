@@ -6,10 +6,10 @@ import { useWallet } from "./WalletProvider";
 import { SolverClaimPanel, SolverDestinationChoice, SolverUnavailable, useSolverChains } from "./SolverClaim";
 import { RestoreFlow, Unlock } from "./Onboarding";
 import { StartFlow } from "./Start";
-import { useClaim } from "./Screens";
+import { useClaim, useBaseClaim } from "./Screens";
 import { Top, Success, Skeleton } from "./ui";
-import { fmt } from "@/lib/wallet/engine";
-import { ASSETS, NETWORK, CONTRACTS, SOLVER_URL, txUrl, type AssetId } from "@/lib/config";
+import { fmt, isBaseLink } from "@/lib/wallet/engine";
+import { ASSETS, NETWORK, CONTRACTS, BASE_NETWORK, SOLVER_URL, txUrl, baseTxUrl, type AssetId } from "@/lib/config";
 import { IconWarn } from "./icons";
 
 export function ClaimShell() {
@@ -20,11 +20,17 @@ export function ClaimShell() {
   const [ob, setOb] = useState<"welcome" | "restore">("welcome");
   const read = useRef(false);
   const { op, res, start } = useClaim(link);
+  const baseClaim = useBaseClaim(link);
+  const [baseDest, setBaseDest] = useState<"undecided" | "public">("undecided");
+  const [baseTo, setBaseTo] = useState("");
   const started = useRef(false);
+  // A Base link (Base Sepolia pool, USDC) claims on Base, never onto Sei,
+  // and never automatically: the receiver picks where it lands first.
+  const baseLink = !!link && !bad && isBaseLink(link);
   // Cross-chain solver (testnet prototype): only for USDC links, and only
   // when a solver URL is configured. SEI links and unconfigured builds keep
   // the existing claim flow exactly as it was.
-  const solverPossible = !!SOLVER_URL && !!link && !bad && link.tokenId === ASSET_USDC;
+  const solverPossible = !!SOLVER_URL && !!link && !bad && !baseLink && link.chainId === BigInt(NETWORK.chainId) && link.tokenId === ASSET_USDC;
   const { chains: solverChains, settled: solverSettled, unavailable: solverUnavailable, checking: solverChecking, reason: solverReason, retry: retrySolver } = useSolverChains(solverPossible);
   const [dest, setDest] = useState<"undecided" | "sei" | "solver">("undecided");
   const [solverChain, setSolverChain] = useState<SolverChain | null>(null);
@@ -39,7 +45,10 @@ export function ClaimShell() {
     if (!h || h.length < 2) { setGone(true); return; }
     try {
       const l = parseLink(h);
-      if (l.chainId !== BigInt(NETWORK.chainId) || l.pool.toLowerCase() !== CONTRACTS.pool.toLowerCase()) setBad("This link is for a different network or pool than this app.");
+      const seiLink = l.chainId === BigInt(NETWORK.chainId) && l.pool.toLowerCase() === CONTRACTS.pool.toLowerCase();
+      if (isBaseLink(l)) { /* Base USDC link: claimed on Base below, on an explicit tap. */ }
+      else if (l.chainId === BigInt(BASE_NETWORK.chainId)) setBad("This Base link names an asset or pool Batin doesn't handle yet. On Base, only USDC links into the Batin pool can be claimed here.");
+      else if (!seiLink) setBad("This link is for a different network or pool than this app.");
       else if (l.tokenId !== 1n && l.tokenId !== 2n) setBad("This link names an asset Batin doesn't know.");
       setLink(l);
     } catch { setBad("This isn't a complete Batin link. Ask the sender to share it again."); }
@@ -54,8 +63,11 @@ export function ClaimShell() {
     // "sei") starts the existing Sei flow. SEI links and builds with no
     // solver configured keep the original auto-claim exactly as before.
     if (solverPossible && dest !== "sei") return;
+    // Base links are never auto-claimed: private Base balance or a public
+    // Base address is the receiver's explicit choice.
+    if (baseLink) return;
     started.current = true; start();
-  }, [w.phase, link, bad, start, solverPossible, dest]);
+  }, [w.phase, link, bad, start, solverPossible, dest, baseLink]);
 
   const a = link ? (Number(link.tokenId) as AssetId) : 1;
   const amount = link && (a === 1 || a === 2) ? `${fmt(link.amount, a)} ${ASSETS[a].symbol}` : "";
@@ -75,9 +87,71 @@ export function ClaimShell() {
   else if (w.phase === "none") {
     return <div className="app"><Top title="Payment link" /><div className="app-col">
           <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Someone sent you</p><p className="gift-amt">{amount}</p></div></div>
+          {baseLink ? <p className="intro">This link holds USDC in Batin&apos;s Base Sepolia pool. Claiming lands on Base — into a private Base balance, or out to a public Base address — not on Sei. Nothing is claimed until you choose.</p> : null}
           <StartFlow context="claim" onWallet={(how) => w.create(how)} onRestore={() => setOb("restore")} />
         </div></div>;
   } else if (w.phase === "locked") return <div className="app"><Unlock /></div>;
+  else if (baseLink && link) body = (
+    <div className="screen">
+      <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Payment link · Base</p><h2 className="gift-amt">{amount}</h2></div></div>
+      {baseClaim.op.steps ? (
+        <>
+          {baseClaim.op.view}
+          {baseClaim.res?.status === "claimed" ? (
+            <div className="result">
+              <Success />
+              <p className="big">It&apos;s yours, privately on Base.</p>
+              <p className="muted">It landed in your private Base balance. On-chain the claim reads as two tags and two hashes; the Base pool is small for now, so it hides you among few people. {baseClaim.res.hash ? <a href={baseTxUrl(baseClaim.res.hash)}>View the Base transaction</a> : null}</p>
+              <Link href="/app" className="btn block">Open your wallet</Link>
+            </div>
+          ) : baseClaim.res?.status === "withdrawn" ? (
+            <div className="result">
+              <Success />
+              <p className="big">Sent to your Base address.</p>
+              <p className="muted">The claim itself stayed private; the withdrawal out is public — recipient and amount — like any withdrawal. {baseClaim.res.hash ? <a href={baseTxUrl(baseClaim.res.hash)}>View the withdrawal on Basescan</a> : null}</p>
+              <Link href="/app" className="btn block">Open your wallet</Link>
+            </div>
+          ) : baseClaim.res?.status === "claimed-not-withdrawn" ? (
+            <div className="result">
+              <p className="big">Claimed — the withdrawal didn&apos;t go through.</p>
+              <p className="muted">Your {amount} is safe in your private Base balance; nothing was lost. Withdraw it from the private Base balance card on the home screen whenever you like. {baseClaim.res.claimHash ? <a href={baseTxUrl(baseClaim.res.claimHash)}>View the claim on Basescan</a> : null}</p>
+              <Link href="/app" className="btn block">Open your wallet</Link>
+            </div>
+          ) : baseClaim.res?.status === "already-claimed" ? (
+            <div className="result"><p className="big">Already claimed.</p><p className="muted">Someone opened this link first, or the sender took it back. Nothing was added to your balance, and nothing was spent.</p><Link href="/app" className="btn ghost block">Go to the wallet</Link></div>
+          ) : baseClaim.res?.status === "not-found" ? (
+            <div className="result"><p className="big">Not in the Base pool yet.</p><p className="muted">The payment behind this link hasn&apos;t landed, or the pool view is behind. Wait a moment and try again.</p>
+              <button className="btn block" onClick={() => baseClaim.reset()}>Try again</button></div>
+          ) : baseClaim.op.error && !baseClaim.op.running ? (
+            <button className="btn block" onClick={() => baseClaim.reset()}>Back to the choices</button>
+          ) : null}
+        </>
+      ) : baseDest === "public" ? (
+        <>
+          <p className="intro">This claims the link into your private Base balance first, then withdraws the full {amount} to a public Base address — two proofs, both sponsored by Batin on testnet, so you need no Base ETH. The withdrawal itself is public: recipient and amount. Use a fresh address.</p>
+          <div className="field">
+            <label htmlFor="base-to">To (Base address)</label>
+            <input id="base-to" className="input mono" placeholder="0x…" value={baseTo} onChange={(e) => setBaseTo(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+            <div className="chips">
+              <button className="chip" type="button" onClick={async () => { try { setBaseTo((await navigator.clipboard.readText()).trim()); } catch {} }}>Paste</button>
+            </div>
+          </div>
+          {baseClaim.res?.status === "bad-address" ? <p className="field err" role="alert">Enter a Base address that starts with 0x. Nothing has been claimed yet.</p> : null}
+          <button className="btn block" disabled={!baseTo.trim()} onClick={() => baseClaim.startPublic(baseTo)}>Claim and withdraw to this address</button>
+          <button className="btn ghost block" onClick={() => setBaseDest("undecided")}>Back</button>
+        </>
+      ) : (
+        <>
+          <p className="intro">This link holds USDC in Batin&apos;s Base Sepolia pool. Nothing has been claimed yet — choose where it lands. Claiming onto Sei isn&apos;t available for Base links yet, so your Sei balance is untouched either way.</p>
+          <button className="btn block" onClick={() => baseClaim.startPrivate()}>Claim into my private Base balance</button>
+          <p className="help">Stays private, and you can send or withdraw from there later. Batin sponsors the Base gas on testnet, so you need no Base wallet or ETH. The Base pool is small for now, so this hides you among few people.</p>
+          <button className="btn ghost block" onClick={() => setBaseDest("public")}>Claim to a public Base address</button>
+          <p className="help">Two steps: claim privately, then withdraw the full amount out. The withdrawal is public.</p>
+        </>
+      )}
+      <p className="tiny">Testnet funds only. A link works once; the first claim wins.</p>
+    </div>
+  );
   else if (solverPossible && dest === "solver" && solverChain && link) body = (
     <div className="screen">
       <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Payment link</p><h2 className="gift-amt">{amount}</h2></div></div>
