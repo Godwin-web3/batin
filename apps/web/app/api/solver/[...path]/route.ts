@@ -1,0 +1,82 @@
+import { NextResponse } from "next/server";
+
+// Same-origin proxy to the cross-chain claim solver (testnet prototype).
+//
+// The browser only ever calls /api/solver/* on this deployment's own origin,
+// so a stale tab/bundle and a changed solver hostname (the preview solver
+// lives behind a tunnel whose hostname rotates) cannot strand the claim
+// picker pointing at a dead solver URL, and CSP connect-src stays 'self'.
+//
+// The solver's real origin is server-only config: SOLVER_URL, falling back
+// to NEXT_PUBLIC_SOLVER_URL for deployments configured before this proxy
+// existed. When neither is set (production batin.online today) this route
+// is inert and the claim screen is Sei-only, exactly as before.
+//
+// Only the solver's public claim surface is proxied, with no request headers
+// forwarded (no cookies, no auth): the link secret never leaves the device
+// in this flow, and quotes carry only chain, destination and amount.
+export const dynamic = "force-dynamic";
+
+function solverOrigin(): string | null {
+  const raw = (process.env.SOLVER_URL || process.env.NEXT_PUBLIC_SOLVER_URL)?.trim().replace(/\/$/, "");
+  if (!raw) return null;
+  try {
+    const u = new URL(raw);
+    // https in deployment; http allowed only for a local dev solver.
+    if (u.protocol === "https:" || (u.protocol === "http:" && ["localhost", "127.0.0.1"].includes(u.hostname))) {
+      return u.origin;
+    }
+    return null;
+  } catch { return null; }
+}
+
+// GET /chains, POST /quotes, GET /quotes/:id, GET /health — nothing else.
+function allowed(method: string, parts: string[]): boolean {
+  if (parts.length === 1 && (parts[0] === "chains" || parts[0] === "health")) return method === "GET";
+  if (parts.length === 1 && parts[0] === "quotes") return method === "POST";
+  if (parts.length === 2 && parts[0] === "quotes" && /^[A-Za-z0-9_-]{1,128}$/.test(parts[1])) return method === "GET";
+  return false;
+}
+
+async function proxy(req: Request, ctx: { params: Promise<{ path: string[] }> }) {
+  const origin = solverOrigin();
+  if (!origin) {
+    return NextResponse.json({ error: "Cross-chain claim is not configured on this deployment." }, { status: 404, headers: { "cache-control": "no-store" } });
+  }
+  const { path } = await ctx.params;
+  if (!allowed(req.method, path)) {
+    return NextResponse.json({ error: "Not found." }, { status: 404, headers: { "cache-control": "no-store" } });
+  }
+  let body: string | undefined;
+  if (req.method === "POST") {
+    body = await req.text();
+    if (body.length > 4096) {
+      return NextResponse.json({ error: "Request too large." }, { status: 413, headers: { "cache-control": "no-store" } });
+    }
+  }
+  try {
+    const upstream = await fetch(`${origin}/${path.map(encodeURIComponent).join("/")}`, {
+      method: req.method,
+      headers: body ? { "content-type": "application/json" } : undefined,
+      body,
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    });
+    const text = await upstream.text();
+    return new NextResponse(text, {
+      status: upstream.status,
+      headers: {
+        "content-type": upstream.headers.get("content-type") ?? "application/json",
+        "cache-control": "no-store",
+      },
+    });
+  } catch {
+    return NextResponse.json(
+      { error: "Cross-chain claim couldn't be reached right now. Nothing has been claimed yet." },
+      { status: 502, headers: { "cache-control": "no-store" } },
+    );
+  }
+}
+
+export const GET = proxy;
+export const POST = proxy;

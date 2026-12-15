@@ -23,17 +23,6 @@ function apiOrigin(): string | null {
   } catch { return null; }
 }
 
-// The cross-chain claim picker fetches the solver from the browser, so its
-// origin (only) joins connect-src when configured.
-function solverOrigin(): string | null {
-  const raw = process.env.NEXT_PUBLIC_SOLVER_URL?.trim();
-  if (!raw) return null;
-  try {
-    const u = new URL(raw);
-    return u.protocol === "https:" ? u.origin : null;
-  } catch { return null; }
-}
-
 const security = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "no-referrer" },
@@ -49,7 +38,9 @@ const security = [
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self'",
-    `connect-src 'self' https://evm-rpc-testnet.sei-apis.com${solverOrigin() ? ` ${solverOrigin()}` : ""}`,
+    // The cross-chain solver is reached same-origin via /api/solver, so no
+    // solver hostname is ever baked into connect-src.
+    "connect-src 'self' https://evm-rpc-testnet.sei-apis.com",
     "worker-src 'self' blob:",
     "manifest-src 'self'",
     "base-uri 'self'",

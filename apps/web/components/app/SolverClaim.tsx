@@ -1,9 +1,10 @@
 "use client";
 // Cross-chain claim through the Batin solver (testnet prototype).
 //
-// Only shown when NEXT_PUBLIC_SOLVER_URL is set, the link is USDC, and the
-// solver reports at least one available destination chain. In every other
-// case the claim screen behaves exactly as it did before: Sei balance only.
+// Only shown when a solver is configured (same-origin /api/solver proxy) and
+// the link is USDC. If the solver cannot be reached or offers no chain, the
+// claim screen stops and says so plainly — it never silently spends the link
+// into the Sei balance. Claiming into Sei from there is an explicit tap.
 //
 // The flow: pick a chain, enter a destination address, get a quote, read the
 // fee and the trust disclosure, confirm. Confirming claims the link privately
@@ -31,26 +32,69 @@ function solverClient(): SolverClient | null {
 
 /**
  * Destination chains the solver can pay on right now. `settled` turns true
- * once we know the answer either way; an unreachable solver settles with an
- * empty list, so the claim screen quietly falls back to the Sei-only flow.
+ * once we know the answer either way. An unreachable solver (or one offering
+ * no available chain) settles with an empty list and `unavailable` true:
+ * the claim screen then stops and explains, instead of silently claiming
+ * into the Sei balance. `retry()` genuinely re-checks the solver.
  */
-export function useSolverChains(enabled: boolean): { chains: SolverChain[]; settled: boolean } {
+export function useSolverChains(enabled: boolean): {
+  chains: SolverChain[];
+  settled: boolean;
+  unavailable: boolean;
+  retry: () => void;
+} {
   const [chains, setChains] = useState<SolverChain[]>([]);
   const [settled, setSettled] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!enabled) { setChains([]); setSettled(false); return; }
     const client = solverClient();
-    if (!client) { setSettled(true); return; }
+    if (!client) { setChains([]); setSettled(true); return; }
     let live = true;
+    setSettled(false);
     const ac = new AbortController();
-    const timer = setTimeout(() => ac.abort(), 6000);
+    const timer = setTimeout(() => ac.abort(), 10_000);
     client.listChains(ac.signal)
       .then((all) => { if (live) setChains(availableSolverChains(all)); })
       .catch(() => { if (live) setChains([]); })
       .finally(() => { clearTimeout(timer); if (live) setSettled(true); });
     return () => { live = false; clearTimeout(timer); ac.abort(); };
-  }, [enabled]);
-  return { chains, settled };
+  }, [enabled, attempt]);
+  return {
+    chains,
+    settled,
+    unavailable: settled && chains.length === 0,
+    retry: () => setAttempt((n) => n + 1),
+  };
+}
+
+/**
+ * Shown when a solver is configured for a USDC link but cannot be reached
+ * (or offers no chain right now). Nothing has been claimed; the receiver
+ * chooses to retry or to claim into Sei — the link is never spent for them.
+ */
+export function SolverUnavailable({ amount, checking, onRetry, onSei }: {
+  amount: bigint;
+  checking: boolean;
+  onRetry: () => void;
+  onSei: () => void;
+}) {
+  return (
+    <div style={{ display: "grid", gap: 16 }}>
+      <div className="notice rubric withicon" role="alert">
+        <IconWarn width={20} height={20} aria-hidden="true" />
+        <p>
+          Cross-chain claim couldn&apos;t be reached right now, so this {usdc(amount)} link
+          has <strong>not</strong> been claimed yet. Nothing has moved. You can try the
+          cross-chain check again, or claim into your private Sei balance instead.
+        </p>
+      </div>
+      <button className="btn block" disabled={checking} onClick={onRetry}>
+        {checking ? "Checking again…" : "Retry cross-chain claim"}
+      </button>
+      <button className="btn ghost block" onClick={onSei}>Claim into my Sei balance instead</button>
+    </div>
+  );
 }
 
 /** The destination choice shown before any claim starts. Sei is the default. */
