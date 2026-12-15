@@ -17,10 +17,10 @@ import { Records } from "./Records";
 import { AddPasskeyNotice, AddPasskeyButton } from "./Onboarding";
 import {
   fmt, parseAmount, maxSpendable, noteCount, splitBlocks, hiddenBalance, deposit, payAddress, createLink, withdraw, refund, combine, claimLink, requestApproval,
-  linkUrlFor, connectInjected, publicBalances, explain, OpError, type Funder,
+  linkUrlFor, connectInjected, publicBalances, explain, OpError, withdrawBase, type Funder,
 } from "@/lib/wallet/engine";
 import { txIndex, depositCommitments } from "@/lib/wallet/events";
-import { ASSETS, NETWORK, CONTRACTS, LEGACY_POOL, txUrl, addr, type AssetId } from "@/lib/config";
+import { ASSETS, NETWORK, CONTRACTS, LEGACY_POOL, txUrl, addr, baseTxUrl, SOLVER_URL, type AssetId } from "@/lib/config";
 import type { Activity } from "@/lib/wallet/activity";
 import { parseLink, linkCommitment, formatRequest, requestFor, formatTag } from "@batin/sdk";
 import { findTag, myListedName, myTagName, rememberListed } from "@/lib/wallet/tags";
@@ -104,6 +104,7 @@ export function Home({ go }: { go: Go }) {
           ))}
           <SyncLine />
         </section>
+        {SOLVER_URL ? <BaseBalanceCard /> : null}
         {showFund && empty ? <FundingCard say={say} /> : null}
         <nav className="actions" aria-label="Actions">
           <button className="action" onClick={act("add")}><span className="ab"><IconIn /></span>Add</button>
@@ -197,6 +198,76 @@ function ActivityList({ items }: { items: Activity[] }) {
         );
       })}
     </ul>
+  );
+}
+
+
+// ------------------------------------------------------------------ private Base balance
+/** Second pool, same seed: USDC claimed "privately on Base" lives here. */
+function BaseBalanceCard() {
+  const w = useWallet();
+  const op = useOp();
+  const [open, setOpen] = useState(false);
+  const [amount, setAmount] = useState("");
+  const [to, setTo] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const bal = w.baseState?.balances["2"] ?? 0n;
+  const max = maxSpendable(w.baseState ?? undefined, 2);
+  const start = async () => {
+    setErr(null); setDone(null);
+    let v: bigint;
+    try { v = parseAmount(amount, 2); } catch (e) { return setErr(explain(e).message); }
+    if (v > max) return setErr(max === 0n ? "No private Base USDC to withdraw yet." : `You can withdraw up to ${fmt(max, 2)} USDC at once.`);
+    if (!w.baseWallet) return setErr("Wallet is locked.");
+    const r = await op.run(
+      [{ id: "sync", label: "Read the Base pool" }, { id: "prove", label: "Prove the withdrawal on this device" }, { id: "submit", label: "Submit (Batin pays the Base gas, testnet)" }, { id: "final", label: "Update your Base balance" }],
+      (rep) => withdrawBase(w.baseWallet!, v, to.trim() as Hex, rep),
+    );
+    if (r) {
+      await w.log({ kind: "withdraw", asset: 2, amount: v.toString(), hash: r.hash, to: short(to.trim(), 4), note: "private Base balance" });
+      w.refreshBase(); setDone(r.hash); setAmount("");
+    }
+  };
+  return (
+    <section className="balance" aria-label="Private Base balance" style={{ display: "grid", gap: 8 }}>
+      <div className="vault-head">
+        <p className="label">Private Base balance</p>
+        <button type="button" className="textbtn" onClick={() => w.syncBase()} disabled={w.baseSyncing}>
+          {w.baseSyncing ? "Syncing…" : "Sync"}
+        </button>
+      </div>
+      <div className="row">
+        <span className="amt">{w.conceal ? <span className="concealed" aria-label="hidden" /> : w.baseState ? fmt(bal, 2) : "…"}</span>
+        <span className="sym">USDC</span>
+      </div>
+      <p className="tiny">
+        {w.baseSyncError
+          ? "Couldn't read the Base pool just now. Your money is safe — tap Sync to retry."
+          : "On Base Sepolia, same wallet. Links claimed privately on Base land here. Testnet only; the Base pool is small, so this hides you among few people for now."}
+      </p>
+      {done ? <p className="help">Withdrawn. <a href={baseTxUrl(done)} target="_blank" rel="noreferrer">View the Base transaction</a></p> : null}
+      {op.view}
+      {bal > 0n && !open ? (
+        <button className="btn ghost block" onClick={() => setOpen(true)}>Withdraw to a public Base address</button>
+      ) : null}
+      {open ? (
+        <div style={{ display: "grid", gap: 10 }}>
+          <AmountField asset={2} value={amount} onChange={setAmount} max={max}
+            help={<>No fee: Batin sponsors the Base gas on testnet. The withdrawal itself is public — recipient and amount — so use a fresh address.</>} />
+          <div className="field">
+            <label htmlFor="bto">To (Base address)</label>
+            <input id="bto" className="input mono" placeholder="0x…" value={to} onChange={(e) => setTo(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+            <div className="chips">
+              <button className="chip" type="button" onClick={async () => { try { setTo((await navigator.clipboard.readText()).trim()); } catch {} }}>Paste</button>
+            </div>
+          </div>
+          {err ? <p className="field err" role="alert">{err}</p> : null}
+          <button className="btn block" onClick={start} disabled={op.running || !amount.trim() || !to.trim()}>Withdraw from Base</button>
+          <button className="btn ghost block" onClick={() => setOpen(false)} disabled={op.running}>Cancel</button>
+        </div>
+      ) : null}
+    </section>
   );
 }
 

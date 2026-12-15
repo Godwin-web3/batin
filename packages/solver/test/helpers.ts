@@ -37,6 +37,14 @@ export function makeConfig(overrides: Partial<SolverConfig> = {}): SolverConfig 
     evmPrivateKey: null,
     evmKeyFile: null,
     seiUsdcTokenId: "2",
+    privateBaseEnabled: false,
+    cctpWrapperAddress: "0xF0873772F0fA5c9c1ad22017F267a8eDB95D69B1",
+    irisUrl: "https://iris-api-sandbox.circle.com",
+    cctpFeeCapUsdc: "500000",
+    circuitWasmPath: "/unused/main_joinsplit.wasm",
+    circuitZkeyPath: "/unused/joinsplit_final.zkey",
+    sponsorUrl: "http://127.0.0.1:9/unused",
+    relayerUrl: "http://127.0.0.1:9/unused",
     ...overrides,
   };
 }

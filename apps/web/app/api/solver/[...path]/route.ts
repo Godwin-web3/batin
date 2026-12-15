@@ -30,11 +30,15 @@ function solverOrigin(): string | null {
   } catch { return null; }
 }
 
-// GET /chains, POST /quotes, GET /quotes/:id, GET /health — nothing else.
+// GET /chains, POST /quotes, GET /quotes/:id, GET /health, plus the Base
+// withdrawal sponsor (GET /base-relay/info, POST /base-relay/transact with a
+// proved unshield) — nothing else.
 function allowed(method: string, parts: string[]): boolean {
   if (parts.length === 1 && (parts[0] === "chains" || parts[0] === "health")) return method === "GET";
   if (parts.length === 1 && parts[0] === "quotes") return method === "POST";
   if (parts.length === 2 && parts[0] === "quotes" && /^[A-Za-z0-9_-]{1,128}$/.test(parts[1])) return method === "GET";
+  if (parts.length === 2 && parts[0] === "base-relay" && parts[1] === "info") return method === "GET";
+  if (parts.length === 2 && parts[0] === "base-relay" && parts[1] === "transact") return method === "POST";
   return false;
 }
 
@@ -50,7 +54,7 @@ async function proxy(req: Request, ctx: { params: Promise<{ path: string[] }> })
   let body: string | undefined;
   if (req.method === "POST") {
     body = await req.text();
-    if (body.length > 4096) {
+    if (body.length > (path[0] === "base-relay" ? 16384 : 4096)) {
       return NextResponse.json({ error: "Request too large." }, { status: 413, headers: { "cache-control": "no-store" } });
     }
   }
@@ -60,7 +64,8 @@ async function proxy(req: Request, ctx: { params: Promise<{ path: string[] }> })
       headers: body ? { "content-type": "application/json" } : undefined,
       body,
       cache: "no-store",
-      signal: AbortSignal.timeout(10_000),
+      // A private-Base quote proves a shield server-side (~20s); other calls are fast.
+      signal: AbortSignal.timeout(req.method === "POST" && path[0] === "quotes" ? 60_000 : 15_000),
     });
     const text = await upstream.text();
     return new NextResponse(text, {

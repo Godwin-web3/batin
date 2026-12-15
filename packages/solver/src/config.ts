@@ -40,6 +40,21 @@ export interface SolverConfig {
   evmKeyFile: string | null;
   /** Pool asset id for USDC. Verified against the SDK: ASSET_USDC = 2n (packages/sdk/src/constants.ts). */
   seiUsdcTokenId: string;
+  /** Private Base claiming via CCTP (PRIVATE_BASE=1). Needs the sdk watcher + evm payout
+   *  key (the solver wallet is burner, wrapper rescue owner and Base ASP poster). */
+  privateBaseEnabled: boolean;
+  /** CctpShieldWrapper on Base Sepolia (deployments/base-sepolia.json). */
+  cctpWrapperAddress: string;
+  /** Circle Iris sandbox (testnet attestation + quote API). */
+  irisUrl: string;
+  /** Hard cap on the upfront forwarding fee, USDC base units. Quotes above it are refused. */
+  cctpFeeCapUsdc: string;
+  /** Join-split circuit files for proving (hashes verified at startup, see src/cctp.ts). */
+  circuitWasmPath: string;
+  circuitZkeyPath: string;
+  /** Batin gas sponsor URL; tops up solver SEI for the unshield/burn when low. */
+  sponsorUrl: string;
+  relayerUrl: string;
 }
 
 function parseBool(value: string | undefined): boolean {
@@ -142,5 +157,14 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     evmPrivateKey: env.SOLVER_EVM_PRIVATE_KEY || null,
     evmKeyFile: env.SOLVER_EVM_KEY_FILE || null,
     seiUsdcTokenId: "2",
+    privateBaseEnabled: parseBool(env.PRIVATE_BASE),
+    cctpWrapperAddress: env.CCTP_WRAPPER_ADDRESS || "0xF0873772F0fA5c9c1ad22017F267a8eDB95D69B1",
+    irisUrl: env.IRIS_URL || "https://iris-api-sandbox.circle.com",
+    cctpFeeCapUsdc: parseAmountEnv(env, "CCTP_FEE_CAP_USDC", "500000"), // 0.50 USDC cap
+    circuitWasmPath:
+      env.CIRCUIT_WASM || path.join(solverRoot, "..", "circuits", "build", "main_joinsplit_js", "main_joinsplit.wasm"),
+    circuitZkeyPath: env.CIRCUIT_ZKEY || path.join(solverRoot, "..", "circuits", "build", "joinsplit_final.zkey"),
+    sponsorUrl: env.SPONSOR_URL || "https://batin.online/api/sponsor/v1/gas",
+    relayerUrl: env.RELAYER_URL || "https://batin.online/api/relay",
   };
 }

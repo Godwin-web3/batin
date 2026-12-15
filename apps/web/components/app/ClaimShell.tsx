@@ -28,6 +28,7 @@ export function ClaimShell() {
   const { chains: solverChains, settled: solverSettled, unavailable: solverUnavailable, checking: solverChecking, reason: solverReason, retry: retrySolver } = useSolverChains(solverPossible);
   const [dest, setDest] = useState<"undecided" | "sei" | "solver">("undecided");
   const [solverChain, setSolverChain] = useState<SolverChain | null>(null);
+  const [solverMode, setSolverMode] = useState<"public" | "private-base">("public");
 
   useEffect(() => {
     if (read.current) return;
@@ -83,6 +84,7 @@ export function ClaimShell() {
       <SolverClaimPanel
         link={link}
         chain={solverChain}
+        mode={solverMode}
         onBack={() => { setDest("undecided"); setSolverChain(null); retrySolver(); }}
         onUseSei={() => setDest("sei")}
       />
@@ -107,7 +109,8 @@ export function ClaimShell() {
           chains={solverChains}
           amount={link.amount}
           onSei={() => setDest("sei")}
-          onChain={(c) => { setSolverChain(c); setDest("solver"); }}
+          onChain={(c) => { setSolverChain(c); setSolverMode("public"); setDest("solver"); }}
+          onPrivateBase={(c) => { setSolverChain(c); setSolverMode("private-base"); setDest("solver"); }}
         />
       )}
       <p className="tiny">Testnet funds only. A link works once; the first claim wins.</p>

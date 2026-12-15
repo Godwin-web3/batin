@@ -60,3 +60,24 @@ export const SITE = { name: "Batin", tagline: "Money with an inner side." } as c
 const solverConfigured =
   process.env.NEXT_PUBLIC_SOLVER_ENABLED === "1" || !!process.env.NEXT_PUBLIC_SOLVER_URL?.trim();
 export const SOLVER_URL: string | null = solverConfigured ? "/api/solver" : null;
+
+/**
+ * Private Base balance (phase 3, testnet prototype): the same seed/passkey
+ * controls a second Batin pool on Base Sepolia — a separate anonymity set.
+ * USDC claimed "privately on Base" shields here via CCTP; no Base wallet or
+ * ETH is needed to receive. Withdrawals are submitted by the solver as a
+ * gas sponsor (see engine.withdrawBase). Record: deployments/base-sepolia.json.
+ */
+export const BASE_NETWORK = {
+  name: "Base Sepolia",
+  chainId: 84532,
+  rpc: "https://sepolia.base.org",
+  explorer: "https://sepolia.basescan.org",
+} as const;
+export const BASE_CONTRACTS = {
+  pool: "0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27",
+  usdc: "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+  wrapper: "0xF0873772F0fA5c9c1ad22017F267a8eDB95D69B1",
+  deployBlock: 72085444,
+} as const;
+export const baseTxUrl = (h: string) => `${BASE_NETWORK.explorer}/tx/${h}`;

@@ -18,12 +18,34 @@ export interface SeiClaim {
   source: string;
 }
 
+/** "public": v1 inventory payout to an EVM address. "private-base": CCTP burn on Sei,
+ *  wrapper mints + shields into the Base Sepolia Batin pool for a batin1 address. */
+export type QuoteMode = "public" | "private-base";
+
+/** Persisted CCTP leg state for private-base quotes (stage-by-stage, for restart recovery). */
+export interface CctpState {
+  stage: "quoted" | "unshielding" | "unshielded" | "burning" | "burned" | "forwarded" | "approved";
+  unshieldTxHash: string | null;
+  burnTxHash: string | null;
+  forwardTxHash: string | null;
+  /** True when forwarding failed and the solver called wrapper.execute itself. */
+  selfRelayed: boolean;
+  depositId: string | null;
+  commitments: [string, string] | null;
+  /** Actual upfront forwarding fee paid on Sei, USDC base units. */
+  feePaid: string | null;
+}
+
 export interface Quote {
   id: string;
   status: QuoteStatus;
+  /** Absent on quotes persisted before private-base existed; treat as "public". */
+  mode?: QuoteMode;
   chainId: number;
   chainName: string;
+  /** Public mode: destination EVM address. Private-base: receiver batin1 address. */
   destinationAddress: string;
+  cctp?: CctpState | null;
   /** USDC base units the receiver claims into the one-time Batin address on Sei. */
   amountIn: string;
   fee: string;
@@ -144,4 +166,23 @@ export interface ChainInfo {
   feeBps: number;
   feeMin: string;
   demoInventory: boolean;
+  /** Private claiming into this chain's Batin pool via CCTP (Base Sepolia only for now). */
+  privateBaseAvailable: boolean;
+}
+
+/** Private-base (CCTP) leg contract. Implemented by CctpPrivateBaseExecutor (src/cctp.ts)
+ *  and by a mock for demo mode/tests. quoteFee prices the actual Circle forwarding cost
+ *  (signed-quote simulation of the wrapper shield), capped; execute runs
+ *  unshield -> burn -> forward -> ASP approve and is resumable from quote.cctp. */
+export interface PrivateBaseAdapter {
+  quoteFee(input: {
+    quoteId: string;
+    invoiceRef: string | null;
+    amountIn: string;
+    receiverBatinAddress: string;
+  }): Promise<{ fee: string; payoutAmount: string }>;
+  execute(
+    quote: Quote,
+    onStage: (patch: Partial<CctpState>) => void,
+  ): Promise<{ txHash: string }>;
 }

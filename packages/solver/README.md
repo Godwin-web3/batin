@@ -8,9 +8,10 @@ address on the destination chain, keeping a small fee. No circuit or
 contract change: the solver is the one crossing chains, not the proof.
 
 **Status: testnet only (Sei Atlantic-2 → destination testnets), unaudited,
-not for real funds. No live payout has happened yet.** The Sei watcher and
-the EVM payout signer are real code; what remains is funding, wiring into
-the web app, and an end-to-end testnet run (see "Remaining steps").
+not for real funds.** Public payout mode is live-proven on testnet, and so is
+private Base claiming via CCTP (below; proof txs in
+`deployments/base-sepolia.json`). What remains is wiring into the web app
+(phase 3).
 
 ## Trust model, stated honestly
 
@@ -76,6 +77,63 @@ wallet seed.
 - RPC outages are logged and retried next poll; the watcher never guesses.
   The pool scan carries no tx hash, so `seiClaim.seiTxHash` is null and the
   note commitment is the audit handle.
+
+### Private Base claiming via CCTP (`src/cctp.ts`, mode `"private-base"`)
+
+`POST /quotes { chainId: 84532, amount, mode: "private-base", batinAddress }`
+quotes a claim into a **private Batin balance on Base Sepolia** — the receiver
+needs no Base wallet and there is no public payout address. The fee is the
+actual Circle Forwarding Service cost from a signed-quote request (Circle
+simulates the wrapper shield to price it; ~0.057 USDC observed), capped by
+`CCTP_FEE_CAP_USDC` (default 0.50). No percentage fee, no inventory reserved:
+the payout comes from the claim itself.
+
+After the Sei claim lands, the solver unshields the one-time note to its EVM
+address (solver-signed, so it needs a SEI gas float; if SEI is low it falls
+back to the Batin relayer, whose 0.05 USDC minimum unshield fee must be
+covered by a solver USDC top-up), proves a Base-pool shield to the receiver's
+batin1 address (SDK `planShieldTo`, snarkjs over the hash-pinned circuit
+files), and burns on Sei via `depositForBurnWithHookAndFees` paying the
+forwarding fee upfront in USDC. `mintRecipient` and `destinationCaller` are
+the `CctpShieldWrapper` contract; the hook data is a `cctp-forward` frame plus
+a `batin-shield` frame carrying the shield proof. Circle forwards
+`wrapper.execute(message, attestation)`, which mints and shields atomically;
+the solver then ASP-approves the pending deposit. Quote `cctp` state persists
+every stage/tx hash, so restarts resume without re-burning.
+
+Recovery: if forwarding fails or times out after attestation, the solver
+self-relays `wrapper.execute` itself (mint+shield stays atomic; it only pays
+Base gas and never holds the funds). If the shield is skipped/fails inside
+the wrapper, funds sit in the wrapper for owner rescue + manual re-issue and
+the quote parks for reconciliation. Trust is unchanged from v1 for the Sei
+leg: the solver is trusted to unshield and burn correctly. Enable with
+`PRIVATE_BASE=1` (needs `SEI_WATCHER=sdk`, `PAYOUT_MODE=evm`, SEI gas on the
+solver wallet for the unshield + burn — the burn alone used ~1.15M gas on
+Atlantic-2 — and Base ETH for ASP approval/self-relay).
+
+Phase 3 (web/SDK): the SDK client speaks private-base quotes
+(`createPrivateBaseQuote`, CCTP stage parsing, `claimLinkPrivateBaseViaSolver`)
+and the web claim screen offers Sei / private Base / public address. The
+wallet syncs the Base pool with the same seed (200-block log chunks) and shows
+a private Base balance. Withdrawing it needs no Base ETH: `GET /base-relay/info`
++ `POST /base-relay/transact` sponsor submission of a fee-0 USDC unshield
+proof naming the solver as relayer (simulated first, rate limited; recipient
+and amount are bound in the proof). Self-submit with your own Base ETH is the
+future trustless path.
+
+Gas floats (checked 2026-12-15): one private claim burns ~0.10 SEI of solver
+gas in total (unshield ~0.035, approve, burn ~1.146M gas). The Batin sponsor
+drip tops the solver to ~0.064 SEI once a day when it holds >= 0.5 USDC, so
+keep a solver Sei USDC float >= 0.05 (relayer-unshield fallback) and a
+pre-approved TokenMessengerWithFees allowance; the burn then fits the drip.
+Base ETH float covers ASP approval, self-relay and withdrawal sponsorship.
+
+Live-proven end to end on testnet 2026-12-15 (Circle forwarding, not
+self-relay): burn `0x8834b4331f6619315f8ea8d4614c0afb48ad7cbe704322b8f7317d29d9c81e1a`
+on Sei, forward+shield `0x4cc789d57e6cfed43397e6cdc36705cfe03f40be4b23a4fe1ba4c344dbd8134a`
+on Base Sepolia ~15 s later, ASP approval, receiver private balance verified
+by scan and 0.5 USDC withdrawn. Full tx chain in
+`deployments/base-sepolia.json`; script `packages/e2e/scripts/private-base-claim.ts`.
 
 ### Payout (`src/payout.ts`, `src/evmSigner.ts`)
 
@@ -194,3 +252,19 @@ until `paid`. See `.env.example` for every variable.
    unshield so unshields do not match individual claims).
 6. Audit. This is unaudited testnet code; nothing here should touch
    mainnet or real funds.
+
+## ASP approval for the Base Sepolia pool (`src/aspApprove.ts`)
+
+Phase 1 of private Base claiming deployed a Batin pool on Base Sepolia
+(`deployments/base-sepolia.json`); its ASP poster is the solver wallet. On Sei,
+approval is triggered over HTTP (`POST /api/asp/v1/approve` in the web app,
+which checks the pending deposit and calls `BatinPool.approve`). Base has no
+such service yet and phase 1 does not need one: the solver process or an
+operator script calls `approveBaseSepoliaDeposits({ pool, privateKey, items })`
+directly. It refuses non-84532 RPCs, verifies the signer is the pool's ASP
+poster, and applies the same gate as the web route (deposit PENDING +
+commitments hash match) before sending one `approve` tx; the contract
+re-checks everything. The key is passed in by the caller and never logged or
+committed. A later phase can wrap this in an HTTP route identical to Sei's.
+Proven live by `packages/e2e/scripts/base-sepolia-smoke.ts`
+(shield → approve → scan → unshield, all mined txs).

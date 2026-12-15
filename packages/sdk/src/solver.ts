@@ -63,16 +63,41 @@ export interface SolverChain {
   maxClaim: bigint;
   feeBps: number;
   feeMin: bigint;
+  /** Private claiming into this chain's Batin pool via CCTP (Base Sepolia). No inventory needed. */
+  privateBaseAvailable: boolean;
 }
 
 export type SolverQuoteStatus = "quoted" | "claim_seen" | "paying" | "paid" | "failed" | "expired";
+
+/** "public": payout to an EVM address from solver inventory. "private-base": CCTP burn on Sei,
+ *  wrapper mints + shields into the Base Batin pool for the receiver's batin1 address. */
+export type SolverQuoteMode = "public" | "private-base";
+
+/** CCTP leg stage for private-base quotes, in order. */
+export type SolverCctpStage = "quoted" | "unshielding" | "unshielded" | "burning" | "burned" | "forwarded" | "approved";
+
+export interface SolverCctpState {
+  stage: SolverCctpStage;
+  unshieldTxHash: string | null;
+  burnTxHash: string | null;
+  forwardTxHash: string | null;
+  selfRelayed: boolean;
+  depositId: string | null;
+  feePaid: bigint | null;
+}
 
 /** A signed quote from the solver. Amounts are USDC base units (6 decimals). */
 export interface SolverQuote {
   id: string;
   status: SolverQuoteStatus;
+  mode: SolverQuoteMode;
   chainId: number;
+  /** Public mode: destination EVM address. Private-base: receiver batin1 address. */
   destinationAddress: string;
+  /** Private-base only: the receiver batin1 address (same as destinationAddress). */
+  destinationBatinAddress: string | null;
+  /** Private-base only: CCTP leg progress. */
+  cctp: SolverCctpState | null;
   /** What the receiver claims on Sei (the full link amount). */
   amount: bigint;
   /** What the solver keeps. */
@@ -125,6 +150,24 @@ function chainOf(j: any): SolverChain {
     maxClaim: amountOf(j.maxClaim ?? "0", "maxClaim"),
     feeBps: Number.isInteger(j.feeBps) ? j.feeBps : 0,
     feeMin: amountOf(j.feeMin ?? "0", "feeMin"),
+    privateBaseAvailable: j.privateBaseAvailable === true,
+  };
+}
+
+const CCTP_STAGES: readonly string[] = ["quoted", "unshielding", "unshielded", "burning", "burned", "forwarded", "approved"];
+
+function cctpOf(j: any): SolverCctpState | null {
+  if (j === null || j === undefined) return null;
+  if (typeof j !== "object" || !CCTP_STAGES.includes(j.stage)) throw bad("cctp stage");
+  const hash = (v: unknown) => (typeof v === "string" && v ? v : null);
+  return {
+    stage: j.stage,
+    unshieldTxHash: hash(j.unshieldTxHash),
+    burnTxHash: hash(j.burnTxHash),
+    forwardTxHash: hash(j.forwardTxHash),
+    selfRelayed: j.selfRelayed === true,
+    depositId: j.depositId === null || j.depositId === undefined ? null : String(j.depositId),
+    feePaid: j.feePaid === null || j.feePaid === undefined ? null : amountOf(j.feePaid, "cctp feePaid"),
   };
 }
 
@@ -132,16 +175,30 @@ function quoteOf(j: any): SolverQuote {
   if (!j || typeof j !== "object") throw bad("quote");
   if (typeof j.id !== "string" || !j.id) throw bad("quote id");
   if (!QUOTE_STATUSES.includes(j.status)) throw bad("quote status");
+  const mode: SolverQuoteMode = j.mode === undefined ? "public" : j.mode;
+  if (mode !== "public" && mode !== "private-base") throw bad("quote mode");
   if (!Number.isInteger(j.chainId) || j.chainId <= 0) throw bad("quote chainId");
-  if (typeof j.destinationAddress !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(j.destinationAddress)) throw bad("destinationAddress");
+  if (mode === "private-base") {
+    // Destination is the receiver's own batin1 address; it must decode, or the
+    // shielded note would be unspendable by anyone.
+    if (typeof j.destinationAddress !== "string" || !j.destinationAddress.startsWith("batin1")) throw bad("destinationAddress");
+    try { decodeAddress(j.destinationAddress); } catch { throw bad("destinationAddress checksum"); }
+  } else if (typeof j.destinationAddress !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(j.destinationAddress)) {
+    throw bad("destinationAddress");
+  }
   if (typeof j.batinAddress !== "string" || !j.batinAddress.startsWith("batin1")) throw bad("batinAddress");
   // A quote whose receiving address does not decode must never be claimed into.
   try { decodeAddress(j.batinAddress); } catch { throw bad("batinAddress checksum"); }
   return {
     id: j.id,
     status: j.status,
+    mode,
     chainId: j.chainId,
     destinationAddress: j.destinationAddress,
+    destinationBatinAddress: mode === "private-base"
+      ? (typeof j.destinationBatinAddress === "string" ? j.destinationBatinAddress : j.destinationAddress)
+      : null,
+    cctp: cctpOf(j.cctp),
     amount: amountOf(j.amount, "amount"),
     fee: amountOf(j.fee, "fee"),
     payoutAmount: amountOf(j.payoutAmount, "payoutAmount"),
@@ -157,6 +214,11 @@ function quoteOf(j: any): SolverQuote {
 /** Chains the receiver can actually pick right now. */
 export function availableSolverChains(chains: readonly SolverChain[]): SolverChain[] {
   return chains.filter((c) => c.enabled && c.available);
+}
+
+/** Chains offering private-Base claiming (no solver inventory involved). */
+export function privateBaseChains(chains: readonly SolverChain[]): SolverChain[] {
+  return chains.filter((c) => c.privateBaseAvailable);
 }
 
 export function isSolverQuoteExpired(q: SolverQuote, now = Date.now()): boolean {
@@ -183,7 +245,12 @@ export interface SolverClientOptions {
 
 export interface CreateQuoteRequest {
   chainId: number;
-  destinationAddress: string;
+  /** Public mode: destination EVM address. */
+  destinationAddress?: string;
+  /** Default "public". "private-base" shields into the Base Batin pool instead. */
+  mode?: SolverQuoteMode;
+  /** Private-base mode: receiver batin1 address (their own; same seed both chains). */
+  batinAddress?: string;
   /** Link amount in USDC base units. */
   amount: bigint;
 }
@@ -244,17 +311,36 @@ export class SolverClient {
   /** Asks for a quote. Nothing is claimed yet; the quote can simply expire. */
   async createQuote(req: CreateQuoteRequest, signal?: AbortSignal): Promise<SolverQuote> {
     if (!Number.isInteger(req.chainId) || req.chainId <= 0) throw new TypeError("chainId must be a positive integer");
-    if (!/^0x[0-9a-fA-F]{40}$/.test(req.destinationAddress)) {
+    const mode: SolverQuoteMode = req.mode ?? "public";
+    if (mode !== "public" && mode !== "private-base") throw new TypeError(`unknown quote mode: ${String(req.mode)}`);
+    if (mode === "private-base") {
+      if (typeof req.batinAddress !== "string" || !req.batinAddress.startsWith("batin1")) {
+        throw new TypeError("private-base quotes need batinAddress (the receiver's batin1 address)");
+      }
+      try { decodeAddress(req.batinAddress); } catch { throw new TypeError("batinAddress does not decode (bad checksum?)"); }
+    } else if (!req.destinationAddress || !/^0x[0-9a-fA-F]{40}$/.test(req.destinationAddress)) {
       throw new TypeError("destinationAddress must be an EVM address (0x followed by 40 hex characters)");
     }
     if (req.amount <= 0n) throw new TypeError("amount must be above zero");
     const body = await this.request("/quotes", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ chainId: req.chainId, destinationAddress: req.destinationAddress, amount: req.amount.toString() }),
+      body: JSON.stringify(mode === "private-base"
+        ? { chainId: req.chainId, mode, batinAddress: req.batinAddress, amount: req.amount.toString() }
+        : { chainId: req.chainId, destinationAddress: req.destinationAddress, amount: req.amount.toString() }),
       signal,
     });
-    return quoteOf(body?.quote ?? body);
+    const quote = quoteOf(body?.quote ?? body);
+    if (quote.mode !== mode) throw bad("quote mode mismatch");
+    if (mode === "private-base" && quote.destinationAddress !== req.batinAddress) throw bad("quote destination mismatch");
+    return quote;
+  }
+
+  /** Private-Base quote: fee is the actual Circle forwarding cost, payout shields
+   *  into the receiver's private Base balance. Pricing proves a shield server-side,
+   *  so this can take ~20 seconds. Nothing is claimed by asking. */
+  async createPrivateBaseQuote(req: { chainId?: number; batinAddress: string; amount: bigint }, signal?: AbortSignal): Promise<SolverQuote> {
+    return this.createQuote({ chainId: req.chainId ?? 84532, mode: "private-base", batinAddress: req.batinAddress, amount: req.amount }, signal);
   }
 
   async getQuote(id: string, signal?: AbortSignal): Promise<SolverQuote> {
@@ -404,4 +490,24 @@ export async function claimLinkViaSolver(
   if (claim.status !== "claimed-to-solver") return { claim, quote };
   const final = await solver.pollQuote(quote.id, opts);
   return { claim, quote: final };
+}
+
+/**
+ * Private-Base variant of claimLinkViaSolver: same Sei claim into the solver's
+ * one-time address, then poll through the CCTP stages (unshield -> burn ->
+ * Circle forwarding -> shield -> ASP approval) until the private Base balance
+ * is spendable ("paid"). The receiver needs no Base wallet or ETH.
+ */
+export async function claimLinkPrivateBaseViaSolver(
+  solver: SolverClient,
+  wallet: BatinWallet,
+  urlOrLink: string | Link,
+  quote: SolverQuote,
+  submit: Submitter,
+  opts: PollQuoteOptions & { relayer?: string } = {},
+): Promise<{ claim: SolverClaimResult; quote: SolverQuote }> {
+  if (quote.mode !== "private-base") {
+    throw new SolverError("This quote is not a private-Base quote. Ask for one with mode \"private-base\".", { code: "wrong_mode", quote });
+  }
+  return claimLinkViaSolver(solver, wallet, urlOrLink, quote, submit, opts);
 }

@@ -1,0 +1,185 @@
+{
+  "WARNING": "TESTNET ONLY. NOT FOR PRODUCTION: the verifier comes from a single-party hackathon/testnet trusted setup that its operator could use to forge proofs; contracts are unaudited. This pool is a separate anonymity set from the Sei Atlantic-2 pool.",
+  "aspPoster": "0xd53802c416195560bdba2b63FfB91F657cDEC6ff",
+  "cctpShieldWrapper": {
+    "address": "0xF0873772F0fA5c9c1ad22017F267a8eDB95D69B1",
+    "cctpTestnetContracts": {
+      "iris": "https://iris-api-sandbox.circle.com",
+      "messageTransmitterV2": "0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275",
+      "note": "Same addresses on Sei Atlantic-2 and Base Sepolia (code presence verified on both). Sei domain 16, Base domain 6. Burn via depositForBurnWithHookAndFees with the forwarding fee paid upfront; destinationCaller = mintRecipient = wrapper; hook = cctp-forward frame + batin-shield frame (v1, 32-byte headers).",
+      "tokenMessengerV2": "0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA",
+      "tokenMessengerWithFees": "0x8745D906D67C346E5eb1aEEED38Eb87F34DF0C0A"
+    },
+    "contract": "packages/contracts/src/CctpShieldWrapper.sol",
+    "deployBlock": 72090895,
+    "deployTx": "0xaaaee6473668bcdea3caff677c61ad9dbb9ba2576c50a27df9821313f629910f",
+    "deployedAt": "2026-12-15",
+    "gasUsed": 1367877,
+    "immutables": {
+      "destinationDomain": 6,
+      "messageTransmitter": "0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275",
+      "pool": "0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27",
+      "sourceDomain": 16,
+      "usdc": "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
+    },
+    "owner": "0xd53802c416195560bdba2b63FfB91F657cDEC6ff",
+    "ownerNote": "Solver wallet; rescue() only pays the owner and exists for shield-skipped/failed mints stuck in the wrapper. Testnet trust assumption, documented in the contract.",
+    "script": "packages/contracts/script/DeployCctpShieldWrapper.s.sol"
+  },
+  "chainId": 84532,
+  "current": {
+    "BatinPool": "0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27",
+    "Groth16Verifier": "0x77b086B6206B9c63942D3c85ff18D475BE668b65",
+    "PoseidonT3": "0x7E2364aF14A317EdCc107ECbC64C6BeD10A62614",
+    "caps": {
+      "maxDepositNativeEth": "1 ETH",
+      "maxDepositUsdc": "500 USDC",
+      "poolCapNativeEth": "10 ETH",
+      "poolCapUsdc": "25000 USDC"
+    },
+    "compiler": "forge 1.10.1 (foundryup), solc 0.8.28, evm prague, optimizer 200 runs (packages/contracts/foundry.toml, unchanged)",
+    "deployBlock": 72085444,
+    "deployedAt": "2026-12-15",
+    "levels": 20,
+    "publicInputs": 11,
+    "script": "packages/contracts/script/DeployBaseSepolia.s.sol",
+    "smokeTest": {
+      "date": "2026-12-15",
+      "depositId": 0,
+      "note": "Live, zero simulation: SDK BatinWallet shielded 1 USDC from the solver wallet, ASP-approved via packages/solver/src/aspApprove.ts, view-key scan showed 1 USDC private, then unshielded 0.4 USDC to a fresh address; 0.6 USDC private change remains (seed held outside the repo).",
+      "recipient": "0x5dafCd6626bADc5eA8d2C7A6904f2E9D72ba9E09",
+      "script": "packages/e2e/scripts/base-sepolia-smoke.ts",
+      "txs": [
+        {
+          "block": 72086612,
+          "gasUsed": 55437,
+          "step": "usdcApprove",
+          "tx": "0x85084b4051845325d790ce91a7eb418446b28ccc5e9be230c62dd842e665e8ae"
+        },
+        {
+          "block": 72086662,
+          "gasUsed": 494560,
+          "step": "shield 1 USDC",
+          "tx": "0xeca5053db06e428c51c9889b973f8599719eb9dc6efe0f1ff8446fb7b46e328d"
+        },
+        {
+          "block": 72086670,
+          "gasUsed": 1126298,
+          "step": "aspApprove",
+          "tx": "0x7e94b1b382027533e58addf807adec59e78b8841d9ceaab5a9ebcb20b020dacb"
+        },
+        {
+          "block": 72086746,
+          "gasUsed": 1142913,
+          "step": "unshield 0.4 USDC",
+          "tx": "0xf2c2685f504077708bbcab5b8ffcca1056fa4672fe96c615d4112fe7a11967e7"
+        }
+      ]
+    },
+    "txs": [
+      {
+        "address": "0x7e2364af14a317edcc107ecbc64c6bed10a62614",
+        "block": 72085442,
+        "contract": "PoseidonT3",
+        "gasUsed": 3621503,
+        "note": "External library, deployed by forge via CREATE2 and linked into BatinPool; same address and bytecode as on Sei Atlantic-2.",
+        "tx": "0xf6edec6f4d959ef26b77069d021d483e5985f66ebe46b3a8acd0ad54b225dc82"
+      },
+      {
+        "address": "0x77b086b6206b9c63942d3c85ff18d475be668b65",
+        "block": 72085442,
+        "contract": "Groth16Verifier",
+        "gasUsed": 550705,
+        "tx": "0xe695905deba1e8777aa76ba1901e1d32ffae496d74826600f4fbc217fe5b9f16"
+      },
+      {
+        "address": "0x8c60c3469bbe0ef30f8cd4be892b41fd4aeecb27",
+        "block": 72085444,
+        "contract": "BatinPool",
+        "gasUsed": 2502641,
+        "tx": "0xd2e99c204e0a13b962a6aca24d2c02da881c14c5d4fc3a47d18de612383950e1"
+      }
+    ]
+  },
+  "deployer": "0xd53802c416195560bdba2b63FfB91F657cDEC6ff",
+  "explorer": "https://sepolia.basescan.org",
+  "network": "Base Sepolia testnet",
+  "privateBaseClaimE2E": {
+    "amountInUsdc": "3",
+    "baseDepositId": 1,
+    "commitments": [
+      "0x25185c42bb2bbf08b0dfa8b3bce09a8048fac5aea5b602a4a6f782581ab12482",
+      "0x15f89f1785e4dfe17892ec868d14ef6d734207597ff0b160b39fefb9afc0da35"
+    ],
+    "date": "2026-12-15",
+    "feePaidUsdc": "0.057170",
+    "forwardLatency": "burn logged 2026-12-15T14:26:08Z, shielded on Base 14:26:23Z (~15 s), ASP approved 14:26:25Z",
+    "note": "Fresh sender/receiver wallets. 3 USDC link on Sei claimed into the solver one-time address; solver unshielded (relayer fallback, 0.05 USDC fee covered by operator top-up because solver SEI float was low), burned via CCTP with upfront forwarding fee, Circle Forwarding Service called wrapper.execute (selfRelayed=false), wrapper minted+shielded atomically to the receiver batin1 address, solver ASP-approved, receiver private Base balance verified by scan at 2.94276 USDC, then 0.5 USDC unshielded to a public Base address (private balance 2.44276 after, wrapper residual 0).",
+    "payoutUsdc": "2.94276",
+    "quotedFeeUsdc": "0.05724",
+    "receiverBatin": "batin1KtPnIRDATNTpP_24C5pN3kQAgcGpGc2IBqwDclcwpdsej1btwhKr8vTj3gQxQPwlUV2wuzTQVtjShl-mOGU7iT-9kmQ",
+    "receiverPublicBase": "0xb7cBcB3F227e573E065f6F9682eb9501f6D7d1aB",
+    "script": "packages/e2e/scripts/private-base-claim.ts",
+    "txs": [
+      {
+        "chain": "Sei Atlantic-2",
+        "depositId": 11,
+        "step": "shield 3 USDC on Sei",
+        "tx": "0x48327b2e526a31ee6e54e63ee2341e12cb85b62275936163d3c1082db7c030cc"
+      },
+      {
+        "chain": "Sei Atlantic-2",
+        "step": "ASP approve Sei deposit",
+        "tx": "0xcc1d3250e30b1b7ce537c17e9aebb05bbc1dde5d937f22adf80c2f9b79042869"
+      },
+      {
+        "chain": "Sei Atlantic-2",
+        "step": "create 3 USDC claim link",
+        "tx": "0xd1360b91556f9935655a0b1de80109f1eaf584c1167d95042ee39af6e2c5070d"
+      },
+      {
+        "block": 289849288,
+        "chain": "Sei Atlantic-2",
+        "step": "claim link into solver one-time address",
+        "tx": "0x6408cae8a4637ccf2bdf4c4ad62f4b0484a5103573375e1520ee9fec7a3c821b"
+      },
+      {
+        "chain": "Sei Atlantic-2",
+        "step": "solver unshield one-time note (relayer fallback)",
+        "tx": "0xde49a1e090d1da46a784d52d8deb0d3700b17c9706219cf1a78926200013d4bf"
+      },
+      {
+        "block": 289858740,
+        "chain": "Sei Atlantic-2",
+        "gasUsed": 1146291,
+        "step": "CCTP burn depositForBurnWithHookAndFees",
+        "tx": "0x8834b4331f6619315f8ea8d4614c0afb48ad7cbe704322b8f7317d29d9c81e1a"
+      },
+      {
+        "block": 72114529,
+        "chain": "Base Sepolia",
+        "from": "0x39396b24dc4b170e7a179d28a3c9638a3935feec",
+        "gasUsed": 624810,
+        "step": "Circle forward wrapper.execute mint+shield",
+        "tx": "0x4cc789d57e6cfed43397e6cdc36705cfe03f40be4b23a4fe1ba4c344dbd8134a"
+      },
+      {
+        "block": 72114586,
+        "chain": "Base Sepolia",
+        "gasUsed": 781300,
+        "step": "ASP approve Base deposit 1",
+        "tx": "0xf9a677ef22e2cc12d6cf1841ece7c6cf1f97cf6adf60bf6d795bdf7581c1fc91"
+      },
+      {
+        "block": 72114699,
+        "chain": "Base Sepolia",
+        "gasUsed": 1139915,
+        "step": "receiver unshield 0.5 USDC to public Base address",
+        "tx": "0x4c6caabc03c04734652ceeb0543fbdf8da068bc88848c990394d770cbba7ae3f"
+      }
+    ]
+  },
+  "purpose": "Phase 1 of private Base claiming: a Batin pool on Base Sepolia so a receiver can claim privately on Base (no Base wallet needed for the public payout). Same contracts, circuit and verifier as Sei Atlantic-2; asset id 1 is native ETH here (SEI on Sei), asset id 2 is USDC.",
+  "rpc": "https://sepolia.base.org",
+  "usdc": "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
+}

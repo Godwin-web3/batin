@@ -26,7 +26,9 @@ import {
 } from "./seiWatcher.ts";
 import { Ledger } from "./ledger.ts";
 import { SolverError } from "./errors.ts";
-import type { PayoutAdapter, SeiWatcher } from "./types.ts";
+import type { PayoutAdapter, PrivateBaseAdapter, QuoteMode, SeiWatcher } from "./types.ts";
+import { CctpPrivateBaseExecutor, MockPrivateBaseAdapter, createSnarkjsProver } from "./cctp.ts";
+import { BaseRelay } from "./baseRelay.ts";
 
 function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
   const payload = JSON.stringify(body);
@@ -68,8 +70,11 @@ async function readJsonBody(req: http.IncomingMessage): Promise<Record<string, u
 export function createSolverServer(opts: {
   config: SolverConfig;
   solver: Solver;
+  /** Base withdrawal gas sponsor; null/absent = endpoint answers 503. */
+  baseRelay?: BaseRelay | null;
 }): http.Server {
   const { config, solver } = opts;
+  const baseRelay = opts.baseRelay ?? null;
   const quoteHits = new Map<string, number[]>(); // ip -> timestamps (ms)
   function rateLimited(ip: string): boolean {
     const now = Date.now();
@@ -112,6 +117,8 @@ export function createSolverServer(opts: {
           payoutMode: config.payoutMode,
           watcherMode: config.watcherMode,
           chainsAvailable: solver.listChains().filter((c) => c.available).map((c) => c.chainId),
+          privateBaseAvailable: solver.listChains().some((c) => c.privateBaseAvailable),
+          baseRelayAvailable: Boolean(baseRelay),
           time: new Date().toISOString(),
         });
       }
@@ -127,8 +134,10 @@ export function createSolverServer(opts: {
         const body = await readJsonBody(req);
         const quote = await solver.createQuote({
           chainId: body.chainId as number,
-          destinationAddress: body.destinationAddress as string,
+          destinationAddress: body.destinationAddress as string | undefined,
           amount: body.amount as string,
+          mode: body.mode as QuoteMode | undefined,
+          batinAddress: body.batinAddress as string | undefined,
         });
         return sendJson(res, 201, { quote: publicQuote(quote) });
       }
@@ -156,6 +165,20 @@ export function createSolverServer(opts: {
           signature: body.signature as string | undefined,
         });
         return sendJson(res, 200, { quote: publicQuote(quote) });
+      }
+
+      if (req.method === "GET" && route === "/base-relay/info") {
+        if (!baseRelay) throw new SolverError("BASE_RELAY_DISABLED", "Base withdrawal sponsorship is not enabled on this solver.", 503);
+        return sendJson(res, 200, baseRelay.info());
+      }
+
+      if (req.method === "POST" && route === "/base-relay/transact") {
+        if (!baseRelay) throw new SolverError("BASE_RELAY_DISABLED", "Base withdrawal sponsorship is not enabled on this solver.", 503);
+        if (rateLimited(req.socket.remoteAddress ?? "unknown")) {
+          throw new SolverError("RATE_LIMITED", "Too many requests. Wait a minute and try again.", 429);
+        }
+        const body = await readJsonBody(req);
+        return sendJson(res, 200, await baseRelay.transact(body));
       }
 
       throw new SolverError("NOT_FOUND", `No route for ${req.method} ${route}.`, 404);
@@ -212,9 +235,41 @@ export async function buildSolver(config: SolverConfig): Promise<Solver> {
     });
   }
 
-  const solver = new Solver({ config, payoutAdapter, seiWatcher, ledger });
+  let privateBaseAdapter: PrivateBaseAdapter | null = null;
+  if (config.privateBaseEnabled) {
+    if (config.demoMode) {
+      privateBaseAdapter = new MockPrivateBaseAdapter();
+    } else {
+      if (config.watcherMode !== "sdk" || config.payoutMode !== "evm") {
+        throw new Error("PRIVATE_BASE=1 needs SEI_WATCHER=sdk and PAYOUT_MODE=evm (real seed + solver EVM key).");
+      }
+      privateBaseAdapter = new CctpPrivateBaseExecutor({
+        seed: loadSolverSeed(config),
+        evmPrivateKey: loadEvmPrivateKey(config),
+        wrapper: config.cctpWrapperAddress,
+        irisUrl: config.irisUrl,
+        seiRpcUrl: config.seiRpcUrl,
+        baseRpcUrl: config.rpcUrls[84532],
+        sponsorUrl: config.sponsorUrl,
+        relayerUrl: config.relayerUrl,
+        feeCapUsdc: config.cctpFeeCapUsdc,
+        prover: createSnarkjsProver({ wasmPath: config.circuitWasmPath, zkeyPath: config.circuitZkeyPath }),
+      });
+    }
+  }
+
+  const solver = new Solver({ config, payoutAdapter, seiWatcher, privateBaseAdapter, ledger });
   await solver.recover();
   return solver;
 }
 
 export { loadConfig };
+
+/** Base withdrawal sponsor, when private-Base is on with the real solver key. */
+export function buildBaseRelay(config: SolverConfig): BaseRelay | null {
+  if (!config.privateBaseEnabled || config.demoMode) return null;
+  return new BaseRelay({
+    evmPrivateKey: loadEvmPrivateKey(config),
+    baseRpcUrl: config.rpcUrls[84532],
+  });
+}

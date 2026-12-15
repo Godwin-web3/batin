@@ -24,10 +24,13 @@ import { Ledger } from "./ledger.ts";
 import { SolverError } from "./errors.ts";
 import type { SolverConfig } from "./config.ts";
 import type {
+  CctpState,
   ChainInfo,
   ClaimSeenEvent,
   PayoutAdapter,
+  PrivateBaseAdapter,
   Quote,
+  QuoteMode,
   QuoteStatus,
   SeiWatcher,
 } from "./types.ts";
@@ -45,6 +48,7 @@ export function computeFee(amountIn: string | bigint, feeBps: number, feeMin: st
 function canonicalQuoteFields(q: Quote): string {
   return JSON.stringify({
     id: q.id,
+    mode: q.mode ?? "public",
     chainId: q.chainId,
     destinationAddress: q.destinationAddress,
     amountIn: q.amountIn,
@@ -59,6 +63,8 @@ export interface SolverOptions {
   config: SolverConfig;
   payoutAdapter: PayoutAdapter;
   seiWatcher: SeiWatcher;
+  /** CCTP private-Base leg. Absent = private-base quotes are refused. */
+  privateBaseAdapter?: PrivateBaseAdapter | null;
   nowFn?: () => number;
   /** Shared ledger instance (the Sei watcher persists its cursor/seen notes in the same file). */
   ledger?: Ledger;
@@ -68,16 +74,18 @@ export class Solver {
   config: SolverConfig;
   payoutAdapter: PayoutAdapter;
   seiWatcher: SeiWatcher;
+  privateBaseAdapter: PrivateBaseAdapter | null;
   nowFn: () => number;
   ledger: Ledger;
   processing: Set<string>;
   workerTimer: ReturnType<typeof setInterval> | null;
 
-  constructor({ config, payoutAdapter, seiWatcher, nowFn = () => Date.now(), ledger }: SolverOptions) {
+  constructor({ config, payoutAdapter, seiWatcher, privateBaseAdapter = null, nowFn = () => Date.now(), ledger }: SolverOptions) {
     if (!config.hmacSecret) throw new Error("Solver needs config.hmacSecret (SOLVER_HMAC_SECRET).");
     this.config = config;
     this.payoutAdapter = payoutAdapter;
     this.seiWatcher = seiWatcher;
+    this.privateBaseAdapter = privateBaseAdapter;
     this.nowFn = nowFn;
     this.ledger = ledger ?? new Ledger(config.ledgerPath, config.inventory);
     this.processing = new Set(); // quote ids currently being paid
@@ -124,6 +132,7 @@ export class Solver {
         feeBps: this.config.feeBps,
         feeMin: this.config.feeMin,
         demoInventory: Boolean(this.config.demoInventorySeeded && chain.chainId === 84532),
+        privateBaseAvailable: Boolean(this.privateBaseAdapter) && chain.chainId === 84532,
       };
     });
   }
@@ -132,22 +141,42 @@ export class Solver {
 
   async createQuote(input: {
     chainId: number;
-    destinationAddress: string;
+    destinationAddress?: string;
     amount: string;
+    mode?: QuoteMode;
+    /** Private-base mode: receiver batin1 address (no EVM address needed). */
+    batinAddress?: string;
   }): Promise<Quote> {
     this.sweepExpired();
-    const { chainId, destinationAddress, amount } = input;
+    const { chainId, amount } = input;
+    const mode: QuoteMode = input.mode ?? "public";
+    if (mode !== "public" && mode !== "private-base") {
+      throw new SolverError("BAD_MODE", `Unknown quote mode: ${String(input.mode)}`);
+    }
+    const destinationAddress = mode === "private-base" ? input.batinAddress : input.destinationAddress;
 
     const chain = chainById(chainId);
     if (!chain) throw new SolverError("UNKNOWN_CHAIN", `Unknown destination chain: ${chainId}`);
-    if (!this.chainEnabled(chain)) {
-      throw new SolverError(
-        "CHAIN_DISABLED",
-        `${chain.name} is not enabled yet. It turns on when the solver holds USDC inventory there.`,
-      );
-    }
-    if (typeof destinationAddress !== "string" || !EVM_ADDRESS_RE.test(destinationAddress)) {
-      throw new SolverError("BAD_ADDRESS", "Destination address must be a valid EVM address (0x + 40 hex characters).");
+    if (mode === "private-base") {
+      if (chain.chainId !== 84532) {
+        throw new SolverError("PRIVATE_BASE_UNSUPPORTED", "Private claiming is only available on Base Sepolia for now.");
+      }
+      if (!this.privateBaseAdapter) {
+        throw new SolverError("PRIVATE_BASE_DISABLED", "Private Base claiming is not enabled on this solver.", 503);
+      }
+      if (typeof destinationAddress !== "string" || !destinationAddress.startsWith("batin1")) {
+        throw new SolverError("BAD_ADDRESS", "Private Base claiming needs the receiver's batin1 address.");
+      }
+    } else {
+      if (!this.chainEnabled(chain)) {
+        throw new SolverError(
+          "CHAIN_DISABLED",
+          `${chain.name} is not enabled yet. It turns on when the solver holds USDC inventory there.`,
+        );
+      }
+      if (typeof destinationAddress !== "string" || !EVM_ADDRESS_RE.test(destinationAddress)) {
+        throw new SolverError("BAD_ADDRESS", "Destination address must be a valid EVM address (0x + 40 hex characters).");
+      }
     }
     if (typeof amount !== "string" || !AMOUNT_RE.test(amount)) {
       throw new SolverError("BAD_AMOUNT", "Amount must be an integer string in USDC base units (6 decimals).");
@@ -159,21 +188,6 @@ export class Solver {
     if (amountIn > BigInt(this.config.maxClaim)) {
       throw new SolverError("ABOVE_MAXIMUM", `Maximum claim is ${this.config.maxClaim} USDC base units.`);
     }
-    const fee = computeFee(amountIn, this.config.feeBps, this.config.feeMin);
-    if (fee >= amountIn) {
-      throw new SolverError("FEE_TOO_HIGH", "The fee would eat the whole claim. Claim a larger amount.");
-    }
-    const payoutAmount = amountIn - fee;
-
-    const inventory = this.ledger.ensureInventory(chain.chainId);
-    if (BigInt(inventory.available) < payoutAmount) {
-      throw new SolverError(
-        "INSUFFICIENT_INVENTORY",
-        `The solver does not currently hold enough USDC on ${chain.name} for this claim.`,
-        503,
-      );
-    }
-
     const quoteId = randomUUID();
     const receiving = await this.seiWatcher.createReceivingAddress({
       quoteId,
@@ -181,13 +195,55 @@ export class Solver {
       chainId: chain.chainId,
     });
 
+    // Public mode keeps the inventory fee (0.5% / minimum). Private-base charges only the
+    // actual Circle forwarding cost, quoted by the CCTP adapter and capped there; the
+    // payout comes from the claim itself via CCTP, so no inventory is reserved.
+    let fee: bigint;
+    let payoutAmount: bigint;
+    if (mode === "private-base") {
+      const priced = await this.privateBaseAdapter!.quoteFee({
+        quoteId,
+        invoiceRef: receiving.ref ?? null,
+        amountIn: amountIn.toString(),
+        receiverBatinAddress: destinationAddress as string,
+      });
+      fee = BigInt(priced.fee);
+      payoutAmount = BigInt(priced.payoutAmount);
+      if (fee < 0n || payoutAmount <= 0n || fee + payoutAmount !== amountIn) {
+        throw new SolverError("BAD_FEE_QUOTE", "Private Base fee quote does not add up.", 503);
+      }
+    } else {
+      fee = computeFee(amountIn, this.config.feeBps, this.config.feeMin);
+      if (fee >= amountIn) {
+        throw new SolverError("FEE_TOO_HIGH", "The fee would eat the whole claim. Claim a larger amount.");
+      }
+      payoutAmount = amountIn - fee;
+      const inventory = this.ledger.ensureInventory(chain.chainId);
+      if (BigInt(inventory.available) < payoutAmount) {
+        throw new SolverError(
+          "INSUFFICIENT_INVENTORY",
+          `The solver does not currently hold enough USDC on ${chain.name} for this claim.`,
+          503,
+        );
+      }
+    }
+
     const now = this.nowFn();
     const quote: Quote = {
       id: quoteId,
       status: "quoted",
+      mode,
       chainId: chain.chainId,
       chainName: chain.name,
-      destinationAddress: destinationAddress.toLowerCase(),
+      destinationAddress: mode === "private-base"
+        ? (destinationAddress as string)
+        : (destinationAddress as string).toLowerCase(),
+      cctp: mode === "private-base"
+        ? {
+            stage: "quoted", unshieldTxHash: null, burnTxHash: null, forwardTxHash: null,
+            selfRelayed: false, depositId: null, commitments: null, feePaid: null,
+          }
+        : null,
       amountIn: amountIn.toString(),
       fee: fee.toString(),
       payoutAmount: payoutAmount.toString(),
@@ -207,9 +263,12 @@ export class Solver {
     };
     quote.signature = this.signQuote(quote);
 
-    // Reserve inventory, then persist quote + reservation together.
-    inventory.available = (BigInt(inventory.available) - payoutAmount).toString();
-    inventory.reserved = (BigInt(inventory.reserved) + payoutAmount).toString();
+    // Reserve inventory (public mode only), then persist quote + reservation together.
+    if (mode === "public") {
+      const inventory = this.ledger.ensureInventory(chain.chainId);
+      inventory.available = (BigInt(inventory.available) - payoutAmount).toString();
+      inventory.reserved = (BigInt(inventory.reserved) + payoutAmount).toString();
+    }
     this.ledger.data.quotes[quote.id] = quote;
     this.ledger.save();
 
@@ -326,6 +385,19 @@ export class Solver {
       this.ledger.save();
 
       try {
+        if ((quote.mode ?? "public") === "private-base") {
+          if (!this.privateBaseAdapter) {
+            throw new Error("private-base quote but no CCTP adapter configured; refusing to pay");
+          }
+          const { txHash } = await this.privateBaseAdapter.execute(quote, (patch: Partial<CctpState>) => {
+            quote.cctp = { ...(quote.cctp as CctpState), ...patch };
+            if (patch.forwardTxHash) quote.payoutTxHash = patch.forwardTxHash;
+            this.ledger.save();
+          });
+          quote.payoutTxHash = txHash;
+          this.#markPaid(quote);
+          return quote;
+        }
         const { txHash } = await this.payoutAdapter.pay({
           chainId: quote.chainId,
           to: quote.destinationAddress,
@@ -373,7 +445,11 @@ export class Solver {
       if (quote.status === "quoted") {
         this.seiWatcher.watchQuote(quote, (claim) => this.handleClaimSeen(claim));
       } else if (quote.status === "paying") {
-        if (quote.payoutTxHash && typeof this.payoutAdapter.getTxStatus === "function") {
+        if ((quote.mode ?? "public") === "private-base" && this.privateBaseAdapter) {
+          // CCTP leg is resumable from persisted stage state; never re-burns.
+          quote.status = "claim_seen";
+          this.ledger.save();
+        } else if (quote.payoutTxHash && typeof this.payoutAdapter.getTxStatus === "function") {
           let status: string = "pending";
           try {
             status = await this.payoutAdapter.getTxStatus(quote.chainId, quote.payoutTxHash);
@@ -421,6 +497,7 @@ export class Solver {
   }
 
   #releaseReservation(quote: Quote): void {
+    if ((quote.mode ?? "public") === "private-base") return; // nothing was reserved
     const inventory = this.ledger.ensureInventory(quote.chainId);
     const payout = BigInt(quote.payoutAmount);
     const reserved = BigInt(inventory.reserved);
@@ -431,10 +508,12 @@ export class Solver {
 
   #markPaid(quote: Quote): void {
     if (quote.status === "paid") return; // inventory moves exactly once
-    const inventory = this.ledger.ensureInventory(quote.chainId);
-    const payout = BigInt(quote.payoutAmount);
-    inventory.reserved = (BigInt(inventory.reserved) - payout).toString();
-    inventory.paidOut = (BigInt(inventory.paidOut) + payout).toString();
+    if ((quote.mode ?? "public") !== "private-base") {
+      const inventory = this.ledger.ensureInventory(quote.chainId);
+      const payout = BigInt(quote.payoutAmount);
+      inventory.reserved = (BigInt(inventory.reserved) - payout).toString();
+      inventory.paidOut = (BigInt(inventory.paidOut) + payout).toString();
+    }
     quote.needsReconciliation = false;
     quote.lastError = null;
     this.#transition(quote, "paid");
@@ -471,6 +550,8 @@ export function publicQuote(quote: Quote | null): Record<string, unknown> | null
   const chain = chainById(quote.chainId);
   return {
     ...rest,
+    mode: quote.mode ?? "public",
+    destinationBatinAddress: (quote.mode ?? "public") === "private-base" ? quote.destinationAddress : null,
     amount: quote.amountIn,
     asset: "USDC",
     batinAddress: quote.batinReceivingAddress,

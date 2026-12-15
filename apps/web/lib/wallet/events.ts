@@ -56,7 +56,7 @@ async function getLogsRetry(client: PublicClient, address: Hex, fromBlock: bigin
       return await client.getLogs({ address, events: EV as any, fromBlock, toBlock, strict: true });
     } catch (e: any) {
       if (/earliest available block/i.test(String(e?.details ?? e?.message ?? ""))) {
-        if (attempt >= 6) throw new Error("This device needs the pool's older history, which the public Sei nodes no longer keep, and the Batin archive doesn't have it yet. Try again later.");
+        if (attempt >= 6) throw new Error("This device needs the pool's older history, which the public nodes no longer keep, and the Batin archive doesn't have it yet. Try again later.");
         await new Promise((r) => setTimeout(r, 300)); // load-balanced nodes keep different amounts of history
         continue;
       }
@@ -119,19 +119,24 @@ export interface SyncInfo { latest: bigint; leaves: number; fetchedRanges: numbe
 /** Brings the local event cache up to the chain head (at least minBlock) and returns all pool events. */
 export async function syncPoolEvents(
   client: PublicClient, address: Hex, deployBlock: bigint, minBlock = 0n, onProgress?: (done: number, total: number) => void,
+  opts: { chunk?: bigint; archive?: boolean } = {},
 ): Promise<{ events: PoolEvents; info: SyncInfo }> {
+  // Base Sepolia's public RPC caps eth_getLogs at ~200 blocks and has no Batin
+  // archive; the Sei pool keeps the 2000-block chunks + archive path.
+  const chunk = opts.chunk ?? CHUNK;
+  const useArchive = opts.archive ?? true;
   const t0 = performance.now();
   const cache = load(address, deployBlock);
   let ranges = 0;
   for (let attempt = 0; ; attempt++) {
     let latest = await client.getBlockNumber();
     for (let i = 0; latest < minBlock && i < 40; i++) { await new Promise((r) => setTimeout(r, 500)); latest = await client.getBlockNumber(); }
-    if (attempt === 0 && latest - BigInt(cache.to) > PRUNE_RISK) await adoptArchive(client, address, cache);
+    if (useArchive && attempt === 0 && latest - BigInt(cache.to) > PRUNE_RISK) await adoptArchive(client, address, cache);
     let from = BigInt(cache.to) + 1n - (attempt === 0 ? OVERLAP : 400n);
     if (from < deployBlock) from = deployBlock;
     const jobs: (() => Promise<any[]>)[] = [];
-    for (let a = from; a <= latest; a += CHUNK) {
-      const b = a + CHUNK - 1n > latest ? latest : a + CHUNK - 1n;
+    for (let a = from; a <= latest; a += chunk) {
+      const b = a + chunk - 1n > latest ? latest : a + chunk - 1n;
       jobs.push(() => getLogsRetry(client, address, a, b));
     }
     let done = 0;
@@ -152,7 +157,7 @@ export async function syncPoolEvents(
     const nextIndex = (await client.readContract({ address, abi: BATIN_POOL_ABI, functionName: "nextIndex" })) as bigint;
     if (BigInt(events.commitments.length) >= nextIndex) {
       save(cache);
-      maybeContribute(cache, events.commitments.length);
+      if (useArchive) maybeContribute(cache, events.commitments.length);
       return { events, info: { latest, leaves: events.commitments.length, fetchedRanges: ranges, ms: Math.round(performance.now() - t0) } };
     }
     if (attempt >= 8) throw new Error("The RPC node is behind the pool. Try syncing again in a few seconds.");

@@ -4,7 +4,7 @@ import { PoolEventCache, ARCHIVE_URL } from "./cache.ts";
 import { fetchPoolEvents, isKnownRoot, isSpent, DEPLOYMENT, RELAYER_URL } from "./chain.ts";
 import { BATIN_POOL_ABI } from "./abi.ts";
 import { scanEvents, findLeaf, type ScanResult, type OwnedNote } from "./scan.ts";
-import { buildTx, proveTx, planShield, planPay, planClaim, planUnshield, ZERO_ADDRESS, type Prover, type ProvedTx, type TxPlan } from "./tx.ts";
+import { buildTx, proveTx, planShield, planShieldTo, planPay, planClaim, planUnshield, ZERO_ADDRESS, type Prover, type ProvedTx, type TxPlan } from "./tx.ts";
 import { newLink, formatLink, parseLink, linkCommitment, linkKeys, type Link } from "./link.ts";
 import { formatRequest, requestFor, type PaymentRequest } from "./request.ts";
 import { nullifier } from "./poseidon.ts";
@@ -69,6 +69,8 @@ export interface WalletOptions {
   cache?: PoolEventCache;
   /** Start from the Batin event archive when there is no cache (default: true for the shared pool). */
   useArchive?: boolean;
+  /** eth_getLogs block range per request (default 2000). Base Sepolia's public RPC caps it at 200. */
+  logChunk?: bigint;
 }
 
 function assertSharedPool(pool: string, chainId: bigint, allowOtherPool: boolean | undefined) {
@@ -93,6 +95,7 @@ export class BatinWallet {
   state?: ScanResult;
   cache?: PoolEventCache;
   useArchive: boolean;
+  logChunk?: bigint;
 
   constructor(keys: AccountKeys, o: WalletOptions) {
     this.keys = keys;
@@ -103,6 +106,7 @@ export class BatinWallet {
     this.fromBlock = o.fromBlock ?? DEPLOYMENT.deployBlock;
     this.cache = o.cache;
     this.useArchive = o.useArchive ?? (!o.allowOtherPool && o.fromBlock === undefined);
+    this.logChunk = o.logChunk;
     assertSharedPool(this.pool, this.chainId, o.allowOtherPool);
   }
 
@@ -117,7 +121,7 @@ export class BatinWallet {
     for (let attempt = 0; ; attempt++) {
       // Public nodes prune old logs, so the shared pool starts from the verified Batin archive.
       if (!this.cache && this.useArchive) this.cache = (await PoolEventCache.loadArchive(this.client, ARCHIVE_URL, this.pool)) ?? undefined;
-      const ev = this.cache ? await this.cache.update(this.client, minBlock) : await fetchPoolEvents(this.client, this.pool, this.fromBlock, undefined, minBlock);
+      const ev = this.cache ? await this.cache.update(this.client, minBlock, 30n, this.logChunk ?? 2000n) : await fetchPoolEvents(this.client, this.pool, this.fromBlock, this.logChunk, minBlock);
       const nextIndex = (await this.client.readContract({ address: this.pool, abi: BATIN_POOL_ABI, functionName: "nextIndex" })) as bigint;
       if (BigInt(ev.commitments.length) >= nextIndex || attempt >= 20) {
         if (BigInt(ev.commitments.length) < nextIndex) throw new Error("event index is behind the pool: retry sync later");
@@ -143,6 +147,13 @@ export class BatinWallet {
   async shield(tokenId: bigint, amount: bigint): Promise<ProvedTx> {
     assertAsset(tokenId);
     return this.prove(planShield(this.keys, tokenId, amount));
+  }
+
+  /** Shield public funds into someone else's Batin address (they never sign). The caller
+   *  still pays the public amount; only `to` can scan and spend the resulting note. */
+  async shieldTo(tokenId: bigint, amount: bigint, to: Address): Promise<ProvedTx> {
+    assertAsset(tokenId);
+    return this.prove(planShieldTo(this.keys, tokenId, amount, to));
   }
 
   /** Creates a claim link and the private transfer that funds it. Share the URL via the share sheet. */

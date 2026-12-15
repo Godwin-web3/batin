@@ -248,3 +248,53 @@ test("default fetch is called with the global receiver, like browsers require", 
     globalThis.fetch = realFetch;
   }
 });
+
+test("private-base quote: sends mode+batinAddress, parses batin destination and CCTP stages", async () => {
+  const receiver = encodeAddress({ ownerPub: deriveKeys(generateSeed()).ownerPub, viewPub: deriveKeys(generateSeed()).viewPub });
+  const { fetchFn, calls } = mockFetch([{
+    body: { quote: quoteJson({
+      mode: "private-base", destinationAddress: receiver, destinationBatinAddress: receiver,
+      fee: "57240", payoutAmount: "9942760",
+      cctp: { stage: "quoted", unshieldTxHash: null, burnTxHash: null, forwardTxHash: null, selfRelayed: false, depositId: null, feePaid: null },
+    }) },
+  }, {
+    body: { quote: quoteJson({
+      mode: "private-base", destinationAddress: receiver, destinationBatinAddress: receiver,
+      status: "paid", fee: "57240", payoutAmount: "9942760", payoutTxHash: "0xabc",
+      cctp: { stage: "approved", unshieldTxHash: "0x1", burnTxHash: "0x2", forwardTxHash: "0x3", selfRelayed: false, depositId: "7", feePaid: "57240" },
+    }) },
+  }]);
+  const solver = new SolverClient("https://solver.example", { fetch: fetchFn });
+  const q = await solver.createPrivateBaseQuote({ batinAddress: receiver, amount: 10_000_000n });
+  const sent = JSON.parse(calls[0].init.body);
+  assert.equal(sent.mode, "private-base");
+  assert.equal(sent.batinAddress, receiver);
+  assert.equal(sent.destinationAddress, undefined);
+  assert.equal(q.mode, "private-base");
+  assert.equal(q.destinationBatinAddress, receiver);
+  assert.equal(q.cctp?.stage, "quoted");
+  assert.equal(q.fee + q.payoutAmount, q.amount);
+  const done = await solver.pollQuote(q.id, { sleep: async () => {} });
+  assert.equal(done.status, "paid");
+  assert.equal(done.cctp?.stage, "approved");
+  assert.equal(done.cctp?.burnTxHash, "0x2");
+  assert.equal(done.cctp?.feePaid, 57240n);
+});
+
+test("private-base quote rejects a bad batinAddress before any request; public parsing unchanged", async () => {
+  const { fetchFn, calls } = mockFetch([{ body: { quote: quoteJson() } }]);
+  const solver = new SolverClient("https://solver.example", { fetch: fetchFn });
+  await assert.rejects(() => solver.createPrivateBaseQuote({ batinAddress: "0x1111111111111111111111111111111111111111", amount: 1n }), TypeError);
+  assert.equal(calls.length, 0);
+  const q = await solver.createQuote({ chainId: 84532, destinationAddress: DEST, amount: 10_000_000n });
+  assert.equal(q.mode, "public");
+  assert.equal(q.destinationBatinAddress, null);
+  assert.equal(q.cctp, null);
+});
+
+test("listChains surfaces privateBaseAvailable", async () => {
+  const { fetchFn } = mockFetch([{ body: { chains: [chainJson({ privateBaseAvailable: true })] } }]);
+  const solver = new SolverClient("https://solver.example", { fetch: fetchFn });
+  const [c] = await solver.listChains();
+  assert.equal(c.privateBaseAvailable, true);
+});

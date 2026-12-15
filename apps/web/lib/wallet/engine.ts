@@ -5,13 +5,13 @@ import {
   type PublicClient, type Hex, type Account, type WalletClient,
 } from "viem";
 import {
-  BatinWallet, ATLANTIC_2, BATIN_POOL_ABI, callArgs, scanEvents, deriveKeys, encodeAddress, decodeAddress,
-  relayerSubmitter, formatLink, parseLink, ZERO_ADDRESS, claimLinkToSolver,
-  type ScanResult, type ProvedTx, type Link, type OwnedNote, type SolverQuote,
+  BatinWallet, ATLANTIC_2, BASE_SEPOLIA, BATIN_POOL_ABI, callArgs, scanEvents, deriveKeys, encodeAddress, decodeAddress,
+  relayerSubmitter, provedTxToJSON, formatLink, parseLink, ZERO_ADDRESS, claimLinkToSolver,
+  type ScanResult, type ProvedTx, type Link, type OwnedNote, type SolverQuote, type AccountKeys,
 } from "@batin/sdk";
 import { syncPoolEvents, type SyncInfo } from "./events";
 import { workerProver, type ProveProgress } from "./prover";
-import { CONTRACTS, NETWORK, ASSETS, type AssetId } from "@/lib/config";
+import { CONTRACTS, NETWORK, BASE_CONTRACTS, BASE_NETWORK, ASSETS, type AssetId } from "@/lib/config";
 
 export const POOL = CONTRACTS.pool as Hex;
 export const USDC = CONTRACTS.usdc as Hex;
@@ -76,8 +76,10 @@ export async function relayerInfo(): Promise<RelayerInfo> {
 export class AppWallet extends BatinWallet {
   info?: SyncInfo;
   onSyncProgress?: (done: number, total: number) => void;
+  /** eth_getLogs chunk + archive use. Base Sepolia: 200-block chunks, no archive. */
+  syncOpts: { chunk?: bigint; archive?: boolean } = {};
   async sync(minBlock = 0n): Promise<ScanResult> {
-    const { events, info } = await syncPoolEvents(this.client, this.pool, this.fromBlock, minBlock, this.onSyncProgress);
+    const { events, info } = await syncPoolEvents(this.client, this.pool, this.fromBlock, minBlock, this.onSyncProgress, this.syncOpts);
     this.info = info;
     this.state = scanEvents(events, this.keys, this.chainId, this.pool);
     return this.state;
@@ -88,6 +90,63 @@ export function openWallet(seed: Uint8Array, client: PublicClient, onProve?: (p:
   const keys = deriveKeys(seed);
   const w = new AppWallet(keys, { client, prover: workerProver(onProve), pool: POOL, chainId: BigInt(NETWORK.chainId), fromBlock: BigInt(CONTRACTS.deployBlock) });
   return { wallet: w, address: encodeAddress({ ownerPub: keys.ownerPub, viewPub: keys.viewPub }) };
+}
+
+/**
+ * The same keys on the Base Sepolia pool: one seed/passkey, two private
+ * balances (Sei + Base), separate anonymity sets. Sync reads Base logs in
+ * 200-block chunks (public RPC cap) with no archive.
+ */
+export function openBaseWallet(keys: AccountKeys, onProve?: (p: ProveProgress) => void): AppWallet {
+  const client = createPublicClient({
+    chain: BASE_SEPOLIA,
+    transport: http(BASE_NETWORK.rpc, { retryCount: 2, timeout: 20_000 }),
+  }) as PublicClient;
+  const w = new AppWallet(keys, {
+    client, prover: workerProver(onProve),
+    pool: BASE_CONTRACTS.pool as Hex, chainId: BigInt(BASE_NETWORK.chainId),
+    fromBlock: BigInt(BASE_CONTRACTS.deployBlock), allowOtherPool: true, useArchive: false, logChunk: 200n,
+  });
+  w.syncOpts = { chunk: 200n, archive: false };
+  return w;
+}
+
+/**
+ * Withdraw private Base USDC to a public Base address. The proof is made on
+ * this device; submission is sponsored by the Batin solver (it pays the Base
+ * gas, fee 0, testnet only) via /api/solver/base-relay — so no Base wallet or
+ * ETH is needed. The solver can only submit the exact proved transaction:
+ * recipient, amount and fee are bound in the proof. It learns the recipient,
+ * amount and timing, like any relayer. Self-submit with your own Base ETH is
+ * the future trustless path; not wired in this prototype.
+ */
+export async function withdrawBase(w: AppWallet, amount: bigint, recipient: Hex, report: Reporter) {
+  if (!/^0x[0-9a-fA-F]{40}$/.test(recipient) || /^0x0{40}$/i.test(recipient)) {
+    throw new OpError("Enter a Base address that starts with 0x.");
+  }
+  report("sync", "active"); await w.sync(); report("sync", "done");
+  const infoRes = await fetch("/api/solver/base-relay/info", { cache: "no-store" });
+  const info = await infoRes.json().catch(() => ({}));
+  if (!infoRes.ok || typeof info.relayer !== "string") {
+    throw new OpError("The Base withdrawal sponsor is unavailable right now.", "Your private Base balance is safe. Try again shortly.");
+  }
+  report("prove", "active");
+  const tx = await w.unshield(2n, amount, recipient, 0n, info.relayer as Hex);
+  report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
+  report("submit", "active");
+  const r = await fetch("/api/solver/base-relay/transact", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify(provedTxToJSON(tx)),
+  });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok || typeof body.hash !== "string") {
+    throw new OpError(body?.error?.message ?? body?.error ?? "The Base withdrawal sponsor refused the transaction.", "Nothing left your private Base balance.");
+  }
+  const rc = await w.client.waitForTransactionReceipt({ hash: body.hash as Hex });
+  if (rc.status !== "success") throw new OpError("The Base withdrawal reverted on-chain.", body.hash);
+  report("submit", "done");
+  report("final", "active"); await w.sync(rc.blockNumber); report("final", "done");
+  return { hash: body.hash as Hex, proveMs: tx.proveMs };
 }
 
 // ------------------------------------------------------------------ amounts

@@ -6,7 +6,7 @@ import { deriveKeys, signName, signTag } from "@batin/sdk";
 import { loadVault, saveVault, createVault, unlockWithPasskey, unlockWithPassphrase, importBackup, importCloudBackup, entryAccount, localKey, forgetDevice, setPassphrase as sealWithPassphrase, addPasskey as sealWithPasskey, type StoredVault, type NewWallet } from "@/lib/wallet/vault";
 import { uploadCloudBackup, downloadCloudBackup } from "@/lib/wallet/cloud-backup";
 import { rememberMine } from "@/lib/wallet/tags";
-import { makeClient, openWallet, relayerInfo, explain, type AppWallet, type RelayerInfo } from "@/lib/wallet/engine";
+import { makeClient, openWallet, openBaseWallet, relayerInfo, explain, type AppWallet, type RelayerInfo } from "@/lib/wallet/engine";
 import { readActivity, appendActivity, type Activity } from "@/lib/wallet/activity";
 import { readAsks, writeAsks, applyMatch, ownNotes, leafHigh, type PaymentAsk, type AmbiguousPayment } from "@/lib/wallet/asks";
 import { readPayroll, writePayroll, EMPTY_PAYROLL } from "@/lib/wallet/payroll-store";
@@ -52,6 +52,13 @@ interface Ctx {
   lock: () => void;
   sync: () => Promise<void>;
   refresh: () => void;
+  /** Private Base balance: same seed, second pool (Base Sepolia). Null until unlocked. */
+  baseWallet: AppWallet | null;
+  baseState: ScanResult | null;
+  baseSyncing: boolean;
+  baseSyncError: string | null;
+  syncBase: () => Promise<void>;
+  refreshBase: () => void;
   log: (a: Omit<Activity, "at">) => Promise<void>;
   savePayroll: (book: PayrollBook) => Promise<void>;
   saveAsk: (a: { asset: 0 | 1 | 2; amount: string; label: string }) => Promise<void>;
@@ -83,6 +90,11 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [syncing, setSyncing] = useState(false);
   const [syncProgress, setSyncProgress] = useState<{ done: number; total: number } | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [baseWallet, setBaseWallet] = useState<AppWallet | null>(null);
+  const [baseState, setBaseState] = useState<ScanResult | null>(null);
+  const [baseSyncing, setBaseSyncing] = useState(false);
+  const [baseSyncError, setBaseSyncError] = useState<string | null>(null);
+  const baseWalletRef = useRef<AppWallet | null>(null);
   const [relayer, setRelayer] = useState<RelayerInfo | null>(null);
   const [relayerError, setRelayerError] = useState<string | null>(null);
   const [activity, setActivity] = useState<Activity[]>([]);
@@ -164,8 +176,21 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     return run;
   }
 
+  const doSyncBase = useCallback(async (bw: AppWallet) => {
+    setBaseSyncing(true); setBaseSyncError(null);
+    try {
+      await bw.sync();
+      setBaseState(bw.state ?? null);
+    } catch (e) {
+      // Base sync failing must never break the Sei wallet.
+      setBaseSyncError(explain(e).message);
+    } finally { setBaseSyncing(false); }
+  }, []);
+
   const open = useCallback(async (seed: Uint8Array, v: StoredVault) => {
     const { wallet: w, address: a } = openWallet(seed, client, onProve);
+    const bw = openBaseWallet(w.keys, onProve);
+    baseWalletRef.current = bw; setBaseWallet(bw); setBaseState(null);
     lk.current = localKey(seed); seedRef.current = seed;
     walletRef.current = w;
     setVault(v); setWallet(w); setAddress(a); setEntry(entryAccount(seed));
@@ -175,10 +200,12 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setPhase("ready");
     getRelayer().catch(() => {});
     doSync(w);
-  }, [client, onProve, doSync, getRelayer]);
+    doSyncBase(bw);
+  }, [client, onProve, doSync, doSyncBase, getRelayer]);
 
   const lock = useCallback(() => {
     setWallet(null); setAddress(null); setEntry(null); setState(null); setActivity([]); setAsks([]); setPayroll(EMPTY_PAYROLL); setAmbiguous([]);
+    setBaseWallet(null); setBaseState(null); setBaseSyncError(null); baseWalletRef.current = null;
     walletRef.current = null; lk.current = null; seedRef.current?.fill(0); seedRef.current = null;
     setPhase(loadVault() ? "locked" : "none");
   }, []);
@@ -238,8 +265,11 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     unlockPasskey: async () => { const v = loadVault(); if (!v) throw new Error("No wallet on this device."); await open(await unlockWithPasskey(v), v); },
     unlockPassphrase: async (p) => { const v = loadVault(); if (!v) throw new Error("No wallet on this device."); await open(await unlockWithPassphrase(v, p), v); },
     lock,
-    sync: async () => { if (wallet) await doSync(wallet); },
+    sync: async () => { if (wallet) await doSync(wallet); if (baseWalletRef.current) await doSyncBase(baseWalletRef.current); },
     refresh: () => { if (wallet) { setState(wallet.state ?? null); setInfo(wallet.info ?? null); } setTick((t) => t + 1); },
+    baseWallet, baseState, baseSyncing, baseSyncError,
+    syncBase: async () => { if (baseWalletRef.current) await doSyncBase(baseWalletRef.current); },
+    refreshBase: () => { if (baseWalletRef.current) setBaseState(baseWalletRef.current.state ?? null); setTick((t) => t + 1); },
     log: async (a) => { if (!lk.current) return; setActivity(await appendActivity(lk.current, { ...a, at: new Date().toISOString() })); },
     savePayroll: async (book) => {
       const key = lk.current;
