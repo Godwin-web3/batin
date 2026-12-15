@@ -5,13 +5,13 @@ import {
   type PublicClient, type Hex, type Account, type WalletClient,
 } from "viem";
 import {
-  BatinWallet, ATLANTIC_2, BASE_SEPOLIA, BATIN_POOL_ABI, callArgs, scanEvents, deriveKeys, encodeAddress, decodeAddress,
+  BatinWallet, ATLANTIC_2, BASE_SEPOLIA, ELYSIUM_TESTNET, BATIN_POOL_ABI, callArgs, scanEvents, deriveKeys, encodeAddress, decodeAddress,
   relayerSubmitter, provedTxToJSON, formatLink, parseLink, ZERO_ADDRESS, claimLinkToSolver,
   type ScanResult, type ProvedTx, type Link, type OwnedNote, type SolverQuote, type AccountKeys,
 } from "@batin/sdk";
 import { syncPoolEvents, type SyncInfo } from "./events";
 import { workerProver, type ProveProgress } from "./prover";
-import { CONTRACTS, NETWORK, BASE_CONTRACTS, BASE_NETWORK, ASSETS, type AssetId } from "@/lib/config";
+import { CONTRACTS, NETWORK, BASE_CONTRACTS, BASE_NETWORK, ELYSIUM_CONTRACTS, ELYSIUM_NETWORK, ASSETS, type AssetId } from "@/lib/config";
 import { capProblem } from "./caps";
 
 export const POOL = CONTRACTS.pool as Hex;
@@ -262,6 +262,145 @@ export async function combineBase(w: AppWallet, report: Reporter) {
   return { hash: await submitBaseAndSync(w, tx, report) };
 }
 
+/**
+ * The same keys on the Elysium testnet pool: one seed/passkey, another
+ * private balance, separate anonymity set. Asset 2 is MockUSDC (no
+ * canonical USDC on Elysium testnet, not a CCTP domain — mock, no value).
+ * Sponsored operations go through the solver elysium-relay (fee 0), same
+ * trust shape as Base: the sponsor submits the exact proved transaction
+ * and pays the HYPE gas; it learns timing (and withdrawal recipient).
+ */
+export function openElysiumWallet(keys: AccountKeys, onProve?: (p: ProveProgress) => void): AppWallet {
+  const client = createPublicClient({
+    chain: ELYSIUM_TESTNET,
+    transport: http(ELYSIUM_NETWORK.rpc, { retryCount: 2, timeout: 20_000 }),
+  }) as PublicClient;
+  const w = new AppWallet(keys, {
+    client, prover: workerProver(onProve),
+    pool: ELYSIUM_CONTRACTS.pool as Hex, chainId: BigInt(ELYSIUM_NETWORK.chainId),
+    fromBlock: BigInt(ELYSIUM_CONTRACTS.deployBlock), allowOtherPool: true, useArchive: false, logChunk: 2000n,
+  });
+  w.syncOpts = { chunk: 2000n, archive: false };
+  return w;
+}
+
+export async function elysiumRelayInfo(): Promise<BaseRelayInfo> {
+  const r = await fetch("/api/solver/elysium-relay/info", { cache: "no-store" }).catch(() => null);
+  const info = r ? await r.json().catch(() => ({})) : {};
+  if (!r?.ok || typeof info.relayer !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(info.relayer)) {
+    throw new OpError("The Elysium sponsor is unavailable right now.", "Your private Elysium balance is safe. Nothing was sent. Try again shortly.");
+  }
+  if (info.chainId !== undefined && Number(info.chainId) !== ELYSIUM_NETWORK.chainId) {
+    throw new OpError("The Elysium sponsor is pointing at a different network.", "Nothing was sent. This is a deployment problem, not your balance.");
+  }
+  if (typeof info.pool === "string" && info.pool.toLowerCase() !== ELYSIUM_CONTRACTS.pool.toLowerCase()) {
+    throw new OpError("The Elysium sponsor is pointing at a different pool.", "Nothing was sent. This is a deployment problem, not your balance.");
+  }
+  if (info.fee !== undefined && String(info.fee) !== "0") {
+    throw new OpError("The Elysium sponsor is not offering fee-free submission right now.", "Nothing was sent, and no fee was taken from your balance.");
+  }
+  return info as BaseRelayInfo;
+}
+
+async function elysiumRelaySubmit(tx: ProvedTx): Promise<{ hash: Hex }> {
+  const r = await fetch("/api/solver/elysium-relay/transact", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify(provedTxToJSON(tx)),
+  }).catch(() => null);
+  const body = r ? await r.json().catch(() => ({})) : {};
+  if (!r?.ok || typeof body.hash !== "string") {
+    throw new OpError(solverErrorText(body, "The Elysium sponsor refused the transaction."), "Nothing left your private Elysium balance.");
+  }
+  return { hash: body.hash as Hex };
+}
+
+async function submitElysiumAndSync(w: AppWallet, tx: ProvedTx, report: Reporter): Promise<Hex> {
+  report("submit", "active");
+  const { hash } = await elysiumRelaySubmit(tx);
+  const rc = await w.client.waitForTransactionReceipt({ hash });
+  if (rc.status !== "success") throw new OpError("The transaction reverted on Elysium.", hash);
+  report("submit", "done");
+  report("final", "active");
+  await w.sync(rc.blockNumber);
+  report("final", "done");
+  return hash;
+}
+
+/** Withdraw private Elysium MockUSDC to a public Elysium address (sponsored, fee 0). */
+export async function withdrawElysium(w: AppWallet, amount: bigint, recipient: Hex, report: Reporter) {
+  if (!/^0x[0-9a-fA-F]{40}$/.test(recipient) || /^0x0{40}$/i.test(recipient)) {
+    throw new OpError("Enter an Elysium address that starts with 0x.");
+  }
+  report("sync", "active"); await w.sync(); report("sync", "done");
+  const info = await elysiumRelayInfo();
+  report("prove", "active");
+  const tx = await w.unshield(2n, amount, recipient, 0n, info.relayer);
+  report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
+  return { hash: await submitElysiumAndSync(w, tx, report), proveMs: tx.proveMs };
+}
+
+/** Pay a batin1 address from the private Elysium balance (sponsored, fee 0). @names not resolved here. */
+export async function sendElysium(w: AppWallet, amount: bigint, to: string, report: Reporter) {
+  const t = to.trim();
+  if (t.startsWith("@")) {
+    throw new OpError("@names aren't resolved on Elysium yet.", "Ask them for their batin1 address and paste that instead. It is the same address they use on Sei; the money lands in their private Elysium balance.");
+  }
+  let dest;
+  try { dest = decodeAddress(t); } catch (e: any) { throw new OpError("That isn't a valid batin1 address.", String(e?.message ?? "")); }
+  report("sync", "active"); await w.sync(); report("sync", "done");
+  const info = await elysiumRelayInfo();
+  report("prove", "active");
+  const tx = await w.payAddress(2n, amount, dest, info.relayer);
+  report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
+  return { hash: await submitElysiumAndSync(w, tx, report), proveMs: tx.proveMs };
+}
+
+/** A claim link funded from the private Elysium balance (Elysium testnet link, MockUSDC). */
+export async function createLinkElysium(w: AppWallet, amount: bigint, report: Reporter) {
+  report("sync", "active"); await w.sync(); report("sync", "done");
+  const info = await elysiumRelayInfo();
+  report("prove", "active");
+  const { url, tx } = await w.createPaymentLink(2n, amount, info.relayer, location.origin);
+  report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
+  const hash = await submitElysiumAndSync(w, tx, report);
+  return { url, hash, proveMs: tx.proveMs };
+}
+
+/** True for a link this app can claim on Elysium: Elysium testnet chain, Elysium pool, MockUSDC. */
+export function isElysiumLink(link: Link): boolean {
+  return link.chainId === BigInt(ELYSIUM_NETWORK.chainId)
+    && link.pool.toLowerCase() === ELYSIUM_CONTRACTS.pool.toLowerCase()
+    && link.tokenId === 2n;
+}
+
+/** Claim an Elysium link into your own private Elysium balance (sponsored, fee 0). */
+export async function claimElysiumLink(w: AppWallet, link: Link, report: Reporter) {
+  if (!isElysiumLink(link)) throw new OpError("This isn't an Elysium MockUSDC link this app can claim.");
+  const info = await elysiumRelayInfo();
+  report("find", "active");
+  report("prove", "todo");
+  const res = await w.claim(link, async (tx) => {
+    report("find", "done");
+    report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
+    report("submit", "active");
+    return elysiumRelaySubmit(tx);
+  }, info.relayer);
+  if (res.status === "claimed") { report("submit", "done"); report("final", "done"); }
+  return res;
+}
+
+/** Merge the two largest private Elysium notes into one (sponsored). */
+export async function combineElysium(w: AppWallet, report: Reporter) {
+  report("sync", "active"); await w.sync(); report("sync", "done");
+  const total = maxSpendable(w.state, 2);
+  if (noteCount(w.state, 2) < 3) throw new OpError("Nothing to combine: you have two notes or fewer.");
+  const info = await elysiumRelayInfo();
+  report("prove", "active");
+  const tx = await w.payAddress(2n, total, w.address, info.relayer);
+  report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
+  return { hash: await submitElysiumAndSync(w, tx, report) };
+}
+
 // ------------------------------------------------------------------ amounts
 export function parseAmount(s: string, asset: AssetId): bigint {
   const d = ASSETS[asset].decimals;
@@ -324,6 +463,11 @@ export async function connectInjected(): Promise<Funder> {
 }
 
 /** Browser wallet switched to Base Sepolia, for shielding public Base USDC in. */
+/** Browser wallet switched to Elysium testnet, for shielding MockUSDC in. */
+export async function connectInjectedElysium(): Promise<Funder> {
+  return connectInjectedOn(ELYSIUM_TESTNET, "Shielding on Elysium needs a browser wallet (for example MetaMask) with a little Elysium testnet HYPE for gas. MockUSDC itself is a free public mint. Open Batin inside your wallet app's browser. Receiving and sending privately on Elysium need no wallet at all.");
+}
+
 export async function connectInjectedBase(): Promise<Funder> {
   return connectInjectedOn(BASE_SEPOLIA, "Shielding on Base needs a browser wallet (for example MetaMask) holding Base Sepolia USDC and a little Base Sepolia ETH for gas. Open Batin inside your wallet app's browser. Receiving and sending privately on Base need no wallet at all.");
 }
@@ -346,6 +490,18 @@ export async function publicBaseBalances(client: PublicClient, a: Hex) {
     client.readContract({ address: BASE_USDC, abi: ERC20, functionName: "balanceOf", args: [a] }) as Promise<bigint>,
   ]);
   return { eth, usdc };
+}
+
+export const ELYSIUM_POOL = ELYSIUM_CONTRACTS.pool as Hex;
+export const ELYSIUM_USDC = ELYSIUM_CONTRACTS.usdc as Hex;
+
+/** Public Elysium testnet balances of an address: HYPE for gas, MockUSDC to shield. */
+export async function publicElysiumBalances(client: PublicClient, a: Hex) {
+  const [hype, usdc] = await Promise.all([
+    client.getBalance({ address: a }),
+    client.readContract({ address: ELYSIUM_USDC, abi: ERC20, functionName: "balanceOf", args: [a] }) as Promise<bigint>,
+  ]);
+  return { hype, usdc };
 }
 
 const GAS_BUFFER = 8n * 10n ** 16n; // 0.08 SEI covers approve + shield at testnet gas prices
@@ -548,6 +704,114 @@ export async function requestBaseApproval(id: bigint, commitments: readonly bigi
   throw new OpError(last, `Your deposit (#${id}) is safe and pending on Base. Approval can be asked again later; only the account that deposited can refund it meanwhile.`);
 }
 
+/**
+ * Shield MockUSDC into the private Elysium balance. Self-submitted from the
+ * user's browser wallet (switched to Elysium testnet), like Base. MockUSDC
+ * is a public mint with no value, so a short balance is topped up by minting
+ * the difference first. Admission via the solver elysium-relay approve.
+ */
+export async function depositElysium(
+  w: AppWallet, amount: bigint, report: Reporter,
+): Promise<{ id: bigint; hash: Hex; approvedHash?: string; from: Hex }> {
+  const over = capProblem(2, amount);
+  if (over) throw new OpError(over.replace("on testnet", "on Elysium testnet"));
+  const client = w.client;
+  report("check", "active");
+  const f = await connectInjectedElysium();
+  const from = funderAddress(f);
+  const bal = await publicElysiumBalances(client, from);
+  const gasPrice = await client.getGasPrice().catch(() => 0n);
+  const needHype = gasPrice * 900_000n;
+  if (bal.hype === 0n || (needHype > 0n && bal.hype < needHype)) {
+    throw new OpError(
+      "That wallet needs a little Elysium testnet HYPE for gas.",
+      "Get free test HYPE from the Elysium faucet, then come back. The sponsor pays gas for private sends and claims, but a deposit is submitted by your own wallet.",
+    );
+  }
+  report("check", "done");
+  report("sync", "active");
+  await w.sync();
+  report("sync", "done");
+  report("prove", "active");
+  const tx = await w.shield(2n, amount);
+  report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
+  const sendEly = async (req: any): Promise<Hex> => {
+    try {
+      return await send(f, client, req, ELYSIUM_TESTNET);
+    } catch (e: any) {
+      if (/insufficient funds|exceeds the balance/i.test(String(e?.shortMessage ?? e?.message ?? e))) {
+        throw new OpError("Not enough Elysium testnet HYPE to pay for gas.", "Top up that wallet from the Elysium faucet and try again. Nothing was shielded.");
+      }
+      throw explain(e);
+    }
+  };
+  report("allow", "active");
+  if (bal.usdc < amount) {
+    const mintAbi = parseAbi(["function mint(address,uint256)"]);
+    const mh = await sendEly({ address: ELYSIUM_USDC, abi: mintAbi, functionName: "mint", args: [from, amount - bal.usdc] });
+    const mrc = await client.waitForTransactionReceipt({ hash: mh });
+    if (mrc.status !== "success") throw new OpError("The MockUSDC mint failed on-chain.");
+  }
+  const allowance = (await client.readContract({ address: ELYSIUM_USDC, abi: ERC20, functionName: "allowance", args: [from, ELYSIUM_POOL] })) as bigint;
+  if (allowance < amount) {
+    const h = await sendEly({ address: ELYSIUM_USDC, abi: ERC20, functionName: "approve", args: [ELYSIUM_POOL, amount] });
+    const rc = await client.waitForTransactionReceipt({ hash: h });
+    if (rc.status !== "success") throw new OpError("The MockUSDC approval failed on-chain.");
+  }
+  report("allow", "done");
+  report("submit", "active");
+  const hash = await sendEly({ address: ELYSIUM_POOL, abi: BATIN_POOL_ABI, functionName: "shield", args: callArgs(tx) as any, value: 0n });
+  const rc = await client.waitForTransactionReceipt({ hash });
+  if (rc.status !== "success") throw new OpError("The deposit transaction reverted on Elysium.", hash);
+  let id = -1n;
+  for (const l of rc.logs) {
+    try {
+      const d = decodeEventLog({ abi: BATIN_POOL_ABI, data: l.data, topics: l.topics }) as any;
+      if (d.eventName === "DepositPending") id = d.args.id;
+    } catch {}
+  }
+  if (id < 0n) {
+    throw new OpError("The deposit landed on Elysium but its id couldn't be read, so approval wasn't requested.", `Deposit transaction ${hash}. Your MockUSDC is pending in the pool, not lost; only the account that deposited can refund it.`);
+  }
+  report("submit", "done", "pending");
+  report("approve", "active", "asking the testnet approval service");
+  const approvedHash = await requestElysiumApproval(id, tx.commitments);
+  for (let i = 0; i < 60; i++) {
+    const d = (await client.readContract({ address: ELYSIUM_POOL, abi: BATIN_POOL_ABI, functionName: "deposits", args: [id] })) as any;
+    const state = Number(Array.isArray(d) ? d[3] : d.state);
+    if (state === 2) break;
+    if (state === 3) throw new OpError("This deposit was refunded instead.");
+    if (i === 59) {
+      throw new OpError("Approval is taking longer than usual.", `Your deposit (#${id}) is safe and pending on Elysium. It becomes spendable once approved; only the account that deposited can refund it meanwhile.`);
+    }
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+  report("approve", "done");
+  report("final", "active");
+  await w.sync();
+  report("final", "done");
+  return { id, hash, approvedHash, from };
+}
+
+/** Asks the solver (Elysium ASP poster) to admit a pending Elysium deposit. Idempotent. */
+export async function requestElysiumApproval(id: bigint, commitments: readonly bigint[]): Promise<string | undefined> {
+  const h32 = (x: bigint) => "0x" + x.toString(16).padStart(64, "0");
+  let last = "The approval service couldn't be reached.";
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, 2000 * attempt));
+    const r = await fetch("/api/solver/elysium-relay/approve", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: id.toString(), commitments: commitments.map(h32) }),
+    }).catch(() => null);
+    const j = r ? await r.json().catch(() => ({})) : {};
+    if (j?.alreadyApproved === true) return typeof j.hash === "string" ? j.hash : undefined;
+    if (r?.ok && typeof j.hash === "string") return j.hash;
+    last = solverErrorText(j, last);
+    if (r && r.status < 500) break;
+  }
+  throw new OpError(last, `Your deposit (#${id}) is safe and pending on Elysium. Approval can be asked again later; only the account that deposited can refund it meanwhile.`);
+}
+
 export async function requestApproval(id: bigint, commitments: readonly bigint[]): Promise<string | undefined> {
   const h32 = (x: bigint) => "0x" + x.toString(16).padStart(64, "0");
   const r = await fetch("/api/asp/v1/approve", {
@@ -655,7 +919,7 @@ export async function claimLinkToBatinAddress(
   const quote: SolverQuote = {
     id: to.quoteId, status: "quoted", mode: "private-stellar", chainId: 0,
     destinationAddress: to.batinAddress, destinationBatinAddress: null, cctp: null,
-    stellar: null, payoutAmount7: null, commitment0: null, trustDisclosure: null,
+    stellar: null, elysium: null, payoutAmount7: null, commitment0: null, trustDisclosure: null,
     amount: link.amount, fee: 0n, payoutAmount: link.amount,
     batinAddress: to.batinAddress, expiresAt: to.expiresAt,
     createdAt: new Date().toISOString(), payoutTxHash: null, explorerUrl: null, raw: {},

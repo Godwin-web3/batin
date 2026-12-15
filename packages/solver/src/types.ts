@@ -24,7 +24,7 @@ export interface SeiClaim {
  *  cctp_shield + ASP approve into the Stellar pool for a batin1 address
  *  (chainId 0, chainName "Stellar Testnet"; fee/payoutAmount 6-dec USDC,
  *  stellar.payoutAmount7 is the 7-decimal pool amount). */
-export type QuoteMode = "public" | "private-base" | "private-stellar";
+export type QuoteMode = "public" | "private-base" | "private-stellar" | "private-elysium";
 
 /** Persisted CCTP leg state for private-stellar quotes (stage-by-stage, for
  *  restart recovery). Note blindings are NOT stored: they derive
@@ -84,6 +84,15 @@ export interface CctpState {
   feePaid: string | null;
 }
 
+/** Persisted leg state for private-elysium quotes (solver-inventory shield). */
+export interface ElysiumState {
+  stage: "quoted" | "minting" | "minted" | "shielding" | "shielded" | "approving" | "approved";
+  depositId: string | null;
+  commitments: [string, string] | null;
+  txs: { mint: string | null; shield: string | null; aspApprove: string | null };
+  intent: { stage: string; at: string } | null;
+}
+
 export interface Quote {
   id: string;
   status: QuoteStatus;
@@ -96,6 +105,8 @@ export interface Quote {
   cctp?: CctpState | null;
   /** Private-stellar leg state. Null/absent for other modes. */
   stellar?: StellarState | null;
+  /** Private-elysium leg state. Null/absent for other modes. */
+  elysium?: ElysiumState | null;
   /** Private-stellar trust disclosure, shipped in every such quote. */
   trustDisclosure?: string | null;
   /** Internal idempotency handle. Never exposed by the API (see publicQuote). */
@@ -224,6 +235,8 @@ export interface ChainInfo {
   privateBaseAvailable: boolean;
   /** Private claiming into the Stellar testnet pool (solver-level flag, same on every row). */
   privateStellarAvailable: boolean;
+  /** Private claiming into the Elysium testnet pool via solver inventory (MockUSDC). */
+  privateElysiumAvailable: boolean;
 }
 
 /** Private-base (CCTP) leg contract. Implemented by CctpPrivateBaseExecutor (src/cctp.ts)
@@ -275,5 +288,22 @@ export interface PrivateStellarAdapter {
     onStage: (patch: Partial<StellarState>) => void,
   ): Promise<{ txHash: string }>;
   /** Public descriptor for /health + /chains (no secrets). */
+  info?(): Record<string, unknown>;
+}
+
+/** Private-elysium leg contract. Implemented by PrivateElysiumExecutor
+ *  (src/privateElysium.ts) and a mock. No CCTP on Elysium: solver shields
+ *  MockUSDC inventory to the receiver and ASP-approves; fee 0 testnet. */
+export interface PrivateElysiumAdapter {
+  quoteFee(input: {
+    quoteId: string;
+    invoiceRef: string | null;
+    amountIn: string;
+    receiverBatinAddress: string;
+  }): Promise<{ fee: string; payoutAmount: string; trustDisclosure: string }>;
+  execute(
+    quote: Quote,
+    onStage: (patch: Partial<ElysiumState>) => void,
+  ): Promise<{ txHash: string }>;
   info?(): Record<string, unknown>;
 }

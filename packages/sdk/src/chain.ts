@@ -44,6 +44,26 @@ export const BASE_SEPOLIA_DEPLOYMENT = {
   usdc: "0x036CbD53842c5426634e7929541eC2318f3dCF7e" as Hex,
 } as const;
 
+/** Elysium testnet (99801), Kinetiq's Arbitrum Orbit L2 settling to HyperEVM.
+ *  Asset id 1 is native HYPE here; asset id 2 is MockUSDC (no canonical USDC on
+ *  Elysium testnet, not a CCTP domain — mock, no value). */
+export const ELYSIUM_TESTNET: Chain = defineChain({
+  id: 99801, name: "Elysium testnet", nativeCurrency: { name: "HYPE", symbol: "HYPE", decimals: 18 },
+  rpcUrls: { default: { http: ["https://testnet-rpc.elysium.kinetiq.xyz"] } },
+  blockExplorers: { default: { name: "Elysium testnet explorer", url: "https://elysium.kinetiq.xyz/testnet-explorer" } },
+  testnet: true,
+});
+
+/** Elysium testnet deployment (NOT FOR PRODUCTION), 15 Dec 2026. Separate anonymity
+ *  set: pass pool/chainId/fromBlock and allowOtherPool to use it. ASP poster is the
+ *  solver wallet. Record: deployments/elysium-testnet.json. */
+export const ELYSIUM_TESTNET_DEPLOYMENT = {
+  chainId: 99801n,
+  pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca" as Hex,
+  deployBlock: 36435780n,
+  usdc: "0x6A57A748771f2d499E4B499B51075feB382218A2" as Hex,
+} as const;
+
 export function publicClient(rpc?: string, chain: Chain = ATLANTIC_2): PublicClient {
   return createPublicClient({ chain, transport: http(rpc ?? chain.rpcUrls.default.http[0]) }) as PublicClient;
 }

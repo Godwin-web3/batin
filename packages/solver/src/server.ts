@@ -35,7 +35,7 @@ import {
 import { Ledger } from "./ledger.ts";
 import { SolverError } from "./errors.ts";
 import type {
-  PayoutAdapter, PrivateBaseAdapter, PrivateStellarAdapter, QuoteMode, SeiWatcher,
+  PayoutAdapter, PrivateBaseAdapter, PrivateStellarAdapter, PrivateElysiumAdapter, QuoteMode, SeiWatcher,
 } from "./types.ts";
 import { CctpPrivateBaseExecutor, MockPrivateBaseAdapter, createSnarkjsProver } from "./cctp.ts";
 import {
@@ -45,6 +45,7 @@ import {
 import { STELLAR_ROUTE_DEFAULTS } from "./stellarRoute.ts";
 import { BaseRelay, ELYSIUM_POOL, elysiumChain } from "./baseRelay.ts";
 import { StellarRelay } from "./stellarRelay.ts";
+import { MockPrivateElysiumAdapter, PrivateElysiumExecutor } from "./privateElysium.ts";
 
 function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
   const payload = JSON.stringify(body);
@@ -175,6 +176,8 @@ export function createSolverServer(opts: {
           chainsAvailable: solver.listChains().filter((c) => c.available).map((c) => c.chainId),
           privateBaseAvailable: solver.listChains().some((c) => c.privateBaseAvailable),
           privateStellarAvailable: Boolean(solver.privateStellarAdapter),
+          privateElysiumAvailable: Boolean(solver.privateElysiumAdapter),
+          elysium: solver.privateElysiumAdapter?.info?.() ?? null,
           stellar: solver.privateStellarAdapter?.info?.() ?? null,
           baseRelayAvailable: Boolean(baseRelay),
           // Base is a full origin: private sends from Base are sponsored and
@@ -192,6 +195,7 @@ export function createSolverServer(opts: {
         return sendJson(res, 200, {
           chains: solver.listChains(),
           stellar: solver.privateStellarAdapter?.info?.() ?? null,
+          elysium: solver.privateElysiumAdapter?.info?.() ?? null,
         });
       }
 
@@ -414,8 +418,26 @@ export async function buildSolver(config: SolverConfig): Promise<Solver> {
     }
   }
 
+  let privateElysiumAdapter: PrivateElysiumAdapter | null = null;
+  if (config.privateElysiumEnabled) {
+    if (config.demoMode) {
+      privateElysiumAdapter = new MockPrivateElysiumAdapter();
+    } else {
+      if (config.watcherMode !== "sdk" || config.payoutMode !== "evm") {
+        throw new Error("PRIVATE_ELYSIUM=1 needs SEI_WATCHER=sdk and PAYOUT_MODE=evm (real seed + solver EVM key).");
+      }
+      privateElysiumAdapter = new PrivateElysiumExecutor({
+        seed: loadSolverSeed(config),
+        evmPrivateKey: loadEvmPrivateKey(config),
+        rpcUrl: config.elysiumRpcUrl,
+        prover: createSnarkjsProver({ wasmPath: config.circuitWasmPath, zkeyPath: config.circuitZkeyPath }),
+      });
+      console.log("private-Elysium enabled: solver-inventory MockUSDC shield (no CCTP on Elysium)");
+    }
+  }
+
   const solver = new Solver({
-    config, payoutAdapter, seiWatcher, privateBaseAdapter, privateStellarAdapter, ledger,
+    config, payoutAdapter, seiWatcher, privateBaseAdapter, privateStellarAdapter, privateElysiumAdapter, ledger,
   });
   await solver.recover();
   return solver;

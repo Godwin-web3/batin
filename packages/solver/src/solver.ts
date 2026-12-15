@@ -31,6 +31,8 @@ import type {
   PayoutAdapter,
   PrivateBaseAdapter,
   PrivateStellarAdapter,
+  PrivateElysiumAdapter,
+  ElysiumState,
   Quote,
   QuoteMode,
   QuoteStatus,
@@ -87,6 +89,8 @@ export interface SolverOptions {
   privateBaseAdapter?: PrivateBaseAdapter | null;
   /** CCTP private-Stellar leg. Absent = private-stellar quotes are refused. */
   privateStellarAdapter?: PrivateStellarAdapter | null;
+  /** Solver-inventory private-Elysium leg. Absent = private-elysium quotes refused. */
+  privateElysiumAdapter?: PrivateElysiumAdapter | null;
   nowFn?: () => number;
   /** Shared ledger instance (the Sei watcher persists its cursor/seen notes in the same file). */
   ledger?: Ledger;
@@ -98,18 +102,20 @@ export class Solver {
   seiWatcher: SeiWatcher;
   privateBaseAdapter: PrivateBaseAdapter | null;
   privateStellarAdapter: PrivateStellarAdapter | null;
+  privateElysiumAdapter: PrivateElysiumAdapter | null;
   nowFn: () => number;
   ledger: Ledger;
   processing: Set<string>;
   workerTimer: ReturnType<typeof setInterval> | null;
 
-  constructor({ config, payoutAdapter, seiWatcher, privateBaseAdapter = null, privateStellarAdapter = null, nowFn = () => Date.now(), ledger }: SolverOptions) {
+  constructor({ config, payoutAdapter, seiWatcher, privateBaseAdapter = null, privateStellarAdapter = null, privateElysiumAdapter = null, nowFn = () => Date.now(), ledger }: SolverOptions) {
     if (!config.hmacSecret) throw new Error("Solver needs config.hmacSecret (SOLVER_HMAC_SECRET).");
     this.config = config;
     this.payoutAdapter = payoutAdapter;
     this.seiWatcher = seiWatcher;
     this.privateBaseAdapter = privateBaseAdapter;
     this.privateStellarAdapter = privateStellarAdapter;
+    this.privateElysiumAdapter = privateElysiumAdapter;
     this.nowFn = nowFn;
     this.ledger = ledger ?? new Ledger(config.ledgerPath, config.inventory);
     this.processing = new Set(); // quote ids currently being paid
@@ -158,6 +164,7 @@ export class Solver {
         demoInventory: Boolean(this.config.demoInventorySeeded && chain.chainId === 84532),
         privateBaseAvailable: Boolean(this.privateBaseAdapter) && chain.chainId === 84532,
         privateStellarAvailable: Boolean(this.privateStellarAdapter),
+        privateElysiumAvailable: Boolean(this.privateElysiumAdapter) && chain.chainId === 99801,
       };
     });
   }
@@ -178,7 +185,7 @@ export class Solver {
     this.sweepExpired();
     const { amount } = input;
     const mode: QuoteMode = input.mode ?? "public";
-    if (mode !== "public" && mode !== "private-base" && mode !== "private-stellar") {
+    if (mode !== "public" && mode !== "private-base" && mode !== "private-stellar" && mode !== "private-elysium") {
       throw new SolverError("BAD_MODE", `Unknown quote mode: ${String(input.mode)}`);
     }
     // Private-stellar has no EVM chain id; chainId 0 + chainName carry it.
@@ -219,6 +226,19 @@ export class Solver {
       }
       if (typeof destinationAddress !== "string" || !destinationAddress.startsWith("batin1")) {
         throw new SolverError("BAD_ADDRESS", "Private Base claiming needs the receiver's batin1 address.");
+      }
+    } else if (mode === "private-elysium") {
+      if (chain!.chainId !== 99801) {
+        throw new SolverError("PRIVATE_ELYSIUM_UNSUPPORTED", "Private Elysium claiming is only available on Elysium testnet.");
+      }
+      if (!this.privateElysiumAdapter) {
+        throw new SolverError("PRIVATE_ELYSIUM_DISABLED", "Private Elysium claiming is not enabled on this solver.", 503);
+      }
+      if (typeof destinationAddress !== "string" || !destinationAddress.startsWith("batin1")) {
+        throw new SolverError("BAD_ADDRESS", "Private Elysium claiming needs the receiver's batin1 address.");
+      }
+      try { decodeAddress(destinationAddress); } catch {
+        throw new SolverError("BAD_ADDRESS", "Receiver batin1 address does not decode (bad checksum?).");
       }
     } else if (mode === "private-stellar") {
       if (!this.privateStellarAdapter) {
@@ -304,6 +324,19 @@ export class Solver {
         depositId: null,
         firstLeaf: null,
       };
+    } else if (mode === "private-elysium") {
+      const priced = await this.privateElysiumAdapter!.quoteFee({
+        quoteId,
+        invoiceRef: receiving.ref ?? null,
+        amountIn: amountIn.toString(),
+        receiverBatinAddress: destinationAddress as string,
+      });
+      fee = BigInt(priced.fee);
+      payoutAmount = BigInt(priced.payoutAmount);
+      if (fee < 0n || payoutAmount <= 0n || fee + payoutAmount !== amountIn) {
+        throw new SolverError("BAD_FEE_QUOTE", "Private Elysium fee quote does not add up.", 503);
+      }
+      trustDisclosure = priced.trustDisclosure;
     } else if (mode === "private-base") {
       const priced = await this.privateBaseAdapter!.quoteFee({
         quoteId,
@@ -349,6 +382,9 @@ export class Solver {
           }
         : null,
       stellar: stellarState,
+      elysium: mode === "private-elysium"
+        ? { stage: "quoted", depositId: null, commitments: null, txs: { mint: null, shield: null, aspApprove: null }, intent: null }
+        : null,
       trustDisclosure,
       idempotencyKey: input.idempotencyKey ?? null,
       amountIn: amountIn.toString(),
@@ -521,6 +557,22 @@ export class Solver {
           this.#markPaid(quote);
           return quote;
         }
+        if ((quote.mode ?? "public") === "private-elysium") {
+          if (!this.privateElysiumAdapter) {
+            throw new Error("private-elysium quote but no Elysium adapter configured; refusing to pay");
+          }
+          const { txHash } = await this.privateElysiumAdapter.execute(
+            quote, (patch: Partial<ElysiumState>) => {
+              quote.elysium = { ...(quote.elysium as ElysiumState), ...patch };
+              const destTx = quote.elysium.txs.aspApprove ?? quote.elysium.txs.shield;
+              if (destTx) quote.payoutTxHash = destTx;
+              this.ledger.save();
+            },
+          );
+          quote.payoutTxHash = txHash;
+          this.#markPaid(quote);
+          return quote;
+        }
         const { txHash } = await this.payoutAdapter.pay({
           chainId: quote.chainId,
           to: quote.destinationAddress,
@@ -571,6 +623,17 @@ export class Solver {
         if ((quote.mode ?? "public") === "private-base" && this.privateBaseAdapter) {
           // CCTP leg is resumable from persisted stage state; never re-burns.
           quote.status = "claim_seen";
+          this.ledger.save();
+        } else if ((quote.mode ?? "public") === "private-elysium" && this.privateElysiumAdapter) {
+          // Resumable unless shield intent has no hash (double-pay risk).
+          if (quote.elysium?.intent?.stage === "shielding" && !quote.elysium.txs.shield) {
+            quote.needsReconciliation = true;
+            quote.lastError = quote.lastError ??
+              "Crash after Elysium shield intent with no tx hash; manual reconciliation required.";
+          } else {
+            quote.status = "claim_seen";
+            quote.needsReconciliation = false;
+          }
           this.ledger.save();
         } else if ((quote.mode ?? "public") === "private-stellar" && this.privateStellarAdapter) {
           // Resumable from persisted stage state UNLESS an intent marker has

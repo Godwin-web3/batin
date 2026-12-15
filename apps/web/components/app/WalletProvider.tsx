@@ -6,13 +6,13 @@ import { deriveKeys, signName, signTag } from "@batin/sdk";
 import { loadVault, saveVault, createVault, unlockWithPasskey, unlockWithPassphrase, importBackup, importCloudBackup, entryAccount, localKey, forgetDevice, setPassphrase as sealWithPassphrase, addPasskey as sealWithPasskey, type StoredVault, type NewWallet } from "@/lib/wallet/vault";
 import { uploadCloudBackup, downloadCloudBackup } from "@/lib/wallet/cloud-backup";
 import { rememberMine } from "@/lib/wallet/tags";
-import { makeClient, openWallet, openBaseWallet, relayerInfo, explain, type AppWallet, type RelayerInfo } from "@/lib/wallet/engine";
+import { makeClient, openWallet, openBaseWallet, openElysiumWallet, relayerInfo, explain, type AppWallet, type RelayerInfo } from "@/lib/wallet/engine";
 import { readActivity, appendActivity, type Activity } from "@/lib/wallet/activity";
 import { readAsks, writeAsks, applyMatch, ownNotes, leafHigh, type PaymentAsk, type AmbiguousPayment } from "@/lib/wallet/asks";
 import { readPayroll, writePayroll, EMPTY_PAYROLL } from "@/lib/wallet/payroll-store";
 import type { PayrollBook } from "@/lib/wallet/payroll";
 import { txIndex } from "@/lib/wallet/events";
-import { CONTRACTS, STELLAR_ENABLED } from "@/lib/config";
+import { CONTRACTS, STELLAR_ENABLED, ELYSIUM_ENABLED } from "@/lib/config";
 import { getStellarAdapter, isStellarNotWired, registerStellarWallet, type StellarBalance } from "@/lib/wallet/stellar-adapter";
 import { workerProver } from "@/lib/wallet/prover";
 import type { ProveProgress } from "@/lib/wallet/prover";
@@ -61,6 +61,13 @@ interface Ctx {
   baseSyncError: string | null;
   syncBase: () => Promise<void>;
   refreshBase: () => void;
+  /** Private Elysium balance: same seed, fourth pool (Elysium testnet, MockUSDC), behind NEXT_PUBLIC_ELYSIUM_ENABLED. Null until unlocked. */
+  elysiumWallet: AppWallet | null;
+  elysiumState: ScanResult | null;
+  elysiumSyncing: boolean;
+  elysiumSyncError: string | null;
+  syncElysium: () => Promise<void>;
+  refreshElysium: () => void;
   /** Private Stellar balance: same seed, third pool (Stellar testnet), behind NEXT_PUBLIC_STELLAR_ENABLED. Null until synced — never a fake zero. */
   stellarBalance: StellarBalance | null;
   stellarSyncing: boolean;
@@ -104,6 +111,11 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [baseSyncing, setBaseSyncing] = useState(false);
   const [baseSyncError, setBaseSyncError] = useState<string | null>(null);
   const baseWalletRef = useRef<AppWallet | null>(null);
+  const [elysiumWallet, setElysiumWallet] = useState<AppWallet | null>(null);
+  const [elysiumState, setElysiumState] = useState<ScanResult | null>(null);
+  const [elysiumSyncing, setElysiumSyncing] = useState(false);
+  const [elysiumSyncError, setElysiumSyncError] = useState<string | null>(null);
+  const elysiumWalletRef = useRef<AppWallet | null>(null);
   const [stellarBalance, setStellarBalance] = useState<StellarBalance | null>(null);
   const [stellarSyncing, setStellarSyncing] = useState(false);
   const [stellarSyncError, setStellarSyncError] = useState<string | null>(null);
@@ -200,6 +212,18 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     } finally { setBaseSyncing(false); }
   }, []);
 
+  const doSyncElysium = useCallback(async (ew: AppWallet) => {
+    if (!ELYSIUM_ENABLED) return;
+    setElysiumSyncing(true); setElysiumSyncError(null);
+    try {
+      await ew.sync();
+      setElysiumState(ew.state ?? null);
+    } catch (e) {
+      // Elysium sync failing must never break the other wallets.
+      setElysiumSyncError(explain(e).message);
+    } finally { setElysiumSyncing(false); }
+  }, []);
+
   const doSyncStellar = useCallback(async (batinAddress: string) => {
     if (!STELLAR_ENABLED) return;
     setStellarSyncing(true); setStellarSyncError(null);
@@ -219,6 +243,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     const { wallet: w, address: a } = openWallet(seed, client, onProve);
     const bw = openBaseWallet(w.keys, onProve);
     baseWalletRef.current = bw; setBaseWallet(bw); setBaseState(null);
+    const ew = openElysiumWallet(w.keys, onProve);
+    elysiumWalletRef.current = ew; setElysiumWallet(ew); setElysiumState(null);
     lk.current = localKey(seed); seedRef.current = seed;
     registerStellarWallet({ keys: w.keys, seed, prover: workerProver(onProve) as never });
     walletRef.current = w;
@@ -230,12 +256,14 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     getRelayer().catch(() => {});
     doSync(w);
     doSyncBase(bw);
+    doSyncElysium(ew);
     doSyncStellar(a);
-  }, [client, onProve, doSync, doSyncBase, doSyncStellar, getRelayer]);
+  }, [client, onProve, doSync, doSyncBase, doSyncElysium, doSyncStellar, getRelayer]);
 
   const lock = useCallback(() => {
     setWallet(null); setAddress(null); setEntry(null); setState(null); setActivity([]); setAsks([]); setPayroll(EMPTY_PAYROLL); setAmbiguous([]);
     setBaseWallet(null); setBaseState(null); setBaseSyncError(null); baseWalletRef.current = null;
+    setElysiumWallet(null); setElysiumState(null); setElysiumSyncError(null); elysiumWalletRef.current = null;
     setStellarBalance(null); setStellarSyncError(null); setStellarNotWired(false);
     registerStellarWallet(null);
     walletRef.current = null; lk.current = null; seedRef.current?.fill(0); seedRef.current = null;
@@ -300,8 +328,11 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     sync: async () => { if (wallet) await doSync(wallet); if (baseWalletRef.current) await doSyncBase(baseWalletRef.current); if (address) await doSyncStellar(address); },
     refresh: () => { if (wallet) { setState(wallet.state ?? null); setInfo(wallet.info ?? null); } setTick((t) => t + 1); },
     baseWallet, baseState, baseSyncing, baseSyncError,
+    elysiumWallet, elysiumState, elysiumSyncing, elysiumSyncError,
     syncBase: async () => { if (baseWalletRef.current) await doSyncBase(baseWalletRef.current); },
     refreshBase: () => { if (baseWalletRef.current) setBaseState(baseWalletRef.current.state ?? null); setTick((t) => t + 1); },
+    syncElysium: async () => { if (elysiumWalletRef.current) await doSyncElysium(elysiumWalletRef.current); },
+    refreshElysium: () => { if (elysiumWalletRef.current) setElysiumState(elysiumWalletRef.current.state ?? null); setTick((t) => t + 1); },
     stellarBalance, stellarSyncing, stellarSyncError, stellarNotWired,
     syncStellar: async () => { if (address) await doSyncStellar(address); },
     refreshStellar: () => { if (address) void doSyncStellar(address); setTick((t) => t + 1); },

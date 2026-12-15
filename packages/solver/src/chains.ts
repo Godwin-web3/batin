@@ -61,6 +61,17 @@ export const CHAINS: ChainConfig[] = [
     explorerUrl: "https://sepolia.etherscan.io",
     enabledByDefault: false,
   },
+  {
+    // Private-elysium quotes only (solver inventory MockUSDC). Public payout
+    // stays disabled: MockUSDC has no value and there is no CCTP route.
+    chainId: 99801,
+    name: "Elysium Testnet",
+    asset: "MockUSDC",
+    usdcAddress: "0x6A57A748771f2d499E4B499B51075feB382218A2",
+    defaultRpcUrl: "https://testnet-rpc.elysium.kinetiq.xyz",
+    explorerUrl: "https://elysium.kinetiq.xyz/testnet-explorer",
+    enabledByDefault: false,
+  },
 ];
 
 export function chainById(chainId: number | string): ChainConfig | null {

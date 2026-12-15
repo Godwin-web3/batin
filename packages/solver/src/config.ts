@@ -61,6 +61,8 @@ export interface SolverConfig {
    *  ASP-approving deposits with the solver wallet. Off unless explicitly set;
    *  the production process is unchanged without it. */
   elysiumRelayEnabled: boolean;
+  /** Private-Elysium claiming (PRIVATE_ELYSIUM=1): solver-inventory MockUSDC shield. */
+  privateElysiumEnabled: boolean;
   /** Elysium testnet RPC (ELYSIUM_RPC_URL override). */
   elysiumRpcUrl: string;
   /** Private Stellar claiming via CCTP (PRIVATE_STELLAR=1, off by default).
@@ -201,6 +203,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     sponsorUrl: env.SPONSOR_URL || "https://batin.online/api/sponsor/v1/gas",
     relayerUrl: env.RELAYER_URL || "https://batin.online/api/relay",
     elysiumRelayEnabled: parseBool(env.ELYSIUM_RELAY),
+    privateElysiumEnabled: parseBool(env.PRIVATE_ELYSIUM),
     elysiumRpcUrl: env.ELYSIUM_RPC_URL || "https://testnet-rpc.elysium.kinetiq.xyz",
     privateStellarEnabled: parseBool(env.PRIVATE_STELLAR),
     stellarRpcUrl: env.STELLAR_RPC_URL || "https://soroban-testnet.stellar.org",

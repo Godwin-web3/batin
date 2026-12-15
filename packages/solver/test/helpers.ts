@@ -46,6 +46,7 @@ export function makeConfig(overrides: Partial<SolverConfig> = {}): SolverConfig 
     sponsorUrl: "http://127.0.0.1:9/unused",
     relayerUrl: "http://127.0.0.1:9/unused",
     elysiumRelayEnabled: false,
+    privateElysiumEnabled: false,
     elysiumRpcUrl: "http://127.0.0.1:9/unused",
     privateStellarEnabled: false,
     stellarRpcUrl: "http://127.0.0.1:9/unused",

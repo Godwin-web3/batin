@@ -104,3 +104,28 @@ export const STELLAR_CONTRACTS = {
   xlmSac: "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
 } as const;
 export const stellarTxUrl = (h: string) => `${STELLAR_NETWORK.explorer}/tx/${h}`;
+
+/**
+ * Private Elysium balance (testnet prototype): a fourth Batin pool on
+ * Elysium testnet (99801) — same seed/circuit, separate anonymity set.
+ * Asset 2 is MockUSDC: there is no canonical USDC on Elysium testnet and
+ * Elysium is not a CCTP domain, so the mock has no value. Sends/claims are
+ * sponsored by the solver elysium-relay (fee 0); Add shields MockUSDC from
+ * a browser wallet (public mint). Sei links can land here via the solver's
+ * private-elysium quote: solver inventory, NOT CCTP — after the Sei claim
+ * the solver is trusted to pay the receiver's private Elysium balance.
+ * Record: deployments/elysium-testnet.json.
+ */
+export const ELYSIUM_ENABLED = process.env.NEXT_PUBLIC_ELYSIUM_ENABLED === "1";
+export const ELYSIUM_NETWORK = {
+  name: "Elysium testnet",
+  chainId: 99801,
+  rpc: "https://testnet-rpc.elysium.kinetiq.xyz",
+  explorer: "https://elysium.kinetiq.xyz/testnet-explorer",
+} as const;
+export const ELYSIUM_CONTRACTS = {
+  pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca",
+  usdc: "0x6A57A748771f2d499E4B499B51075feB382218A2",
+  deployBlock: 36435780,
+} as const;
+export const elysiumTxUrl = (h: string) => `${ELYSIUM_NETWORK.explorer}/tx/${h}`;
