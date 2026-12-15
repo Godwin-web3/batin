@@ -4,6 +4,9 @@ Testnet only throughout. Dates are when work was proven live, not when started.
 
 ## 2026-12-15 — multi-chain day
 
+- **ASP approval fix (night)**: poster gas float exhausted caused generic
+  approve reverts (deposit #12); auto top-up from relayer, plain errors,
+  no failure caching, refund auto-shield suppression, arriving balance UI.
 - **UI Phase 2 (night)**: deposit addresses + public balances + auto-shield
   on all chains incl. Stellar; solver gas drip for Base/Elysium deposit
   accounts; Receive tabs + Settings deposit addresses. Elysium proof:

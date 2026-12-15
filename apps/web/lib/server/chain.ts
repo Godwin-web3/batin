@@ -59,10 +59,34 @@ export async function readDeposit(id: bigint) {
 export const commitmentsHash = (c0: Hex, c1: Hex) => keccak256(encodeAbiParameters([{ type: "bytes32" }, { type: "bytes32" }], [c0, c1]));
 
 /** Testnet ASP poster: approves the given pending deposits (Spec 7.2: on testnet, approve everything). */
+const ASP_MIN_SEI = 15n * 10n ** 16n; // 0.15 SEI: ~3 approvals at current gas
+const ASP_TARGET_SEI = 3n * 10n ** 17n; // top up to 0.3 SEI
+const RELAYER_RESERVE_SEI = 25n * 10n ** 16n;
+
+/** The ASP poster pays ~0.04 SEI per approval and silently runs dry (deposit
+ *  #12, 2026-12-15: poster at 0.032 SEI, approve needs ~0.046 upfront, error
+ *  surfaced as a generic revert). Keep its float topped up from the relayer,
+ *  which the sponsor already refills, before every approval. */
+async function topUpAspPoster(): Promise<void> {
+  const asp = aspAccount(), rel = relayerAccount();
+  if (!asp || !rel || asp.address === rel.address) return;
+  const [aspBal, relBal] = await Promise.all([
+    client().getBalance({ address: asp.address }),
+    client().getBalance({ address: rel.address }),
+  ]);
+  if (aspBal >= ASP_MIN_SEI) return;
+  const drip = ASP_TARGET_SEI - aspBal;
+  if (relBal < drip + RELAYER_RESERVE_SEI) return; // approve attempt will surface the plain error
+  const wallet = createWalletClient({ chain: ATLANTIC_2, transport: http(NETWORK.rpc), account: rel });
+  const hash = await wallet.sendTransaction({ to: asp.address, value: drip, chain: ATLANTIC_2 });
+  await client().waitForTransactionReceipt({ hash, timeout: 45_000 });
+}
+
 export async function approveDeposits(items: { id: bigint; c0: Hex; c1: Hex }[]): Promise<Hex> {
   const acct = aspAccount();
   if (!acct) throw new Error("ASP poster not configured");
   await assertTestnet();
+  await topUpAspPoster().catch(() => {});
   const wallet = createWalletClient({ chain: ATLANTIC_2, transport: http(NETWORK.rpc), account: acct });
   const { request } = await client().simulateContract({
     address: POOL, abi: BATIN_POOL_ABI, functionName: "approve", account: acct,

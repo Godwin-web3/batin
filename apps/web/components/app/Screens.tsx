@@ -103,6 +103,7 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
   const st = w.state;
   const bal = (a: AssetId) => st?.balances[String(a)] ?? 0n;
   const pending = st?.deposits.filter((d) => d.mine && d.state === "pending") ?? [];
+  const arrivingUsdc = pending.filter((d) => Number(d.assetId) === 2).reduce((s, d) => s + d.amount, 0n);
   const openLinks = st?.notes.filter((n) => n.kind === "link" && !n.spent) ?? [];
   const auto = useAuto();
   const [toast, say] = useToast();
@@ -136,7 +137,7 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
       : `${fmt(d.publicUsdc, 2, 2)} ${sym} public on deposit address`;
   };
   const rows: AssetRow[] = [
-    { key: "sei-usdc", chain: "sei", title: "USDC · Sei", sub: pending.length ? `${pending.length} deposit${pending.length === 1 ? "" : "s"} waiting for approval` : "Private balance", amount: seiUsdc === null ? null : fmt(seiUsdc, 2), sym: "USDC", zero: seiUsdc === 0n, badge: openLinks.length ? `${openLinks.length} unclaimed link${openLinks.length === 1 ? "" : "s"}` : undefined },
+    { key: "sei-usdc", chain: "sei", title: "USDC · Sei", sub: arrivingUsdc > 0n ? `${fmt(arrivingUsdc, 2, 2)} USDC arriving — waiting for approval, not spendable yet` : pending.length ? `${pending.length} deposit${pending.length === 1 ? "" : "s"} waiting for approval` : "Private balance", amount: seiUsdc === null ? null : fmt(seiUsdc, 2), sym: "USDC", zero: seiUsdc === 0n, badge: openLinks.length ? `${openLinks.length} unclaimed link${openLinks.length === 1 ? "" : "s"}` : undefined },
     { key: "sei-sei", chain: "sei", title: "SEI · Sei", sub: "Private balance", amount: st ? fmt(bal(1), 1) : null, sym: "SEI", zero: bal(1) === 0n },
     SOLVER_URL
       ? { key: "base", chain: "base" as ChainChoice, title: "USDC · Base", sub: w.baseSyncError ? "Couldn't sync — tap to retry" : "Private balance · Base Sepolia", amount: baseUsdc === null ? null : fmt(baseUsdc, 2), sym: "USDC", zero: baseUsdc === 0n && !pubBadge("base"), badge: pubBadge("base") }
@@ -180,6 +181,7 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
           <p className="tiny" style={{ color: "var(--vault-muted)", margin: 0 }}>
             {totalKnown ? "Across Sei, Base and Stellar. Elysium MockUSDC is test money and stays out of this total." : "Reading every pool before showing a total — no partial sums."}
             {bal(1) > 0n && !w.conceal ? <> Plus {fmt(bal(1), 1)} SEI{(w.stellarBalance?.xlm ?? 0n) > 0n ? <> and {fmtStellar(w.stellarBalance!.xlm)} XLM</> : null}, private.</> : null}
+            {arrivingUsdc > 0n && !w.conceal ? <> <strong>{fmt(arrivingUsdc, 2, 2)} USDC arriving</strong> — deposited, waiting for approval, not in this total yet.</> : null}
           </p>
           <SyncLine />
         </section>
@@ -271,6 +273,9 @@ export function ChainDetail({ chain, back, go, goChain }: { chain: ChainChoice; 
               <button type="button" className="textbtn" onClick={() => w.sync()} disabled={w.syncing}>{w.syncing ? "Syncing…" : "Sync"}</button></div>
             <div className="row"><span className="amt">{w.conceal ? <span className="concealed" aria-label="hidden" /> : w.state ? fmt(w.state.balances["2"] ?? 0n, 2) : "…"}</span><span className="sym">USDC</span></div>
             <div className="row"><span className="amt">{w.conceal ? <span className="concealed" aria-label="hidden" /> : w.state ? fmt(w.state.balances["1"] ?? 0n, 1) : "…"}</span><span className="sym">SEI</span></div>
+            {(w.state?.deposits ?? []).filter((d) => d.mine && d.state === "pending" && Number(d.assetId) === 2).reduce((s, d) => s + d.amount, 0n) > 0n
+              ? <p className="tiny" role="status"><strong>{fmt((w.state?.deposits ?? []).filter((d) => d.mine && d.state === "pending" && Number(d.assetId) === 2).reduce((s, d) => s + d.amount, 0n), 2, 2)} USDC arriving</strong> — waiting for approval, not spendable yet. Manage it in Activity.</p>
+              : null}
             <p className="tiny">{w.syncError ? "Couldn't read the Sei pool just now. Your money is safe — tap Sync to retry."
               : w.info ? <>Hidden among {w.info.leaves.toLocaleString("en-US")} notes in the Sei pool. Links you sent and deposits waiting for approval are managed in Activity.</>
               : "Reading the Sei pool…"}</p>
@@ -778,6 +783,7 @@ export function Add({ back, initialChain = "sei" }: { back: () => void; initialC
     try { v = parseAmount(amount, asset); } catch (e) { return setErr(explain(e).message); }
     const over = capProblem(asset, v);
     if (over) return setErr(over);
+    auto.clearSuppress("sei", asset); // explicit manual shield overrides refund pause
     const f: Funder | null = src === "entry" ? (w.entry ? { kind: "entry", account: w.entry } : null) : injected;
     if (!f) return setErr(src === "injected" ? "Connect your browser wallet first." : "Unlock the wallet first.");
     const defs = [
@@ -1188,6 +1194,7 @@ function WithdrawSei({ back, seg }: { back: () => void; seg?: React.ReactNode })
 // ------------------------------------------------------------------ activity
 export function ActivityScreen({ back }: { back: () => void }) {
   const w = useWallet();
+  const auto = useAuto();
   const op = useOp();
   const [toast, say] = useToast();
   const st = w.state;
@@ -1199,9 +1206,13 @@ export function ActivityScreen({ back }: { back: () => void }) {
 
   const doRefund = async (id: bigint) => {
     if (!w.entry) return;
+    const dep = mine.find((x) => x.id === id);
+    // Pause auto-shield for the refunded amount BEFORE it lands back, or it
+    // re-shields itself immediately and loops (deposit #12).
+    if (dep) auto.suppressAuto("sei", Number(dep.assetId), dep.amount);
     setBusy("r" + id);
     const r = await op.run([{ id: "submit", label: "Refund from your funding account" }, { id: "final", label: "Update" }], (rep) => refund(w.wallet!, { kind: "entry", account: w.entry! }, id, rep));
-    if (r) { const d = mine.find((x) => x.id === id); await w.log({ kind: "refund", asset: Number(d?.assetId) as AssetId, amount: d?.amount.toString(), hash: r.hash }); w.refresh(); say("Refunded to your funding account"); op.reset(); }
+    if (r) { const d = mine.find((x) => x.id === id); await w.log({ kind: "refund", asset: Number(d?.assetId) as AssetId, amount: d?.amount.toString(), hash: r.hash }); w.refresh(); say("Refunded. Auto-shield is paused for this amount — shield it manually in Add when ready"); op.reset(); }
     setBusy(null);
   };
   const doApprove = async (id: bigint) => {
@@ -1213,7 +1224,7 @@ export function ActivityScreen({ back }: { back: () => void }) {
       await requestApproval(id, cs);
       await w.sync();
       say("Approved");
-    } catch (e) { say(explain(e).message); }
+    } catch (e) { const x = explain(e); say(x.hint ? `${x.message} ${x.hint}` : x.message); }
     setBusy(null);
   };
   const reclaim = async (n: (typeof links)[number]) => {

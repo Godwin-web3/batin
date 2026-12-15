@@ -365,6 +365,16 @@ web adapter+archive 6/6, typecheck clean, web build flag on/off. Live e2e:
   Base/Elysium deposit auto-shield, unified Activity/take-back + QR chain
   picker, secondary surfaces. Audit: workspace/proactivity/batin-ui-audit-2026-12-15.md.
 
+- **2026-12-15 night (ASP approval outage, deposit #12)**: Godwin's 20 USDC
+  Sei deposit stuck pending, approval "reverted", refund looped via
+  auto-shield. Root cause: ASP poster gas float exhausted (0.032 SEI;
+  approve ~839k gas, ~0.046 SEI upfront at 55 gwei), viem surfaced generic
+  revert, route cached the failure 60s. Key matched pool poster. Topped up
+  via sponsor drip 0x74bf6be4; re-shielded deposit #13 approved in 2.2s
+  (0xef86a82d). Fixes: server auto-tops poster from relayer (<0.15 -> 0.3
+  SEI) before approve, plain AspOutOfGas/AspKeyMismatch errors, failures
+  never cached, refund suppresses auto-shield for that amount until explicit
+  re-shield, home/chain row show "USDC arriving" pending balance.
 - **2026-12-15 night (UI Phase 2 deposit auto-shield)**: seed-derived deposit
   addresses + public balances + auto-shield on Sei/Base/Elysium/Stellar.
   Shared DepositCard in Add, chain detail, Receive tabs, Settings; home rows

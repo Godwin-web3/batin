@@ -34,14 +34,20 @@ export async function POST(req: Request) {
     if (!p) {
       p = approveDeposits([{ id, c0: cs[0] as Hex, c1: cs[1] as Hex }]);
       recent.set(ids, p);
-      p.finally(() => setTimeout(() => recent.delete(ids), 60_000)).catch(() => {});
+      // Cache successes briefly (double-tap), never failures: a cached
+      // rejection replayed the same error for 60s after the cause was fixed.
+      p.then(() => setTimeout(() => recent.delete(ids), 60_000),
+             () => recent.delete(ids)).catch(() => {});
     }
     const hash = await p;
     limits.stats.approved++;
     return j(200, { hash, state: "approved" });
   } catch (e: any) {
     const m = String(e?.shortMessage ?? e?.message ?? e);
-    if (/NotPending/.test(m)) return j(200, { code: "NotPending", state: "approved-or-refunded" });
-    return j(502, { code: "ApproveFailed", error: m.slice(0, 300) });
+    const reason = e?.cause?.data?.errorName ?? e?.data?.errorName ?? "";
+    if (/NotPending/.test(m) || reason === "NotPending") return j(200, { code: "NotPending", state: "approved-or-refunded" });
+    if (reason === "NotAspPoster") return j(502, { code: "AspKeyMismatch", error: "The approval service key does not match the pool's ASP poster. This is a Batin deployment problem, not your deposit." });
+    if (/insufficient funds|exceeds the balance/i.test(m)) return j(502, { code: "AspOutOfGas", error: "The approval service is out of testnet SEI for gas. Your deposit is safe and pending; Batin tops it up automatically, try again in a minute." });
+    return j(502, { code: "ApproveFailed", error: (reason ? `${reason}: ` : "") + m.slice(0, 300) });
   }
 }

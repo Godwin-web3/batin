@@ -64,6 +64,12 @@ export function DepositCard({ chain, say, compact }: {
           <div className="row"><button className="btn ghost" onClick={() => a.retryChain(chain)}>Try again</button></div>
         </div>
       ) : null}
+      {d.status === "paused" ? (
+        <div className="notice" role="status">
+          <p><strong>{fmt(d.amount ?? 0n, 2, 2)} {chain === "elysium" ? "MockUSDC" : "USDC"} refunded here. Auto-shield is paused for this amount</strong> so it doesn&apos;t loop back in.</p>
+          <div className="row"><button className="btn ghost" onClick={() => a.retryChain(chain)}>Shield it now</button></div>
+        </div>
+      ) : null}
       {d.status === "off" ? <p className="tiny">Automatic deposits are off (Settings). Shield manually below.</p> : null}
       {d.status === "unavailable" ? <p className="tiny">{name} deposits aren&apos;t available in this build right now. Nothing sent here is private until it shields.</p> : null}
       {chain === "stellar" ? <p className="tiny">XLM on this address stays public and is never auto-shielded — the account needs its reserve. Shield XLM manually in Add if you want it private.</p> : null}

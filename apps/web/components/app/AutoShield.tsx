@@ -25,6 +25,16 @@ const CENT = 10n ** 16n;
 const POLL_MS = 10_000;
 const LOCK = "batin.v1.autolock";
 const PREF = "batin.v1.autoshield";
+const SUPPRESS = "batin.v1.autoshield-suppressed";
+/** Refund suppression: after a refund the money lands back on the deposit
+ *  address and auto-shield must NOT immediately re-shield it (loop, deposit
+ *  #12). Suppressed per chain+asset up to the refunded amount, until the
+ *  user explicitly shields again or the balance drops below it. */
+type SuppressMap = Record<string, string>;
+const readSuppress = (): SuppressMap => {
+  try { return JSON.parse(localStorage.getItem(SUPPRESS) ?? "{}"); } catch { return {}; }
+};
+const writeSuppress = (m: SuppressMap) => { try { localStorage.setItem(SUPPRESS, JSON.stringify(m)); } catch {} };
 
 export type AutoStage = "received" | "moving" | "private";
 export type Auto =
@@ -35,6 +45,7 @@ export type Auto =
   | { s: "approval"; asset: AssetId; amount: bigint }
   | { s: "private"; asset: AssetId; amount: bigint; hash: Hex }
   | { s: "small"; asset: AssetId; have: bigint; need: bigint }
+  | { s: "paused"; asset: AssetId; amount: bigint }
   | { s: "stuck"; message: string; hint?: string };
 
 /** Auto-shield state for the non-Sei deposit addresses (Phase 2). Public
@@ -47,7 +58,7 @@ export interface ChainDeposit {
   /** Public native token (ETH/HYPE/XLM), 18dp EVM / 7dp Stellar. */
   publicNative: bigint | null;
   nativeSym: string;
-  status: "watching" | "detected" | "gas" | "shielding" | "private" | "small" | "stuck" | "off" | "unavailable";
+  status: "watching" | "detected" | "gas" | "shielding" | "private" | "small" | "paused" | "stuck" | "off" | "unavailable";
   amount?: bigint;
   message?: string;
   hash?: string;
@@ -61,6 +72,9 @@ interface Ctx {
   auto: Auto;
   chains: Record<DepositChain, ChainDeposit>;
   retryChain: (c: DepositChain) => void;
+  /** Pause auto-shield up to this amount (refund landed back here). */
+  suppressAuto: (chain: string, asset: number, amount: bigint) => void;
+  clearSuppress: (chain: string, asset: number) => void;
   pub: { sei: bigint; usdc: bigint } | null;
   enabled: boolean;
   setEnabled: (b: boolean) => void;
@@ -127,6 +141,12 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
     // the "now private" note stays for two minutes, then the card goes quiet
     if (privateAt.current && Date.now() - privateAt.current > 120_000) { privateAt.current = 0; setAuto((c) => (c.s === "private" ? { s: "watching" } : c)); }
     if (!enabled) { setAuto({ s: "off" }); return; }
+    const sup = readSuppress();
+    const supUsdc = BigInt(sup["sei:2"] ?? "0"), supSei = BigInt(sup["sei:1"] ?? "0");
+    if ((supUsdc > 0n && bal.usdc > 0n && bal.usdc <= supUsdc) || (supSei > 0n && bal.sei > 0n && bal.sei <= supSei + KEEP_SEI)) {
+      setAuto({ s: "paused", asset: bal.usdc > 0n && bal.usdc <= supUsdc ? 2 : 1, amount: bal.usdc > 0n && bal.usdc <= supUsdc ? bal.usdc : bal.sei });
+      return;
+    }
     if (Date.now() < nextAt.current) return;
     if (fails.current >= 3) return; // stopped until the user taps Try again
 
@@ -253,6 +273,11 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
       const native = (bal.eth ?? bal.hype) ?? 0n;
       const basePatch: Partial<ChainDeposit> = { address: from, publicUsdc: bal.usdc, publicNative: native };
       if (!enabled) { setChain(chain, { ...basePatch, status: "off" }); return; }
+      const supAmt = BigInt(readSuppress()[`${chain}:2`] ?? "0");
+      if (supAmt > 0n && bal.usdc > 0n && bal.usdc <= supAmt) {
+        setChain(chain, { ...basePatch, status: "paused", amount: bal.usdc });
+        return;
+      }
       if (bal.usdc < MIN_USDC) {
         setChain(chain, { ...basePatch, status: bal.usdc > 0n ? "small" : "watching" });
         return;
@@ -308,6 +333,11 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
       };
       if (!ready) { setChain("stellar", { ...patch, status: "stuck", message: "Stellar account or USDC trustline not ready yet. Don't send funds yet — tap Try again." }); return; }
       if (!enabled) { setChain("stellar", { ...patch, status: "off" }); return; }
+      const supStellar = BigInt(readSuppress()["stellar:2"] ?? "0");
+      if (supStellar > 0n && acct.usdc > 0n && acct.usdc <= supStellar * 10n) {
+        setChain("stellar", { ...patch, status: "paused", amount: acct.usdc / 10n });
+        return;
+      }
       const min7 = MIN_USDC * 10n;
       if (acct.usdc < min7) {
         setChain("stellar", { ...patch, status: acct.usdc > 0n ? "small" : "watching" });
@@ -359,7 +389,14 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
   const firstDepositDone = w.activity.some((a) => a.kind === "deposit") || Object.values(w.state?.balances ?? {}).some((b) => (b as bigint) > 0n);
   const ctx: Ctx = {
     auto, chains, pub, enabled, firstDepositDone,
+    suppressAuto: (chain, asset, amount) => {
+      const m = readSuppress(); m[`${chain}:${asset}`] = amount.toString(); writeSuppress(m);
+    },
+    clearSuppress: (chain, asset) => {
+      const m = readSuppress(); delete m[`${chain}:${asset}`]; writeSuppress(m);
+    },
     retryChain: (c) => {
+      const m = readSuppress(); delete m[`${c}:2`]; writeSuppress(m);
       chainFails.current[c] = 0; chainNextAt.current[c] = 0;
       delete chainGasAsked.current[c];
       setChain(c, { status: "watching", message: undefined });
@@ -368,7 +405,7 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
     hold: (on) => { held.current = Math.max(0, held.current + (on ? 1 : -1)); if (!on) setKick((k) => k + 1); },
     busy: () => busy.current,
     setEnabled: (b) => { setEnabledS(b); localStorage.setItem(PREF, b ? "1" : "0"); if (b) { fails.current = 0; nextAt.current = 0; setAuto({ s: "watching" }); } },
-    retry: () => { fails.current = 0; nextAt.current = 0; sponsored.current = null; setAuto({ s: "watching" }); setKick((k) => k + 1); },
+    retry: () => { writeSuppress({}); fails.current = 0; nextAt.current = 0; sponsored.current = null; setAuto({ s: "watching" }); setKick((k) => k + 1); },
   };
   return <C.Provider value={ctx}>{children}</C.Provider>;
 }
