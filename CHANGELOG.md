@@ -4,6 +4,14 @@ Testnet only throughout. Dates are when work was proven live, not when started.
 
 ## 2026-12-15 — multi-chain day
 
+- **Activity phone fit + BNB prep (night)**: Activity filter chips now scroll
+  neatly, rows truncate/wrap with no horizontal overflow at 360–430px.
+  BNB Chain testnet (97) prep in-repo: SDK chain def, web flag (off),
+  official BNB logo asset, DeployBnbTestnet script + MockUSDC in src,
+  deployments/bnb-testnet.json. Script proven on local anvil chain 97
+  (deploy complete). Pool NOT deployed: dev wallet 0 tBNB, faucets gate on
+  mainnet balance/API key/captcha/Telegram — one tBNB claim unblocks.
+
 - **Activity chain logos (night)**: every Activity item now carries the real
   token logo with chain badge (feed, deposits, links/QR sent, notes),
   direction icon as mini-badge, filter chips show chain logos, empty state

@@ -129,3 +129,19 @@ export const ELYSIUM_CONTRACTS = {
   deployBlock: 36435780,
 } as const;
 export const elysiumTxUrl = (h: string) => `${ELYSIUM_NETWORK.explorer}/tx/${h}`;
+
+/**
+ * BNB Chain testnet (97) — pool NOT deployed yet (2026-12-15, blocked on
+ * tBNB gas; see deployments/bnb-testnet.json). Flag stays off and no BNB
+ * surface renders until the pool is deployed, smoke-proven and wired like
+ * Elysium (MockUSDC test money, never in the unified total, solver relay
+ * route — CCTP does not serve BNB Chain).
+ */
+export const BNB_ENABLED = process.env.NEXT_PUBLIC_BNB_ENABLED === "1";
+export const BNB_NETWORK = {
+  name: "BNB Smart Chain testnet",
+  chainId: 97,
+  rpc: "https://bsc-testnet-dataseed.bnbchain.org",
+  explorer: "https://testnet.bscscan.com",
+} as const;
+export const bnbTxUrl = (h: string) => `${BNB_NETWORK.explorer}/tx/${h}`;

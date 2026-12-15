@@ -433,3 +433,10 @@ web adapter+archive 6/6, typecheck clean, web build flag on/off. Live e2e:
 
 - **2026-12-15 night**: Home asset list USDC-only — native SEI/XLM rows removed, secondary lines in chain detail.
 - **2026-12-15 night**: Activity logos — token+chain marks on every Activity item/filter/empty state.
+- **2026-12-15 night**: Activity responsive fit fixed (chips scroll, no
+  horizontal overflow 360–430px). BNB prep landed on feat/bnb-chain: SDK
+  BNB_TESTNET, flag off, logo, deploy script proven on local anvil 97.
+  Pool deploy blocked on tBNB (dev wallet 0; official/QuickNode need
+  mainnet balance, Chainstack API key+ETH, no-login faucets captcha-gated,
+  Telegram @bnbchain_official_bot up to 0.3/day). Next: fund, deploy,
+  smoke, wire like Elysium.

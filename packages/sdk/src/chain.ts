@@ -64,6 +64,18 @@ export const ELYSIUM_TESTNET_DEPLOYMENT = {
   usdc: "0x6A57A748771f2d499E4B499B51075feB382218A2" as Hex,
 } as const;
 
+/** BNB Smart Chain testnet (97). Asset id 1 is native tBNB; asset id 2 is MockUSDC
+ *  (no canonical USDC on BNB testnet, CCTP does not serve BNB Chain — mock, no value).
+ *  Pool NOT deployed yet (2026-12-15): blocked on tBNB gas for the dev wallet.
+ *  Deploy: packages/contracts/script/DeployBnbTestnet.s.sol. Record will be
+ *  deployments/bnb-testnet.json. Do not invent a pool address here. */
+export const BNB_TESTNET: Chain = defineChain({
+  id: 97, name: "BNB Smart Chain testnet", nativeCurrency: { name: "tBNB", symbol: "tBNB", decimals: 18 },
+  rpcUrls: { default: { http: ["https://bsc-testnet-dataseed.bnbchain.org"] } },
+  blockExplorers: { default: { name: "BscScan testnet", url: "https://testnet.bscscan.com" } },
+  testnet: true,
+});
+
 export function publicClient(rpc?: string, chain: Chain = ATLANTIC_2): PublicClient {
   return createPublicClient({ chain, transport: http(rpc ?? chain.rpcUrls.default.http[0]) }) as PublicClient;
 }

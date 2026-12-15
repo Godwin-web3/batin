@@ -1,0 +1,10 @@
+{
+  "WARNING": "TESTNET ONLY. NOT DEPLOYED YET (2026-12-15). Blocked on tBNB gas for dev wallet 0xd53802c416195560bdba2b63FfB91F657cDEC6ff (balance 0 checked 2026-12-15). Official/QuickNode faucets require mainnet balance; Chainstack needs API key + mainnet ETH; no-login faucets (Zalalena/Pinky/Terra) require captcha in a live browser; Telegram bot @bnbchain_official_bot gives up to 0.3 tBNB/day. One claim unblocks deploy.",
+  "chainId": 97,
+  "network": "BNB Smart Chain testnet",
+  "rpc": "https://bsc-testnet-dataseed.bnbchain.org",
+  "status": "pending-funding",
+  "deployScript": "packages/contracts/script/DeployBnbTestnet.s.sol",
+  "plan": "Deploy MockUSDC (6dp) + Groth16Verifier + BatinPool (caps 1 BNB/500 USDC deposit, 10 BNB/25,000 pool), smoke shield/ASP/unshield real proofs, then wire SDK/solver relay/UI like Elysium. MockUSDC is test money, never in unified total. CCTP does not serve BNB Chain: cross-chain landing via solver inventory with honest trust copy.",
+  "hackathon": "BNB Privacy Hackathon, deadline 2027-01-15 23:59 UTC; prep workspace/proactivity/bnb-privacy-hackathon-2026-12-15.md (outside repo)"
+}
