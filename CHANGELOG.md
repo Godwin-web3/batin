@@ -4,6 +4,12 @@ Testnet only throughout. Dates are when work was proven live, not when started.
 
 ## 2026-12-15 — multi-chain day
 
+- **Activity chain logos (night)**: every Activity item now carries the real
+  token logo with chain badge (feed, deposits, links/QR sent, notes),
+  direction icon as mini-badge, filter chips show chain logos, empty state
+  shows the four chain marks. Godwin spotted Activity was the one surface
+  without logos.
+
 - **Home USDC-only (night)**: native SEI/XLM rows removed from home asset
   list (USDC per chain + Elysium MockUSDC test row only); native private
   balances still shown as secondary lines in chain detail so funds are

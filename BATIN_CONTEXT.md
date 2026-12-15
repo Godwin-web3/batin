@@ -432,3 +432,4 @@ web adapter+archive 6/6, typecheck clean, web build flag on/off. Live e2e:
   letter badges everywhere; asset rows token logo + chain badge.
 
 - **2026-12-15 night**: Home asset list USDC-only — native SEI/XLM rows removed, secondary lines in chain detail.
+- **2026-12-15 night**: Activity logos — token+chain marks on every Activity item/filter/empty state.

@@ -715,3 +715,17 @@ details.more .field { margin-top: var(--s3); }
 .assetmark { position: relative; display: inline-grid; place-items: center; flex: none; }
 .assetmark-token { border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,0.06); display: block; }
 .assetmark-chain { position: absolute; right: -3px; bottom: -3px; border-radius: 50%; object-fit: cover; background: #fff; box-shadow: 0 0 0 2px var(--paper); display: block; }
+
+/* Activity: real token+chain logos on every item, like the rest of the app */
+.feed .fi { position: relative; background: transparent; width: 42px; height: 42px; }
+.feed .fi-dir { position: absolute; left: -4px; top: -4px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 99px; background: var(--surface-2); color: var(--text); box-shadow: 0 0 0 2px var(--surface); }
+.feed .fi-dir svg { width: 11px; height: 11px; }
+.feed .fi.in .fi-dir { background: var(--ok-wash); color: var(--ok); }
+.feed .fi.out .fi-dir { background: var(--accent-wash); color: var(--accent); }
+.empty-chains { display: flex; gap: 8px; justify-content: center; padding-top: 4px; }
+.seg button { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.list.act-list > li { grid-template-columns: 42px minmax(0, 1fr) auto; }
+.list.act-list .assetmark { grid-row: 1 / span 2; align-self: center; }
+.list.act-list .t { grid-column: 2; }
+.list.act-list .s { grid-column: 2; }
+.list.act-list .v { grid-column: 3; }

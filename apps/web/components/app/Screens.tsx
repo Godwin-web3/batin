@@ -315,7 +315,8 @@ function ActivityList({ items }: { items: Activity[] }) {
   if (!items.length) return (
     <div className="empty-art">
       <img src="/art/empty.webp" width={240} height={240} alt="" loading="lazy" decoding="async" />
-      <p><b>No activity yet</b>Add SEI or USDC, or open a payment link someone sent you. Everything you do shows up here, and only here.</p>
+      <p><b>No activity yet</b>Add USDC, or open a payment link someone sent you. Everything you do shows up here, and only here.</p>
+      <span className="empty-chains" aria-hidden="true">{(["sei", "base", "stellar", "elysium"] as const).map((c) => <ChainMark key={c} chain={c} size={26} />)}</span>
     </div>
   );
   return (
@@ -326,7 +327,7 @@ function ActivityList({ items }: { items: Activity[] }) {
         const [st, tone] = KIND_STATUS[a.kind];
         return (
           <li key={a.at + i}>
-            <span className={`fi ${dir}`} aria-hidden="true"><Icon /></span>
+            <span className={`fi ${dir}`} aria-hidden="true"><AssetMark chain={a.chain ?? "sei"} sym={a.asset ? ASSETS[a.asset].symbol : "USDC"} size={38} /><span className="fi-dir"><Icon /></span></span>
             <span className="ft">
               <b>{KIND_LABEL[a.kind]}</b>
               {a.note || a.to ? <small className="fsub">{a.note ? a.note.replace(/^payroll: /, "Team · ") : `${dir === "in" ? "From" : "To"} ${a.to}`}</small> : null}
@@ -1286,7 +1287,7 @@ export function ActivityScreen({ back }: { back: () => void }) {
         {op.steps && op.running ? op.view : op.error ? op.view : null}
         <div className="seg" role="group" aria-label="Filter by chain">
           {(["all", "sei", "base", "stellar", "elysium"] as const).map((c) => (
-            <button key={c} type="button" aria-pressed={filter === c} onClick={() => setFilter(c)}>{c === "all" ? "All chains" : CHAIN_NAME[c]}</button>
+            <button key={c} type="button" aria-pressed={filter === c} onClick={() => setFilter(c)}>{c === "all" ? "All" : <><ChainMark chain={c} size={18} /> {CHAIN_NAME[c]}</>}</button>
           ))}
         </div>
         <div className="h-sec"><h3>On this device</h3></div>
@@ -1294,12 +1295,13 @@ export function ActivityScreen({ back }: { back: () => void }) {
 
         <div className="h-sec"><h3>Deposits</h3>{deposits.length ? <span className="count">{deposits.length}</span> : null}</div>
         {deposits.length ? (
-          <ul className="list">
+          <ul className="list act-list">
             {[...deposits].reverse().map(({ chain, d }) => {
               const a = Number(d.assetId) as AssetId;
               const h = chain === "sei" ? txs.get("dep:" + d.id.toString()) : undefined;
               return (
                 <li key={chain + String(d.id)}>
+                  <AssetMark chain={chain} sym={ASSETS[a].symbol} size={38} />
                   <span className="t">Deposit #{String(d.id)} · {CHAIN_NAME[chain]}</span>
                   <span className="v"><Amount v={d.amount} a={a} /></span>
                   <span className="s">
@@ -1322,12 +1324,13 @@ export function ActivityScreen({ back }: { back: () => void }) {
 
         <div className="h-sec"><h3>Links and QR cash you sent</h3>{linkCount ? <span className="count">{linkCount}</span> : null}</div>
         {linkCount ? (
-          <ul className="list">
+          <ul className="list act-list">
             {[...links].reverse().map(({ chain, n }) => {
               const a = Number(n.note.tokenId) as AssetId;
               const url = linkUrlForChain(n, chain);
               return (
                 <li key={chain + n.leafIndex}>
+                  <AssetMark chain={chain} sym={ASSETS[a].symbol} size={38} />
                   <span className="t">Payment link · {CHAIN_NAME[chain]}</span>
                   <span className="v"><Amount v={n.note.amount} a={a} /></span>
                   <span className="s"><span className={`pill ${n.spent ? "ok" : "wait"}`}>{n.spent ? "Claimed" : "Not claimed yet"}</span></span>
@@ -1342,6 +1345,7 @@ export function ActivityScreen({ back }: { back: () => void }) {
             })}
             {stellarLinks.map((a) => (
               <li key={"stellar" + a.at}>
+                <AssetMark chain="stellar" sym={a.asset ? ASSETS[a.asset].symbol : "USDC"} size={38} />
                 <span className="t">Payment link · Stellar</span>
                 <span className="v">{a.amount && a.asset ? <Amount v={BigInt(a.amount)} a={a.asset} /> : null}</span>
                 <span className="s"><span className="pill wait">Sent from this device</span></span>
@@ -1356,9 +1360,10 @@ export function ActivityScreen({ back }: { back: () => void }) {
 
         <div className="h-sec"><h3>What your balance is made of</h3>{notes.length ? <span className="count">{notes.length}</span> : null}</div>
         {notes.length ? (
-          <ul className="list notes">
+          <ul className="list notes act-list">
             {notes.map(({ chain, n }) => (
               <li key={chain + n.leafIndex}>
+                <AssetMark chain={chain} sym={ASSETS[Number(n.note.tokenId) as AssetId].symbol} size={38} />
                 <span className="t">Note <span className="mono">#{n.leafIndex}</span> · {CHAIN_NAME[chain]}</span>
                 <span className="v"><Amount v={n.note.amount} a={Number(n.note.tokenId) as AssetId} /></span>
               </li>
