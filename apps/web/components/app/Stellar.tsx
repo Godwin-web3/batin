@@ -471,12 +471,19 @@ export function StellarAddForm({ back, header }: { back: () => void; header?: Re
   const [asset, setAsset] = useState<StellarAsset>("USDC");
   const [amount, setAmount] = useState("");
   const [acct, setAcct] = useState<StellarDepositAccount | null>(null);
+  const [prep, setPrep] = useState<"preparing" | "ready" | "failed">("preparing");
+  const prepare = () => {
+    if (!w.address) return;
+    setPrep("preparing"); setErr(null);
+    getStellarAdapter().prepareDepositAccount({ batinAddress: w.address })
+      .then((a) => { setAcct(a); setPrep(a.exists && a.usdcTrustline ? "ready" : "failed"); })
+      .catch((e) => { setPrep("failed"); setErr(explain(e).message); });
+  };
   const [done, setDone] = useState<{ hash: string; pending: boolean } | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  useEffect(() => {
-    if (!w.address) return;
-    getStellarAdapter().depositAccount({ batinAddress: w.address }).then(setAcct).catch((e) => setErr(explain(e).message));
-  }, [w.address]);
+  // Auto-setup on open: create account + USDC trustline before the address
+  // is presented as fundable (a faucet payment to a new account fails).
+  useEffect(prepare, [w.address]); // eslint-disable-line react-hooks/exhaustive-deps
   const start = async () => {
     if (!w.address) return;
     setErr(null);
@@ -526,19 +533,19 @@ export function StellarAddForm({ back, header }: { back: () => void; header?: Re
         <p className="intro">Shield public Stellar testnet USDC or XLM into your private Stellar balance. Your deposit account below is derived from your Batin seed — same account on every device, no separate Stellar wallet to back up. The deposit is public; everything after is private. Testnet only, unaudited.</p>
         <div className="field">
           <span className="lab">Your Stellar deposit address</span>
-          {acct ? (
+          {prep === "preparing" ? <p className="help" role="status">Setting up your Stellar deposit account — creating it and adding the USDC trustline, so payments can actually land…</p> : null}
+          {prep === "failed" ? <><p className="help" role="alert">Setup didn't finish, so don't send funds to this address yet — a payment could fail. Nothing has moved.</p><div className="chips"><button className="chip" type="button" onClick={prepare}>Retry setup</button></div></> : null}
+          {acct && prep === "ready" ? (
             <>
               <p className="mono" style={{ wordBreak: "break-all" }}>{acct.address}</p>
               <div className="chips">
                 <button className="chip" type="button" onClick={async () => { try { await navigator.clipboard.writeText(acct.address); say("Address copied"); } catch { say("Copy isn't allowed here. Select the address instead."); } }}>Copy</button>
               </div>
               <p className="help">
-                {acct.exists
-                  ? <>On it: {fmtStellar(acct.xlm)} XLM · {fmtStellar(acct.usdc)} USDC{acct.usdcTrustline ? "" : " (USDC trustline is added automatically when you shield USDC — it needs a little XLM, which friendbot provides on testnet)"}. Send testnet USDC here from Circle&apos;s faucet (Stellar testnet), then shield it below.</>
-                  : <>This account doesn&apos;t exist on Stellar testnet yet. Shielding creates it with friendbot XLM first. Send testnet USDC here from Circle&apos;s faucet (Stellar testnet) — a payment to a new account may need the account created first, so tap Shield once with XLM or ask the sender to retry after.</>}
+                <>Ready to receive. On it: {fmtStellar(acct.xlm)} XLM · {fmtStellar(acct.usdc)} USDC. Send testnet USDC here from Circle&apos;s faucet (Stellar testnet), then shield it below.</>
               </p>
             </>
-          ) : <p className="help">Reading your deposit account…</p>}
+          ) : null}
         </div>
         <div className="seg" role="group" aria-label="Asset">
           {(["USDC", "XLM"] as StellarAsset[]).map((a) => (
@@ -552,7 +559,7 @@ export function StellarAddForm({ back, header }: { back: () => void; header?: Re
           <p className="help">Only {asset} already on your deposit address above can be shielded. USDC on Sei or Base can&apos;t be shielded here — claim a Sei link privately on Stellar instead.</p>
         </div>
         {err ? <p className="field err" role="alert">{err}</p> : null}
-        <button className="btn block" disabled={!amount.trim()} onClick={start}>Shield {amount || ""} {asset} on Stellar</button>
+        <button className="btn block" disabled={!amount.trim() || prep !== "ready"} onClick={start}>Shield {amount || ""} {asset} on Stellar</button>
       </div></div>
       {toast}
     </>

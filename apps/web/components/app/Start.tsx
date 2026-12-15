@@ -102,7 +102,7 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }
         {context ? null : lead ? <Mark className="mark" /> : <img className="welcome-art" src="/art/welcome.webp" width={240} height={240} alt="" fetchPriority="high" />}
         {lead ?? (
           <>
-            <h2>{context === "claim" ? "Someone sent you money, privately." : context === "request" ? "Someone asked you to pay them." : "A private balance on Sei."}</h2>
+            <h2>{context === "claim" ? "Someone sent you money, privately." : context === "request" ? "Someone asked you to pay them." : "Private money, on the chain you choose."}</h2>
             <p className="intro" style={{ maxWidth: "26rem" }}>
               {context === "claim"
                 ? "Tap Start and confirm with Face ID or your fingerprint. That makes your wallet on this device, then the payment moves into it."

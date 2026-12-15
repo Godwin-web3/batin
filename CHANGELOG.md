@@ -43,6 +43,10 @@ Testnet only throughout. Dates are when work was proven live, not when started.
 - **Hackathon prep**: BNB Chain Privacy + Elysium Precompiles entries prepared,
   nothing registered/submitted yet. BNB pool not deployed (no test BNB).
 
+## 2026-12-15 night — deposit readiness + multi-chain UI
+
+- Stellar deposit auto-setup on Add open; multi-chain home/landing copy.
+
 ## 2026-11-27 — Sei pool
 
 - Join-split circuit (12,606 constraints, 11 public inputs) and `BatinPool`

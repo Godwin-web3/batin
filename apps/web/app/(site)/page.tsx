@@ -7,7 +7,7 @@ import { IconIn, IconOut, IconSend, IconReceive } from "@/components/app/icons";
 const steps = [
   {
     t: "Deposit",
-    p: "Send SEI or USDC into the pool from any Sei address. The deposit waits as a pending record until the approval service admits it. If it never does, only you can take it back.",
+    p: "Add USDC on Sei, Base or Stellar (MockUSDC on Elysium testnet) into that chain's private pool. The deposit waits as a pending record until the approval service admits it. If it never does, only you can take it back.",
     pub: "Your address, the asset, the exact amount, the time.",
     hid: "Which note you now own.",
   },
@@ -25,20 +25,20 @@ const steps = [
   },
   {
     t: "Claim",
-    p: "Whoever opens a payment link claims the money into their own wallet. The secret sits in the part of the URL a browser never sends to a server.",
+    p: "Whoever opens a payment link chooses where it lands: privately on Sei, Base, Stellar or Elysium, or out to a public address. Until then, the sender can take it back. The secret sits in the part of the URL a browser never sends to a server.",
     pub: "The same as a payment: tags, hashes, ciphertexts.",
     hid: "Who opened the link, and what it held.",
   },
   {
     t: "Withdraw",
-    p: "Leave the pool to any Sei address. The withdrawal is public by nature. Which deposit, payment or link it came from is not.",
+    p: "Leave the pool to a public address on the same chain, or claim a link onto another chain. The withdrawal is public by nature. Which deposit, payment or link it came from is not.",
     pub: "Recipient, asset, exact amount, relayer fee, the time.",
     hid: "Which notes paid for it.",
   },
 ];
 
 const features = [
-  { k: "01", t: "One pool for SEI and USDC", p: "Both assets share one shielded pool and one set of notes. A payment does not say which asset moved, so the two crowds hide each other." },
+  { k: "01", t: "Private balances on four chains", p: "Sei, Base, Stellar and Elysium each have a shielded pool. A link sent from one chain can be claimed privately on another — no wallet needed first, no wrong-chain losses." },
   { k: "02", t: "Payment and claim links", p: "Put money behind a link and send it in any chat. The secret lives after the #, which a browser never sends to a server. The person who opens it claims it, with no wallet set up beforehand." },
   { k: "03", t: "Payment requests", p: "Ask for an exact amount with a request link. It holds no money, only where to pay, and your wallet marks it paid when the payment arrives." },
   { k: "04", t: "Passkey self-custody", p: "The seed is made on your phone and wrapped by a passkey, so Face ID or a fingerprint opens the wallet. Your backup is a file sealed with a passphrase you choose." },
@@ -60,7 +60,7 @@ function PhoneMock() {
         <div className="mock-top"><span className="mock-burger" /><span className="mock-wm">Batin</span><span className="mock-net">Testnet</span></div>
         <div className="mock-body">
           <div className="mock-vault">
-            <p className="mock-lab">Hidden balance</p>
+            <p className="mock-lab">Private balance · Sei</p>
             <div className="mock-bal"><img src="/tokens/usdc.svg" alt="" width={32} height={32} /><span>148.20</span><small>USDC</small></div>
             <div className="mock-bal"><img src="/tokens/sei.svg" alt="" width={32} height={32} /><span>12.50</span><small>SEI</small></div>
             <p className="mock-sync"><i /> Up to date</p>
@@ -90,12 +90,12 @@ export default function Home() {
         <section className="hero2">
           <div className="wrap hero2-grid">
             <div className="hero2-copy">
-              <p className="eyebrow"><span className="nq r" aria-hidden="true" /> Private payments on Sei · testnet</p>
-              <h1>Pay anyone on Sei. Keep the amount to yourselves.</h1>
+              <p className="eyebrow"><span className="nq r" aria-hidden="true" /> Private money across Sei, Base, Stellar and Elysium · testnet</p>
+              <h1>Send private money. They choose where it lands.</h1>
               <p className="lead">
-                Batin is a phone wallet with a hidden balance. Hold SEI and USDC in one shielded pool, then pay by
-                address, by link or by request. Sei checks every payment. Who paid whom, and how much, stays encrypted
-                on the phones involved.
+                Batin is a phone wallet with private balances on Sei, Base, Stellar and Elysium. Send a payment link or
+                printable QR cash; the receiver chooses which chain it lands on, privately or to a public address —
+                and you can take it back until it's claimed. Who paid whom, and how much, stays encrypted.
               </p>
               <div className="ctas">
                 <Link href="/app" className="btn">Open the testnet app</Link>

@@ -23,7 +23,7 @@ export function SiteMenu() {
           {NAV.map((l) => <Link key={l.href} href={l.href} onClick={close}>{l.label}</Link>)}
         </nav>
         <Link href="/app" className="btn block" onClick={close}>Open app</Link>
-        <p className="tiny-note">Sei Atlantic-2 testnet. Not audited.</p>
+        <p className="tiny-note">Sei · Base · Stellar · Elysium testnets. Not audited.</p>
       </Drawer>
     </>
   );

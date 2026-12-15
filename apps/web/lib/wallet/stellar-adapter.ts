@@ -236,6 +236,9 @@ export interface StellarAdapter {
     Promise<{ status: "claimed" | "already-claimed" | "not-found" | "wrong-network"; hash?: string }>;
   /** Seed-derived public Stellar deposit account for Add/shield. */
   depositAccount(ctx: StellarWalletCtx): Promise<StellarDepositAccount>;
+  /** Create account (friendbot testnet; sponsor/relayer on mainnet) + USDC
+   * trustline BEFORE the address is shown as fundable. Throws plainly. */
+  prepareDepositAccount(ctx: StellarWalletCtx): Promise<StellarDepositAccount>;
   /** Shield public USDC/XLM from the deposit account into private balance. */
   shieldFromDeposit(input: { ctx: StellarWalletCtx; asset: StellarAsset; amount: bigint; report?: StellarStageReporter }):
     Promise<{ hash: string; approveHash?: string | null; pending: boolean }>;
@@ -491,6 +494,11 @@ export const realStellarAdapter: StellarAdapter = {
   async depositAccount(ctx) {
     return (await depositState(ctx)).acct;
   },
+  async prepareDepositAccount(ctx) {
+    // Testnet: friendbot creates + funds, user seed signs trustline.
+    // Mainnet: sponsor/relayer must create account + trustline (no friendbot).
+    return (await ensureDepositReady(ctx, true)).acct;
+  },
   async shieldFromDeposit({ ctx, asset, amount, report }) {
     report?.("sync", "active");
     const { kp, acct } = await ensureDepositReady(ctx, asset === "USDC");
@@ -540,6 +548,7 @@ export const stubStellarAdapter: StellarAdapter = {
   async executeSendFromStellar() { throw new StellarNotWiredError("Sending from your private Stellar balance"); },
   async claimStellarLink() { throw new StellarNotWiredError("Claiming a Stellar link"); },
   async depositAccount() { throw new StellarNotWiredError("Adding funds on Stellar"); },
+  async prepareDepositAccount() { throw new StellarNotWiredError("Adding funds on Stellar"); },
   async shieldFromDeposit() { throw new StellarNotWiredError("Adding funds on Stellar"); },
 };
 

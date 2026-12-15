@@ -44,7 +44,7 @@ export function SiteFooter() {
         <div className="cols">
           <div className="foot-brand">
             <Wordmark className="foot-mark" />
-            <p>A private payments vault on Sei. SEI and USDC in one shielded pool, paid by address, link or request.</p>
+            <p>Private money across Sei, Base, Stellar and Elysium. Send a link, they choose where it lands — take it back until claimed. Testnet only.</p>
             <p className="foot-warn"><span className="nq r" aria-hidden="true" />&nbsp; Testnet only ({NETWORK.name}, chain {NETWORK.chainId}). Not audited. Use test funds only.</p>
           </div>
           <div>

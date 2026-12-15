@@ -110,9 +110,9 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
       <div className="app-col"><div className="screen home">
         <h1 className="visually-hidden">Your Batin wallet</h1>
         <div className="home-main">
-        <section className="balance vault" aria-label="Hidden balance">
+        <section className="balance vault" aria-label="Private Sei balance">
           <div className="vault-head">
-            <p className="label">Hidden balance</p>
+            <p className="label">Private balance · Sei</p>
             <button type="button" className="vault-eye" aria-label={w.conceal ? "Show balances" : "Hide balances"} aria-pressed={w.conceal} onClick={() => { haptic(); w.setConceal(!w.conceal); }}>{w.conceal ? <IconEye /> : <IconConceal />}</button>
           </div>
           {order.map((a, i) => (
@@ -691,7 +691,7 @@ export function Add({ back, initialChain = "sei" }: { back: () => void; initialC
     <>
       <Top title="Add funds" onBack={op.running ? undefined : () => { op.reset(); setDone(null); }} />
       <div className="app-col"><div className="screen">
-        <h2>{done ? (done.held ? "Deposit pending" : "In your hidden balance") : op.error ? "Deposit stopped" : "Depositing"}</h2>
+        <h2>{done ? (done.held ? "Deposit pending" : "In your private Sei balance") : op.error ? "Deposit stopped" : "Depositing"}</h2>
         {op.view}
         {done ? (
           <div className="result">
@@ -710,7 +710,7 @@ export function Add({ back, initialChain = "sei" }: { back: () => void; initialC
       <Top title="Add funds" onBack={back} />
       <div className="app-col"><div className="screen">
         <ChainSeg value={chain} onChange={setChain} label="Add to" chains={["sei", "base", "stellar", "elysium"]} />
-        <p className="intro">Money comes in from an ordinary Sei account. The deposit itself is public. Everything you do with it afterwards is private.</p>
+        <p className="intro">Money comes in from an ordinary Sei account into your private Sei balance. Pick another chain above to add there instead. The deposit itself is public. Everything you do with it afterwards is private.</p>
         <div className="field">
           <span className="lab">From</span>
           <div className="seg" role="group" aria-label="Funding source">
@@ -811,7 +811,7 @@ export function Send({ back, initialChain = "sei" }: { back: () => void; initial
     if (v > max) {
       if (splitBlocks(st ?? undefined, effAsset, v)) return setErr(`This amount is split across ${noteCount(st ?? undefined, effAsset)} notes. One payment can spend two.`);
       return setErr(max === 0n
-        ? (evm ? `You have no ${evmSymbol} in your private ${evmName} balance. Add some on ${evmName}, or claim a link privately on ${evmName}.` : `You have no ${ASSETS[effAsset].symbol} in your hidden balance.`)
+        ? (evm ? `You have no ${evmSymbol} in your private ${evmName} balance. Add some on ${evmName}, or claim a link privately on ${evmName}.` : `You have no ${ASSETS[effAsset].symbol} in your private Sei balance.`)
         : `You can send up to ${fmt(max, effAsset)} ${ASSETS[effAsset].symbol} in one payment.`);
     }
     if (evm) {
@@ -907,7 +907,7 @@ export function Send({ back, initialChain = "sei" }: { back: () => void; initial
         {!evm ? <AssetSeg value={asset} onChange={(a) => { setAsset(a); setAmount(""); }} /> : null}
         <AmountField asset={effAsset} value={amount} onChange={setAmount} max={notes > 2 ? hiddenBalance(st ?? undefined, effAsset) : max} help={evm
           ? <>In your private {evmName} balance: {evmState ? `${fmt(evmState.balances["2"] ?? 0n, 2)} ${evmSymbol}` : `reading the ${evmName} pool…`}. {evmSymbol} only on {evmName}. No fee: Batin sponsors the {evmName} gas on testnet.</>
-          : <>In your hidden balance: {fmt(w.state?.balances[String(asset)] ?? 0n, asset)} {ASSETS[asset].symbol}. Gas is paid by the testnet sponsor.</>} />
+          : <>In your private Sei balance: {fmt(w.state?.balances[String(asset)] ?? 0n, asset)} {ASSETS[asset].symbol}. Gas is paid by the testnet sponsor.</>} />
         {evm && evmSyncError ? <p className="field err" role="alert">Couldn&apos;t read the {evmName} pool just now. Your money is safe. <button className="textbtn" type="button" onClick={() => { if (chain === "elysium") w.syncElysium(); else w.syncBase(); }}>Sync again</button></p> : null}
         {mode === "address" ? (
           <div className="field">
@@ -1028,7 +1028,7 @@ export function Withdraw({ back }: { back: () => void }) {
       <div className="app-col"><div className="screen">
         <p className="intro">Move money out of the pool to any Sei address. The withdrawal is public: recipient, asset and amount. Use a fresh address and a round amount, and leave time after your deposit.</p>
         <AssetSeg value={asset} onChange={(a) => { setAsset(a); setAmount(""); }} />
-        <AmountField asset={asset} value={amount} onChange={setAmount} max={notes > 2 ? (hiddenBalance(w.state ?? undefined, asset) > fee ? hiddenBalance(w.state ?? undefined, asset) - fee : 0n) : maxOut} help={<>Relayer fee: {fmt(fee, asset)} {ASSETS[asset].symbol}, taken from your hidden balance. A private payment has no fee. This one is only for leaving the pool.</>} />
+        <AmountField asset={asset} value={amount} onChange={setAmount} max={notes > 2 ? (hiddenBalance(w.state ?? undefined, asset) > fee ? hiddenBalance(w.state ?? undefined, asset) - fee : 0n) : maxOut} help={<>Relayer fee: {fmt(fee, asset)} {ASSETS[asset].symbol}, taken from your private Sei balance. A private payment has no fee. This one is only for leaving the pool.</>} />
         <div className="field">
           <label htmlFor="wto">To (Sei EVM address)</label>
           <input id="wto" className="input mono" style={{ fontFamily: "var(--mono)", fontSize: "0.9375rem" }} placeholder="0x…" value={to} onChange={(e) => setTo(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
