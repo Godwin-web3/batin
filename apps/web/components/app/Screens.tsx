@@ -770,7 +770,7 @@ function BaseAddForm({ back, header }: { back: () => void; header?: React.ReactN
   );
 }
 
-export function Add({ back, initialChain = "sei" }: { back: () => void; initialChain?: ChainChoice }) {
+export function Add({ back, initialChain = "sei", goReceive }: { back: () => void; initialChain?: ChainChoice; goReceive?: () => void }) {
   const w = useWallet();
   const op = useOp();
   const [toast, say] = useToast();
