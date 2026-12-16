@@ -329,12 +329,12 @@ function PayModeSeg({ mode, setMode }: { mode: "private" | "external"; setMode: 
 }
 
 type ExtChain = "sei" | "base" | "stellar" | "elysium" | "bnb";
-const EXT: Record<ExtChain, { label: string; network: string; token: string; rpc?: string; usdc?: string }> = {
-  sei: { label: "Sei", network: "Sei Atlantic-2 testnet", token: "USDC", rpc: NETWORK.rpc, usdc: CONTRACTS.usdc },
-  base: { label: "Base", network: "Base Sepolia testnet", token: "USDC", rpc: BASE_NETWORK.rpc, usdc: BASE_CONTRACTS.usdc },
+const EXT: Record<ExtChain, { label: string; network: string; token: string; rpc?: string; usdc?: string; chainId?: number; native?: string; explorer?: string }> = {
+  sei: { label: "Sei", network: "Sei Atlantic-2 testnet", token: "USDC", rpc: NETWORK.rpc, usdc: CONTRACTS.usdc, chainId: NETWORK.chainId, native: "SEI", explorer: NETWORK.explorer },
+  base: { label: "Base", network: "Base Sepolia testnet", token: "USDC", rpc: BASE_NETWORK.rpc, usdc: BASE_CONTRACTS.usdc, chainId: BASE_NETWORK.chainId, native: "ETH", explorer: BASE_NETWORK.explorer },
   stellar: { label: "Stellar", network: "Stellar testnet", token: "USDC" },
-  elysium: { label: "Elysium", network: "Elysium testnet", token: "MockUSDC (test, no value)", rpc: ELYSIUM_NETWORK.rpc, usdc: ELYSIUM_CONTRACTS.usdc },
-  bnb: { label: "BNB", network: "BNB Smart Chain testnet", token: "MockUSDC (test, no value)", rpc: BNB_NETWORK.rpc, usdc: BNB_CONTRACTS.usdc },
+  elysium: { label: "Elysium", network: "Elysium testnet", token: "MockUSDC (test, no value)", rpc: ELYSIUM_NETWORK.rpc, usdc: ELYSIUM_CONTRACTS.usdc, chainId: ELYSIUM_NETWORK.chainId, native: "HYPE", explorer: ELYSIUM_NETWORK.explorer },
+  bnb: { label: "BNB", network: "BNB Smart Chain testnet", token: "MockUSDC (test, no value)", rpc: BNB_NETWORK.rpc, usdc: BNB_CONTRACTS.usdc, chainId: BNB_NETWORK.chainId, native: "tBNB", explorer: BNB_NETWORK.explorer },
 };
 
 /** Public USDC balance (6dp) of a deposit address, for arrival detection. */
@@ -375,6 +375,11 @@ function ExternalPay({ m }: { m: MerchantRequest }) {
   const [chain, setChain] = useState<ExtChain>(chains[0] ?? "sei");
   const [amount, setAmount] = useState(m.amount > 0n ? asInput(m.amount, 2) : "");
   const [status, setStatus] = useState<"waiting" | "arrived" | "shielded" | "wrong-amount">("waiting");
+  const [connected, setConnected] = useState<string | null>(null);
+  const [paying, setPaying] = useState(false);
+  const [payTx, setPayTx] = useState<string | null>(null);
+  const [payErr, setPayErr] = useState<string | null>(null);
+  const hasInjected = typeof window !== "undefined" && !!(window as any).ethereum;
   const baseline = useRef<bigint | null>(null);
   const arrivedAt = useRef<bigint | null>(null);
   const address = chain === "stellar" ? (m.stellarDeposit ?? "") : (m.evmDeposit ?? "");
@@ -405,6 +410,33 @@ function ExternalPay({ m }: { m: MerchantRequest }) {
 
   if (expired) return <div className="notice rubric" role="alert"><p>This payment request has expired. Ask them for a new QR — do not send anything.</p></div>;
   const cfg = EXT[chain];
+
+  const connectAndPay = async () => {
+    setPayErr(null);
+    const eth = (window as any).ethereum;
+    if (!eth) { setPayErr("No browser wallet found here. Open this link inside your wallet app's browser, or copy the address below and send manually."); return; }
+    if (want === null || want <= 0n) { setPayErr("Enter the amount first."); return; }
+    setPaying(true);
+    try {
+      const accounts: string[] = await eth.request({ method: "eth_requestAccounts" });
+      const from = accounts[0];
+      setConnected(from);
+      const hexId = "0x" + cfg.chainId!.toString(16);
+      try {
+        await eth.request({ method: "wallet_switchEthereumChain", params: [{ chainId: hexId }] });
+      } catch (e: any) {
+        if (e?.code === 4902) {
+          await eth.request({ method: "wallet_addEthereumChain", params: [{ chainId: hexId, chainName: cfg.network, nativeCurrency: { name: cfg.native, symbol: cfg.native, decimals: 18 }, rpcUrls: [cfg.rpc], blockExplorerUrls: [cfg.explorer] }] });
+        } else throw e;
+      }
+      const data = "0xa9059cbb" + address.slice(2).toLowerCase().padStart(64, "0") + want.toString(16).padStart(64, "0");
+      const hash: string = await eth.request({ method: "eth_sendTransaction", params: [{ from, to: cfg.usdc, data }] });
+      setPayTx(hash);
+      say("Payment sent — watching for it to arrive.");
+    } catch (e: any) {
+      setPayErr(e?.code === 4001 ? "You cancelled in your wallet — nothing was sent." : (e?.message ?? "Wallet payment failed — nothing was sent. Copy the address below and send manually."));
+    } finally { setPaying(false); }
+  };
   return (
     <div style={{ display: "grid", gap: 12 }}>
       <p className="label">Send from any wallet or exchange, on</p>
@@ -418,6 +450,20 @@ function ExternalPay({ m }: { m: MerchantRequest }) {
       <AmountField asset={2} value={amount} onChange={setAmount} locked={m.amount > 0n}
         help={m.amount > 0n ? `Send exactly ${fmt(m.amount, 2)} ${cfg.token}. A different amount still shields, but they may not match it to this request.` : "They didn't fix an amount — you choose. Batin shields automatically from 0.5 USDC up."} />
       {want !== null && want < 500_000n ? <p className="field err" role="alert">Below 0.5 USDC it stays public on the address and does not auto-shield. Send 0.5 or more.</p> : null}
+      {chain !== "stellar" ? (
+        <>
+          <button type="button" className="btn primary block" disabled={paying || want === null || want <= 0n} onClick={() => void connectAndPay()}>
+            {paying ? "Confirm in your wallet…" : connected ? `Pay ${amount || "…"} ${cfg.token} on ${cfg.label}` : `Connect wallet and pay on ${cfg.label}`}
+          </button>
+          {connected ? <p className="tiny">Connected: <span className="mono">{short(connected)}</span> — one confirm sends exactly {amount} {cfg.token} to their deposit address. You pay the {cfg.label} gas.</p> : null}
+          {!hasInjected ? <p className="tiny">No browser wallet detected on this page. Open this link inside your wallet app's browser to connect, or send manually to the address below.</p> : null}
+          {payErr ? <p className="field err" role="alert">{payErr}</p> : null}
+          {payTx ? <p className="tiny">Sent: <a href={`${cfg.explorer}/tx/${payTx}`} target="_blank" rel="noreferrer">{short(payTx)}</a> — status below updates when it arrives, then shields when they open Batin.</p> : null}
+          <p className="label">Or send manually</p>
+        </>
+      ) : (
+        <p className="tiny">Stellar wallets can't connect here yet — send manually to the address below from your Stellar wallet or exchange. It auto-shields the same way.</p>
+      )}
       <div style={{ textAlign: "center", display: "grid", gap: 8, justifyItems: "center" }}>
         <RequestQr url={address} alt={`QR code of the receiver's ${cfg.label} deposit address`} />
         <p className="addr evm" style={{ wordBreak: "break-all", margin: 0 }}>{address}</p>
