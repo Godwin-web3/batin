@@ -338,7 +338,7 @@ function ActivityList({ items }: { items: Activity[] }) {
             <span className={`fi ${dir}`} aria-hidden="true"><AssetMark chain={a.chain ?? "sei"} sym={a.asset ? ASSETS[a.asset].symbol : "USDC"} size={38} /><span className="fi-dir"><Icon /></span></span>
             <span className="ft">
               <b>{KIND_LABEL[a.kind]}</b>
-              {a.note || a.to ? <small className="fsub">{a.note ? a.note.replace(/^payroll: /, "Team · ") : `${dir === "in" ? "From" : "To"} ${a.to}`}</small> : null}
+              {a.note || a.to ? <small className="fsub">{a.note ? a.note.replace(/^payroll: /, "Team · ").replace(/^deposit:(sei|base|elysium|bnb|stellar):(\d+)$/, (_m, c, id) => `Deposit #${id} · ${CHAIN_NAME[c as ChainChoice]}`) : `${dir === "in" ? "From" : "To"} ${a.to}`}</small> : null}
               <small>{when(a.at)}{a.hash ? (a.chain === "stellar"
                 ? <> · <a href={stellarTxUrl(a.hash)} rel="noreferrer">Stellar explorer</a></>
                 : a.chain === "elysium"

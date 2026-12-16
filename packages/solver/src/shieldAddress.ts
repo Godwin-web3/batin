@@ -56,7 +56,7 @@ const MAX_STELLAR = 5_000_000_000n;
 const STELLAR_HORIZON = "https://horizon-testnet.stellar.org";
 const STELLAR_USDC_ISSUER = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
 // Sei sweep gas: approve ~107k + shield ~728k at ~51 gwei.
-const SEI_SWEEP_WEI = 40_500_000_000_000_000n; // 0.0405 SEI
+const SEI_SWEEP_WEI = 55_000_000_000_000_000n; // 0.055 SEI: approve 120k + shield 800k gas caps at 51 gwei = 0.0469, plus headroom
 
 type Entry = { receiver: string; vaults: Record<string, string> };
 
@@ -185,9 +185,13 @@ export class ShieldAddresses {
       for (const entry of this.#entries.values()) {
         for (const [name, addr] of Object.entries(entry.vaults)) {
           try {
-            if (name === "sei") await this.#sweepSei(entry.receiver);
-            else if (name === "stellar") await this.#sweepStellar(entry.receiver);
-            else await this.#sweepOne(name, entry.receiver, addr as Hex);
+            // Per-sweep timeout: one hanging RPC must never block the rest
+            // (a stuck sweepAll once left a 20 USDC Sei shield unswept).
+            const sweep = name === "sei" ? this.#sweepSei(entry.receiver)
+              : name === "stellar" ? this.#sweepStellar(entry.receiver)
+              : this.#sweepOne(name, entry.receiver, addr as Hex);
+            await Promise.race([sweep, new Promise((_, rej) =>
+              setTimeout(() => rej(new Error("sweep timeout 90s")), 90_000))]);
           } catch (e) { console.error(`shield-address sweep ${name} ${addr}:`, (e as Error).message); }
         }
       }

@@ -52,7 +52,9 @@ export class ShieldRequester {
     const w = new BatinWallet(deriveKeys(this.#seed), {
       client: client as any, prover: this.#prover, pool: cfg.pool,
       chainId: cfg.chainId, fromBlock: cfg.deployBlock,
-      allowOtherPool: true, useArchive: false, logChunk: 2000n,
+      // Sei RPC prunes old logs (fromBlock before earliest -> "Missing or
+      // invalid parameters"); the verified events archive carries history.
+      allowOtherPool: true, useArchive: chainName === "sei", logChunk: 2000n,
     });
     await w.sync();
     const tx = await w.shieldTo(2n, amount, receiver);

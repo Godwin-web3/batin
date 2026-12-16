@@ -7,7 +7,7 @@ import { loadVault, saveVault, createVault, unlockWithPasskey, unlockWithPassphr
 import { uploadCloudBackup, downloadCloudBackup } from "@/lib/wallet/cloud-backup";
 import { rememberMine } from "@/lib/wallet/tags";
 import { makeClient, openWallet, openBaseWallet, openElysiumWallet, openBnbWallet, relayerInfo, explain, type AppWallet, type RelayerInfo } from "@/lib/wallet/engine";
-import { readActivity, appendActivity, writeActivity, type Activity } from "@/lib/wallet/activity";
+import { readActivity, appendActivity, writeActivity, backfillDepositEntries, type Activity } from "@/lib/wallet/activity";
 import { syncActivity } from "@/lib/wallet/activity-sync";
 import { readAsks, writeAsks, applyMatch, ownNotes, leafHigh, type PaymentAsk, type AmbiguousPayment } from "@/lib/wallet/asks";
 import { readPayroll, writePayroll, EMPTY_PAYROLL } from "@/lib/wallet/payroll-store";
@@ -182,6 +182,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       await w.sync();
       setState(w.state ?? null); setInfo(w.info ?? null);
       await settleAsks(w, syncFloor.current);
+      await backfillDeposits("sei", w);
     } catch (e) {
       setSyncError(explain(e).message);
     } finally { syncFloor.current = undefined; setSyncing(false); setSyncProgress(null); }
@@ -195,7 +196,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       const activityNow = await readActivity(key);
       const before = await readAsks(key);
       const depositor = seedRef.current ? entryAccount(seedRef.current).address : undefined;
-      const { asks: next, ambiguous: amb, newlyPaid } = applyMatch(before, w.state, ownNotes(CONTRACTS.pool, depositor, activityNow), anchorAt, activityNow);
+      const { asks: next, ambiguous: amb, newlyPaid } = applyMatch(before, w.state, ownNotes(CONTRACTS.pool, depositor, activityNow), anchorAt);
       if (JSON.stringify(next) !== JSON.stringify(before)) await writeAsks(key, next);
       setAsks(next);
       setAmbiguous(amb);
@@ -225,11 +226,30 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     }).catch(() => {});
   }, []);
 
+  /** Record chain deposits the feed missed (auto-shield/shield-address
+   *  credited while away). Serialized on askQ with other log writes;
+   *  encrypted sync carries the backfill to other devices. */
+  function backfillDeposits(chain: "sei" | "base" | "elysium" | "bnb", w: AppWallet): Promise<void> {
+    const run = askQ.current.then(async () => {
+      const key = lk.current;
+      if (!key || !w.state) return;
+      const now = await readActivity(key);
+      const fresh = backfillDepositEntries(now, chain, w.state.deposits);
+      if (!fresh.length) return;
+      const all = await writeActivity(key, [...fresh.reverse(), ...now]);
+      setActivity(all);
+      if (seedRef.current) syncLog(seedRef.current, all);
+    });
+    askQ.current = run.then(() => {}, () => {});
+    return run;
+  }
+
   const doSyncBase = useCallback(async (bw: AppWallet) => {
     setBaseSyncing(true); setBaseSyncError(null);
     try {
       await bw.sync();
       setBaseState(bw.state ?? null);
+      await backfillDeposits("base", bw);
     } catch (e) {
       // Base sync failing must never break the Sei wallet.
       setBaseSyncError(explain(e).message);
@@ -242,6 +262,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     try {
       await ew.sync();
       setElysiumState(ew.state ?? null);
+      await backfillDeposits("elysium", ew);
     } catch (e) {
       setElysiumSyncError(explain(e).message);
     } finally { setElysiumSyncing(false); }
@@ -253,6 +274,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     try {
       await nw.sync();
       setBnbState(nw.state ?? null);
+      await backfillDeposits("bnb", nw);
     } catch (e) {
       setBnbSyncError(explain(e).message);
     } finally { setBnbSyncing(false); }
@@ -404,8 +426,6 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       const all = await appendActivity(lk.current, { ...a, at: new Date().toISOString() });
       setActivity(all);
       if (seedRef.current) syncLog(seedRef.current, all);
-      // A shielded deposit may pay an open request (pay-from-any-wallet).
-      if (a.kind === "deposit" && walletRef.current) void settleAsks(walletRef.current);
     },
     savePayroll: async (book) => {
       const key = lk.current;

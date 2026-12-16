@@ -41,3 +41,37 @@ export async function writeActivity(key: Uint8Array, all: Activity[]): Promise<A
 export async function appendActivity(key: Uint8Array, a: Activity): Promise<Activity[]> {
   return writeActivity(key, [a, ...(await readActivity(key))]);
 }
+
+/** Backfill feed entries for chain deposits this device never logged
+ *  (auto-shield finished while the tab was away, shield-address sweep
+ *  credited while offline, restored wallet). Deduped by deposit marker,
+ *  and an unmarked same-chain/same-amount deposit entry already in the
+ *  feed counts as that deposit's record (manual deposits log no id). */
+export function backfillDepositEntries(
+  existing: Activity[],
+  chain: NonNullable<Activity["chain"]>,
+  deposits: { id: bigint; assetId: bigint; amount: bigint; mine: boolean; state: string }[],
+  now = new Date().toISOString(),
+): Activity[] {
+  const marked = new Set(existing.map((a) => a.note).filter((n) => n?.startsWith("deposit:")));
+  const unmarked = new Map<string, number>();
+  for (const a of existing) {
+    if (a.kind !== "deposit" || a.note?.startsWith("deposit:")) continue;
+    const k = `${a.chain ?? "sei"}:${a.amount ?? ""}`;
+    unmarked.set(k, (unmarked.get(k) ?? 0) + 1);
+  }
+  const out: Activity[] = [];
+  for (const d of deposits) {
+    if (!d.mine || d.state === "refunded") continue;
+    const marker = `deposit:${chain}:${d.id.toString()}`;
+    if (marked.has(marker)) continue;
+    const k = `${chain}:${d.amount.toString()}`;
+    const spare = unmarked.get(k) ?? 0;
+    if (spare > 0) { unmarked.set(k, spare - 1); continue; }
+    out.push({
+      at: now, kind: "deposit", asset: Number(d.assetId) as 1 | 2,
+      amount: d.amount.toString(), chain, note: marker,
+    });
+  }
+  return out;
+}
