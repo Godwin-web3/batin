@@ -433,19 +433,13 @@ export async function fetchRawStellarPoolEvents(
       throw new StellarEventRetentionError(cfg.fromLedger, oldestLedger);
     const pageEvents = (result.events ?? []) as RawStellarEvent[];
     events.push(...pageEvents.filter((e) => e.contractId === pool));
-    const nextCursor = result.cursor as string | undefined;
-    // Soroban RPC scans a bounded ledger window per getEvents call: a SHORT
-    // page does NOT mean the tip (proven live 2026-12-16: 7 events returned
-    // with ~11k ledgers still unscanned, newest leaves silently dropped and
-    // wallet sync then refused as "event index behind the pool"). The cursor
-    // is a TOID ("<id>-<op>"); its ledger is id >> 32. Keep paging until the
-    // cursor reaches the tip or stops advancing.
-    if (!nextCursor || nextCursor === cursor) break;
-    const head = nextCursor.split("-")[0];
+    const nextCursor = result.cursor;
+    // Soroban getEvents scans a bounded ledger window per call: a short
+    // page is NOT the tip. Page until the cursor TOID ledger reaches the
+    // latest ledger (or the cursor stops advancing).
+    const cursorLedger = nextCursor ? Number(BigInt(String(nextCursor).split("-")[0]) >> 32n) : latestLedger;
+    if (!nextCursor || nextCursor === cursor || cursorLedger >= latestLedger) { cursor = nextCursor; break; }
     cursor = nextCursor;
-    if (/^\d+$/.test(head)) {
-      if (Number(BigInt(head) >> 32n) >= latestLedger) break;
-    } else if (pageEvents.length < limit) break; // non-TOID cursor (mocks): old rule
   }
   events.sort(byPosition);
   return { events, latestLedger, oldestLedger, cursor: cursor ?? null };
