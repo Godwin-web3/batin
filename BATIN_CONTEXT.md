@@ -122,16 +122,6 @@ USDC (from HyperEVM native); testnet has none, hence MockUSDC. Batin holds
   receiver 0 -> 0.5 private, expired refused. Deposit copy: "your address,
   but private" (auto-shield already all chains). Thesis adopted §2.
   `docs/payment-requests.md`. Solver start script now BNB_RELAY/PRIVATE_BNB.
-  **Pay-from-any-wallet (v3, same day)**: request QR carries receiver
-  deposit addresses (EVM + Stellar trustline-prepared); payer page two
-  options — privately from Batin, or normal USDC from any wallet/exchange
-  on Sei/Base/Stellar/Elysium/BNB to the deposit address, auto-shields on
-  receiver app open, public-until-shielded, wrong-network/amount +
-  expiry warnings, live arrival status, no Batin wallet needed to pay.
-  Receiver matching via auto-shield deposit activity (exact, unique).
-  v2 QRs private-only, labelled. Proof Base: external transfer
-  `0x74595a98…f54863` 0.5 USDC -> deposit, shield `0x03df836a…9ddcf`
-  deposit 5, ASP approve `0xe81bf1d2…2738`.
 
 - **2026-12-16 (activity sync)**: cross-device passkey restore proven live
   by Godwin (laptop); Activity was empty there because the log was
@@ -463,7 +453,6 @@ web adapter+archive 6/6, typecheck clean, web build flag on/off. Live e2e:
   found deposit #8, id-only approve tx 0c1bc3b1…, private balance 0.6.
   WalletConnect still deferred (Godwin: one of the last things).
 
-
 - **2026-12-15 night (speed sweep)**: Receiver stuck minutes claiming;
   whole app slow. Root: affine BabyJub mul ~65ms (inversion per add) +
   full re-decrypt every sync + claim scanning notes it didn't need +
@@ -551,4 +540,13 @@ web adapter+archive 6/6, typecheck clean, web build flag on/off. Live e2e:
   smoke, wire like Elysium.
 
 - 2026-12-16 UI audit fix: QR cash Give/Receive tabs (scan/paste claim), Sei-only copy killed (title/landing/status), home de-duplicated. Sync root cause: Elysium+BNB pools share one address — event cache/archive were pool-keyed and mixed logs; now chain-scoped, BNB archive added (chunk 9000, RPC cap 10k), Stellar archive daily cron added. Solver supervisor restarted after tunnel death; watchdog stays OFF per Godwin, redeploy manually on rotation.
-- 2026-12-16 craft polish + Stellar sync: getEvents bounded-window pagination bug fixed (short page != tip; cursor TOID ledger must reach latestLedger) in stellar-archive + stellar/events fetchers, regression test, live sync 32/32 leaves. Home shows known-sum total with missing-chain warning + per-chain retry. Withdraw standalone flow all chains (paste/scan destination, fee summary, confirm); Add money source clarity (external wallet auto-shield / Receive / buy-at-mainnet honest); QR Receive scanner-first; Receive tabs declutter; docs/capability-matrix.md.
+
+- 2026-12-16 shield-all-chains + address validation: Sei shield = operator
+  EOA derived from solver seed (no factory; float 0.0402 SEI consolidated,
+  faucet refill needed), Stellar shield = operator account + trustline,
+  watcher shields + ASP-approves receiver-offline. Shield primary on all
+  five chains, fallback secondary, loading/error/retry never silent.
+  Strict address validation (EIP-55 + StrKey checksum, cross-format Duke
+  case blocked plain) in apps/web/lib/wallet/address.ts + tests, wired
+  UI/engine/solver. Tunnel rotations still need manual redeploy
+  (watchdog off per Godwin); solver supervisor keeps solver+tunnel alive.

@@ -23,6 +23,7 @@ import { useOp } from "./op";
 import { Success, short } from "./ui";
 import { claimLinkForSolver, explain } from "@/lib/wallet/engine";
 import { SOLVER_URL } from "@/lib/config";
+import { evmAddressProblem } from "@/lib/wallet/address";
 import { IconWarn } from "./icons";
 
 const usdc = (v: bigint) => `${formatUsdcAmount(v)} USDC`;
@@ -348,7 +349,8 @@ export function SolverClaimPanel({ link, chain, mode = "public", onBack, onUseSe
   }, [phase]);
   useEffect(() => () => abortRef.current?.abort(), []);
 
-  const destOk = /^0x[0-9a-fA-F]{40}$/.test(dest.trim()) && !/^0x0{40}$/i.test(dest.trim());
+  const destProblem = dest.trim() ? evmAddressProblem(dest, "base") : null;
+  const destOk = dest.trim() !== "" && destProblem === null;
   const quoteExpired = quote ? isSolverQuoteExpired(quote, now) : false;
   const secondsLeft = quote ? Math.max(0, Math.floor((Date.parse(quote.expiresAt) - now) / 1000)) : 0;
 
@@ -548,7 +550,7 @@ export function SolverClaimPanel({ link, chain, mode = "public", onBack, onUseSe
           placeholder="0x…" autoComplete="off" autoCapitalize="off" spellCheck={false}
           aria-label={`${chain.name} destination address`} disabled={phase === "claiming" || phase === "watching"}
         /> : null}
-        {!priv && dest.trim() && !destOk ? <p className="tiny">That doesn&apos;t look like an EVM address. It should start with 0x and have 40 characters after it.</p> : null}
+        {!priv && destProblem ? <p className="field err" role="alert">{destProblem}</p> : null}
       </div>
 
       {error ? (

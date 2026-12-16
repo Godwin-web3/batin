@@ -46,6 +46,7 @@ import type { AccountKeys, SolverQuote, BatinStellarWallet } from "@batin/sdk";
 // without the tsconfig @batin/sdk alias.
 const sdk = () => import("@batin/sdk");
 import * as StellarSdk from "@stellar/stellar-sdk";
+import { evmAddressProblem, stellarAddressProblem, isValidEvmAddress, isValidStellarAddress } from "./address.ts";
 
 /** Assets the Stellar pool holds. Pool asset ids: XLM = 1, USDC = 2 (same numbering as Sei). */
 export type StellarAsset = "XLM" | "USDC";
@@ -87,10 +88,10 @@ export function parseStellarAmount(s: string, asset: StellarAsset): bigint {
 // before anything is quoted. It checks shape only — a well-shaped address
 // can still be the wrong person's, and the copy says so.
 
-/** Stellar account address: G + 55 base32 chars. (Checksum validation is the SDK's job.) */
-export const isStellarAddress = (a: string): boolean => /^G[A-Z2-7]{55}$/.test(a.trim());
-/** EVM address (Sei / Base public destinations). */
-export const isEvmAddress = (a: string): boolean => /^0x[0-9a-fA-F]{40}$/.test(a.trim()) && !/^0x0{40}$/i.test(a.trim());
+/** Stellar account address: strict StrKey checksum (see address.ts). */
+export const isStellarAddress = isValidStellarAddress;
+/** EVM address: strict length/hex/EIP-55 checksum (see address.ts). */
+export const isEvmAddress = isValidEvmAddress;
 /** Batin private receive address. Shape only; full decode happens in the SDK. */
 export const isBatinAddress = (a: string): boolean => /^batin1[0-9a-z]+$/i.test(a.trim()) && a.trim().length >= 20;
 
@@ -114,10 +115,8 @@ export function stellarDestinationProblem(asset: StellarAsset, dest: StellarDest
     if (!isBatinAddress(dest.batinAddress)) return "That doesn't look like a batin1 address. Ask them to share it from their Receive screen.";
     return null;
   }
-  if (dest.chain === "stellar") {
-    return isStellarAddress(dest.address) ? null : "That doesn't look like a Stellar address. It starts with G and is 56 characters long.";
-  }
-  return isEvmAddress(dest.address) ? null : `That doesn't look like a ${dest.chain === "sei" ? "Sei" : "Base"} address. It should start with 0x and have 40 characters after it.`;
+  if (dest.chain === "stellar") return stellarAddressProblem(dest.address);
+  return evmAddressProblem(dest.address, dest.chain);
 }
 
 // ------------------------------------------------------------------ contract

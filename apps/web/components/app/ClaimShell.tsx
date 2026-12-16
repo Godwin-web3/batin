@@ -186,7 +186,7 @@ export function ClaimShell() {
               <button className="chip" type="button" onClick={async () => { try { setBaseTo((await navigator.clipboard.readText()).trim()); } catch {} }}>Paste</button>
             </div>
           </div>
-          {baseClaim.res?.status === "bad-address" ? <p className="field err" role="alert">Enter a Base address that starts with 0x. Nothing has been claimed yet.</p> : null}
+          {baseClaim.res?.status === "bad-address" ? <p className="field err" role="alert">{baseClaim.res?.message ?? "That address is not valid. Nothing has been claimed yet."}</p> : null}
           <button className="btn block" disabled={!baseTo.trim()} onClick={() => baseClaim.startPublic(baseTo)}>Claim and withdraw to this address</button>
           <button className="btn ghost block" onClick={() => setBaseDest("undecided")}>Back</button>
         </>
@@ -247,7 +247,7 @@ export function ClaimShell() {
               <button className="chip" type="button" onClick={async () => { try { setElysiumTo((await navigator.clipboard.readText()).trim()); } catch {} }}>Paste</button>
             </div>
           </div>
-          {elysiumClaim.res?.status === "bad-address" ? <p className="field err" role="alert">Enter an Elysium address that starts with 0x. Nothing has been claimed yet.</p> : null}
+          {elysiumClaim.res?.status === "bad-address" ? <p className="field err" role="alert">{elysiumClaim.res?.message ?? "That address is not valid. Nothing has been claimed yet."}</p> : null}
           <button className="btn block" disabled={!elysiumTo.trim()} onClick={() => elysiumClaim.startPublic(elysiumTo)}>Claim and withdraw to this address</button>
           <button className="btn ghost block" onClick={() => setElysiumDest("undecided")}>Back</button>
         </>
@@ -308,7 +308,7 @@ export function ClaimShell() {
               <button className="chip" type="button" onClick={async () => { try { setBnbTo((await navigator.clipboard.readText()).trim()); } catch {} }}>Paste</button>
             </div>
           </div>
-          {bnbClaim.res?.status === "bad-address" ? <p className="field err" role="alert">Enter an BNB address that starts with 0x. Nothing has been claimed yet.</p> : null}
+          {bnbClaim.res?.status === "bad-address" ? <p className="field err" role="alert">{bnbClaim.res?.message ?? "That address is not valid. Nothing has been claimed yet."}</p> : null}
           <button className="btn block" disabled={!bnbTo.trim()} onClick={() => bnbClaim.startPublic(bnbTo)}>Claim and withdraw to this address</button>
           <button className="btn ghost block" onClick={() => setBnbDest("undecided")}>Back</button>
         </>

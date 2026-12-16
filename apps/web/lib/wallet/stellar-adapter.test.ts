@@ -45,7 +45,7 @@ test("7dp formatting, parsing, and exact 6dp<->7dp USDC conversion", () => {
 });
 
 test("address shapes and destination rules", () => {
-  assert.equal(isStellarAddress("G" + "A".repeat(55)), true);
+  assert.equal(isStellarAddress("GCMKUVPFJE27KHK7YFB2KSXYUPLL2YAMQLBMDOGEPGLQL2UMHXUU2Z24"), true);
   assert.equal(isStellarAddress("G" + "A".repeat(54)), false);
   assert.equal(isStellarAddress("0x" + "a".repeat(40)), false);
   assert.equal(isEvmAddress("0x" + "a".repeat(40)), true);
@@ -53,7 +53,8 @@ test("address shapes and destination rules", () => {
   assert.equal(isBatinAddress(ctx.batinAddress), true);
   assert.equal(stellarDestinationProblem("USDC", { kind: "link" }), null);
   assert.match(stellarDestinationProblem("XLM", { kind: "private", chain: "sei", batinAddress: ctx.batinAddress })!, /XLM can only stay on Stellar/);
-  assert.equal(stellarDestinationProblem("XLM", { kind: "public", chain: "stellar", address: "G" + "B".repeat(55) }), null);
-  assert.match(stellarDestinationProblem("USDC", { kind: "public", chain: "stellar", address: "0x" + "a".repeat(40) })!, /Stellar address/);
+  assert.equal(stellarDestinationProblem("XLM", { kind: "public", chain: "stellar", address: "GCMKUVPFJE27KHK7YFB2KSXYUPLL2YAMQLBMDOGEPGLQL2UMHXUU2Z24" }), null);
+  assert.match(stellarDestinationProblem("XLM", { kind: "public", chain: "stellar", address: "G" + "B".repeat(55) })!, /checksum/);
+  assert.match(stellarDestinationProblem("USDC", { kind: "public", chain: "stellar", address: "0x" + "a".repeat(40) })!, /EVM address.*lose it/);
   assert.match(stellarDestinationProblem("USDC", { kind: "private", chain: "base", batinAddress: "@ada" })!, /batin1/);
 });

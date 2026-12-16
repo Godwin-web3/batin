@@ -1,24 +1,41 @@
-// Shield address: per-user CREATE2 vault. Plain USDC transfer in from any
-// exchange/wallet; this watcher sweeps >=0.5 into the pool as the receiver's
-// private note and ASP-approves. Receiver offline. Operator trust as in
-// ShieldVault.sol (testnet). Registry persists receiver->vault mapping.
+// Shield address: plain USDC transfer in from any exchange/wallet; this
+// watcher sweeps >=0.5 into the pool as the receiver's private note and
+// ASP-approves. Receiver offline. Registry persists receiver->address map.
+//
+// Per chain:
+//  - Base/Elysium/BNB: per-user CREATE2 ShieldVault (operator sweep).
+//  - Sei: per-user operator EOA derived from the solver seed. A factory
+//    deploy costs ~0.05 test SEI at Atlantic-2's 50 gwei base fee and the
+//    solver float cannot carry it yet; the EOA needs no deploy and the
+//    operator trust is the same as the vault's (operator could redirect
+//    the sweep; testnet only, bonded/verified sweeper before mainnet).
+//    Sweep gas (approve+shield ~835k) is topped up from the solver float.
+//  - Stellar: per-user operator account derived from the solver seed,
+//    friendbot-created with a USDC trustline at registration; watcher
+//    shields to the receiver and ASP-approves. Same operator trust: the
+//    operator holds the account key until sweep. A Soroban forwarder
+//    contract is the mainnet shape; this is the honest testnet sweep.
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import {
   createPublicClient, createWalletClient, defineChain, http, keccak256, parseAbi,
   toBytes, type Hex,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { decodeAddress } from "../../sdk/src/index.ts";
+import * as StellarSdk from "@stellar/stellar-sdk";
+import { decodeAddress, BatinStellarWallet, type Prover } from "../../sdk/src/index.ts";
+import type { StellarKeypair } from "../../sdk/src/stellar/pool.ts";
 import { SolverError } from "./errors.ts";
 import type { ShieldRequester } from "./shieldRequest.ts";
 
 export const SHIELD_FACTORIES: Record<string, Hex | null> = {
-  sei: null, // solver Sei gas float too low to deploy yet
+  sei: null, // operator EOA instead (see header); factory when float allows
   base: "0xd6fcd7ecd8b59039746d7c2c2e8168ba07577f0f",
   elysium: "0x58d8a470ba0d2265822c8e7b3208144154184f80",
   bnb: "0xbca5205e087f3e7187a13e9c38ae8cf9faafa47f",
 };
 const CHAINS: Record<string, { id: number; rpc: string; usdc: Hex; pool: Hex }> = {
+  sei: { id: 1328, rpc: "https://evm-rpc-testnet.sei-apis.com", usdc: "0x4fCF1784B31630811181f670Aea7A7bEF803eaED", pool: "0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D" },
   base: { id: 84532, rpc: "https://base-sepolia-rpc.publicnode.com", usdc: "0x036CbD53842c5426634e7929541eC2318f3dCF7e", pool: "0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27" },
   elysium: { id: 99801, rpc: "https://testnet-rpc.elysium.kinetiq.xyz", usdc: "0x6A57A748771f2d499E4B499B51075feB382218A2", pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca" },
   bnb: { id: 97, rpc: "https://bsc-testnet-rpc.publicnode.com", usdc: "0x6A57A748771f2d499E4B499B51075feB382218A2", pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca" },
@@ -28,8 +45,18 @@ const FACTORY_ABI = parseAbi([
   "function deploy(bytes32) returns (address)",
 ]);
 const VAULT_ABI = parseAbi(["function sweep(bytes,uint256)"]);
-const ERC20 = parseAbi(["function balanceOf(address) view returns (uint256)"]);
-const MIN = 500_000n;
+const ERC20 = parseAbi([
+  "function balanceOf(address) view returns (uint256)",
+  "function approve(address,uint256) returns (bool)",
+]);
+const MIN = 500_000n; // 0.5 USDC (6-dec chains)
+const MIN_STELLAR = 5_000_000n; // 0.5 USDC (7-dec SAC)
+const MAX = 500_000_000n;
+const MAX_STELLAR = 5_000_000_000n;
+const STELLAR_HORIZON = "https://horizon-testnet.stellar.org";
+const STELLAR_USDC_ISSUER = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+// Sei sweep gas: approve ~107k + shield ~728k at ~51 gwei.
+const SEI_SWEEP_WEI = 40_500_000_000_000_000n; // 0.0405 SEI
 
 type Entry = { receiver: string; vaults: Record<string, string> };
 
@@ -37,17 +64,24 @@ export class ShieldAddresses {
   #file: string;
   #entries = new Map<string, Entry>();
   #key: Hex;
+  #seed: Uint8Array;
   #prover: ShieldRequester;
+  #groth16: Prover;
+  #stellarAsp: StellarKeypair | null;
   #approve: (chain: string, id: bigint, commitments: string[]) => Promise<void>;
   #busy = false;
 
   constructor(opts: {
-    file: string; evmPrivateKey: Hex; prover: ShieldRequester;
+    file: string; evmPrivateKey: Hex; seed: Uint8Array; prover: ShieldRequester;
+    groth16: Prover; stellarAsp?: StellarKeypair | null;
     approve: (chain: string, id: bigint, commitments: string[]) => Promise<void>;
   }) {
     this.#file = opts.file;
     this.#key = opts.evmPrivateKey;
+    this.#seed = opts.seed;
     this.#prover = opts.prover;
+    this.#groth16 = opts.groth16;
+    this.#stellarAsp = opts.stellarAsp ?? null;
     this.#approve = opts.approve;
     if (existsSync(this.#file)) {
       try {
@@ -56,10 +90,27 @@ export class ShieldAddresses {
         }
       } catch { /* start fresh */ }
     }
+    // Backfill Sei/Stellar addresses for pre-existing registrations so
+    // sweeps work even before the user reopens Add.
+    for (const e of this.#entries.values()) {
+      e.vaults.sei ??= this.#seiAccount(e.receiver).address;
+      if (this.#stellarAsp) e.vaults.stellar ??= this.#stellarKeypair(e.receiver).publicKey();
+    }
   }
 
   #save() {
     writeFileSync(this.#file, JSON.stringify([...this.#entries.values()], null, 2));
+  }
+
+  #derive(domain: string, receiver: string): Buffer {
+    return createHash("sha256").update(domain).update(this.#seed).update(receiver).digest();
+  }
+  #seiAccount(receiver: string) {
+    return privateKeyToAccount(("0x" + this.#derive("batin-shield-sei-v1\0", receiver).toString("hex")) as Hex);
+  }
+  #stellarKeypair(receiver: string): StellarKeypair {
+    return StellarSdk.Keypair.fromRawEd25519Seed(
+      this.#derive("batin-shield-stellar-v1\0", receiver) as never) as StellarKeypair;
   }
 
   #clients(chainName: string) {
@@ -70,7 +121,7 @@ export class ShieldAddresses {
       rpcUrls: { default: { http: [c.rpc] } }, testnet: true,
     });
     return {
-      cfg: c,
+      cfg: c, chain,
       pub: createPublicClient({ chain, transport: http(c.rpc) }),
       wal: createWalletClient({ account: privateKeyToAccount(this.#key), chain, transport: http(c.rpc) }),
     };
@@ -82,7 +133,7 @@ export class ShieldAddresses {
       throw new SolverError("BAD_RECEIVER", "receiver must be a batin1 address.", 400);
     }
     const hash = keccak256(toBytes(receiver));
-    const vaults: Record<string, string> = {};
+    const vaults: Record<string, string> = { sei: this.#seiAccount(receiver).address };
     for (const [name, factory] of Object.entries(SHIELD_FACTORIES)) {
       if (!factory || !CHAINS[name]) continue;
       const { pub } = this.#clients(name);
@@ -90,20 +141,54 @@ export class ShieldAddresses {
         address: factory, abi: FACTORY_ABI, functionName: "vaultAddress", args: [hash],
       }) as string;
     }
+    const unavailable: string[] = [];
+    if (this.#stellarAsp) {
+      vaults.stellar = this.#stellarKeypair(receiver).publicKey();
+      // Create account + trustline now so a plain USDC send cannot bounce.
+      await this.#ensureStellarAccount(receiver).catch((e) =>
+        console.error("shield-address stellar setup:", (e as Error).message));
+    } else unavailable.push("stellar");
     this.#entries.set(receiver, { receiver, vaults });
     this.#save();
-    return { receiver, shieldAddresses: vaults, unavailable: ["sei", "stellar"] };
+    return { receiver, shieldAddresses: vaults, unavailable };
   }
 
-  /** Poll vaults; sweep any balance >= 0.5 USDC into the receiver note. */
+  /** Friendbot-create the operator account and add the USDC trustline. */
+  async #ensureStellarAccount(receiver: string): Promise<void> {
+    const kp = this.#stellarKeypair(receiver);
+    const horizon = new StellarSdk.Horizon.Server(STELLAR_HORIZON);
+    let acct: any;
+    try { acct = await horizon.loadAccount(kp.publicKey()); }
+    catch {
+      const r = await fetch(`https://friendbot.stellar.org?addr=${kp.publicKey()}`);
+      if (!r.ok) throw new Error(`friendbot ${r.status}`);
+      acct = await horizon.loadAccount(kp.publicKey());
+    }
+    const hasTrust = (acct.balances ?? []).some(
+      (b: any) => b.asset_code === "USDC" && b.asset_issuer === STELLAR_USDC_ISSUER);
+    if (hasTrust) return;
+    const tx = new StellarSdk.TransactionBuilder(acct, {
+      fee: StellarSdk.BASE_FEE, networkPassphrase: StellarSdk.Networks.TESTNET,
+    }).addOperation(StellarSdk.Operation.changeTrust({
+      asset: new StellarSdk.Asset("USDC", STELLAR_USDC_ISSUER),
+    })).setTimeout(120).build();
+    tx.sign(kp as never);
+    await horizon.submitTransaction(tx);
+    console.log(`shield-address stellar account ready ${kp.publicKey()}`);
+  }
+
+  /** Poll shield addresses; sweep any balance >= 0.5 USDC to the receiver. */
   async sweepAll(): Promise<void> {
     if (this.#busy) return;
     this.#busy = true;
     try {
       for (const entry of this.#entries.values()) {
-        for (const [name, vault] of Object.entries(entry.vaults)) {
-          try { await this.#sweepOne(name, entry.receiver, vault as Hex); }
-          catch (e) { console.error(`shield-address sweep ${name} ${vault}:`, (e as Error).message); }
+        for (const [name, addr] of Object.entries(entry.vaults)) {
+          try {
+            if (name === "sei") await this.#sweepSei(entry.receiver);
+            else if (name === "stellar") await this.#sweepStellar(entry.receiver);
+            else await this.#sweepOne(name, entry.receiver, addr as Hex);
+          } catch (e) { console.error(`shield-address sweep ${name} ${addr}:`, (e as Error).message); }
         }
       }
     } finally { this.#busy = false; }
@@ -115,7 +200,7 @@ export class ShieldAddresses {
       address: cfg.usdc, abi: ERC20, functionName: "balanceOf", args: [vault],
     }) as bigint;
     if (bal < MIN) return;
-    const amount = bal > 500_000_000n ? 500_000_000n : bal;
+    const amount = bal > MAX ? MAX : bal;
     const proof = await this.#prover.prove({ chain: chainName, amount: amount.toString(), receiver });
     const hash = keccak256(toBytes(receiver));
     const code = await pub.getCode({ address: vault });
@@ -130,15 +215,74 @@ export class ShieldAddresses {
     });
     const rc = await pub.waitForTransactionReceipt({ hash: sh });
     if (rc.status !== "success") throw new Error(`sweep reverted ${sh}`);
-    let depId: bigint | null = null;
-    for (const log of rc.logs) {
-      if (log.address.toLowerCase() === cfg.pool.toLowerCase()
-        && log.data.toLowerCase().includes(proof.commitments[0].slice(2).toLowerCase())) {
-        depId = BigInt(log.topics[1] ?? "0x0");
-      }
-    }
+    const depId = this.#depositId(rc.logs, cfg.pool, proof.commitments[0]);
     console.log(`shield-address swept ${amount} on ${chainName} vault=${vault} tx=${sh} deposit=${depId}`);
     if (depId !== null) await this.#approve(chainName, depId, proof.commitments);
+  }
+
+  /** Sei: operator EOA approves + shields directly (no vault deploy). */
+  async #sweepSei(receiver: string) {
+    const { cfg, chain, pub, wal } = this.#clients("sei");
+    const acct = this.#seiAccount(receiver);
+    const bal = await pub.readContract({
+      address: cfg.usdc, abi: ERC20, functionName: "balanceOf", args: [acct.address],
+    }) as bigint;
+    if (bal < MIN) return;
+    const amount = bal > MAX ? MAX : bal;
+    // Gas: top the shield EOA up from the solver float when short.
+    const seiBal = await pub.getBalance({ address: acct.address });
+    if (seiBal < SEI_SWEEP_WEI) {
+      const solverBal = await pub.getBalance({ address: privateKeyToAccount(this.#key).address });
+      const topup = SEI_SWEEP_WEI - seiBal;
+      if (solverBal < topup + 100_000_000_000_000n)
+        throw new Error(`Sei shield gas float low: solver ${(Number(solverBal) / 1e18).toFixed(4)} SEI, need ${(Number(topup) / 1e18).toFixed(4)} more (faucet refill)`);
+      const th = await wal.sendTransaction({ to: acct.address, value: topup, chain, gas: 21_000n, maxFeePerGas: 51_000_000_000n, maxPriorityFeePerGas: 1_000_000_000n });
+      await pub.waitForTransactionReceipt({ hash: th });
+    }
+    const proof = await this.#prover.prove({ chain: "sei", amount: amount.toString(), receiver });
+    const eoa = createWalletClient({ account: acct, chain, transport: http(cfg.rpc) });
+    const ah = await eoa.writeContract({
+      address: cfg.usdc, abi: ERC20, functionName: "approve", args: [cfg.pool, amount],
+      gas: 120_000n, maxFeePerGas: 51_000_000_000n, maxPriorityFeePerGas: 1_000_000_000n,
+    });
+    await pub.waitForTransactionReceipt({ hash: ah });
+    const sh = await eoa.sendTransaction({ to: cfg.pool, data: proof.calldata as Hex, chain, gas: 800_000n, maxFeePerGas: 51_000_000_000n, maxPriorityFeePerGas: 1_000_000_000n });
+    const rc = await pub.waitForTransactionReceipt({ hash: sh });
+    if (rc.status !== "success") throw new Error(`sei sweep reverted ${sh}`);
+    const depId = this.#depositId(rc.logs, cfg.pool, proof.commitments[0]);
+    console.log(`shield-address swept ${amount} on sei eoa=${acct.address} tx=${sh} deposit=${depId}`);
+    if (depId !== null) await this.#approve("sei", depId, proof.commitments);
+  }
+
+  /** Stellar: operator account shields to the receiver, ASP auto-approves. */
+  async #sweepStellar(receiver: string) {
+    if (!this.#stellarAsp) return;
+    const kp = this.#stellarKeypair(receiver);
+    await this.#ensureStellarAccount(receiver);
+    const horizon = new StellarSdk.Horizon.Server(STELLAR_HORIZON);
+    const acct: any = await horizon.loadAccount(kp.publicKey());
+    const line = (acct.balances ?? []).find(
+      (b: any) => b.asset_code === "USDC" && b.asset_issuer === STELLAR_USDC_ISSUER);
+    if (!line) return;
+    const bal = BigInt(Math.round(Number(line.balance) * 1e7));
+    if (bal < MIN_STELLAR) return;
+    const amount = bal > MAX_STELLAR ? MAX_STELLAR : bal;
+    const wallet = new BatinStellarWallet(this.#seed, {
+      prover: this.#groth16 as never, signer: kp, aspPoster: this.#stellarAsp,
+      archiveUrl: "https://batin.online/api/stellar-events/v1",
+    });
+    const r = await wallet.shieldTo(2n, amount, receiver);
+    console.log(`shield-address swept ${amount} on stellar acct=${kp.publicKey()} tx=${r.hash} pending=${r.pending}`);
+  }
+
+  #depositId(logs: readonly any[], pool: Hex, commitment: string): bigint | null {
+    for (const log of logs) {
+      if (log.address.toLowerCase() === pool.toLowerCase()
+        && log.data.toLowerCase().includes(commitment.slice(2).toLowerCase())) {
+        return BigInt(log.topics[1] ?? "0x0");
+      }
+    }
+    return null;
   }
 
   start(intervalMs = 30_000) {

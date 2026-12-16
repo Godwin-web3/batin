@@ -2,59 +2,32 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
-## 2026-12-16 — Pay from any wallet (payment requests v3)
+## 2026-12-16 — Shield address on all five chains + strict address validation
 
-- Payment request QRs now carry the receiver's public deposit addresses
-  (EVM same on Sei/Base/Elysium/BNB; Stellar account + USDC trustline
-  prepared at creation, best-effort). Payer page offers two options:
-  **Privately from Batin** (existing) or **From any wallet** — normal USDC
-  from any external wallet/exchange, no Batin wallet needed to pay.
-- Any-wallet page: chain picker (Sei/Base/Stellar/Elysium MockUSDC/BNB
-  MockUSDC), exact amount + reference, deposit address QR + copy,
-  wrong-network and wrong-amount warnings, below-0.5 no-auto-shield
-  warning, expired refused, public-until-shielded copy, live
-  waiting/arrived/wrong-amount/shielded status by polling the deposit
-  address. Money auto-shields into the receiver's private balance when
-  their app next opens (existing auto-shield, gas sponsored testnet).
-- Receiver matching: auto-shielded deposits match open requests by exact
-  amount after the ask, unique only, paid chain recorded. Older v2 QRs
-  stay private-payment only and say so. No circuit change.
-- Proof Base Sepolia: fresh receiver v3 request (EXTPAY-1, 0.5 USDC),
-  external wallet transfer `0x74595a988cc5be05fa19750db34e25f71561067cd5e8eda991010ce1e9f54863`
-  to the deposit address (public 0.5), receiver shield
-  `0x03df836a68fc9e39db825543a3ea599b8b18db3ac40b04b2d74874d58629ddcf`
-  (deposit 5), ASP approve
-  `0xe81bf1d22ed4ce250ca766f433f440cf0a2b33d4a1df6114421648295eea2738`.
-  Note: solver tunnel had rotated during the proof (gas sponsor 404 via
-  stale proxy); supervisor restarted, gas topped up manually for the
-  proof shield. Deploy reconnects the fresh tunnel.
-
-## 2026-12-16 — Craft polish + Stellar sync root cause
-
-- **Stellar sync fixed at the root**: Soroban RPC `getEvents` scans a
-  bounded ledger window per call; both event fetchers stopped on a short
-  page and silently dropped the newest leaves once the archive aged past
-  one window (pool 32 leaves, scan saw 30), so wallet sync refused as
-  "event index behind the pool" and Godwin's Stellar balance never showed.
-  Fetchers now page until the cursor TOID ledger reaches the tip.
-  Regression test added; live proof: fresh wallet sync 32/32 leaves with
-  view-source verification on.
-- **Home total**: shows the known sum with a clear "so far — X not
-  included yet" warning instead of a blank total when a chain is still
-  reading or failed; per-chain Retry buttons in the sync line.
-- **Withdraw** is a standalone flow on every chain: pick chain/balance,
-  destination external wallet (paste or camera scan), amount, fee summary,
-  confirm, status. No more withdraw form hidden inside a balance card;
-  Stellar withdraw no longer reuses the full Send form.
-- **Add money** names its sources: send from an external wallet/exchange
-  to your own deposit address (auto-shields), someone pays you (Receive),
-  buy with card/bank honestly marked mainnet. Fixed Add chain list
-  duplicating BNB and missing Elysium.
-- **QR cash Receive** is scanner-first: framed viewfinder with reticle,
-  paste link demoted to a secondary disclosure.
-- **Receive** decluttered into Request payment / Private address /
-  Deposit addresses tabs; ask-link/invoice tucked under a disclosure.
-- `docs/capability-matrix.md`: per-chain capability table.
+- **Sei shield address**: per-user operator EOA derived from the solver
+  seed (factory deploy costs ~0.05 test SEI at Atlantic-2's 50 gwei base
+  fee; float consolidated from test wallets to 0.0402 SEI). Plain USDC
+  in, watcher tops up sweep gas, approves + shields to the receiver,
+  ASP approval via the web route. Same operator trust as the vaults.
+- **Stellar shield address**: per-user operator account derived from the
+  solver seed, friendbot-created with USDC trustline at registration;
+  watcher shields to the receiver and ASP-approves, receiver offline.
+  Soroban forwarder is the mainnet shape; this is the honest testnet
+  operator sweep, stated in code/docs.
+- **Shield primary everywhere**: Sei (FundingCard) and Stellar cards now
+  lead with the shield address like Base/Elysium/BNB; fallback public
+  deposit address secondary. Loading/error/retry shown, never silently
+  hidden when the solver is down.
+- **Address validation (Gloam lesson)**: strict per-chain validation in
+  `apps/web/lib/wallet/address.ts` — EIP-55 checksum, Stellar StrKey
+  checksum, exact length, zero address, cross-format rejection in plain
+  words (EVM address on Stellar = the Duke case, blocked), paste/QR URI
+  parsing. Wired into withdraw/claim/solver-claim/Stellar forms, the
+  wallet engine, and solver payout destinations. Regression tests in
+  `address.test.ts` (8) + stellar-adapter tests.
+- Limits: Sei sweep float needs faucet refill (Sei faucet + Circle USDC)
+  before Godwin's live test; Sei/Stellar shield proof pending that
+  refill and Stellar archive freshness. WalletConnect still deferred.
 
 ## 2026-12-16 — Deposit tracker persistence + shield address visible
 

@@ -2,13 +2,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { CAP_TEXT, capProblem } from "@/lib/wallet/caps";
 import { duePayday } from "@/lib/wallet/payroll";
+import { evmAddressProblem, parseDestination } from "@/lib/wallet/address";
 import { invoiceLabel, asInvoice, invoiceStatus, dueText } from "@/lib/wallet/invoice";
 import Link from "next/link";
 import type { Hex } from "viem";
 import { useWallet } from "./WalletProvider";
 import { useOp } from "./op";
-import { Top, AssetSeg, AmountField, ShareCopy, Address, ChainMark, AssetMark, useToast, shareText, short, haptic, TokenLogo, CountUp, Skeleton, Success, FlowHead, StepLabel, BalanceStrip, Summary, AddressField } from "./ui";
-import { IconIn, IconOut, IconSend, IconReceive, IconGear, IconEye, IconConceal, IconSync, IconShare, IconLink, IconMenu, IconTeam, IconChevron, IconShield, IconPlus, IconUndo, IconMerge, IconCheck } from "./icons";
+import { Top, AssetSeg, AmountField, ShareCopy, Address, ChainMark, AssetMark, useToast, shareText, short, haptic, TokenLogo, CountUp, Skeleton, Success } from "./ui";
+import { IconIn, IconOut, IconSend, IconReceive, IconGear, IconEye, IconConceal, IconSync, IconShare, IconLink, IconMenu, IconTeam, IconChevron, IconShield, IconUndo, IconMerge, IconCheck } from "./icons";
 import { useMenu } from "./Sidebar";
 import { Wordmark } from "@/components/Brand";
 import { FundingCard, BackupNudge, BackupStatus, BackupFlow, PasskeyBackupFlow } from "./Funding";
@@ -46,13 +47,10 @@ function ChainSeg({ value, onChange, label, chains = ["sei", "base"] }: { value:
   if (shown.length < 2) return null;
   const name: Record<ChainChoice, string> = { sei: "Sei", base: "Base", stellar: "Stellar", elysium: "Elysium", bnb: "BNB" };
   return (
-    <div className="chain-pick">
-      <span className="lab" id={`chain-pick-${label.replace(/\W+/g, "-")}`}>{label}</span>
-      <div className="seg chain-seg" role="group" aria-labelledby={`chain-pick-${label.replace(/\W+/g, "-")}`}>
-        {shown.map((c) => (
-          <button key={c} type="button" aria-pressed={value === c} onClick={() => onChange(c)}><ChainMark chain={c} size={18} /> {name[c]}</button>
-        ))}
-      </div>
+    <div className="seg" role="group" aria-label={label}>
+      {shown.map((c) => (
+        <button key={c} type="button" aria-pressed={value === c} onClick={() => onChange(c)}><ChainMark chain={c} size={18} /> {name[c]}</button>
+      ))}
     </div>
   );
 }
@@ -85,11 +83,6 @@ function SyncLine() {
     ...(ELYSIUM_ENABLED ? [{ c: "elysium" as ChainChoice, busy: w.elysiumSyncing, err: w.elysiumSyncError, done: !!w.elysiumState }] : []),
     ...(BNB_ENABLED ? [{ c: "bnb" as ChainChoice, busy: w.bnbSyncing, err: w.bnbSyncError, done: !!w.bnbState }] : []),
   ];
-  const retryChain = (c: ChainChoice) => {
-    if (c === "sei") void w.sync(); else if (c === "base") void w.syncBase();
-    else if (c === "stellar") void w.syncStellar(); else if (c === "elysium") void w.syncElysium();
-    else void w.syncBnb();
-  };
   const busy = pools.some((p) => p.busy);
   const failed = pools.filter((p) => p.err && !p.busy);
   const state = busy ? "busy" : failed.length ? "bad" : pools.every((p) => p.done) ? "ok" : "idle";
@@ -98,12 +91,9 @@ function SyncLine() {
       <span className="sync-dot" aria-hidden="true" />
       <span className="sync-t">
         {busy ? (w.syncProgress ? `Reading your pools · ${Math.round((w.syncProgress.done / Math.max(1, w.syncProgress.total)) * 100)}%` : "Reading your pools…")
-          : failed.length ? <>{failed.map((p) => CHAIN_NAME[p.c]).join(" and ")} couldn&apos;t sync. Your money is safe.</>
+          : failed.length ? <>{failed.map((p) => CHAIN_NAME[p.c]).join(" and ")} couldn&apos;t sync. Your money is safe — tap sync to retry.</>
           : pools.every((p) => p.done) ? <>Up to date · private across {pools.length} {pools.length === 1 ? "chain" : "chains"}</> : "Not synced yet"}
       </span>
-      {failed.map((p) => (
-        <button key={p.c} type="button" className="sync-retry" onClick={() => { haptic(); retryChain(p.c); }}>Retry {CHAIN_NAME[p.c]}</button>
-      ))}
       <button type="button" className="sync-b" onClick={() => { haptic(); w.sync(); }} disabled={busy} aria-label={busy ? "Syncing" : "Sync all chains"}><IconSync className={busy ? "spin" : undefined} /></button>
     </div>
   );
@@ -131,15 +121,8 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
   const elysiumMock = ELYSIUM_ENABLED ? (w.elysiumState ? w.elysiumState.balances["2"] ?? 0n : null) : null;
   const bnbMock = BNB_ENABLED ? (w.bnbState ? w.bnbState.balances["2"] ?? 0n : null) : null;
   // Unified total: real testnet USDC only. Elysium MockUSDC has no value and is never summed in.
-  const partRows: { c: ChainChoice; v: bigint | null }[] = [
-    { c: "sei", v: seiUsdc },
-    ...(SOLVER_URL ? [{ c: "base" as ChainChoice, v: baseUsdc }] : []),
-    ...(STELLAR_ENABLED ? [{ c: "stellar" as ChainChoice, v: stellarUsdc }] : []),
-  ];
-  const parts = partRows.map((p) => p.v);
+  const parts = [seiUsdc, ...(SOLVER_URL ? [baseUsdc] : []), ...(STELLAR_ENABLED ? [stellarUsdc] : [])];
   const totalKnown = parts.every((p) => p !== null);
-  const anyKnown = parts.some((p) => p !== null);
-  const missingChains = partRows.filter((p) => p.v === null).map((p) => CHAIN_NAME[p.c]);
   const total = parts.reduce<bigint>((s, p) => s + (p ?? 0n), 0n);
   const anyMoney = total > 0n || bal(1) > 0n || (w.stellarBalance?.xlm ?? 0n) > 0n || (elysiumMock ?? 0n) > 0n || (bnbMock ?? 0n) > 0n;
   const empty = totalKnown && !anyMoney && pending.length === 0;
@@ -198,15 +181,11 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
           </div>
           <div className="row lead">
             <TokenLogo a={2} size={36} />
-            <span className="amt">{w.conceal ? <span className="concealed" aria-label="hidden" /> : anyKnown ? <CountUp v={total} a={2} /> : <Skeleton w="9rem" h={34} r={8} />}</span>
+            <span className="amt">{w.conceal ? <span className="concealed" aria-label="hidden" /> : totalKnown ? <CountUp v={total} a={2} /> : <Skeleton w="9rem" h={34} r={8} />}</span>
             <span className="sym">USDC</span>
           </div>
           <p className="tiny" style={{ color: "var(--vault-muted)", margin: 0 }}>
-            {totalKnown
-              ? "Across Sei, Base and Stellar. Elysium and BNB MockUSDC is test money and stays out of this total."
-              : anyKnown
-                ? <>So far — <strong>{missingChains.join(" and ")} not included yet</strong> (still reading, or couldn&apos;t sync). This total only counts chains that answered; nothing is missing, retry below.</>
-                : "Reading your pools…"}
+            {totalKnown ? "Across Sei, Base and Stellar. Elysium and BNB MockUSDC is test money and stays out of this total." : "Reading every pool before showing a total — no partial sums."}
             {arrivingUsdc > 0n && !w.conceal ? <> <strong>{fmt(arrivingUsdc, 2, 2)} USDC arriving</strong> — deposited, waiting for approval, not in this total yet.</> : null}
           </p>
           <SyncLine />
@@ -293,7 +272,7 @@ export function ChainDetail({ chain, back, go, goChain }: { chain: ChainChoice; 
         {chain === "base" ? <BaseBalanceCard goChain={goChain} /> : null}
         {chain === "elysium" ? <ElysiumBalanceCard goChain={goChain} /> : null}
         {chain === "bnb" ? <BNBBalanceCard goChain={goChain} /> : null}
-        {chain === "stellar" ? <StellarBalanceCard onSend={() => goChain("send", "stellar")} onAdd={() => goChain("add", "stellar")} onWithdraw={() => goChain("withdraw", "stellar")} /> : null}
+        {chain === "stellar" ? <StellarBalanceCard onSend={() => goChain("send", "stellar")} onAdd={() => goChain("add", "stellar")} /> : null}
         {chain === "sei" ? (
           <section className="balance" aria-label="Private Sei balance" style={{ display: "grid", gap: 8 }}>
             <div className="vault-head"><p className="label">Private balance · Sei</p>
@@ -386,7 +365,31 @@ function ActivityList({ items }: { items: Activity[] }) {
 /** Second pool, same seed: USDC claimed "privately on Base" lives here, and can be sent, topped up, or withdrawn from here. */
 function BaseBalanceCard({ goChain }: { goChain: GoChain }) {
   const w = useWallet();
+  const op = useOp();
+  const [open, setOpen] = useState(false);
+  const [amount, setAmount] = useState("");
+  const [to, setTo] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
   const bal = w.baseState?.balances["2"] ?? 0n;
+  const max = maxSpendable(w.baseState ?? undefined, 2);
+  const start = async () => {
+    setErr(null); setDone(null);
+    let v: bigint;
+    try { v = parseAmount(amount, 2); } catch (e) { return setErr(explain(e).message); }
+    const problem = evmAddressProblem(to, "base");
+    if (problem) return setErr(problem);
+    if (v > max) return setErr(max === 0n ? "No private Base USDC to withdraw yet." : `You can withdraw up to ${fmt(max, 2)} USDC at once.`);
+    if (!w.baseWallet) return setErr("Wallet is locked.");
+    const r = await op.run(
+      [{ id: "sync", label: "Read the Base pool" }, { id: "prove", label: "Prove the withdrawal on this device" }, { id: "submit", label: "Submit (Batin pays the Base gas, testnet)" }, { id: "final", label: "Update your Base balance" }],
+      (rep) => withdrawBase(w.baseWallet!, v, to.trim() as Hex, rep),
+    );
+    if (r) {
+      await w.log({ kind: "withdraw", asset: 2, amount: v.toString(), hash: r.hash, to: short(to.trim(), 4), note: "private Base balance", chain: "base" });
+      w.refreshBase(); setDone(r.hash); setAmount("");
+    }
+  };
   return (
     <section className="balance" aria-label="Private Base balance" style={{ display: "grid", gap: 8 }}>
       <div className="vault-head">
@@ -402,13 +405,34 @@ function BaseBalanceCard({ goChain }: { goChain: GoChain }) {
       <p className="tiny">
         {w.baseSyncError
           ? "Couldn't read the Base pool just now. Your money is safe — tap Sync to retry."
-          : "On Base Sepolia, same wallet. Links claimed privately on Base land here. Testnet only; the Base pool is small, so this hides you among few people for now."}
+          : "On Base Sepolia, same wallet. Links claimed privately on Base land here; you can also send from here or shield public Base USDC in. Testnet only; the Base pool is small, so this hides you among few people for now."}
       </p>
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("add", "base"); }}>Add</button>
-        <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("send", "base"); }}>Send</button>
-        <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("withdraw", "base"); }}>Withdraw</button>
-      </div>
+      {done ? <p className="help">Withdrawn. <a href={baseTxUrl(done)} target="_blank" rel="noreferrer">View the Base transaction</a></p> : null}
+      {op.view}
+      {!open ? (
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("send", "base"); }}>Send</button>
+          <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("add", "base"); }}>Add USDC</button>
+          {bal > 0n ? <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => setOpen(true)}>Withdraw</button> : null}
+        </div>
+      ) : null}
+      {open ? (
+        <div style={{ display: "grid", gap: 10 }}>
+          <AmountField asset={2} value={amount} onChange={setAmount} max={max}
+            help={<>No fee: Batin sponsors the Base gas on testnet. The withdrawal itself is public — recipient and amount — so use a fresh address.</>} />
+          <div className="field">
+            <label htmlFor="bto">To (Base address)</label>
+            <input id="bto" className="input mono" placeholder="0x…" value={to} onChange={(e) => setTo(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+            <div className="chips">
+              <button className="chip" type="button" onClick={async () => { try { const r = parseDestination(await navigator.clipboard.readText(), "base"); setTo("address" in r ? r.address : (await navigator.clipboard.readText()).trim()); } catch {} }}>Paste</button>
+            </div>
+            {to.trim() && evmAddressProblem(to, "base") ? <p className="field err" role="alert">{evmAddressProblem(to, "base")}</p> : null}
+          </div>
+          {err ? <p className="field err" role="alert">{err}</p> : null}
+          <button className="btn block" onClick={start} disabled={op.running || !amount.trim() || !to.trim()}>Withdraw from Base</button>
+          <button className="btn ghost block" onClick={() => setOpen(false)} disabled={op.running}>Cancel</button>
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -416,7 +440,7 @@ function BaseBalanceCard({ goChain }: { goChain: GoChain }) {
 // ------------------------------------------------------------------ receive
 export function Receive({ back }: { back: () => void }) {
   const w = useWallet();
-  const [tab, setTab] = useState<"request" | "private" | "deposit">("request");
+  const [tab, setTab] = useState<"private" | "deposit">("private");
   const [toast, say] = useToast();
   const [asset, setAsset] = useState<AssetId | 0>(0);
   const [amount, setAmount] = useState("");
@@ -522,29 +546,20 @@ export function Receive({ back }: { back: () => void }) {
     <>
       <Top title="Receive" onBack={back} />
       <div className="app-col"><div className="screen">
-        <FlowHead title="Receive" sub="Get paid privately. Pick how:" />
         <div className="seg" role="group" aria-label="Receive type">
-          <button type="button" aria-pressed={tab === "request"} onClick={() => setTab("request")}>Request payment</button>
           <button type="button" aria-pressed={tab === "private"} onClick={() => setTab("private")}>Private address</button>
           <button type="button" aria-pressed={tab === "deposit"} onClick={() => setTab("deposit")}>Deposit addresses</button>
         </div>
-        {tab === "request" ? (
-          <>
-            <p className="intro">For a shop, a job, a split bill, or a friend. Make a QR with the amount and what it is for; they scan and pay privately from any chain, and it lands in your private balance. They need no wallet first — paying creates theirs. Anyone without Batin can also start at <span className="mono">batin.online/request</span>.</p>
-            <MerchantRequestCard />
-            <RequestList />
-          </>
-        ) : null}
         {tab === "deposit" ? (
           <>
-            <p className="intro"><strong>Your address, but private.</strong> You don&apos;t send money to Batin — you send USDC to your own public address, one per chain, all from your seed, and it shields itself into your private balance. Money is public until it shields. Check the network before sending: the EVM address is the same on Sei, Base, Elysium and BNB.</p>
+            <p className="intro"><strong>Your shield address.</strong> Send normal USDC from any exchange or public wallet to your shield address on Sei, Base, Stellar, Elysium or BNB — it shields itself into your private balance, Batin closed, sender needs no account. Arrival is public, after shielding it is private. Check the network before sending.</p>
             <FundingCard compact say={say} />
             {SOLVER_URL ? <DepositCard chain="base" say={say} compact /> : null}
             {STELLAR_ENABLED ? <DepositCard chain="stellar" say={say} compact /> : null}
             {ELYSIUM_ENABLED ? <DepositCard chain="elysium" say={say} compact /> : null}
             {BNB_ENABLED ? <DepositCard chain="bnb" say={say} compact /> : null}
           </>
-        ) : tab === "private" ? (<>
+        ) : (<>
         <h2>Your Batin address</h2>
         <p className="intro">Safe to share. Someone with a Batin wallet can pay it privately: neither the amount nor the asset appears on-chain, and they learn nothing about your balance.</p>
         {w.address ? <Address value={w.address} /> : null}
@@ -572,7 +587,7 @@ export function Receive({ back }: { back: () => void }) {
               <label htmlFor="tag-name" className="visually-hidden">Name</label>
               <div className="input-at">
                 <span aria-hidden="true">@</span>
-                <input id="tag-name" className="input" maxLength={16} placeholder="username" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={tagName} onChange={(e) => setTagName(e.target.value)} />
+                <input id="tag-name" className="input" maxLength={16} placeholder="ada" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={tagName} onChange={(e) => setTagName(e.target.value)} />
               </div>
               <p className="help">3 to 16 letters or numbers, starting with a letter.</p>
             </div>
@@ -589,8 +604,10 @@ export function Receive({ back }: { back: () => void }) {
           </>
         )}
 
-        <details className="paste-alt">
-          <summary>Ask to be paid with a link or invoice instead</summary>
+        <div className="h-sec"><h3>Request payment</h3></div>
+        <p className="intro">For a shop, a job, a split bill. Make a QR with the amount and what it is for; they scan and pay privately from any chain, it lands in your private balance. No wallet needed for them to start — claiming creates theirs. Anyone without Batin can start at <span className="mono">batin.online/request</span>.</p>
+        <MerchantRequestCard />
+        <RequestList />
         <div className="h-sec"><h3>Ask to be paid (link or invoice)</h3></div>
         <p className="intro">A request link holds no money and no secret. Whoever opens it can pay you, and only you can spend what arrives. Nothing moves until they do.</p>
         <div className="seg" role="group" aria-label="What to ask for">
@@ -606,7 +623,7 @@ export function Receive({ back }: { back: () => void }) {
           <div className="inv-fields">
             <div className="field">
               <label htmlFor="inv-ref">Reference</label>
-              <input id="inv-ref" className="input" maxLength={24} placeholder="Reference" autoCapitalize="characters" autoCorrect="off" spellCheck={false} value={ref} onChange={(e) => { setRef(e.target.value); setUrl(null); }} />
+              <input id="inv-ref" className="input" maxLength={24} placeholder="INV-0042" autoCapitalize="characters" autoCorrect="off" spellCheck={false} value={ref} onChange={(e) => { setRef(e.target.value); setUrl(null); }} />
             </div>
             <div className="field">
               <label htmlFor="inv-due">Due date</label>
@@ -616,7 +633,7 @@ export function Receive({ back }: { back: () => void }) {
         ) : (
         <div className="field">
           <label htmlFor="req-note">Note, optional</label>
-          <input id="req-note" className="input" maxLength={48} placeholder="Note (optional)" value={label} onChange={(e) => { setLabel(e.target.value); setUrl(null); }} />
+          <input id="req-note" className="input" maxLength={48} placeholder="Dinner, invoice 14…" value={label} onChange={(e) => { setLabel(e.target.value); setUrl(null); }} />
           <p className="help">Stays in the link, for the person paying. It is not written on Sei, and it is not proof that you wrote it.</p>
         </div>
         )}
@@ -653,10 +670,9 @@ export function Receive({ back }: { back: () => void }) {
           </>
         ) : null}
 
-        </details>
         <div className="notice"><p>Paying someone who doesn't have a wallet yet? Send them a <strong>link</strong> instead (Send, then &ldquo;As a link&rdquo;). That one holds the money.</p></div>
         <p className="tiny">A batin1 address is not a Sei 0x address. Sending SEI or USDC to it from an exchange won't work. To bring funds in, use Add.</p>
-        </>) : null}
+        </>)}
       </div></div>
       {toast}
     </>
@@ -727,12 +743,10 @@ function BaseAddForm({ back, header }: { back: () => void; header?: React.ReactN
 
   return (
     <>
-    <Top title="Add money" onBack={back} />
+    <Top title="Add funds" onBack={back} />
     <div className="app-col"><div className="screen">
       {header}
-      <FlowHead title="Add money on Base" sub="Send USDC to your own Base address and it shields itself. The arrival is public; everything after shielding is private, in a pool that is still small." />
-      <AddSources chain="base" />
-      <div className="field"><StepLabel n={2}>Send to your Base deposit address</StepLabel></div>
+      <p className="intro">Shield public USDC on Base Sepolia into your private Base balance. The deposit itself is public on Base. Everything you do with it afterwards is private, in a pool that is still small.</p>
       <DepositCard chain="base" say={() => {}} />
       <div className="field">
         <span className="lab">Or from a wallet app (optional)</span>
@@ -756,39 +770,7 @@ function BaseAddForm({ back, header }: { back: () => void; header?: React.ReactN
   );
 }
 
-
-/** Where added money comes from, in plain words. Buy is honest: not live on testnet. */
-function AddSources({ chain, onReceive }: { chain: ChainChoice; onReceive?: () => void }) {
-  const name = CHAIN_NAME[chain];
-  const sym = chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC";
-  return (
-    <div className="field">
-      <StepLabel n={1}>Where is the money coming from?</StepLabel>
-      <div className="source-list">
-        <div className="source-row" aria-current="true">
-          <span className="rl-i"><IconIn /></span>
-          <span className="rl-t"><b>From an external wallet or exchange</b>
-          <small>Send {sym} on {name} testnet to your own deposit address below. It shields itself into your private {name} balance. You don&apos;t send money to Batin.</small></span>
-          <span className="pill ok">Selected</span>
-        </div>
-        <button type="button" className="source-row" onClick={onReceive} disabled={!onReceive}>
-          <span className="rl-i"><IconReceive /></span>
-          <span className="rl-t"><b>Someone pays you</b>
-          <small>Share a payment request or link from Receive. It lands in your private balance, no deposit needed.</small></span>
-          <IconChevron className="rl-c" />
-        </button>
-        <div className="source-row" aria-disabled="true">
-          <span className="rl-i"><IconPlus /></span>
-          <span className="rl-t"><b>Buy with card or bank</b>
-          <small>Not on testnet. This arrives with mainnet ramps; for now use a faucet or an external wallet.</small></span>
-          <span className="pill">Mainnet</span>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-export function Add({ back, initialChain = "sei", goReceive }: { back: () => void; initialChain?: ChainChoice; goReceive?: () => void }) {
+export function Add({ back, initialChain = "sei" }: { back: () => void; initialChain?: ChainChoice }) {
   const w = useWallet();
   const op = useOp();
   const [toast, say] = useToast();
@@ -850,7 +832,7 @@ export function Add({ back, initialChain = "sei", goReceive }: { back: () => voi
   );
   if (chain === "bnb") return (
     <>
-      <BNBAddForm back={back} header={<ChainSeg value={chain} onChange={setChain} label="Add to" chains={["sei", "base", "stellar", "elysium", "bnb"]} />} />
+      <BNBAddForm back={back} header={<ChainSeg value={chain} onChange={setChain} label="Add to" chains={["sei", "base", "stellar", "bnb", "bnb"]} />} />
       {toast}
     </>
   );
@@ -882,16 +864,14 @@ export function Add({ back, initialChain = "sei", goReceive }: { back: () => voi
 
   return (
     <>
-      <Top title="Add money" onBack={back} />
+      <Top title="Add funds" onBack={back} />
       <div className="app-col"><div className="screen">
-        <FlowHead title="Add money" sub="Pick a chain, send to your own address there, and it shields itself into your private balance. The arrival is public; everything after shielding is private." />
-        <ChainSeg value={chain} onChange={setChain} label="Add to which chain?" chains={["sei", "base", "stellar", "elysium", "bnb"]} />
-        <AddSources chain="sei" onReceive={goReceive} />
-        <div className="field"><StepLabel n={2}>Send to your Sei deposit address</StepLabel></div>
+        <ChainSeg value={chain} onChange={setChain} label="Add to" chains={["sei", "base", "stellar", "elysium", "bnb"]} />
+        <p className="intro">Money comes in from an ordinary Sei account into your private Sei balance. Pick another chain above to add there instead. The deposit itself is public. Everything you do with it afterwards is private.</p>
         <div className="field">
-          <span className="lab">Or shield from an account you control</span>
+          <span className="lab">From</span>
           <div className="seg" role="group" aria-label="Funding source">
-            <button type="button" aria-pressed={src === "entry"} onClick={() => setSrc("entry")}>My Sei address</button>
+            <button type="button" aria-pressed={src === "entry"} onClick={() => setSrc("entry")}>Your Sei address</button>
             <button type="button" aria-pressed={src === "injected"} onClick={() => setSrc("injected")}>A wallet app</button>
           </div>
         </div>
@@ -1100,7 +1080,7 @@ export function Send({ back, initialChain = "sei" }: { back: () => void; initial
         {mode === "address" ? (
           <div className="field">
             <label htmlFor="to">Recipient</label>
-            <textarea id="to" className="textarea" placeholder={evm ? "batin1…" : "batin1… or @username"} value={to} onChange={(e) => setTo(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+            <textarea id="to" className="textarea" placeholder={evm ? "batin1…" : "batin1… or @ada"} value={to} onChange={(e) => setTo(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
             <div className="chips"><button className="chip" type="button" onClick={async () => { try { setTo(await navigator.clipboard.readText()); } catch { say("Paste isn't allowed here. Long-press the box instead."); } }}>Paste</button></div>
             {evm
               ? (to.trim().startsWith("@") ? <p className="field err">@names aren&apos;t resolved on {evmName} yet. Paste their batin1 address instead.</p> : null)
@@ -1146,115 +1126,17 @@ function PayeeLine({ input, client }: { input: string; client: ReturnType<typeof
 }
 
 // ------------------------------------------------------------------ withdraw
-/**
- * Standalone withdraw-to-external-wallet flow, same shape on every chain:
- * 1 pick chain/balance, 2 destination external address (paste/scan),
- * 3 amount, summary with fee, confirm, status. Never buried in a card.
- */
-export function Withdraw({ back, initialChain = "sei" }: { back: () => void; initialChain?: ChainChoice; goChain?: GoChain }) {
+export function Withdraw({ back, initialChain = "sei", goChain }: { back: () => void; initialChain?: ChainChoice; goChain?: GoChain }) {
   const [chain, setChain] = useState<ChainChoice>(chainAvailable(initialChain) ? initialChain : "sei");
-  const [toast, say] = useToast();
-  const seg = <ChainSeg value={chain} onChange={setChain} label="Withdraw from which balance?" chains={["sei", "base", "stellar", "elysium", "bnb"]} />;
-  if (chain === "stellar") return <StellarSendForm back={back} withdraw header={<>{seg}</>} />;
-  if (chain === "sei") return <><WithdrawSei back={back} seg={seg} say={say} />{toast}</>;
-  return <><WithdrawEvm key={chain} chain={chain} back={back} seg={seg} say={say} />{toast}</>;
+  const seg = <ChainSeg value={chain} onChange={setChain} label="Withdraw from" chains={["sei", "base", "stellar", "elysium", "bnb"]} />;
+  if (chain === "base") return (<><Top title="Withdraw" onBack={back} /><div className="app-col"><div className="screen">{seg}<p className="intro">Move USDC out of your private Base balance to any Base address. The withdrawal is public: recipient and amount.</p><BaseBalanceCard goChain={goChain ?? (() => {})} /></div></div></>);
+  if (chain === "elysium") return (<><Top title="Withdraw" onBack={back} /><div className="app-col"><div className="screen">{seg}<p className="intro">Move MockUSDC out of your private Elysium balance to any Elysium address. Test money, no value. The withdrawal is public.</p><ElysiumBalanceCard goChain={goChain ?? (() => {})} /></div></div></>);
+  if (chain === "bnb") return (<><Top title="Withdraw" onBack={back} /><div className="app-col"><div className="screen">{seg}<p className="intro">Move MockUSDC out of your private BNB balance to any BNB address. Test money, no value. The withdrawal is public.</p><BNBBalanceCard goChain={goChain ?? (() => {})} /></div></div></>);
+  if (chain === "stellar") return <StellarSendForm back={back} header={<>{seg}<p className="intro">Withdraw from Stellar: choose a public Stellar address as the destination below. The withdrawal is public: recipient and amount.</p></>} />;
+  return <WithdrawSei back={back} seg={seg} />;
 }
 
-const EVM_WITHDRAW = {
-  base: { name: "Base", sym: "USDC", network: "Base Sepolia" },
-  elysium: { name: "Elysium", sym: "MockUSDC", network: "Elysium testnet" },
-  bnb: { name: "BNB", sym: "MockUSDC", network: "BNB testnet" },
-} as const;
-
-function WithdrawEvm({ chain, back, seg, say }: { chain: "base" | "elysium" | "bnb"; back: () => void; seg: React.ReactNode; say: (m: string) => void }) {
-  const w = useWallet();
-  const op = useOp();
-  const [amount, setAmount] = useState("");
-  const [to, setTo] = useState("");
-  const [err, setErr] = useState<string | null>(null);
-  const [result, setResult] = useState<{ hash: string } | null>(null);
-  const { name, sym, network } = EVM_WITHDRAW[chain];
-  const state = chain === "base" ? w.baseState : chain === "elysium" ? w.elysiumState : w.bnbState;
-  const wallet = chain === "base" ? w.baseWallet : chain === "elysium" ? w.elysiumWallet : w.bnbWallet;
-  const bal = state?.balances["2"] ?? 0n;
-  const max = maxSpendable(state ?? undefined, 2);
-  const addrOk = /^0x[0-9a-fA-F]{40}$/.test(to.trim());
-  let typed: bigint | null = null;
-  try { typed = amount.trim() ? parseAmount(amount, 2) : null; } catch { typed = null; }
-  const ready = !!state && typed !== null && typed > 0n && typed <= max && addrOk;
-
-  const start = async () => {
-    setErr(null);
-    let v: bigint;
-    try { v = parseAmount(amount, 2); } catch (e) { return setErr(explain(e).message); }
-    if (!addrOk) return setErr(`That is not a ${name} address. Paste a 0x address on ${network}, or scan its QR code.`);
-    if (v > max) return setErr(max === 0n ? `No private ${name} ${sym} to withdraw yet. Add money on ${name} first.` : `You can withdraw up to ${fmt(max, 2)} ${sym} at once.`);
-    if (!wallet) return setErr("Wallet is locked.");
-    const fn = chain === "base" ? withdrawBase : chain === "elysium" ? withdrawElysium : withdrawBnb;
-    const r = await op.run(
-      [{ id: "sync", label: `Read the ${name} pool` }, { id: "prove", label: "Prove the withdrawal on this device" }, { id: "submit", label: `Submit (Batin pays the ${name} gas, testnet)` }, { id: "final", label: `Update your ${name} balance` }],
-      (rep) => fn(wallet!, v, to.trim() as Hex, rep),
-    );
-    if (r) {
-      await w.log({ kind: "withdraw", asset: 2, amount: v.toString(), hash: r.hash, to: short(to.trim(), 4), note: `private ${name} balance`, chain });
-      if (chain === "base") w.refreshBase(); else if (chain === "elysium") w.refreshElysium(); else w.refreshBnb();
-      setResult({ hash: r.hash });
-    }
-  };
-
-  if (op.steps) return (
-    <>
-      <Top title="Withdraw" onBack={op.running ? undefined : () => { op.reset(); setResult(null); }} />
-      <div className="app-col"><div className="screen">
-        <h2>{result ? "Withdrawn" : op.error ? "Withdrawal stopped" : "Withdrawing"}</h2>
-        {op.view}
-        {result ? (
-          <div className="result">
-            <Success />
-            <p className="big">{amount} {sym} sent to {short(to.trim())} on {name}.</p>
-            <p className="muted">This withdrawal is public: recipient and amount. Which notes paid for it isn&apos;t. <a href={chain === "base" ? baseTxUrl(result.hash) : chain === "elysium" ? elysiumTxUrl(result.hash) : bnbTxUrl(result.hash)} target="_blank" rel="noreferrer">View the {name} transaction</a></p>
-            <button className="btn block" onClick={back}>Done</button>
-          </div>
-        ) : op.error && !op.running ? <button className="btn ghost block" onClick={() => op.reset()}>Back to the form</button> : null}
-      </div></div>
-    </>
-  );
-
-  return (
-    <>
-      <Top title="Withdraw" onBack={back} />
-      <div className="app-col"><div className="screen">
-        <FlowHead title="Withdraw to an external wallet" sub={`Move ${sym} out of your private ${name} balance to any ${name} address you control. The withdrawal itself is public, so a fresh address is best.${sym === "MockUSDC" ? " MockUSDC is test money with no value." : ""}`} />
-        {seg}
-        <BalanceStrip chain={chain} label={`Private ${name} balance`} amount={state ? fmt(bal, 2) : "…"} sym={sym}
-          note={max < bal ? `Up to ${fmt(max, 2)} ${sym} in one withdrawal` : network} />
-        <div className="field"><StepLabel n={1}>Destination external wallet</StepLabel></div>
-        <AddressField id={`${chain}-wto`} label={`${name} address`} value={to} onChange={setTo} placeholder="0x…" say={say}
-          help={to.trim() && !addrOk ? <span className="field err">Not a valid {name} address yet. It should start with 0x and be 42 characters.</span>
-            : <>Double-check the network: this pays out on {network} only. A payout to the wrong address cannot be pulled back.</>} />
-        <div className="field"><StepLabel n={2}>Amount</StepLabel></div>
-        <AmountField asset={2} value={amount} onChange={setAmount} max={max}
-          help={<>No fee: Batin sponsors the {name} gas on testnet.</>} />
-        <Summary rows={[
-          ["From", `Private ${name} balance`],
-          ["To", addrOk ? short(to.trim(), 6) : "—"],
-          ["Fee", "None (gas sponsored, testnet)"],
-          ["They receive", typed !== null && typed > 0n ? `${fmt(typed, 2)} ${sym} on ${name}` : "—"],
-        ]} />
-        {err ? <p className="field err" role="alert">{err}</p> : null}
-        <div className="confirm-bar">
-          <button className="btn block" onClick={start} disabled={!ready || op.running}>
-            {typed !== null && typed > 0n ? `Confirm withdraw ${fmt(typed, 2)} ${sym}` : "Confirm withdraw"}
-          </button>
-          {!state ? <p className="tiny">Reading your {name} balance…</p>
-            : max === 0n ? <p className="tiny">Nothing to withdraw on {name} yet. Pick another balance above, or Add money first.</p> : null}
-        </div>
-      </div></div>
-    </>
-  );
-}
-
-function WithdrawSei({ back, seg, say }: { back: () => void; seg?: React.ReactNode; say: (m: string) => void }) {
+function WithdrawSei({ back, seg }: { back: () => void; seg?: React.ReactNode }) {
   const w = useWallet();
   const op = useOp();
   const [asset, setAsset] = useState<AssetId>(2);
@@ -1265,13 +1147,10 @@ function WithdrawSei({ back, seg, say }: { back: () => void; seg?: React.ReactNo
   const fee = ASSETS[asset].minUnshieldFee;
   const max = maxSpendable(w.state ?? undefined, asset);
   const maxOut = max > fee ? max - fee : 0n;
-  const bal = w.state?.balances[String(asset)] ?? 0n;
-  const addrOk = /^0x[0-9a-fA-F]{40}$/.test(to.trim());
   let typed: bigint | null = null;
   try { typed = amount.trim() ? parseAmount(amount, asset) : null; } catch { typed = null; }
   const notes = noteCount(w.state ?? undefined, asset);
   const blocked = typed !== null && splitBlocks(w.state ?? undefined, asset, typed + fee);
-  const ready = !!w.state && typed !== null && typed > 0n && typed <= maxOut && addrOk && !blocked;
 
   const doCombine = async () => {
     setErr(null);
@@ -1286,9 +1165,10 @@ function WithdrawSei({ back, seg, say }: { back: () => void; seg?: React.ReactNo
 
   const start = async () => {
     setErr(null);
+    const problem = evmAddressProblem(to, "sei");
+    if (problem) return setErr(problem);
     let v: bigint;
     try { v = parseAmount(amount, asset); } catch (e) { return setErr(explain(e).message); }
-    if (!addrOk) return setErr("That is not a Sei address. Paste a 0x address on Sei testnet, or scan its QR code.");
     if (v > maxOut) {
       if (splitBlocks(w.state ?? undefined, asset, v + fee)) return setErr(`This amount is split across ${noteCount(w.state ?? undefined, asset)} notes. One withdrawal can spend two.`);
       return setErr(maxOut === 0n ? `Not enough ${ASSETS[asset].symbol} to cover the relayer fee.` : `You can withdraw up to ${fmt(maxOut, asset)} ${ASSETS[asset].symbol} at once (after the fee).`);
@@ -1310,8 +1190,8 @@ function WithdrawSei({ back, seg, say }: { back: () => void; seg?: React.ReactNo
         {result ? (
           <div className="result">
             <Success />
-            <p className="big">{amount} {ASSETS[asset].symbol} sent to {short(to.trim())} on Sei.</p>
-            <p className="muted">This is public. Which notes paid for it isn&apos;t. <a href={txUrl(result.hash)}>View the transaction</a></p>
+            <p className="big">{amount} {ASSETS[asset].symbol} sent to {short(to.trim())}.</p>
+            <p className="muted">This is public. Which notes paid for it isn&apos;t. <a href={txUrl(result.hash)}>View the transaction</a>.</p>
             <button className="btn block" onClick={back}>Done</button>
           </div>
         ) : op.error && !op.running ? (
@@ -1327,37 +1207,24 @@ function WithdrawSei({ back, seg, say }: { back: () => void; seg?: React.ReactNo
     <>
       <Top title="Withdraw" onBack={back} />
       <div className="app-col"><div className="screen">
-        <FlowHead title="Withdraw to an external wallet" sub="Move money out of your private Sei balance to any Sei address you control. The withdrawal is public: recipient, asset and amount. A fresh address and a round amount are best." />
-        {seg}
-        <BalanceStrip chain="sei" label="Private Sei balance" amount={w.state ? fmt(bal, asset) : "…"} sym={ASSETS[asset].symbol}
-          note={maxOut < bal ? `Up to ${fmt(maxOut, asset)} ${ASSETS[asset].symbol} after the fee` : "Sei Atlantic-2 testnet"} />
-        <div className="field"><StepLabel n={1}>Destination external wallet</StepLabel></div>
-        <AddressField id="sei-wto" label="Sei address" value={to} onChange={setTo} placeholder="0x…" say={say}
-          help={to.trim() && !addrOk ? <span className="field err">Not a valid Sei address yet. It should start with 0x and be 42 characters.</span>
-            : w.entry && to.trim().toLowerCase() === w.entry.address.toLowerCase()
-              ? <span style={{ color: "var(--amber)" }}>Your funding account made your deposits, so withdrawing to it links them publicly.</span>
-              : <>Double-check the network: this pays out on Sei testnet only. A payout to the wrong address cannot be pulled back.</>} />
-        {w.entry ? <div className="chips"><button className="chip" type="button" onClick={() => setTo(w.entry!.address)}>My funding account</button></div> : null}
-        <div className="field"><StepLabel n={2}>Asset and amount</StepLabel></div>
+        {seg}<p className="intro">Move money out of the pool to any Sei address. The withdrawal is public: recipient, asset and amount. Use a fresh address and a round amount, and leave time after your deposit.</p>
         <AssetSeg value={asset} onChange={(a) => { setAsset(a); setAmount(""); }} />
-        <AmountField asset={asset} value={amount} onChange={setAmount} max={notes > 2 ? (hiddenBalance(w.state ?? undefined, asset) > fee ? hiddenBalance(w.state ?? undefined, asset) - fee : 0n) : maxOut}
-          help={<>Relayer fee {fmt(fee, asset)} {ASSETS[asset].symbol} comes from your private balance. Private payments have no fee; this one is only for leaving the pool.</>} />
-        <Summary rows={[
-          ["From", "Private Sei balance"],
-          ["To", addrOk ? short(to.trim(), 6) : "—"],
-          ["Relayer fee", `${fmt(fee, asset)} ${ASSETS[asset].symbol}`],
-          ["They receive", typed !== null && typed > 0n ? `${fmt(typed, asset)} ${ASSETS[asset].symbol} on Sei` : "—"],
-        ]} />
+        <AmountField asset={asset} value={amount} onChange={setAmount} max={notes > 2 ? (hiddenBalance(w.state ?? undefined, asset) > fee ? hiddenBalance(w.state ?? undefined, asset) - fee : 0n) : maxOut} help={<>Relayer fee: {fmt(fee, asset)} {ASSETS[asset].symbol}, taken from your private Sei balance. A private payment has no fee. This one is only for leaving the pool.</>} />
+        <div className="field">
+          <label htmlFor="wto">To (Sei EVM address)</label>
+          <input id="wto" className="input mono" style={{ fontFamily: "var(--mono)", fontSize: "0.9375rem" }} placeholder="0x…" value={to} onChange={(e) => setTo(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+          <div className="chips">
+            <button className="chip" type="button" onClick={async () => { try { setTo((await navigator.clipboard.readText()).trim()); } catch {} }}>Paste</button>
+            {w.entry ? <button className="chip" type="button" onClick={() => setTo(w.entry!.address)}>My funding account</button> : null}
+          </div>
+          {to.trim() && evmAddressProblem(to, "sei") ? <p className="field err" role="alert">{evmAddressProblem(to, "sei")}</p> : null}
+          {w.entry && to.trim().toLowerCase() === w.entry.address.toLowerCase() ? <p className="help" style={{ color: "var(--amber)" }}>Your funding account made your deposits, so withdrawing to it links them publicly.</p> : null}
+        </div>
         {notes > 2 && !blocked ? <p className="tiny">Your {ASSETS[asset].symbol} is split across {notes} notes. One withdrawal can use two, after the fee.</p> : null}
         {blocked ? <p className="field err" role="alert">This amount is split across {notes} notes. One withdrawal can spend two. Combine the largest two, then withdraw again.</p> : err ? <p className="field err" role="alert">{err}</p> : null}
-        <div className="confirm-bar">
-          {blocked
-            ? <button className="btn block" onClick={doCombine}>Combine notes</button>
-            : <button className="btn block" onClick={start} disabled={!ready || op.running}>
-                {typed !== null && typed > 0n ? `Confirm withdraw ${fmt(typed, asset)} ${ASSETS[asset].symbol}` : "Confirm withdraw"}
-              </button>}
-          {!w.state ? <p className="tiny">Reading your Sei balance…</p> : null}
-        </div>
+        {blocked
+          ? <button className="btn block" onClick={doCombine}>Combine notes</button>
+          : <button className="btn block" onClick={start} disabled={!w.state}>Withdraw</button>}
       </div></div>
     </>
   );
@@ -1580,7 +1447,7 @@ export function Settings({ back }: { back: () => void }) {
         </section>
         <section className="field">
           <div className="h-sec"><h3>Deposit addresses</h3></div>
-          <p className="help"><strong>Your address, but private.</strong> One public address per chain, all from your seed (the same backup restores them). You send to your own address, never to Batin, and it shields itself. Money is public until it shields; refunds go back to the depositing account. Public balances are shown on each card — never counted as private.</p>
+          <p className="help"><strong>Your shield address.</strong> On Sei, Base, Stellar, Elysium and BNB, send normal USDC from any exchange or wallet to the shield address and it lands private automatically, Batin closed. Money is public until it shields; public balances are never counted as private.</p>
           <label className="check"><input type="checkbox" checked={auto.enabled} onChange={(e) => auto.setEnabled(e.target.checked)} /> Move money that arrives on any chain into my private balance automatically</label>
           <FundingCard compact say={say} />
           {SOLVER_URL ? <DepositCard chain="base" say={say} compact /> : null}
@@ -1653,7 +1520,7 @@ export function useClaim(link: ReturnType<typeof parseLink> | null) {
 export function useBaseClaim(link: ReturnType<typeof parseLink> | null) {
   const w = useWallet();
   const op = useOp();
-  const [res, setRes] = useState<{ status: string; hash?: string; claimHash?: string } | null>(null);
+  const [res, setRes] = useState<{ status: string; hash?: string; claimHash?: string; message?: string } | null>(null);
 
   const claimDefs = [
     { id: "find", label: "Find the payment in the Base pool" },
@@ -1680,8 +1547,9 @@ export function useBaseClaim(link: ReturnType<typeof parseLink> | null) {
     const to = recipient.trim() as Hex;
     // Validate before claiming: a bad address must not strand the claim
     // half-done (the money would still be safe privately, but why).
-    if (!/^0x[0-9a-fA-F]{40}$/.test(to) || /^0x0{40}$/i.test(to)) {
-      setRes({ status: "bad-address" });
+    const problem = evmAddressProblem(to, "base");
+    if (problem) {
+      setRes({ status: "bad-address", message: problem });
       return;
     }
     setRes(null);
@@ -1722,7 +1590,7 @@ export { linkCommitment };
 export function useElysiumClaim(link: ReturnType<typeof parseLink> | null) {
   const w = useWallet();
   const op = useOp();
-  const [res, setRes] = useState<{ status: string; hash?: string; claimHash?: string } | null>(null);
+  const [res, setRes] = useState<{ status: string; hash?: string; claimHash?: string; message?: string } | null>(null);
   const claimDefs = [
     { id: "find", label: "Find the payment in the Elysium pool" },
     { id: "prove", label: "Prove the claim on this device" },
@@ -1744,8 +1612,9 @@ export function useElysiumClaim(link: ReturnType<typeof parseLink> | null) {
   const startPublic = async (recipient: string) => {
     if (!link || !w.elysiumWallet) return;
     const to = recipient.trim() as Hex;
-    if (!/^0x[0-9a-fA-F]{40}$/.test(to) || /^0x0{40}$/i.test(to)) {
-      setRes({ status: "bad-address" });
+    const problem = evmAddressProblem(to, "elysium");
+    if (problem) {
+      setRes({ status: "bad-address", message: problem });
       return;
     }
     setRes(null);
@@ -1783,7 +1652,7 @@ export function useElysiumClaim(link: ReturnType<typeof parseLink> | null) {
 export function useBnbClaim(link: ReturnType<typeof parseLink> | null) {
   const w = useWallet();
   const op = useOp();
-  const [res, setRes] = useState<{ status: string; hash?: string; claimHash?: string } | null>(null);
+  const [res, setRes] = useState<{ status: string; hash?: string; claimHash?: string; message?: string } | null>(null);
   const claimDefs = [
     { id: "find", label: "Find the payment in the BNB pool" },
     { id: "prove", label: "Prove the claim on this device" },
@@ -1805,8 +1674,9 @@ export function useBnbClaim(link: ReturnType<typeof parseLink> | null) {
   const startPublic = async (recipient: string) => {
     if (!link || !w.bnbWallet) return;
     const to = recipient.trim() as Hex;
-    if (!/^0x[0-9a-fA-F]{40}$/.test(to) || /^0x0{40}$/i.test(to)) {
-      setRes({ status: "bad-address" });
+    const problem = evmAddressProblem(to, "bnb");
+    if (problem) {
+      setRes({ status: "bad-address", message: problem });
       return;
     }
     setRes(null);

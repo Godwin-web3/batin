@@ -13,6 +13,7 @@ import { syncPoolEvents, type SyncInfo } from "./events";
 import { workerProver, type ProveProgress } from "./prover";
 import { CONTRACTS, NETWORK, BASE_CONTRACTS, BASE_NETWORK, ELYSIUM_CONTRACTS, ELYSIUM_NETWORK, BNB_CONTRACTS, BNB_NETWORK, ASSETS, type AssetId } from "@/lib/config";
 import { capProblem } from "./caps";
+import { evmAddressProblem } from "./address";
 
 export const POOL = CONTRACTS.pool as Hex;
 export const USDC = CONTRACTS.usdc as Hex;
@@ -187,9 +188,8 @@ async function submitBaseAndSync(w: AppWallet, tx: ProvedTx, report: Reporter): 
 
 /** Withdraw private Base USDC to a public Base address (sponsored, fee 0). */
 export async function withdrawBase(w: AppWallet, amount: bigint, recipient: Hex, report: Reporter) {
-  if (!/^0x[0-9a-fA-F]{40}$/.test(recipient) || /^0x0{40}$/i.test(recipient)) {
-    throw new OpError("Enter a Base address that starts with 0x.");
-  }
+  const problem = evmAddressProblem(recipient, "base");
+  if (problem) throw new OpError(problem);
   report("sync", "active");
   const [info] = await Promise.all([baseRelayInfo(), w.sync()]);
   report("sync", "done");
@@ -339,9 +339,8 @@ async function submitElysiumAndSync(w: AppWallet, tx: ProvedTx, report: Reporter
 
 /** Withdraw private Elysium MockUSDC to a public Elysium address (sponsored, fee 0). */
 export async function withdrawElysium(w: AppWallet, amount: bigint, recipient: Hex, report: Reporter) {
-  if (!/^0x[0-9a-fA-F]{40}$/.test(recipient) || /^0x0{40}$/i.test(recipient)) {
-    throw new OpError("Enter an Elysium address that starts with 0x.");
-  }
+  const problem = evmAddressProblem(recipient, "elysium");
+  if (problem) throw new OpError(problem);
   report("sync", "active");
   const [info] = await Promise.all([elysiumRelayInfo(), w.sync()]);
   report("sync", "done");
@@ -482,9 +481,8 @@ async function submitBnbAndSync(w: AppWallet, tx: ProvedTx, report: Reporter): P
 
 /** Withdraw private BNB MockUSDC to a public BNB address (sponsored, fee 0). */
 export async function withdrawBnb(w: AppWallet, amount: bigint, recipient: Hex, report: Reporter) {
-  if (!/^0x[0-9a-fA-F]{40}$/.test(recipient) || /^0x0{40}$/i.test(recipient)) {
-    throw new OpError("Enter an BNB address that starts with 0x.");
-  }
+  const problem = evmAddressProblem(recipient, "bnb");
+  if (problem) throw new OpError(problem);
   report("sync", "active");
   const [info] = await Promise.all([bnbRelayInfo(), w.sync()]);
   report("sync", "done");
@@ -1305,7 +1303,8 @@ export async function claimLinkToBatinAddress(
 }
 
 export async function withdraw(w: AppWallet, relayer: Hex, asset: AssetId, amount: bigint, recipient: Hex, report: Reporter) {
-  if (!/^0x[0-9a-fA-F]{40}$/.test(recipient)) throw new OpError("Enter a Sei EVM address that starts with 0x.");
+  const problem = evmAddressProblem(recipient, "sei");
+  if (problem) throw new OpError(problem);
   const fee = ASSETS[asset].minUnshieldFee;
   report("sync", "active");
   await Promise.all([assertSponsorFunded(), w.sync()]);

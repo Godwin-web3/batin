@@ -15,6 +15,43 @@ const NAME: Record<DepositChain, string> = { base: "Base", elysium: "Elysium", s
 const TOKEN: Record<DepositChain, string> = { base: "USDC", elysium: "MockUSDC (test, no value)", stellar: "USDC", bnb: "MockUSDC (test, no value)" };
 
 
+/** Shield address (all five chains): plain-send USDC from any exchange or
+ *  public wallet, it auto-shields into the private balance with the
+ *  receiver offline. Registered with the solver watcher; cached so it
+ *  shows instantly and survives reloads. */
+const SHIELD_CACHE = "batin.v1.shield-addresses";
+export function useShieldAddress(chain: DepositChain | "sei"): { shield: string | null; error: string | null; retry: () => void } {
+  const w = useWallet();
+  const [shield, setShield] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const receiver = w.address;
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!receiver) return;
+    try {
+      const c = JSON.parse(localStorage.getItem(SHIELD_CACHE) ?? "{}");
+      if (c.receiver === receiver && c.vaults?.[chain]) setShield(c.vaults[chain]);
+    } catch {}
+    let live = true;
+    fetch("/api/solver/shield-address", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ receiver }),
+    }).then(async (r) => {
+      const j = await r.json().catch(() => ({}));
+      if (!live) return;
+      if (r.ok && j.shieldAddresses?.[chain]) {
+        setShield(j.shieldAddresses[chain]); setError(null);
+        try { localStorage.setItem(SHIELD_CACHE, JSON.stringify({ receiver, vaults: j.shieldAddresses })); } catch {}
+      } else if (!shield) {
+        setError("Shield address couldn't load — check connection and reopen Add. The fallback address below still works.");
+      }
+    }).catch(() => { if (live && !shield) setError("Shield address couldn't load — check connection and reopen Add. The fallback address below still works."); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [receiver, chain, attempt]);
+  return { shield, error, retry: () => { setError(null); setAttempt((a) => a + 1); } };
+}
+
 export type TrackerStage = "received" | "moving" | "approval" | "private" | "error" | "paused";
 /** Deposit process tracker, same on every chain: Received -> Moving -> Private. */
 export function DepositTracker({ chainName, amountLabel, stage, detail, progress }: {
@@ -67,30 +104,59 @@ export function DepositCard({ chain, say, compact }: {
   const d = a.chains[chain];
   const address = d.address ?? (chain !== "stellar" ? w.entry?.address ?? null : null);
   const name = NAME[chain];
+  const { shield, error: shieldError, retry: retryShield } = useShieldAddress(chain);
+  const hasShield = true;
   const native = d.publicNative === null ? null
     : chain === "stellar" ? fmtStellar(d.publicNative)
     : (Number(d.publicNative) / 1e18).toFixed(6).replace(/0+$/, "").replace(/\.$/, ".0");
   return (
-    <section className="fund" aria-label={chain !== "stellar" ? `Shield address on ${name}` : `Deposit address on ${name}`}>
-      {chain !== "stellar" ? <ShieldAddressCard chain={chain} say={say} /> : null}
+    <section className="fund" aria-label={hasShield ? `Shield address on ${name}` : `Deposit address on ${name}`}>
       <div className="h-sec">
-        <h3>{chain !== "stellar" ? `Fallback public deposit address · ${name}` : compact ? `Your ${name} address, but private` : `Your address, but private · ${name}`}</h3>
+        <h3>{hasShield ? `Your shield address · ${name}` : compact ? `Your ${name} address, but private` : `Your address, but private · ${name}`}</h3>
         {d.publicUsdc !== null && d.publicUsdc > 0n
           ? <span className="tiny">public on fallback: {fmt(d.publicUsdc, 2, 2)} {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"}</span>
           : null}
       </div>
-      {!compact ? (
-        <p className="muted" style={{ margin: 0 }}>
-          You don't send money to Batin. Send {TOKEN[chain]} on {name} testnet to your own address below
-          {a.enabled ? " and it shields itself into your private balance." : ", then shield it below."}
-          {" "}The address is yours, from your seed — Batin never holds it. Until it shields, the arrival is public: anyone can see it landed. After shielding and approval, what you do with it is private.
-          {chain !== "stellar" ? " Same address as Sei, different network — check the network before sending." : ""}
-        </p>
-      ) : null}
-      {address
-        ? <p className="addr evm" style={{ wordBreak: "break-all" }}>{address}</p>
-        : <p className="tiny">{chain === "stellar" ? "Setting up your Stellar deposit account…" : "Unlock the wallet to see your deposit address."}</p>}
-      {address ? <ShareCopy value={address} toast={say} label={chain !== "stellar" ? `Copy ${name} fallback address` : `Copy ${name} deposit address`} /> : null}
+      {hasShield ? (
+        <>
+          <p className="muted" style={{ margin: 0 }}>
+            <strong>Send normal {TOKEN[chain]} here from any exchange or public wallet</strong> on {name} testnet.
+            It shields itself into your private balance — you don&apos;t need Batin open, and the sender needs no Batin account.
+            From 0.5 {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"} up. Wrong network or wrong token won&apos;t shield.
+            The arrival amount is public; after shielding, what you do with it is private.
+          </p>
+          {shield
+            ? <p className="addr evm" style={{ wordBreak: "break-all" }}>{shield}</p>
+            : shieldError
+              ? <><p className="field err" role="alert">{shieldError}</p><button className="btn ghost" type="button" onClick={retryShield}>Retry</button></>
+              : <p className="tiny">Loading your shield address…</p>}
+          {shield ? <ShareCopy value={shield} toast={say} label={`Copy ${name} shield address`} /> : null}
+          <details>
+            <summary className="tiny">Fallback public deposit address (Batin must be open to shield)</summary>
+            {address
+              ? <p className="addr evm" style={{ wordBreak: "break-all" }}>{address}</p>
+              : <p className="tiny">Unlock the wallet to see your deposit address.</p>}
+            {address ? <ShareCopy value={address} toast={say} label={`Copy ${name} fallback address`} /> : null}
+            <p className="tiny">{chain === "stellar"
+              ? "Your own Stellar account with its USDC trustline. Money sent here is public until Batin shields it with the app open."
+              : "Same address as Sei, different network — check the network before sending. Money sent here is public until Batin shields it; if you switch tabs mid-shield it resumes when you return."}</p>
+          </details>
+        </>
+      ) : (
+        <>
+          {!compact ? (
+            <p className="muted" style={{ margin: 0 }}>
+              You don&apos;t send money to Batin. Send {TOKEN[chain]} on {name} testnet to your own address below
+              {a.enabled ? " and it shields itself into your private balance." : ", then shield it below."}
+              {" "}Until it shields, the arrival is public: anyone can see it landed. After shielding and approval, what you do with it is private.
+            </p>
+          ) : null}
+          {address
+            ? <p className="addr evm" style={{ wordBreak: "break-all" }}>{address}</p>
+            : <p className="tiny">Setting up your Stellar deposit account…</p>}
+          {address ? <ShareCopy value={address} toast={say} label={`Copy ${name} deposit address`} /> : null}
+        </>
+      )}
       {d.publicUsdc !== null ? (
         <p className="tiny">
           Public balance: {fmt(d.publicUsdc, 2, 2)} {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"}
@@ -130,52 +196,6 @@ export function DepositCard({ chain, say, compact }: {
       {d.status === "off" ? <p className="tiny">Automatic deposits are off (Settings). Shield manually below.</p> : null}
       {d.status === "unavailable" ? <p className="tiny">{name} deposits aren&apos;t available in this build right now. Nothing sent here is private until it shields.</p> : null}
       {chain === "stellar" ? <p className="tiny">XLM on this address stays public and is never auto-shielded — the account needs its reserve. Shield XLM manually in Add if you want it private.</p> : null}
-    </section>
-  );
-}
-
-/** Shield address: plain transfer from exchange/public wallet auto-shields
- *  into private balance without opening Batin. Per-chain vault contract. */
-export function ShieldAddressCard({ chain, say }: { chain: DepositChain; say: (m: string) => void }) {
-  const w = useWallet();
-  const [vault, setVault] = useState<string | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  useEffect(() => {
-    if (!w.address || chain === "stellar") return;
-    try {
-      const c = JSON.parse(localStorage.getItem("batin.v1.shield-addresses") ?? "{}");
-      if (c.receiver === w.address && c.vaults?.[chain]) setVault(c.vaults[chain]);
-    } catch {}
-    let gone = false;
-    fetch("/api/solver/shield-address", {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ receiver: w.address }),
-    }).then(async (r) => {
-      const j = await r.json().catch(() => ({}));
-      if (gone) return;
-      if (r.ok && j.shieldAddresses?.[chain]) {
-        setVault(j.shieldAddresses[chain]);
-        try { localStorage.setItem("batin.v1.shield-addresses", JSON.stringify({ receiver: w.address, vaults: j.shieldAddresses })); } catch {}
-      }
-      else setErr("Shield address isn't available on this chain yet.");
-    }).catch(() => { if (!gone) setErr("Couldn't load your shield address — check connection."); });
-    return () => { gone = true; };
-  }, [w.address, chain]);
-  if (chain === "stellar") return null;
-  const name = NAME[chain];
-  return (
-    <section className="fund" aria-label={`Shield address on ${name}`}>
-      <div className="h-sec"><h3>Your shield address · {name}</h3></div>
-      <p className="muted" style={{ margin: 0 }}>
-        <strong>Send normal {TOKEN[chain]} here from any exchange or public wallet.</strong> Copy this address and send {TOKEN[chain]} on {name} testnet from any exchange or public wallet.
-        It shields into your private balance by itself — you don't need Batin open. From 0.5 USDC up.
-        Send only {TOKEN[chain]} on {name} testnet: other tokens or networks won't shield and may be stuck.
-        The arrival amount is public; once shielded, what you do with it is private.
-      </p>
-      {vault ? <p className="addr evm" style={{ wordBreak: "break-all" }}>{vault}</p>
-        : <p className="tiny">{err ?? "Loading your shield address…"}</p>}
-      {vault ? <ShareCopy value={vault} toast={say} label={`Copy ${name} shield address`}
-        copyWarning={`Copied. Send ${TOKEN[chain]} on ${name} testnet only — wrong token or network won't shield.`} /> : null}
     </section>
   );
 }

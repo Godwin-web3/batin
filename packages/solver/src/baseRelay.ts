@@ -37,7 +37,7 @@ import {
   BASE_SEPOLIA, BASE_SEPOLIA_DEPLOYMENT, ELYSIUM_TESTNET_DEPLOYMENT, BNB_TESTNET_DEPLOYMENT, BATIN_POOL_ABI, callArgs, provedTxFromJSON,
   type ProvedTx,
 } from "../../sdk/src/index.ts";
-import { parseAbi, parseAbiItem } from "viem";
+import { parseAbi, parseAbiItem, isAddress } from "viem";
 import { SolverError } from "./errors.ts";
 import { approveDeposits, type ApprovalItem } from "./aspApprove.ts";
 
@@ -99,7 +99,7 @@ export function checkBaseSponsored(tx: ProvedTx, relayer: string): void {
     if (!ZERO_ADDRESS_RE.test(recipient)) {
       throw new SolverError("BAD_RECIPIENT", "Private sends (extAmount 0) must name the zero address as recipient.", 422);
     }
-  } else if (!EVM_ADDRESS_RE.test(recipient) || ZERO_ADDRESS_RE.test(recipient)) {
+  } else if (!EVM_ADDRESS_RE.test(recipient) || ZERO_ADDRESS_RE.test(recipient) || !isAddress(recipient, { strict: true })) {
     throw new SolverError("BAD_RECIPIENT", "Recipient must be a non-zero address.", 422);
   }
   if ((tx.ext?.relayer ?? "").toLowerCase() !== relayer.toLowerCase()) {

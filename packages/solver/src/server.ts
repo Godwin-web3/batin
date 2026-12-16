@@ -575,11 +575,30 @@ export function buildShieldAddresses(
   const prover = buildShieldRequester(config);
   if (!prover) return null;
   const byChain: Record<string, BaseRelay | null> = relays;
+  const stellarAsp = config.privateStellarEnabled && !config.demoMode
+    ? loadStellarKeypair({
+        secret: config.stellarAspSecret, keyFile: config.stellarAspKeyFile,
+        label: "Stellar ASP poster", envNames: ["STELLAR_ASP_SECRET"],
+      })
+    : null;
   const svc = new ShieldAddresses({
     file: path.join(path.dirname(config.ledgerPath), "shield-addresses.json"),
     evmPrivateKey: loadEvmPrivateKey(config) as `0x${string}`,
+    seed: loadSolverSeed(config),
     prover,
+    groth16: createSnarkjsProver({ wasmPath: config.circuitWasmPath, zkeyPath: config.circuitZkeyPath }),
+    stellarAsp,
     approve: async (chain, id, commitments) => {
+      if (chain === "sei") {
+        // Sei ASP poster lives behind the web approval route (same gate:
+        // pending deposit + commitments hash re-checked on-chain).
+        const r = await fetch("https://batin.online/api/asp/v1/approve", {
+          method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ id: id.toString(), commitments }),
+        });
+        if (!r.ok) throw new Error(`sei ASP approve ${r.status}: ${(await r.text()).slice(0, 200)}`);
+        return;
+      }
       const relay = byChain[chain];
       if (relay) await relay.approveDeposit(id.toString(), commitments);
     },

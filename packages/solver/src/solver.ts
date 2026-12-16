@@ -24,6 +24,7 @@ import { Ledger } from "./ledger.ts";
 import { SolverError } from "./errors.ts";
 import type { SolverConfig } from "./config.ts";
 import { decodeAddress } from "../../sdk/src/keys.ts";
+import { isAddress } from "viem";
 import type {
   CctpState,
   ChainInfo,
@@ -277,8 +278,9 @@ export class Solver {
           `${chain!.name} is not enabled yet. It turns on when the solver holds USDC inventory there.`,
         );
       }
-      if (typeof destinationAddress !== "string" || !EVM_ADDRESS_RE.test(destinationAddress)) {
-        throw new SolverError("BAD_ADDRESS", "Destination address must be a valid EVM address (0x + 40 hex characters).");
+      if (typeof destinationAddress !== "string" || !EVM_ADDRESS_RE.test(destinationAddress)
+        || !isAddress(destinationAddress, { strict: true }) || /^0x0{40}$/i.test(destinationAddress)) {
+        throw new SolverError("BAD_ADDRESS", "Destination address must be a valid EVM address (0x + 40 hex characters, checksum intact). A Stellar G... address here would lose the payout.");
       }
     }
     if (typeof amount !== "string" || !AMOUNT_RE.test(amount)) {
