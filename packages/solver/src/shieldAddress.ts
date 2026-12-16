@@ -69,6 +69,8 @@ export class ShieldAddresses {
   #groth16: Prover;
   #stellarAsp: StellarKeypair | null;
   #approve: (chain: string, id: bigint, commitments: string[]) => Promise<void>;
+  #pendingFile: string;
+  #pending: { chain: string; id: string; commitments: string[] }[] = [];
   #busy = false;
 
   constructor(opts: {
@@ -83,6 +85,13 @@ export class ShieldAddresses {
     this.#groth16 = opts.groth16;
     this.#stellarAsp = opts.stellarAsp ?? null;
     this.#approve = opts.approve;
+    // Approvals that failed after the sweep landed (e.g. ASP poster out of
+    // gas) persist and retry every sweep cycle — money must never sit
+    // pending because one approval call reverted.
+    this.#pendingFile = this.#file.replace(/shield-addresses\.json$/, "shield-pending-approvals.json");
+    if (existsSync(this.#pendingFile)) {
+      try { this.#pending = JSON.parse(readFileSync(this.#pendingFile, "utf8")); } catch { /* start fresh */ }
+    }
     if (existsSync(this.#file)) {
       try {
         for (const e of JSON.parse(readFileSync(this.#file, "utf8")) as Entry[]) {
@@ -178,10 +187,28 @@ export class ShieldAddresses {
   }
 
   /** Poll shield addresses; sweep any balance >= 0.5 USDC to the receiver. */
+  async #approveOrQueue(chain: string, id: bigint, commitments: string[]) {
+    try { await this.#approve(chain, id, commitments); }
+    catch (e) {
+      if (!this.#pending.some((p) => p.chain === chain && p.id === id.toString()))
+        this.#pending.push({ chain, id: id.toString(), commitments });
+      writeFileSync(this.#pendingFile, JSON.stringify(this.#pending, null, 2));
+      throw e;
+    }
+  }
+
   async sweepAll(): Promise<void> {
     if (this.#busy) return;
     this.#busy = true;
     try {
+      for (const p of [...this.#pending]) {
+        try {
+          await this.#approve(p.chain, BigInt(p.id), p.commitments);
+          this.#pending = this.#pending.filter((x) => x !== p);
+          writeFileSync(this.#pendingFile, JSON.stringify(this.#pending, null, 2));
+          console.log(`shield-address pending approval landed ${p.chain} deposit=${p.id}`);
+        } catch (e) { console.error(`shield-address pending approval ${p.chain} ${p.id}:`, (e as Error).message); }
+      }
       for (const entry of this.#entries.values()) {
         for (const [name, addr] of Object.entries(entry.vaults)) {
           try {
@@ -221,7 +248,7 @@ export class ShieldAddresses {
     if (rc.status !== "success") throw new Error(`sweep reverted ${sh}`);
     const depId = this.#depositId(rc.logs, cfg.pool, proof.commitments[0]);
     console.log(`shield-address swept ${amount} on ${chainName} vault=${vault} tx=${sh} deposit=${depId}`);
-    if (depId !== null) await this.#approve(chainName, depId, proof.commitments);
+    if (depId !== null) await this.#approveOrQueue(chainName, depId, proof.commitments);
   }
 
   /** Sei: operator EOA approves + shields directly (no vault deploy). */
@@ -255,7 +282,7 @@ export class ShieldAddresses {
     if (rc.status !== "success") throw new Error(`sei sweep reverted ${sh}`);
     const depId = this.#depositId(rc.logs, cfg.pool, proof.commitments[0]);
     console.log(`shield-address swept ${amount} on sei eoa=${acct.address} tx=${sh} deposit=${depId}`);
-    if (depId !== null) await this.#approve("sei", depId, proof.commitments);
+    if (depId !== null) await this.#approveOrQueue("sei", depId, proof.commitments);
   }
 
   /** Stellar: operator account shields to the receiver, ASP auto-approves. */

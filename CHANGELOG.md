@@ -2,6 +2,24 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-16 — Sei + Stellar shield proven live; Activity deposit backfill
+
+- Godwin's 20 USDC to his Sei shield address swept + ASP-approved
+  (shield tx efafec2c, deposit #14, approve tx 213056b9) after fixing:
+  watcher per-sweep timeout (one hanging RPC blocked all sweeps), Sei
+  shield proof sync via events archive (RPC prunes old logs), sweep gas
+  top-up 0.0405 -> 0.055 SEI, ASP poster refilled 0.5 SEI from solver.
+  Failed ASP approvals now persist and retry every sweep cycle.
+- Stellar shield proof PASS: plain transfers 0.3+0.2 USDC to shield
+  account, watcher swept, receiver private 0.5 offline. Root cause of
+  stale sync: Soroban getEvents bounded-window short pages in BOTH
+  archive and wallet fetchers; both now page cursor TOID to tip.
+  Archive rebuilt 93 events/32 leaves rootMatches, CRON_SECRET set in
+  production so daily extend works.
+- Activity: chain deposits (auto-shield, shield-address sweeps, restored
+  wallets) backfill into the encrypted feed on every sync, deduped by
+  deposit marker; Base deposit #6 and Sei deposit #14 appear on next sync.
+
 ## 2026-12-16 — Shield address on all five chains + strict address validation
 
 - **Sei shield address**: per-user operator EOA derived from the solver
