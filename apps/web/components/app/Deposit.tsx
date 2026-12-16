@@ -72,16 +72,16 @@ export function DepositCard({ chain, say, compact }: {
   return (
     <section className="fund" aria-label={`Deposit address on ${name}`}>
       <div className="h-sec">
-        <h3>{compact ? `Your ${name} deposit address` : `Add money · ${name}`}</h3>
+        <h3>{compact ? `Your ${name} address, but private` : `Your address, but private · ${name}`}</h3>
         {d.publicUsdc !== null && d.publicUsdc > 0n
           ? <span className="tiny">public on it: {fmt(d.publicUsdc, 2, 2)} {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"}</span>
           : null}
       </div>
       {!compact ? (
         <p className="muted" style={{ margin: 0 }}>
-          Send {TOKEN[chain]} on {name} testnet to this address
-          {a.enabled ? ". It moves into your private balance by itself." : ", then shield it below."}
-          {" "}Until it shields it is public — anyone can see it arrived.
+          You don't send money to Batin. Send {TOKEN[chain]} on {name} testnet to your own address below
+          {a.enabled ? " and it shields itself into your private balance." : ", then shield it below."}
+          {" "}The address is yours, from your seed — Batin never holds it. Until it shields, the arrival is public: anyone can see it landed. After shielding and approval, what you do with it is private.
           {chain !== "stellar" ? " Same address as Sei, different network — check the network before sending." : ""}
         </p>
       ) : null}

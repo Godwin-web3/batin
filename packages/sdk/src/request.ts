@@ -112,6 +112,12 @@ export interface PaymentAsk {
   anchored: boolean;
   /** Set only when one open ask matches one new note. */
   paidCommitment?: string;
+  /** Merchant request extras (v2): display name, reference, expiry unix s. */
+  name?: string;
+  reference?: string;
+  expiry?: number;
+  /** Chain the payment landed on, when known (sei/base/stellar/elysium/bnb). */
+  paidChain?: string;
 }
 
 export interface IncomingNoteRef {
@@ -186,4 +192,111 @@ export function matchAsks(
     newlyPaid.push(group[0]);
   }
   return { asks: next, ambiguous, newlyPaid };
+}
+
+// ---------------------------------------------------------------------------
+// Merchant / payment requests v2 (2026-12-16). Anyone can ask to be paid:
+// amount (USDC, 6dp), purpose, reference, expiry, bound to the receiver's
+// batin1 address (same address on every pool, so the payer can pay from any
+// chain's private balance and it lands in the receiver's private balance
+// there). Guest flow: one passkey tap creates the claim identity (the wallet
+// seed, sealed) with no balance or onboarding; claiming is automatic because
+// payment lands in that private balance, withdraw to external after.
+//   https://<app>/r#v2.<base64url(payload)>
+//   payload = amount 12B || expiry 6B (unix s, 0 = none) || address body 64B
+//             || nameLen 1B name || purposeLen 1B purpose || refLen 1B ref
+// The link holds no secret and no money: anyone can pay it, only the
+// receiver can spend what arrives. Expiry is a promise the payer app enforces
+// (refuses to pay after it), not an on-chain rule.
+export const MERCHANT_NAME_MAX = 32;
+export const MERCHANT_PURPOSE_MAX = 64;
+export const MERCHANT_REF_MAX = 24;
+
+export interface MerchantRequest {
+  /** USDC base units (6dp). 0n = payer chooses. */
+  amount: bigint;
+  /** Unix seconds; 0 = no expiry. */
+  expiry: number;
+  address: Address;
+  /** Display name of receiver (shop/person), unverified, may be empty. */
+  name: string;
+  purpose: string;
+  reference: string;
+}
+
+function cleanField(s: string, max: number, what: string): string {
+  const c = s.normalize("NFKC").trim().replace(/[\u0000-\u001F\u007F]/g, "");
+  if (utf8ToBytes(c).length > max) throw new TypeError(`${what} is longer than ${max} bytes`);
+  return c;
+}
+
+export function merchantRequestFor(
+  to: Address | string,
+  opts: { amount?: bigint; expiry?: number; name?: string; purpose?: string; reference?: string } = {},
+): MerchantRequest {
+  const address = typeof to === "string" ? decodeAddress(to.trim()) : to;
+  const amount = opts.amount ?? 0n;
+  if (amount < 0n || amount >= AMOUNT_MAX) throw new RangeError("bad amount");
+  const expiry = opts.expiry ?? 0;
+  if (!Number.isSafeInteger(expiry) || expiry < 0 || expiry >= 2 ** 48) throw new RangeError("bad expiry");
+  encodeAddress(address);
+  return {
+    amount, expiry, address,
+    name: cleanField(opts.name ?? "", MERCHANT_NAME_MAX, "name"),
+    purpose: cleanField(opts.purpose ?? "", MERCHANT_PURPOSE_MAX, "purpose"),
+    reference: cleanField(opts.reference ?? "", MERCHANT_REF_MAX, "reference"),
+  };
+}
+
+export function formatMerchantRequest(r: MerchantRequest, origin = DEFAULT_LINK_ORIGIN): string {
+  const c = merchantRequestFor(r.address, r);
+  const name = utf8ToBytes(c.name), purpose = utf8ToBytes(c.purpose), ref = utf8ToBytes(c.reference);
+  const payload = concat(
+    toBE(c.amount, 12), toBE(BigInt(c.expiry), 6), addressBody(c.address),
+    Uint8Array.of(name.length), name, Uint8Array.of(purpose.length), purpose,
+    Uint8Array.of(ref.length), ref,
+  );
+  return `${origin.replace(/\/$/, "")}/r#v2.${b64url(payload)}`;
+}
+
+export function parseMerchantRequest(url: string): MerchantRequest {
+  const frag = url.includes("#") ? url.slice(url.indexOf("#") + 1) : url;
+  const m = /^v2\.([A-Za-z0-9_-]{110,320})$/.exec(frag);
+  if (!m) throw new TypeError("not a v2 Batin payment request");
+  const p = fromB64url(m[1]);
+  if (p.length < 85) throw new TypeError("bad request payload");
+  const ownerPub = fromBE(p.subarray(18, 50));
+  if (ownerPub >= FIELD) throw new TypeError("ownerPub not in field");
+  const viewPub = unpackPoint(p.subarray(50, 82));
+  if (!viewPub) throw new TypeError("viewPub is not a valid subgroup point");
+  const address: Address = { ownerPub, viewPub };
+  if (!equalBytes(addressBody(address), p.subarray(18, 82))) throw new TypeError("non-canonical address");
+  let i = 82;
+  const field = (max: number) => {
+    if (i >= p.length) throw new TypeError("bad request payload");
+    const len = p[i++];
+    if (len > max || i + len > p.length) throw new TypeError("bad request payload");
+    let s: string;
+    try { s = new TextDecoder("utf-8", { fatal: true }).decode(p.subarray(i, i + len)); }
+    catch { throw new TypeError("bad text field"); }
+    i += len;
+    return s;
+  };
+  const name = field(MERCHANT_NAME_MAX), purpose = field(MERCHANT_PURPOSE_MAX), reference = field(MERCHANT_REF_MAX);
+  if (i !== p.length) throw new TypeError("bad request payload");
+  const r = merchantRequestFor(address, {
+    amount: fromBE(p.subarray(0, 12)), expiry: Number(fromBE(p.subarray(12, 18))),
+    name, purpose, reference,
+  });
+  if (r.name !== name || r.purpose !== purpose || r.reference !== reference) throw new TypeError("non-canonical text field");
+  return r;
+}
+
+export function isMerchantRequest(url: string): boolean {
+  const frag = url.includes("#") ? url.slice(url.indexOf("#") + 1) : url;
+  return frag.startsWith("v2.");
+}
+
+export function merchantRequestExpired(r: MerchantRequest, nowSec = Math.floor(Date.now() / 1000)): boolean {
+  return r.expiry > 0 && nowSec > r.expiry;
 }

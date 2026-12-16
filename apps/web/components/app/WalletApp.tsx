@@ -5,6 +5,7 @@ import { AutoShieldProvider } from "./AutoShield";
 import { AppShell, type Intent } from "./AppShell";
 import { ClaimShell } from "./ClaimShell";
 import { RequestShell } from "./RequestShell";
+import { GuestRequest } from "./GuestRequest";
 
 export type { Intent };
 export default function WalletApp({ intent, onExit }: { intent: Intent; onExit: () => void }) {
@@ -15,4 +16,8 @@ export function ClaimApp() {
 }
 export function RequestApp({ boot, onExit }: { boot: Intent; onExit: () => void }) {
   return <WalletProvider><AutoShieldProvider><RequestShell boot={boot} onExit={onExit} /></AutoShieldProvider></WalletProvider>;
+}
+
+export function GuestRequestApp() {
+  return <WalletProvider><AutoShieldProvider><GuestRequest /></AutoShieldProvider></WalletProvider>;
 }

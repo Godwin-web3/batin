@@ -8,7 +8,7 @@
 > chain state, verify on-chain/in-repo and fix this file — never report stale
 > state as fact.
 >
-> **Last updated: 2026-12-15 evening (Africa/Lagos).**
+> **Last updated: 2026-12-16 (Africa/Lagos).**
 
 ## 1. What Batin is
 
@@ -50,6 +50,41 @@ Never present Batin as mainnet-ready or trustless (see §7).
   circulating hand-to-hand, claimable into any chain or local currency.
   Godwin's instruction: **build real use cases people want, don't just ideate.**
 
+- **Product thesis (adopted 2026-12-16, from ChatGPT draft Godwin approved,
+  with Batin's edge added)**: Batin is the private payment network for the
+  internet — "Private money. Open payments." Not a wallet, not a privacy
+  protocol looking for users, not DeFi. Three reinforcing layers: private
+  payment infrastructure (move money privately), universal payment
+  experience (pay anyone, receive from anyone), developer primitives
+  (build on private money). Principles: privacy by default;
+  **recipient-first adoption** (payment is the distribution mechanism —
+  links, requests, merchant QR onboard the receiver); open acceptance
+  (guest request, wallet created by claiming, withdraw always allowed —
+  capture without trapping, no bypass pipe); interoperability (assets/
+  networks/settlement destinations, subject to liquidity/security);
+  resilient payments (offline deferred settlement, explicit double-spend
+  risk model — **offline is P4**, Bluetooth alone is not finality);
+  self-custody, verifiable security. Pillars: private wallet, private
+  payments, interoperability, offline, developer infra — strategic
+  pillars, never five builds at once. Growth through money movement:
+  individual payments → merchant acceptance → business infrastructure →
+  payment network; metric = successful private payments, repeat frequency,
+  merchant retention, settled value — not registrations. **Not**: DeFi
+  super-app, trading platform, multichain wallet competing on tokens,
+  crypto-native-only privacy, bridge aggregator, feature collection.
+  Privacy is the foundation, payments the product, distribution the growth
+  engine. Sequence: **P0 reliability/security of existing claim experience
+  before pillars** (batched deploy, solver, archive, audit path), P1 links
+  as acquisition, P2 merchant checkout/guest acceptance, P3 external
+  funding/settlement rails, P4 offline, P5 developer infra. **Batin edge
+  the generic thesis misses** (keep in every pitch/build): recourse/
+  take-back until claimed, group money (ajo/esusu), local-currency
+  cash-out Africa-first then worldwide, receiver chooses chain/privacy/
+  cash, deposit onboarding "your address, but private" (send to your own
+  address, it shields itself — never "send money to Batin"), near-zero
+  fees, cheap-Android speed. Testnet/unaudited until ceremony + audit;
+  mainnet security precedes real-money adoption.
+
 ## 3. Chains and pools (all testnet, live; BNB added 2026-12-16)
 
 Each pool is a **separate anonymity set**; notes don't move between pools,
@@ -75,6 +110,18 @@ USDC (from HyperEVM native); testnet has none, hence MockUSDC. Batin holds
 **USDC, never USDT** (locked decision, §9).
 
 ## 4. What works today (proven live on testnet, not simulated)
+
+- **2026-12-16 (payment requests / merchant receive)**: v2 merchant
+  requests (amount/purpose/reference/expiry, QR/link, payer chain choice
+  Sei/Base/Elysium/BNB private balances, auto-claim into receiver private
+  balance, withdraw after), guest `/request` (form -> passkey claim
+  identity -> QR, no wallet first), payer-driven shop QR on Send-link
+  result, request list/status in Receive + Activity, expiry refused by
+  payer app, v1 still pays, no circuit change. Proof Base Sepolia 0.5 USDC
+  tx `0x7afbfa2e87745585b5a942928d688cec7029550ae95d4603d71648f674bb3181`,
+  receiver 0 -> 0.5 private, expired refused. Deposit copy: "your address,
+  but private" (auto-shield already all chains). Thesis adopted §2.
+  `docs/payment-requests.md`. Solver start script now BNB_RELAY/PRIVATE_BNB.
 
 - **2026-12-16 (activity sync)**: cross-device passkey restore proven live
   by Godwin (laptop); Activity was empty there because the log was

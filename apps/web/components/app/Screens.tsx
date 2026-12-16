@@ -15,6 +15,7 @@ import { FundingCard, BackupNudge, BackupStatus, BackupFlow, PasskeyBackupFlow }
 import { useAuto } from "./AutoShield";
 import { DepositCard, DepositTrackerBanner } from "./Deposit";
 import { Records } from "./Records";
+import { MerchantRequestCard, RequestList, RequestQr } from "./Merchant";
 import { AddPasskeyNotice, AddPasskeyButton } from "./Onboarding";
 import {
   fmt, parseAmount, maxSpendable, noteCount, splitBlocks, hiddenBalance, deposit, payAddress, createLink, withdraw, refund, combine, claimLink, requestApproval,
@@ -548,7 +549,7 @@ export function Receive({ back }: { back: () => void }) {
         </div>
         {tab === "deposit" ? (
           <>
-            <p className="intro">Public addresses, one per chain, all from your seed. Money sent here is public until it shields — Batin moves it into your private balance by itself. Check the network before sending: the EVM address is the same on Sei, Base, Elysium and BNB.</p>
+            <p className="intro"><strong>Your address, but private.</strong> You don&apos;t send money to Batin — you send USDC to your own public address, one per chain, all from your seed, and it shields itself into your private balance. Money is public until it shields. Check the network before sending: the EVM address is the same on Sei, Base, Elysium and BNB.</p>
             <FundingCard compact say={say} />
             {SOLVER_URL ? <DepositCard chain="base" say={say} compact /> : null}
             {STELLAR_ENABLED ? <DepositCard chain="stellar" say={say} compact /> : null}
@@ -600,7 +601,11 @@ export function Receive({ back }: { back: () => void }) {
           </>
         )}
 
-        <div className="h-sec"><h3>Ask to be paid</h3></div>
+        <div className="h-sec"><h3>Request payment</h3></div>
+        <p className="intro">For a shop, a job, a split bill. Make a QR with the amount and what it is for; they scan and pay privately from any chain, it lands in your private balance. No wallet needed for them to start — claiming creates theirs. Anyone without Batin can start at <span className="mono">batin.online/request</span>.</p>
+        <MerchantRequestCard />
+        <RequestList />
+        <div className="h-sec"><h3>Ask to be paid (link or invoice)</h3></div>
         <p className="intro">A request link holds no money and no secret. Whoever opens it can pay you, and only you can spend what arrives. Nothing moves until they do.</p>
         <div className="seg" role="group" aria-label="What to ask for">
           <button type="button" aria-pressed={asset === 0} onClick={() => { setAsset(0); setAmount(""); setUrl(null); }}>Any</button>
@@ -1019,6 +1024,8 @@ export function Send({ back, initialChain = "sei" }: { back: () => void; initial
             {result.url ? (
               <>
                 <p className="big">{amount} {ASSETS[effAsset].symbol}, waiting for whoever opens the link.</p>
+                <p className="intro">Paying a shop? Show this QR — they scan with their camera, claim creates their wallet, money lands in their private balance. No app install first.</p>
+                <div style={{ textAlign: "center" }}><RequestQr url={result.url} alt="QR code holding this payment link. Whoever scans it can claim the money." /></div>
                 <ShareCopy value={result.url} label="Share link" shareTitle="A private payment for you" toast={say} copyWarning="Copied. Clipboard history keeps copies; share sheet is safer." />
                 <ul className="ticks" style={{ fontSize: "0.9375rem" }}>
                   <li>A link is cash. Anyone who reads it can claim it, until it&apos;s claimed.</li>
@@ -1311,6 +1318,7 @@ export function ActivityScreen({ back }: { back: () => void }) {
         </div>
         <div className="h-sec"><h3>On this device</h3></div>
         <ActivityList items={feed} />
+        {filter === "all" ? <RequestList /> : null}
 
         <div className="h-sec"><h3>Deposits</h3>{deposits.length ? <span className="count">{deposits.length}</span> : null}</div>
         {deposits.length ? (
@@ -1433,7 +1441,7 @@ export function Settings({ back }: { back: () => void }) {
         </section>
         <section className="field">
           <div className="h-sec"><h3>Deposit addresses</h3></div>
-          <p className="help">One public address per chain, all from your seed (the same backup restores them). Money sent to them is public until it shields; refunds go back to the depositing account. Public balances are shown on each card — never counted as private.</p>
+          <p className="help"><strong>Your address, but private.</strong> One public address per chain, all from your seed (the same backup restores them). You send to your own address, never to Batin, and it shields itself. Money is public until it shields; refunds go back to the depositing account. Public balances are shown on each card — never counted as private.</p>
           <label className="check"><input type="checkbox" checked={auto.enabled} onChange={(e) => auto.setEnabled(e.target.checked)} /> Move money that arrives on any chain into my private balance automatically</label>
           <FundingCard compact say={say} />
           {SOLVER_URL ? <DepositCard chain="base" say={say} compact /> : null}

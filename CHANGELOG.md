@@ -2,6 +2,30 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-16 — Payment requests / merchant receive
+
+- **Merchant requests v2**: anyone asks to be paid (amount USDC, purpose,
+  reference, expiry) via QR/link bound to their batin1 address; payer scans,
+  amount pre-filled, pays from Sei/Base/Elysium/BNB private balance, lands
+  in receiver's private balance automatically, withdraw after. Guest flow
+  `/request`: form first, one passkey tap creates claim identity, QR
+  appears — no wallet/balance/onboarding first. Payer-driven shop flow:
+  Send-link QR shown for camera scan, claim creates shopkeeper wallet.
+  Request list/status/receipt in Receive + Activity; expiry refused by
+  payer app; v1 requests still pay. No circuit change. Proof Base Sepolia:
+  fresh receiver request 0.5 USDC (SHOP-42) paid tx
+  `0x7afbfa2e87745585b5a942928d688cec7029550ae95d4603d71648f674bb3181`,
+  receiver private balance 0 -> 0.5, expired request refused.
+  `docs/payment-requests.md`, e2e `packages/e2e/scripts/merchant-request.ts`.
+- **Deposit onboarding copy**: "Your address, but private — you don't send
+  money to Batin, you send to your own address and it shields itself"
+  across Add/deposit/Receive/Settings, honest public-until-shielded copy.
+  Auto-shield already worked all chains; no backend change.
+- **Product thesis adopted** into BATIN_CONTEXT §2 (private money, open
+  payments; recipient-first distribution; P0 reliability before pillars;
+  offline P4) with Batin edge: recourse, ajo/esusu, local-currency
+  Africa-first, receiver choice, deposit onboarding.
+
 ## 2026-12-16 — BNB Chain pool
 
 - **Encrypted activity sync + lock-screen escape**: device activity log

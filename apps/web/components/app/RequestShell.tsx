@@ -6,15 +6,15 @@ import { useEffect, useRef, useState } from "react";
 import { asInvoice, invoiceStatus, dueText } from "@/lib/wallet/invoice";
 import Link from "next/link";
 import type { Hex } from "viem";
-import { encodeAddress, parseRequest, type PaymentRequest } from "@batin/sdk";
+import { encodeAddress, parseRequest, parseMerchantRequest, isMerchantRequest, merchantRequestExpired, type PaymentRequest, type MerchantRequest } from "@batin/sdk";
 import { useWallet } from "./WalletProvider";
 import { RestoreFlow, Unlock } from "./Onboarding";
 import { StartFlow, RequestLead } from "./Start";
 import { useOp } from "./op";
-import { Top, AssetSeg, AmountField, short, Success } from "./ui";
+import { Top, AssetSeg, AmountField, short, Success, ChainMark } from "./ui";
 import { Busy } from "./chrome";
-import { explain, fmt, maxSpendable, noteCount, splitBlocks, hiddenBalance, parseAmount, payAddress, combine } from "@/lib/wallet/engine";
-import { ASSETS, NETWORK, CONTRACTS, txUrl, type AssetId } from "@/lib/config";
+import { explain, fmt, maxSpendable, noteCount, splitBlocks, hiddenBalance, parseAmount, payAddress, combine, sendBase, sendElysium, sendBnb } from "@/lib/wallet/engine";
+import { ASSETS, NETWORK, CONTRACTS, txUrl, baseTxUrl, elysiumTxUrl, bnbTxUrl, SOLVER_URL, ELYSIUM_ENABLED, BNB_ENABLED, type AssetId } from "@/lib/config";
 import type { Intent } from "./AppShell";
 import { IconWarn } from "./icons";
 
@@ -28,6 +28,8 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
   const w = useWallet();
   const op = useOp();
   const [req, setReq] = useState<PaymentRequest | null>(null);
+  const [merchant, setMerchant] = useState<MerchantRequest | null>(null);
+  const [chain, setChain] = useState<"sei" | "base" | "elysium" | "bnb">("sei");
   const [bad, setBad] = useState<string | null>(null);
   const [gone, setGone] = useState(false);
   const [ob, setOb] = useState<"welcome" | "restore">(boot.kind === "restore" ? "restore" : "welcome");
@@ -47,6 +49,15 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
 
   const take = (raw: string) => {
     try {
+      if (isMerchantRequest(raw)) {
+        const m = parseMerchantRequest(raw);
+        setMerchant(m);
+        setReq({ chainId: BigInt(NETWORK.chainId), pool: CONTRACTS.pool, tokenId: 2n, amount: m.amount, address: m.address, label: m.purpose });
+        setAsset(2);
+        if (m.amount > 0n) setAmount(asInput(m.amount, 2));
+        if (merchantRequestExpired(m)) setBad("This payment request has expired. Ask them for a new QR — nothing was paid.");
+        return;
+      }
       const r = parseRequest(raw);
       if (r.chainId !== BigInt(NETWORK.chainId) || r.pool.toLowerCase() !== CONTRACTS.pool.toLowerCase()) {
         setBad("This request is for a different network or pool than this app.");
@@ -82,11 +93,12 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
   const fixedAmount = !!req && req.amount > 0n && !unlockAmount;
   const payee = req ? encodeAddress(req.address) : "";
   const self = !!(w.address && payee && w.address === payee);
-  const max = maxSpendable(w.state ?? undefined, asset);
+  const chainState = chain === "base" ? w.baseState : chain === "elysium" ? w.elysiumState : chain === "bnb" ? w.bnbState : w.state;
+  const max = maxSpendable((merchant ? chainState : w.state) ?? undefined, asset);
   let typed: bigint | null = null;
   try { typed = amount.trim() ? parseAmount(amount, asset) : null; } catch { typed = null; }
   const notes = noteCount(w.state ?? undefined, asset);
-  const blocked = typed !== null && splitBlocks(w.state ?? undefined, asset, typed);
+  const blocked = typed !== null && splitBlocks((merchant ? chainState : w.state) ?? undefined, asset, typed);
 
   const doCombine = async () => {
     if (!w.wallet) return;
@@ -102,6 +114,7 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
 
   const start = async () => {
     if (!req || !w.wallet) return;
+    if (merchant && merchantRequestExpired(merchant)) return setErr("This payment request has expired. Ask them for a new QR — nothing was paid.");
     setErr(null);
     let v: bigint;
     try { v = parseAmount(amount, asset); } catch (e) { return setErr(explain(e).message); }
@@ -112,8 +125,10 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
         ? `You have no ${ASSETS[asset].symbol} in your private balance yet. Add some, then come back to this page.`
         : `You can pay up to ${fmt(max, asset)} ${ASSETS[asset].symbol} in one payment.`);
     }
-    let relayer: Hex;
-    try { relayer = (w.relayer ?? (await w.getRelayer())).relayer; } catch (e) { return setErr(explain(e).message); }
+    let relayer: Hex | null = null;
+    if (!merchant || chain === "sei") {
+      try { relayer = (w.relayer ?? (await w.getRelayer())).relayer; } catch (e) { return setErr(explain(e).message); }
+    }
     const r = await op.run(
       [
         { id: "sync", label: "Read the pool" },
@@ -121,11 +136,14 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
         { id: "submit", label: "Submit through the testnet sponsor" },
         { id: "final", label: "Update your balance" },
       ],
-      (rep) => payAddress(w.wallet!, relayer, asset, v, payee, rep),
+      (rep) => merchant && chain === "base" && w.baseWallet ? sendBase(w.baseWallet, v, payee, rep)
+        : merchant && chain === "elysium" && w.elysiumWallet ? sendElysium(w.elysiumWallet, v, payee, rep)
+        : merchant && chain === "bnb" && w.bnbWallet ? sendBnb(w.bnbWallet, v, payee, rep)
+        : payAddress(w.wallet!, relayer!, asset, v, payee, rep),
     );
     if (r) {
-      await w.log({ kind: "payment", asset, amount: v.toString(), hash: r.hash, to: short(payee, 8), note: req.label ? `request: ${req.label}` : "payment request" });
-      w.refresh();
+      await w.log({ kind: "payment", asset, amount: v.toString(), hash: r.hash, to: short(payee, 8), chain: merchant ? chain : "sei", note: merchant ? `request${merchant.reference ? ` ${merchant.reference}` : ""}${merchant.name ? ` · ${merchant.name}` : ""}` : req.label ? `request: ${req.label}` : "payment request" });
+      w.refresh(); if (chain === "base") w.refreshBase(); if (chain === "elysium") w.refreshElysium(); if (chain === "bnb") w.refreshBnb();
       try { sessionStorage.removeItem(STASH); } catch { /* ignore */ }
       setDone({ hash: r.hash, amount: `${fmt(v, asset)} ${ASSETS[asset].symbol}`, asset });
     }
@@ -168,7 +186,7 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
         <div className="result">
           <Success />
           <p className="big">{done.amount} is on its way into their private balance.</p>
-          <p className="muted">On Sei this is two tags and two hashes. No amount, no asset, no recipient. They see it the next time their app syncs. <a href={txUrl(done.hash)}>View the transaction</a>.</p>
+          <p className="muted">On-chain this is two tags and two hashes. No amount, no asset, no recipient. They see it the next time their app syncs — that is their receipt. <a href={merchant && chain === "base" ? baseTxUrl(done.hash) : merchant && chain === "elysium" ? elysiumTxUrl(done.hash) : merchant && chain === "bnb" ? bnbTxUrl(done.hash) : txUrl(done.hash)}>View the transaction</a>.</p>
           <Link href="/app" className="btn block">Open your wallet</Link>
         </div>
       ) : op.error && !op.running ? (
@@ -181,7 +199,20 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
   );
   else body = (
     <div className="screen">
-      <RequestSummary req={req} />
+      {merchant ? <MerchantSummary m={merchant} /> : <RequestSummary req={req} />}
+      {merchant ? (
+        <>
+          <p className="label">Pay from your private balance on</p>
+          <div className="seg" role="group" aria-label="Pay from chain">
+            {(["sei", ...(SOLVER_URL ? ["base"] : []), ...(ELYSIUM_ENABLED ? ["elysium"] : []), ...(BNB_ENABLED ? ["bnb"] : [])] as ("sei"|"base"|"elysium"|"bnb")[]).map((c) => (
+              <button key={c} type="button" aria-pressed={chain === c} onClick={() => setChain(c)}>
+                <ChainMark chain={c} size={18} /> {c === "sei" ? "Sei" : c === "base" ? "Base" : c === "elysium" ? "Elysium" : "BNB"}
+              </button>
+            ))}
+          </div>
+          <p className="tiny">It lands in their private {chain === "sei" ? "Sei" : chain === "base" ? "Base" : chain === "elysium" ? "Elysium (test MockUSDC)" : "BNB (test MockUSDC)"} balance. Same wallet, every chain. Stellar requests: pay from Send within Stellar.</p>
+        </>
+      ) : null}
       {self ? <div className="notice"><p>This request pays your own address. The money stays yours, in a new note.</p></div> : null}
       {fixedAsset ? <p className="label">They asked for {ASSETS[asset].symbol}</p> : <AssetSeg value={asset} onChange={(a) => { setAsset(a); setAmount(""); }} />}
       <AmountField
@@ -229,6 +260,21 @@ function RequestSummary({ req }: { req: PaymentRequest }) {
       ) : req.label ? <p className="intro" style={{ marginTop: 0 }}>{req.label}</p> : null}
       {req.label ? <p className="tiny">That note is theirs, written into the link. Sei never sees it, and the app doesn't check that they really wrote it.</p> : null}
       <p className="tiny">Paying <span className="mono">{short(encodeAddress(req.address), 8)}</span>. A request holds no money. Only they can spend what you send.</p>
+    </>
+  );
+}
+
+function MerchantSummary({ m }: { m: MerchantRequest }) {
+  return (
+    <>
+      <p className="label">{m.name ? `Pay ${m.name}` : "Payment request"}</p>
+      <h2>{m.amount > 0n ? `${fmt(m.amount, 2)} USDC` : "Pay them privately"}</h2>
+      {m.purpose ? <p className="intro" style={{ marginTop: 0 }}>{m.purpose}</p> : null}
+      <dl className="kv">
+        {m.reference ? <><dt>Reference</dt><dd className="mono">{m.reference}</dd></> : null}
+        {m.expiry > 0 ? <><dt>Expires</dt><dd>{new Date(m.expiry * 1000).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</dd></> : null}
+      </dl>
+      <p className="tiny">That name and note are written into the QR by whoever made it; Batin does not verify them. A request holds no money and no secret — only they can spend what you send, into their private balance.</p>
     </>
   );
 }

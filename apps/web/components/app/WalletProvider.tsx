@@ -85,7 +85,7 @@ interface Ctx {
   refreshStellar: () => void;
   log: (a: Omit<Activity, "at">) => Promise<void>;
   savePayroll: (book: PayrollBook) => Promise<void>;
-  saveAsk: (a: { asset: 0 | 1 | 2; amount: string; label: string }) => Promise<void>;
+  saveAsk: (a: { asset: 0 | 1 | 2; amount: string; label: string; name?: string; reference?: string; expiry?: number }) => Promise<void>;
   cancelAsk: (id: string) => Promise<void>;
   markBackupSaved: () => void;
   forget: () => void;
@@ -412,7 +412,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       bookQ.current = run.then(() => {}, () => {});
       await run;
     },
-    saveAsk: async ({ asset, amount, label }) => {
+    saveAsk: async ({ asset, amount, label, name, reference, expiry }) => {
       const key = lk.current;
       if (!key) return;
       let pinned: number | null = null;
@@ -421,7 +421,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         // Pin the floor now. A sync that finishes after this must not hide a payment that lands above it.
         const during = syncFloor.current;
         pinned = during !== undefined ? during : leafHigh(walletRef.current?.state ?? null);
-        const ask: PaymentAsk = { id: crypto.randomUUID(), at: new Date().toISOString(), asset, amount, label, afterLeaf: pinned ?? -1, anchored: pinned !== null };
+        const ask: PaymentAsk = { id: crypto.randomUUID(), at: new Date().toISOString(), asset, amount, label, name, reference, expiry, afterLeaf: pinned ?? -1, anchored: pinned !== null };
         const next = [ask, ...cur].slice(0, 100);
         await writeAsks(key, next);
         setAsks(next);

@@ -1,0 +1,163 @@
+"use client";
+// Payment requests / merchant receive (2026-12-16). Anyone asks to be paid:
+// amount, purpose, reference, expiry -> QR/link bound to their batin1 address.
+// Payer scans, pays from any chain's private balance, money lands in the
+// receiver's private balance (claiming is automatic; withdraw after).
+// Guest flow lives at /request: one passkey tap makes the claim identity.
+import { useEffect, useState } from "react";
+import QRCode from "qrcode";
+import { merchantRequestFor, formatMerchantRequest } from "@batin/sdk";
+import { useWallet } from "./WalletProvider";
+import { AmountField, ShareCopy, ChainMark, useToast } from "./ui";
+import { fmt, parseAmount, explain } from "@/lib/wallet/engine";
+
+export const EXPIRY_CHOICES = [
+  { label: "1 hour", secs: 3600 },
+  { label: "1 day", secs: 86400 },
+  { label: "7 days", secs: 7 * 86400 },
+  { label: "No expiry", secs: 0 },
+] as const;
+
+export function RequestQr({ url, alt }: { url: string; alt: string }) {
+  const [qr, setQr] = useState("");
+  useEffect(() => {
+    let gone = false;
+    QRCode.toDataURL(url, { width: 640, margin: 2, errorCorrectionLevel: "M" })
+      .then((d) => { if (!gone) setQr(d); }).catch(() => {});
+    return () => { gone = true; };
+  }, [url]);
+  return qr
+    ? <img className="cashnote-qr" src={qr} alt={alt} width={260} height={260} style={{ maxWidth: "100%", height: "auto" }} />
+    : <p className="tiny">Drawing QR…</p>;
+}
+
+export interface MerchantDraft { amount: string; name: string; purpose: string; reference: string; expirySecs: number; }
+
+/** Create-request form + QR. Wallet must be unlocked (guest page creates it first). */
+export function MerchantRequestCard({ initial, autoCreate = false }: { initial?: Partial<MerchantDraft>; autoCreate?: boolean }) {
+  const w = useWallet();
+  const [toast, say] = useToast();
+  const [amount, setAmount] = useState(initial?.amount ?? "");
+  const [name, setName] = useState(initial?.name ?? "");
+  const [purpose, setPurpose] = useState(initial?.purpose ?? "");
+  const [reference, setReference] = useState(initial?.reference ?? "");
+  const [expirySecs, setExpirySecs] = useState(initial?.expirySecs ?? 86400);
+  const [url, setUrl] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [made, setMade] = useState<{ amount: bigint; expiry: number } | null>(null);
+
+  const make = () => {
+    setErr(null);
+    if (!w.address) return setErr("Unlock your wallet first.");
+    let amt = 0n;
+    if (amount.trim()) {
+      try { amt = parseAmount(amount, 2); } catch (e) { return setErr(explain(e).message); }
+      if (amt <= 0n) return setErr("Amount must be above zero, or leave it empty and they choose.");
+    }
+    const expiry = expirySecs > 0 ? Math.floor(Date.now() / 1000) + expirySecs : 0;
+    try {
+      const req = merchantRequestFor(w.address, { amount: amt, expiry, name, purpose, reference });
+      setUrl(formatMerchantRequest(req, location.origin));
+      setMade({ amount: amt, expiry });
+      void w.saveAsk({
+        asset: 2, amount: amt.toString(),
+        label: purpose.trim() || reference.trim() || "Payment request",
+        name: name.trim() || undefined, reference: reference.trim() || undefined,
+        expiry: expiry || undefined,
+      });
+    } catch (e) { setErr(explain(e).message); }
+  };
+
+  useEffect(() => {
+    if (autoCreate && w.address && !url) make();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoCreate, w.address]);
+
+  const reset = () => { setUrl(null); setMade(null); };
+
+  return (
+    <div style={{ display: "grid", gap: 12 }}>
+      {!url ? (<>
+        <AmountField asset={2} value={amount} onChange={setAmount} label="Amount (USDC)"
+          help="Leave empty and the payer chooses. They can pay from Sei, Base, Elysium or BNB private balance; it lands in yours on that chain." />
+        <div className="field">
+          <label htmlFor="mr-name">Your name or shop, optional</label>
+          <input id="mr-name" className="input" maxLength={32} placeholder="Mama Ngozi Stores" value={name} onChange={(e) => setName(e.target.value)} />
+        </div>
+        <div className="field">
+          <label htmlFor="mr-purpose">What is it for, optional</label>
+          <input id="mr-purpose" className="input" maxLength={64} placeholder="Rice and stew, invoice, split bill…" value={purpose} onChange={(e) => setPurpose(e.target.value)} />
+        </div>
+        <div className="field">
+          <label htmlFor="mr-ref">Reference, optional</label>
+          <input id="mr-ref" className="input" maxLength={24} placeholder="SHOP-42" autoCapitalize="characters" autoCorrect="off" spellCheck={false} value={reference} onChange={(e) => setReference(e.target.value)} />
+        </div>
+        <div className="seg" role="group" aria-label="Request expiry">
+          {EXPIRY_CHOICES.map((c) => (
+            <button key={c.label} type="button" aria-pressed={expirySecs === c.secs} onClick={() => setExpirySecs(c.secs)}>{c.label}</button>
+          ))}
+        </div>
+        {err ? <p className="field err" role="alert">{err}</p> : null}
+        <button className="btn block" type="button" onClick={make} disabled={!w.address}>Make payment QR</button>
+        <p className="tiny">The QR holds no money and no secret. Anyone who scans it can pay you; only you can spend what arrives. Testnet only.</p>
+      </>) : (<>
+        <div style={{ textAlign: "center", display: "grid", gap: 8, justifyItems: "center" }}>
+          <p className="label">{name.trim() ? `Pay ${name.trim()}` : "Scan to pay"}</p>
+          <h2 style={{ margin: 0 }}>{made && made.amount > 0n ? `${fmt(made.amount, 2)} USDC` : "Pay any amount"}</h2>
+          {purpose.trim() ? <p className="intro" style={{ margin: 0 }}>{purpose.trim()}</p> : null}
+          {reference.trim() ? <p className="tiny">Reference <span className="mono">{reference.trim()}</span></p> : null}
+          <RequestQr url={url} alt="QR code for this payment request. Scanning it opens Batin to pay." />
+          <p className="tiny">
+            {made && made.expiry > 0
+              ? `Expires ${new Date(made.expiry * 1000).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}. After that the payer app refuses it.`
+              : "No expiry."}
+            {" "}Money lands in your private balance automatically. Withdraw to an external wallet any time after.
+          </p>
+          <p className="tiny" aria-hidden="true">
+            {(["sei", "base", "stellar", "elysium", "bnb"] as const).map((c) => <ChainMark key={c} chain={c} size={20} />)}
+          </p>
+        </div>
+        <ShareCopy value={url} label="Share request" shareTitle={name.trim() ? `Pay ${name.trim()} on Batin` : "Pay me privately on Batin"} toast={say}
+          copyWarning="Copied. Anyone with the link can pay you. They cannot spend your money." />
+        <button className="btn ghost block" type="button" onClick={reset}>New request</button>
+      </>)}
+      {toast}
+    </div>
+  );
+}
+
+/** Request list with status/receipt, for Receive and Activity. */
+export function RequestList() {
+  const w = useWallet();
+  if (!w.asks.length) return null;
+  const now = Math.floor(Date.now() / 1000);
+  return (
+    <>
+      <div className="h-sec"><h3>Payment requests</h3></div>
+      <ul className="list">
+        {w.asks.map((a) => {
+          const fixed = a.amount !== "0";
+          const expired = !!a.expiry && now > a.expiry && !a.paidCommitment;
+          const amb = fixed && w.ambiguous.some((x) => x.asset === a.asset && x.amount === a.amount);
+          return (
+            <li key={a.id}>
+              <span className="t">{a.reference ? `${a.reference} · ` : ""}{a.label || "Request"}</span>
+              <span className="v">{fixed ? `${fmt(BigInt(a.amount), 2)} USDC` : "Any amount"}</span>
+              <span className="s">
+                {a.paidCommitment
+                  ? `Paid${a.paidChain ? ` on ${a.paidChain}` : ""} — in your private balance. Receipt in Activity.`
+                  : expired ? "Expired — make a new QR to be paid."
+                  : amb ? "A matching payment arrived, but another request asks for the same amount. Batin will not guess."
+                  : fixed ? "Waiting for payment. This device marks it paid when a matching note arrives (Sei matching; other chains show in balance/Activity)."
+                  : "Waiting. Amount wasn't fixed, so a payment can't be tied to this."}
+                {a.expiry && !a.paidCommitment && !expired ? ` Expires ${new Date(a.expiry * 1000).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}.` : ""}
+              </span>
+              {!a.paidCommitment ? <span className="x"><button className="btn ghost" type="button" onClick={() => w.cancelAsk(a.id)}>Cancel</button></span> : null}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="tiny">Cancelling removes the request from this device. It cannot stop someone paying an old QR — expiry does that in the payer app. Money already paid is yours; send it back from Send if it was a mistake.</p>
+    </>
+  );
+}

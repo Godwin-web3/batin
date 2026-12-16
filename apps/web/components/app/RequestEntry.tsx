@@ -30,6 +30,26 @@ function b64urlToBytes(s: string): Uint8Array {
 /** Enough of the fragment to show the amount, or to reject a link that is not for this pool. The point check happens once the wallet is open. */
 function previewRequest(raw: string): { ok: true; lead: Lead } | { ok: false; message: string } {
   const frag = raw.includes("#") ? raw.slice(raw.indexOf("#") + 1) : raw;
+  if (frag.startsWith("v2.")) {
+    // Merchant request: amount 12B || expiry 6B || address 64B || name/purpose/ref.
+    let bytes: Uint8Array;
+    try { bytes = b64urlToBytes(frag.slice(3)); } catch { return { ok: false, message: "This isn't a complete Batin payment request. Ask them to share it again." }; }
+    if (bytes.length < 85) return { ok: false, message: "This isn't a complete Batin payment request. Ask them to share it again." };
+    let amount = 0n;
+    for (let i = 0; i < 12; i++) amount = (amount << 8n) + BigInt(bytes[i]);
+    let expiry = 0n;
+    for (let i = 12; i < 18; i++) expiry = (expiry << 8n) + BigInt(bytes[i]);
+    if (expiry > 0n && BigInt(Math.floor(Date.now() / 1000)) > expiry) {
+      return { ok: false, message: "This payment request has expired. Ask them for a new QR — nothing was paid." };
+    }
+    let i = 82;
+    const field = () => { const len = bytes[i++]; const t = new TextDecoder().decode(bytes.subarray(i, i + len)); i += len; return t; };
+    try {
+      const name = field(); const purpose = field();
+      const label = [name ? `Pay ${name}` : "", purpose].filter(Boolean).join(" — ");
+      return { ok: true, lead: { tokenId: 2n, amount, label } };
+    } catch { return { ok: false, message: "This isn't a complete Batin payment request. Ask them to share it again." }; }
+  }
   const m = /^v1\.(\d{1,20})\.(0x[0-9a-fA-F]{40})\.([A-Za-z0-9_-]+)$/.exec(frag);
   if (!m) return { ok: false, message: "This isn't a complete Batin payment request. Ask them to share it again." };
   if (m[1] !== String(NETWORK.chainId) || m[2].toLowerCase() !== CONTRACTS.pool.toLowerCase()) {
@@ -107,13 +127,16 @@ export function RequestEntry() {
           let raw = "";
           try { raw = sessionStorage.getItem(STASH) ?? ""; } catch { raw = ""; }
           // Curve check only after the tap, so the first screen does not download the SDK.
-          import("../../../../packages/sdk/src/request.ts").then(({ parseRequest }) => {
+          import("../../../../packages/sdk/src/request.ts").then(({ parseRequest, parseMerchantRequest, isMerchantRequest }) => {
             try {
+              if (isMerchantRequest(raw)) { parseMerchantRequest(raw); }
+              else {
               const r = parseRequest(raw);
               if (r.chainId !== BigInt(NETWORK.chainId) || r.pool.toLowerCase() !== CONTRACTS.pool.toLowerCase()) {
                 throw new Error("This request is for a different network or pool than this app.");
               }
               if (r.tokenId !== 0n && r.tokenId !== 1n && r.tokenId !== 2n) throw new Error("This request names an asset Batin doesn't know.");
+              }
             } catch (e) {
               const message = e instanceof Error ? e.message : "";
               setProblem(/network or pool|asset Batin/.test(message) ? message : "This isn't a complete Batin payment request. Ask them to share it again.");
