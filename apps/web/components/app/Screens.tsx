@@ -9,7 +9,7 @@ import type { Hex } from "viem";
 import { useWallet } from "./WalletProvider";
 import { useOp } from "./op";
 import { Top, AssetSeg, AmountField, ShareCopy, Address, ChainMark, AssetMark, useToast, shareText, short, haptic, TokenLogo, CountUp, Skeleton, Success } from "./ui";
-import { IconIn, IconOut, IconSend, IconReceive, IconGear, IconEye, IconConceal, IconSync, IconShare, IconLink, IconMenu, IconTeam, IconChevron, IconShield, IconUndo, IconMerge, IconCheck } from "./icons";
+import { IconIn, IconOut, IconSend, IconReceive, IconGear, IconEye, IconConceal, IconSync, IconShare, IconLink, IconMenu, IconTeam, IconChevron, IconShield, IconUndo, IconMerge, IconCheck, IconScan, IconBook, IconLock, IconList } from "./icons";
 import { useMenu } from "./Sidebar";
 import { Wordmark } from "@/components/Brand";
 import { FundingCard, BackupNudge, BackupStatus, BackupFlow, PasskeyBackupFlow } from "./Funding";
@@ -32,11 +32,11 @@ import { fmtStellar, stellar7ToUsdc6 } from "@/lib/wallet/stellar-adapter";
 import { ElysiumBalanceCard, ElysiumAddForm } from "./Elysium";
 import { BNBBalanceCard, BNBAddForm } from "./Bnb";
 import type { Activity } from "@/lib/wallet/activity";
-import { parseLink, linkCommitment, formatRequest, requestFor, formatTag } from "@batin/sdk";
+import { parseLink, linkCommitment, formatRequest, requestFor, formatTag, merchantRequestFor, formatMerchantRequest, phoneLookupId } from "@batin/sdk";
 import { findTag, myListedName, myTagName, rememberListed } from "@/lib/wallet/tags";
 import { ownName, readName, resolvePayee } from "@/lib/names";
 
-export type View = "home" | "chain" | "receive" | "add" | "send" | "withdraw" | "activity" | "settings" | "payroll" | "cash" | "pos" | "checkout" | "phone" | "handle" | "merchant";
+export type View = "home" | "pay" | "more" | "chain" | "receive" | "add" | "send" | "withdraw" | "activity" | "settings" | "payroll" | "cash" | "pos" | "checkout" | "phone" | "handle" | "merchant";
 type Go = (v: View) => void;
 /** Which pool a Send/Add screen works on. Base only when a solver is configured; Stellar only when its preview flag is on. */
 export type ChainChoice = "sei" | "base" | "stellar" | "elysium" | "bnb";
@@ -190,11 +190,23 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
           </p>
           <SyncLine />
         </section>
-        <nav className="actions" aria-label="Actions">
-          <button className="action" onClick={act("add")}><span className="ab"><IconIn /></span>Add</button>
-          <button className="action" onClick={() => { haptic(); gc("send", richest); }}><span className="ab"><IconSend /></span>Send</button>
+        <div className="home-cta">
+          <button className="btn" onClick={act("add")}><IconIn width={18} height={18} /> Add money</button>
+          <button className="btn ghost" onClick={() => { haptic(); gc("withdraw", richest); }}><IconOut width={18} height={18} /> Withdraw</button>
+        </div>
+        <div className="h-sec"><h3>Quick actions</h3></div>
+        <nav className="actions" aria-label="Quick actions">
+          <button className="action" onClick={act("pay")}><span className="ab"><IconSend /></span>Pay</button>
           <button className="action" onClick={act("receive")}><span className="ab"><IconReceive /></span>Receive</button>
-          <button className="action" onClick={() => { haptic(); gc("withdraw", richest); }}><span className="ab"><IconOut /></span>Withdraw</button>
+          <button className="action" onClick={act("cash")}><span className="ab"><IconScan /></span>Scan</button>
+          <button className="action" onClick={act("receive")}><span className="ab"><IconLink /></span>Request</button>
+        </nav>
+        <div className="h-sec"><h3>Services</h3></div>
+        <nav className="actions services" aria-label="Services">
+          <button className="action" onClick={act("more")}><span className="ab"><IconTeam /></span>Business</button>
+          <button className="action" onClick={act("cash")}><span className="ab"><IconLink /></span>Cash note</button>
+          <button className="action" onClick={act("payroll")}><span className="ab"><IconTeam /></span>Payroll{payday ? " · due" : ""}</button>
+          <button className="action" onClick={act("checkout")}><span className="ab"><IconReceive /></span>Checkout</button>
         </nav>
         <DepositTrackerBanner />
         {showFund && empty ? <FundingCard say={say} /> : null}
@@ -212,16 +224,6 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
         </ul>
         {hiddenCount > 0 ? <button type="button" className="textbtn" onClick={() => setShowEmpty(true)}>Show empty chains ({hiddenCount})</button> : null}
         {showEmpty && !empty ? <button type="button" className="textbtn" onClick={() => setShowEmpty(false)}>Hide empty chains</button> : null}
-        <button className="rowlink" type="button" onClick={act("cash")}>
-          <span className="rl-i"><IconLink /></span>
-          <span className="rl-t"><b>QR cash</b><small>Give or receive cash by QR. Scan a note to claim it, or print one to hand over.</small></span>
-          <IconChevron className="rl-c" />
-        </button>
-        <button className="rowlink" type="button" onClick={act("payroll")}>
-          <span className="rl-i"><IconTeam /></span>
-          <span className="rl-t"><b>Pay a team</b><small>{payday ? `Payday is due, ${dueText(payday)}` : "Several people in one go, each paid privately"}</small></span>
-          <IconChevron className="rl-c" />
-        </button>
         <BackupStatus onSettings={() => go("settings")} />
         <BackupNudge say={say} />
         {w.ambiguous.map((a) => (
@@ -239,12 +241,124 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
             <div className="row"><button className="btn ghost" onClick={() => go("activity")}>Manage links</button></div></div>
         ) : null}
         </div>
-        <aside className="home-feed">
-        <div className="h-sec"><h3>Recent</h3><button className="textbtn" onClick={() => go("activity")}>See all</button></div>
-        <ActivityList items={w.activity.slice(0, 5)} />
-        </aside>
       </div></div>
       {toast}
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ pay (one flow)
+/** Pay anyone: $handle, phone, @name, batin1 address, payment link, or scan. Mechanism hidden behind intent. */
+export function PayHome({ go, payTo }: { go: Go; payTo: (to: string) => void }) {
+  const w = useWallet();
+  const [input, setInput] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [found, setFound] = useState<{ name: string; url: string } | null>(null);
+  const recent = [...new Map(w.activity.filter((a) => a.to).map((a) => [a.to!, a])).values()].slice(0, 5);
+
+  const lookup = async (path: string, body: unknown) => {
+    const r = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "Lookup failed. Check it and try again.");
+    return j;
+  };
+  const submit = async () => {
+    const v = input.trim();
+    setErr(null); setFound(null);
+    if (!v) return setErr("Type a $handle, phone number, @name or Batin address.");
+    if (/^https?:\/\//i.test(v)) { location.assign(v); return; }
+    if (v.startsWith("$")) {
+      setBusy(true);
+      try {
+        const j = await lookup("/api/handle/v1", { action: "lookup", handle: v.slice(1) });
+        const req = merchantRequestFor(j.address, { name: j.displayName, purpose: `Payment to $${j.handle}` });
+        setFound({ name: `${j.displayName} ($${j.handle})`, url: formatMerchantRequest(req, location.origin) });
+      } catch (e) { setErr(explain(e).message); } finally { setBusy(false); }
+      return;
+    }
+    if (/^\+?[\d\s-]{7,}$/.test(v)) {
+      setBusy(true);
+      try {
+        const id = await phoneLookupId(v);
+        const j = await lookup("/api/phone/v1", { action: "lookup", id });
+        const req = merchantRequestFor(j.address, { purpose: "Phone payment" });
+        setFound({ name: v, url: formatMerchantRequest(req, location.origin) });
+      } catch (e) { setErr(explain(e).message); } finally { setBusy(false); }
+      return;
+    }
+    payTo(v);
+  };
+
+  return (
+    <>
+      <Top title="Pay" />
+      <div className="app-col"><div className="screen">
+        <div className="field">
+          <label htmlFor="pay-to">Who are you paying?</label>
+          <input id="pay-to" className="input" placeholder="$handle, phone, @name or address" value={input}
+            onChange={(e) => { setInput(e.target.value); setFound(null); }} autoCapitalize="off" autoCorrect="off" spellCheck={false}
+            onKeyDown={(e) => { if (e.key === "Enter") void submit(); }} />
+          <p className="help">Money lands in their private balance. You confirm the name before anything sends.</p>
+        </div>
+        {err ? <p className="field err" role="alert">{err}</p> : null}
+        {found ? (
+          <div className="notice"><p>Pay <strong>{found.name}</strong>?</p>
+            <p className="tiny">Check this is the right person. The next screen sets the amount and confirms again.</p>
+            <button className="btn block" type="button" onClick={() => location.assign(found.url)}>Yes, pay {found.name}</button></div>
+        ) : <button className="btn block" type="button" onClick={() => void submit()} disabled={busy}>{busy ? "Looking up…" : "Continue"}</button>}
+        <button className="btn ghost block" type="button" onClick={() => go("cash")}><IconScan width={18} height={18} /> Scan QR code</button>
+        {recent.length ? (<>
+          <div className="h-sec"><h3>Recent people</h3></div>
+          <ul className="list">
+            {recent.map((a) => (
+              <li key={a.to}><button type="button" className="rowlink" onClick={() => payTo(a.to!)}>
+                <span className="rl-i">{(a.to!.replace(/^[@$]/, "")[0] ?? "?").toUpperCase()}</span>
+                <span className="rl-t"><b>{a.to}</b><small>Pay again privately</small></span><IconChevron className="rl-c" />
+              </button></li>
+            ))}
+          </ul>
+        </>) : null}
+        <div className="h-sec"><h3>Other ways to pay</h3></div>
+        <button type="button" className="rowlink" onClick={() => go("send")}><span className="rl-i"><IconLink /></span><span className="rl-t"><b>Payment link</b><small>For someone without Batin yet. They claim it, wallet created for them.</small></span><IconChevron className="rl-c" /></button>
+        <button type="button" className="rowlink" onClick={() => go("cash")}><span className="rl-i"><IconScan /></span><span className="rl-t"><b>Cash note</b><small>Print or show a QR note. Whoever holds it can claim it.</small></span><IconChevron className="rl-c" /></button>
+        <button type="button" className="rowlink" onClick={() => go("withdraw")}><span className="rl-i"><IconOut /></span><span className="rl-t"><b>To a public wallet</b><small>Withdraw to an exchange or external address. This part is public.</small></span><IconChevron className="rl-c" /></button>
+      </div></div>
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ more
+/** Everything that is not daily pay/receive: Business, identity, cash notes, settings. */
+export function MoreHome({ go }: { go: Go }) {
+  const w = useWallet();
+  const row = (v: View, Icon: (p: React.SVGProps<SVGSVGElement>) => React.ReactElement, title: string, sub: string) => (
+    <button type="button" className="rowlink" onClick={() => { haptic(); go(v); }}>
+      <span className="rl-i"><Icon /></span>
+      <span className="rl-t"><b>{title}</b><small>{sub}</small></span>
+      <IconChevron className="rl-c" />
+    </button>
+  );
+  return (
+    <>
+      <Top title="More" />
+      <div className="app-col"><div className="screen">
+        <div className="h-sec"><h3>Business</h3></div>
+        {row("pos", IconReceive, "Point of sale", "Your phone is the till. Charge by QR, balance stays private.")}
+        {row("merchant", IconList, "Merchant dashboard", "Today's sales, pending and paid, receipts, staff view.")}
+        {row("checkout", IconLink, "Checkout for apps and shops", "Pay-privately button and hosted checkout with webhooks.")}
+        {row("payroll", IconTeam, "Payroll", "Pay a team privately in one go (Sei).")}
+        <div className="h-sec"><h3>Your identity</h3></div>
+        {row("handle", IconLink, "Your $handle", "Claim a name people can pay. They confirm your name first.")}
+        {row("phone", IconReceive, "Your phone number", "Register once, people pay your number. Number stays hashed.")}
+        <div className="h-sec"><h3>Cash</h3></div>
+        {row("cash", IconScan, "Cash notes", "Give or receive QR cash. Scan a note, or print one to hand over.")}
+        <div className="h-sec"><h3>App</h3></div>
+        {row("settings", IconGear, "Backup and settings", "Passkey backup, restore, wallet settings.")}
+        <Link href="/docs" className="rowlink"><span className="rl-i"><IconBook /></span><span className="rl-t"><b>Help and docs</b><small>How Batin works, limits, testnet status.</small></span><IconChevron className="rl-c" /></Link>
+        <button type="button" className="rowlink" onClick={() => w.lock()}><span className="rl-i"><IconLock /></span><span className="rl-t"><b>Lock</b><small>Lock this wallet on this device.</small></span><IconChevron className="rl-c" /></button>
+        <p className="tiny">Testnet only, unaudited. Not for real funds yet.</p>
+      </div></div>
     </>
   );
 }
@@ -548,7 +662,7 @@ export function Receive({ back, go }: { back: () => void; go?: Go }) {
       <div className="app-col"><div className="screen">
         <div className="seg" role="group" aria-label="Receive type">
           <button type="button" aria-pressed={tab === "private"} onClick={() => setTab("private")}>Private address</button>
-          <button type="button" aria-pressed={tab === "deposit"} onClick={() => setTab("deposit")}>Deposit addresses</button>
+          <button type="button" aria-pressed={tab === "deposit"} onClick={() => setTab("deposit")}>Advanced: deposit addresses</button>
         </div>
         {tab === "deposit" ? (
           <>
@@ -560,8 +674,9 @@ export function Receive({ back, go }: { back: () => void; go?: Go }) {
             {BNB_ENABLED ? <DepositCard chain="bnb" say={say} compact /> : null}
           </>
         ) : (<>
-        <h2>Your Batin address</h2>
+        <h2>Anyone can pay you. Only you can see it.</h2>
         <p className="intro">Safe to share. Someone with a Batin wallet can pay it privately: neither the amount nor the asset appears on-chain, and they learn nothing about your balance.</p>
+        {w.address ? <div style={{ textAlign: "center" }}><RequestQr url={formatRequest(requestFor(w.address, BigInt(NETWORK.chainId), CONTRACTS.pool, {}), location.origin)} alt="QR code to pay your Batin address privately" /></div> : null}
         {w.address ? <Address value={w.address} /> : null}
         {w.address ? <ShareCopy value={w.address} label="Share address" shareTitle="My Batin address" toast={say} /> : null}
 
@@ -608,11 +723,7 @@ export function Receive({ back, go }: { back: () => void; go?: Go }) {
         <p className="intro">For a shop, a job, a split bill. Make a QR with the amount and what it is for; they scan and pay privately from any chain, it lands in your private balance. No wallet needed for them to start — claiming creates theirs. Anyone without Batin can start at <span className="mono">batin.online/request</span>.</p>
         <MerchantRequestCard />
         <RequestList />
-        <button type="button" className="btn ghost block" onClick={() => go?.("pos")}>Merchant point of sale</button>
-        <button type="button" className="btn ghost block" onClick={() => go?.("phone")}>Pay by phone number</button>
-        <button type="button" className="btn ghost block" onClick={() => go?.("checkout")}>Checkout for apps and shops</button>
-        <button type="button" className="btn ghost block" onClick={() => go?.("handle")}>Pay by $handle</button>
-        <button type="button" className="btn ghost block" onClick={() => go?.("merchant")}>Merchant dashboard</button>
+        <p className="tiny">Running a shop? Point of sale, dashboard and checkout live under More, in Business.</p>
         <div className="h-sec"><h3>Ask to be paid (link or invoice)</h3></div>
         <p className="intro">A request link holds no money and no secret. Whoever opens it can pay you, and only you can spend what arrives. Nothing moves until they do.</p>
         <div className="seg" role="group" aria-label="What to ask for">
@@ -917,17 +1028,17 @@ export function Add({ back, initialChain = "sei", goReceive }: { back: () => voi
 }
 
 // ------------------------------------------------------------------ send (address or link)
-export function Send({ back, initialChain = "sei" }: { back: () => void; initialChain?: ChainChoice }) {
+export function Send({ back, initialChain = "sei", initialTo = "", initialMode }: { back: () => void; initialChain?: ChainChoice; initialTo?: string; initialMode?: "address" | "link" }) {
   const w = useWallet();
   const op = useOp();
   const [toast, say] = useToast();
   const [chain, setChain] = useState<ChainChoice>(
     (initialChain === "base" && !SOLVER_URL) || (initialChain === "stellar" && !STELLAR_ENABLED) || (initialChain === "elysium" && !ELYSIUM_ENABLED) || (initialChain === "bnb" && !BNB_ENABLED) ? "sei" : initialChain,
   );
-  const [mode, setMode] = useState<"address" | "link">("link");
+  const [mode, setMode] = useState<"address" | "link">(initialMode ?? (initialTo ? "address" : "link"));
   const [asset, setAsset] = useState<AssetId>(2);
   const [amount, setAmount] = useState("");
-  const [to, setTo] = useState("");
+  const [to, setTo] = useState(initialTo);
   const [err, setErr] = useState<string | null>(null);
   const [result, setResult] = useState<{ url?: string; hash: string; chain: ChainChoice } | null>(null);
   // Base/Elysium are asset-2 only, from their private balances; Sei keeps its asset choice.
@@ -1065,7 +1176,7 @@ export function Send({ back, initialChain = "sei" }: { back: () => void; initial
 
   return (
     <>
-      <Top title="Send" onBack={back} />
+      <Top title="Pay" onBack={back} />
       <div className="app-col"><div className="screen">
         <ChainSeg value={chain} onChange={(c) => { setChain(c); setErr(null); }} label="Send from" chains={["sei", "base", "stellar", "elysium", "bnb"]} />
         <div className="seg" role="group" aria-label="Send to">

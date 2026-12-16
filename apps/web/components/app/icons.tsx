@@ -30,4 +30,6 @@ export const IconWarn = (p: I) => (<svg {...P(p)}><path d="M12 3.5 21 19.5H3z" /
 export const IconPlus = (p: I) => (<svg {...P(p)}><path d="M12 5v14M5 12h14" /></svg>);
 export const IconX = (p: I) => (<svg {...P(p)}><path d="m6.5 6.5 11 11M17.5 6.5l-11 11" /></svg>);
 export const IconFile = (p: I) => (<svg {...P(p)}><path d="M6 3.5h8l4 4v13H6z" /><path d="M14 3.5v4h4M9 12.5h6M9 16h6" /></svg>);
+export const IconScan = (p: I) => (<svg {...P(p)}><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4" /><path d="M4 12h16" /></svg>);
+export const IconMore = (p: I) => (<svg {...P(p)}><circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none" /><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none" /></svg>);
 export const IconDownload = (p: I) => (<svg {...P(p)}><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14" /></svg>);

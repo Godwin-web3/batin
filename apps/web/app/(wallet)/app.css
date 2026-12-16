@@ -758,3 +758,9 @@ details.more .field { margin-top: var(--s3); }
 .crumbs button { border: 0; background: transparent; padding: 4px 0; font: inherit; color: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .app.shell main .app { min-height: 0; }
 @media (min-width: 960px) { .crumbs { padding-left: 32px; } }
+
+/* five-tab consolidation: home CTA + services */
+.home-cta { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
+.home-cta .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 52px; }
+.actions.services .ab { border-radius: 14px; }
+@media (max-width: 430px) { .actions { grid-template-columns: repeat(4, 1fr); } .action { font-size: .8rem; } }

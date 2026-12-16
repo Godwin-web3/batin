@@ -4,7 +4,7 @@ import { useWallet } from "./WalletProvider";
 import { useViews } from "./op";
 import { RestoreFlow, Unlock } from "./Onboarding";
 import { StartFlow, type NewWalletHow } from "./Start";
-import { Home, ChainDetail, Receive, Add, Send, Withdraw, ActivityScreen, Settings, type View, type ChainChoice } from "./Screens";
+import { Home, PayHome, MoreHome, ChainDetail, Receive, Add, Send, Withdraw, ActivityScreen, Settings, type View, type ChainChoice } from "./Screens";
 import { Payroll } from "./Payroll";
 import { Pos } from "./Pos";
 import { Checkout } from "./Checkout";
@@ -24,6 +24,7 @@ export function AppShell({ intent, onExit, initialView = "home" }: { intent: Int
   // Which pool Send/Add/Withdraw open on. Navigation keeps the last chain
   // the user was on; home and chain detail pass a chain explicitly.
   const [chain, setChain] = useState<ChainChoice>("sei");
+  const [payTo, setPayTo] = useState("");
   const goView = (v: View) => { go(v); };
   const goChain = (v: View, c: ChainChoice) => { setChain(c); go(v); };
   // unlocking always lands on the balance, not on whatever screen was open when it locked
@@ -49,19 +50,21 @@ export function AppShell({ intent, onExit, initialView = "home" }: { intent: Int
   else if (w.phase === "locked") body = <Unlock onRestoreDifferent={() => setOb("restore")} />;
   else {
     ready = true;
-    const toReceive = () => goView("receive");
+    const toMore = () => goView("more");
     const sub = (label: string, el: React.ReactNode) => (<>
-      <nav className="crumbs" aria-label="Breadcrumb"><button type="button" onClick={toReceive}>Receive</button><span aria-hidden="true">/</span><span aria-current="page">{label}</span></nav>
+      <nav className="crumbs" aria-label="Breadcrumb"><button type="button" onClick={toMore}>More</button><span aria-hidden="true">/</span><span aria-current="page">{label}</span></nav>
       {el}
     </>);
-    body = view === "pos" ? sub("Point of sale", <Pos back={toReceive} />)
-      : view === "checkout" ? sub("Checkout", <Checkout back={toReceive} />)
-      : view === "phone" ? sub("Pay by phone number", <PhoneClaim back={toReceive} />)
-      : view === "handle" ? sub("Pay by $handle", <HandlePay back={toReceive} />)
-      : view === "merchant" ? sub("Merchant dashboard", <MerchantDashboard back={toReceive} />)
+    body = view === "pos" ? sub("Point of sale", <Pos back={toMore} />)
+      : view === "checkout" ? sub("Checkout", <Checkout back={toMore} />)
+      : view === "phone" ? sub("Your phone number", <PhoneClaim back={toMore} />)
+      : view === "handle" ? sub("Your $handle", <HandlePay back={toMore} />)
+      : view === "merchant" ? sub("Merchant dashboard", <MerchantDashboard back={toMore} />)
+      : view === "pay" ? <PayHome go={goView} payTo={(to) => { setPayTo(to); goView("send"); }} />
+      : view === "more" ? <MoreHome go={goView} />
       : view === "receive" ? <Receive back={back} go={goView} />
       : view === "add" ? <Add key={chain} back={back} initialChain={chain} goReceive={() => goView("receive")} />
-      : view === "send" ? <Send key={chain} back={back} initialChain={chain} />
+      : view === "send" ? <Send key={chain + payTo} back={back} initialChain={chain} initialTo={payTo} />
       : view === "withdraw" ? <Withdraw key={chain} back={back} initialChain={chain} goChain={goChain} />
       : view === "chain" ? <ChainDetail chain={chain} back={back} go={goView} goChain={goChain} />
       : view === "activity" ? <ActivityScreen back={back} />

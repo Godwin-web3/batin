@@ -6,25 +6,23 @@ import Link from "next/link";
 import { Wordmark, Mark } from "@/components/Brand";
 import { Drawer } from "@/components/Drawer";
 import { useWallet } from "./WalletProvider";
-import { IconHome, IconIn, IconSend, IconReceive, IconOut, IconTeam, IconList, IconGear, IconBook, IconLock, IconPanel, IconClose, IconLink } from "./icons";
+import { IconHome, IconSend, IconReceive, IconList, IconBook, IconLock, IconPanel, IconClose, IconMore } from "./icons";
 import type { View } from "./Screens";
 
 const ITEMS: { v: View; label: string; Icon: (p: React.SVGProps<SVGSVGElement>) => React.ReactElement }[] = [
-  { v: "home", label: "Balance", Icon: IconHome },
-  { v: "add", label: "Add money", Icon: IconIn },
-  { v: "send", label: "Send", Icon: IconSend },
-  { v: "receive", label: "Receive and request", Icon: IconReceive },
-  { v: "withdraw", label: "Withdraw", Icon: IconOut },
-  { v: "cash", label: "QR cash", Icon: IconLink },
-  { v: "payroll", label: "Pay a team (Sei)", Icon: IconTeam },
-  { v: "pos", label: "Point of sale", Icon: IconReceive },
-  { v: "merchant", label: "Merchant dashboard", Icon: IconList },
-  { v: "handle", label: "Pay by $handle", Icon: IconLink },
-  { v: "phone", label: "Pay by phone", Icon: IconReceive },
+  { v: "home", label: "Home", Icon: IconHome },
+  { v: "pay", label: "Pay", Icon: IconSend },
+  { v: "receive", label: "Receive", Icon: IconReceive },
   { v: "activity", label: "Activity", Icon: IconList },
-  { v: "settings", label: "Backup and settings", Icon: IconGear },
+  { v: "more", label: "More", Icon: IconMore },
 ];
 const KEY = "batin.ui.side";
+/** Sub-screens light up the tab they belong to. */
+export const tabOf = (view: View): View =>
+  view === "send" || view === "withdraw" ? "pay"
+  : view === "pos" || view === "checkout" || view === "merchant" || view === "payroll" || view === "cash" || view === "settings" || view === "handle" || view === "phone" ? "more"
+  : view === "add" || view === "chain" ? "home"
+  : view;
 
 const MenuCtx = createContext<(() => void) | null>(null);
 /** The phone menu opener, for the screen header. Null outside the signed-in shell. */
@@ -37,7 +35,7 @@ function NavList({ view, pick, mini }: { view: View; pick: (v: View) => void; mi
       <ul className="side-list">
         {ITEMS.map(({ v, label, Icon }) => (
           <li key={v}>
-            <button type="button" className="side-item" aria-current={view === v ? "page" : undefined} title={mini ? label : undefined} onClick={() => pick(v)}>
+            <button type="button" className="side-item" aria-current={tabOf(view) === v ? "page" : undefined} title={mini ? label : undefined} onClick={() => pick(v)}>
               <Icon className="ic" /><span className="lbl">{label}</span>
             </button>
           </li>
@@ -72,8 +70,8 @@ export function WalletFrame({ view, go, reset, children }: { view: View; go: (v:
         </aside>
         <main id="main">{children}</main>
         <nav className="tabbar" aria-label="Wallet">
-          {([["home", "Balance", IconHome], ["add", "Add", IconIn], ["send", "Send", IconSend], ["activity", "Activity", IconList], ["cash", "QR cash", IconLink]] as const).map(([v, label, Icon]) => (
-            <button key={v} type="button" aria-current={view === v ? "page" : undefined} onClick={() => pick(v)}>
+          {ITEMS.map(({ v, label, Icon }) => (
+            <button key={v} type="button" aria-current={tabOf(view) === v ? "page" : undefined} onClick={() => pick(v)}>
               <Icon className="ic" /><span>{label}</span>
             </button>
           ))}

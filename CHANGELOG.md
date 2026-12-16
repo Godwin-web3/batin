@@ -2,6 +2,24 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-16 — Five-tab consolidation (traditional payment app shape)
+
+- Navigation is now five intents everywhere (sidebar, drawer, phone tab
+  bar): Home, Pay, Receive, Activity, More. Add/QR-cash tabs and the
+  13-item sidebar are gone; sub-screens light up their parent tab.
+- Home: private balance, Add money / Withdraw, Quick actions
+  (Pay/Receive/Scan/Request), Services (Business/Cash note/Payroll/
+  Checkout), money by chain. No activity list on Home.
+- Pay: one flow — $handle, phone number, @name, Batin address or payment
+  link in one field, name confirmation for handle/phone, Scan QR, recent
+  people, other ways (payment link, cash note, public wallet).
+- Receive: QR first, anyone-can-pay copy, request amount, share; shield/
+  deposit addresses under Advanced. Duplicate merchant buttons removed.
+- More: Business (POS, merchant dashboard, checkout, payroll), identity
+  ($handle, phone), cash notes, backup/settings, docs, lock.
+- All features and deep links preserved (/pos /checkout /phone /handle
+  /merchant open in-shell, breadcrumbs now More / tool).
+
 ## 2026-12-16 — Navigation wiring for merchant tools
 
 - POS, checkout, phone, $handle and merchant dashboard are in-app wallet
