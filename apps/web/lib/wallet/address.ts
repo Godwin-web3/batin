@@ -6,7 +6,6 @@
 // mixed-case EVM, StrKey CRC16 checksum for Stellar, zero address, and
 // cross-format rejection (EVM address on Stellar and vice versa).
 import { isAddress } from "viem";
-import * as StellarSdk from "@stellar/stellar-sdk";
 
 export type DestChain = "sei" | "base" | "elysium" | "bnb" | "stellar";
 const NAME: Record<DestChain, string> = {
@@ -55,8 +54,8 @@ export function stellarAddressProblem(addr: string): string | null {
     return `That Stellar address is ${a.length < 56 ? "too short" : "too long"} (${a.length} characters, should be 56). Check nothing was cut off or added when pasting.`;
   if (!/^G[A-Z2-7]{55}$/.test(a))
     return "That Stellar address has characters Stellar doesn't use (only A-Z and 2-7, uppercase). Check the paste and try again.";
-  try { StellarSdk.StrKey.decodeEd25519PublicKey(a); }
-  catch { return "That Stellar address fails its checksum — a character was probably mistyped or changed. Copy it again from the receiver, don't retype it."; }
+  if (!stellarChecksumOk(a))
+    return "That Stellar address fails its checksum — a character was probably mistyped or changed. Copy it again from the receiver, don't retype it.";
   return null;
 }
 
@@ -79,4 +78,25 @@ export function parseDestination(raw: string, chain: DestChain): { address: stri
   if (/\s/.test(a)) return { problem: "That paste has spaces in it — it looks like more than one thing. Paste only the address." };
   const problem = destinationProblem(a, chain);
   return problem ? { problem } : { address: a };
+}
+
+/** StrKey checksum: base32 decode, version byte 0x30 (G), CRC16-XMODEM tail.
+ *  Implemented locally so this module stays light in the client bundle. */
+function stellarChecksumOk(a: string): boolean {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  const bytes: number[] = [];
+  let bits = 0, value = 0;
+  for (const ch of a) {
+    const idx = alphabet.indexOf(ch);
+    if (idx < 0) return false;
+    value = (value << 5) | idx; bits += 5;
+    if (bits >= 8) { bytes.push((value >>> (bits - 8)) & 0xff); bits -= 8; }
+  }
+  if (bytes.length !== 35 || bytes[0] !== 0x30) return false;
+  let crc = 0;
+  for (let i = 0; i < 33; i++) {
+    crc ^= bytes[i] << 8;
+    for (let j = 0; j < 8; j++) crc = crc & 0x8000 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
+  }
+  return bytes[33] === (crc & 0xff) && bytes[34] === ((crc >>> 8) & 0xff);
 }
