@@ -2,7 +2,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { agentForKey, type Agent } from "./policy.ts";
-import { balances, pay, createLink, invoice, report, paidFetch, type Deps } from "./service.ts";
+import { balances, pay, createLink, invoice, report, paidFetch, escrowCreate, escrowRelease, escrowList, type Deps } from "./service.ts";
 
 export const VERSION = "0.1.1";
 const asset = z.enum(["SEI", "USDC"]).describe("SEI or USDC");
@@ -35,5 +35,8 @@ export function buildServer(deps: Deps, agentKey: () => string | undefined): Mcp
   tool("batin_paid_fetch", "Fetch an https URL. If it answers 402 asking for a Batin payment, pay it privately (allowlisted hosts, within limits) and fetch again.",
     { url: z.string().url(), method: z.enum(["GET", "POST"]).optional(), body: z.string().max(20_000).optional(), maxAmount: amount.optional().describe("Most you will pay for this call") },
     (a, ag) => paidFetch(deps, ag, a));
+  tool("batin_escrow_create","Reserve payment under your limits, released only when deliverable matches agreed sha256 proof hash.",{to:z.string().startsWith("batin1"),asset,amount,proofHash:z.string().regex(/^[0-9a-f]{64}$/),hours:z.number().optional()},(a,ag)=>escrowCreate(deps,ag,a));
+  tool("batin_escrow_release","Release escrow by presenting deliverable; pays only if its sha256 matches.",{id:z.string(),deliverable:z.string().max(20000)},(a,ag)=>escrowRelease(deps,ag,a));
+  tool("batin_escrow_list","Your escrows and status.",{},(_a,ag)=>escrowList(ag));
   return server;
 }

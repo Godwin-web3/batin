@@ -245,3 +245,6 @@ Testnet only throughout. Dates are when work was proven live, not when started.
 ## 2026-11-18 — rename
 
 - "Sei Private Pay" → Batin; repo renamed. Domain-separation labels unchanged.
+
+## 2026-12-16 next-level wedges
+- Merchant POS /pos, hosted checkout /checkout + SDK embed + session/webhook API, phone-number identity /phone (hashed directory, testnet OTP), agent escrow pay-on-proof MCP tools. Cash-out design only. No ajo.

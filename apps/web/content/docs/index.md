@@ -22,6 +22,7 @@ A deposit turns public money into a **note**: a commitment (a hash) in a Merkle 
 - **Gated deposits with a refund.** A deposit waits as *pending* until an approval service (ASP) admits it into the tree. If it never does, only the depositor can take it back ([Deposits and approval](/docs/deposits-and-approval)).
 - **Passkey keys and backup.** A random seed is made on the phone, sealed with a passkey, backed up through passkey cloud backup (encrypted blob only), with an encrypted backup file as fallback ([Addresses and keys](/docs/addresses-and-keys)).
 - **Address checks.** Wrong-format addresses are blocked before anything sends — an EVM address in a Stellar field, a bad checksum, a truncated address.
+- **POS, checkout, phone payments, agent escrow.** A phone till at `/pos`, hosted checkout and SDK embed for apps, pay-by-phone-number with a hashed directory, and agent escrow pay-on-proof in the MCP tools ([Checkout, POS, phone, agents](/docs/checkout)).
 
 None of these parts is a new cryptographic primitive. Batin combines established techniques; the [prior art](/docs/prior-art) page says where each comes from.
 

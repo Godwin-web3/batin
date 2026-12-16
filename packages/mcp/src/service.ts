@@ -10,6 +10,7 @@ import type { PublicClient } from "viem";
 import { check, record, spentToday, formatAmount, parseAmount, ASSETS, type Agent, type Asset, type PolicyFile, type SpendRequest } from "./policy.ts";
 import { loadPolicy, savePolicy, exclusive, readJson, writeJson } from "./store.ts";
 import { nodeProver } from "./prover.ts";
+import { createEscrow, checkRelease, type Escrow } from "./escrow.ts";
 
 export const APP_ORIGIN = "https://batin.online";
 
@@ -148,3 +149,20 @@ export async function paidFetch(d: Deps, agent: Agent, o: { url: string; method?
   const second = await d.fetch(u, { ...init, headers: { ...(init.headers as any), "x-payment": paid.header } });
   return { status: second.status, paid: { asset, amount: formatAmount(amount, asset), tx: paid.hash, receipt: paid.link }, body: (await second.text()).slice(0, 20_000) };
 }
+
+// Escrow pay-on-proof: reservation under agent limits; funds move only on
+// matching deliverable hash. Server-enforced v1, not on-chain escrow.
+const escrows=()=>readJson<Escrow[]>("escrows.json",()=>[]);
+export function escrowCreate(d:Deps,agent:Agent,o:{to:string;asset:Asset;amount:string;proofHash:string;hours?:number}){
+  const p=d.policy(); const why=check(p,agent,{kind:"pay",asset:o.asset,amount:parseAmount(o.amount,o.asset),to:o.to.trim()});
+  if(why) throw new Error(why);
+  const list=escrows(); const e=createEscrow(list,{agentId:agent.id,to:o.to.trim(),asset:o.asset,amount:o.amount,proofHash:o.proofHash,hours:o.hours});
+  writeJson("escrows.json",list); return e;
+}
+export async function escrowRelease(d:Deps,agent:Agent,o:{id:string;deliverable:string}){
+  const list=escrows(); const e=checkRelease(list,o.id,o.deliverable);
+  if(e.agentId!==agent.id) throw new Error("escrow belongs to another agent");
+  const r=await pay(d,agent,{to:e.to,asset:e.asset,amount:e.amount});
+  e.status="released"; e.tx=r.hash; writeJson("escrows.json",list); return e;
+}
+export function escrowList(agent:Agent){ return escrows().filter(e=>e.agentId===agent.id); }

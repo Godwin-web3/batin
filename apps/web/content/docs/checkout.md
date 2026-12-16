@@ -1,0 +1,47 @@
+---
+title: Checkout, POS, phone, agents
+group: Build
+order: 55
+description: Merchant POS, hosted checkout SDK, phone-number payments, agent escrow.
+---
+
+# Checkout, POS, phone identity, agent escrow (2026-12-16)
+
+Testnet only, unaudited. No ajo/esusu: these are scalable global wedges, Africa-first proof.
+
+## Merchant POS — /pos
+Phone till: keypad amount → payment QR → paid confirmation on sync (ask matching).
+Customer pays normal USDC from any wallet (connect or manual shield) or privately
+from Batin; lands in merchant private balance, receiver offline.
+
+## Hosted checkout + SDK embed — /checkout
+Apps/shops link `https://batin.online/checkout?amount=2.5&name=Shop&reference=INV-1&success=https://…`
+or embed the Pay privately button (`checkoutEmbedSnippet` in @batin/sdk,
+`checkoutUrl` builder). Receiver passkey-creates claim identity if needed.
+Session API `POST /api/checkout/v1` actions: `create` {amount,reference,webhookUrl}
+→ {id,checkoutUrl,webhookSecret}; `status` {id}; `mark_paid` {id,secret} fires
+HMAC-signed webhook (`x-batin-signature`, sha256 of payload with webhookSecret).
+Honest v1: paid confirmation is receiver ask-matching; merchant/server marks
+paid with secret. On-chain payment detection webhook is next.
+
+## Phone-number identity — /phone
+Register number → batin address after OTP. Number hashed (domain-separated
+sha256), never on-chain, never in link; directory stores hash→address only,
+lookup rate-limited. Payer enters number, gets payment link, pays privately.
+Testnet OTP shown on screen (no SMS provider yet); mainnet must send SMS and
+never return code. Operator knows mapping at registration; blinded lookup is
+mainnet hardening. Enumeration risk mitigated by rate limits, not eliminated.
+
+## Agent payments — MCP
+Existing budgeted agent keys: per-payment + daily limits, recipient/host
+allowlists, expiry/revoke, ledger. New escrow pay-on-proof tools:
+`batin_escrow_create` (reserve under limits, agreed sha256 deliverable hash),
+`batin_escrow_release` (pays only on matching deliverable), `batin_escrow_list`.
+Honest v1: server-enforced reservation, funds stay in wallet until release;
+not an on-chain escrow contract.
+
+## Local cash-out — design only, not live
+Private USDC → unshield to licensed off-ramp partner (Yellow Card/Kotani/
+MoneyGram class) → bank/mobile money. Partner KYCs receiver for larger
+amounts; sender/history stay hidden, cash-out edge visible. No partner signed,
+no fake live claim. MoonPay/Swapped are buy-side only for Nigeria.

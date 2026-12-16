@@ -21,3 +21,15 @@ export function RequestApp({ boot, onExit }: { boot: Intent; onExit: () => void 
 export function GuestRequestApp() {
   return <WalletProvider><AutoShieldProvider><GuestRequest /></AutoShieldProvider></WalletProvider>;
 }
+import { Pos } from "./Pos";
+import { Checkout } from "./Checkout";
+import { PhoneClaim } from "./PhoneClaim";
+export function PosApp() {
+  return <WalletProvider><AutoShieldProvider><Pos /></AutoShieldProvider></WalletProvider>;
+}
+export function CheckoutApp() {
+  return <WalletProvider><AutoShieldProvider><Checkout /></AutoShieldProvider></WalletProvider>;
+}
+export function PhoneApp() {
+  return <WalletProvider><AutoShieldProvider><PhoneClaim /></AutoShieldProvider></WalletProvider>;
+}

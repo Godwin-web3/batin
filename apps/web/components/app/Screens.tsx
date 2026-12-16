@@ -608,6 +608,9 @@ export function Receive({ back }: { back: () => void }) {
         <p className="intro">For a shop, a job, a split bill. Make a QR with the amount and what it is for; they scan and pay privately from any chain, it lands in your private balance. No wallet needed for them to start — claiming creates theirs. Anyone without Batin can start at <span className="mono">batin.online/request</span>.</p>
         <MerchantRequestCard />
         <RequestList />
+        <Link href="/pos" className="btn ghost block">Merchant point of sale</Link>
+        <Link href="/phone" className="btn ghost block">Pay by phone number</Link>
+        <Link href="/checkout" className="btn ghost block">Checkout for apps and shops</Link>
         <div className="h-sec"><h3>Ask to be paid (link or invoice)</h3></div>
         <p className="intro">A request link holds no money and no secret. Whoever opens it can pay you, and only you can spend what arrives. Nothing moves until they do.</p>
         <div className="seg" role="group" aria-label="What to ask for">

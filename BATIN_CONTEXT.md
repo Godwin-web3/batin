@@ -561,3 +561,5 @@ web adapter+archive 6/6, typecheck clean, web build flag on/off. Live e2e:
   case blocked plain) in apps/web/lib/wallet/address.ts + tests, wired
   UI/engine/solver. Tunnel rotations still need manual redeploy
   (watchdog off per Godwin); solver supervisor keeps solver+tunnel alive.
+
+- 2026-12-16 next-level: POS /pos, checkout /checkout+SDK embed+webhook API, phone identity /phone hashed directory testnet OTP (SMS mainnet), agent escrow MCP pay-on-proof server-enforced. Ajo parked not scalable. Cash-out design only.
