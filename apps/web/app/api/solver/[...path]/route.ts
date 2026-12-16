@@ -51,6 +51,10 @@ function allowed(method: string, parts: string[]): boolean {
   if (parts.length === 2 && (parts[0] === "elysium-relay" || parts[0] === "bnb-relay") && parts[1] === "info") return method === "GET";
   if (parts.length === 2 && (parts[0] === "elysium-relay" || parts[0] === "bnb-relay") && parts[1] === "transact") return method === "POST";
   if (parts.length === 2 && (parts[0] === "elysium-relay" || parts[0] === "bnb-relay") && parts[1] === "approve") return method === "POST";
+  // Shield address registration (Add card) + direct shield proving for
+  // request pay (receiver offline). Both POST, rate-limited solver-side.
+  if (parts.length === 1 && parts[0] === "shield-address") return method === "POST";
+  if (parts.length === 1 && parts[0] === "shield-request") return method === "POST";
   return false;
 }
 
@@ -82,7 +86,7 @@ async function proxy(req: Request, ctx: { params: Promise<{ path: string[] }> })
       // it gets longer than a plain relay submit too.
       signal: AbortSignal.timeout(
         req.method === "POST" && path[0] === "quotes" ? 90_000
-        : req.method === "POST" && (path[0] === "base-relay" || path[0] === "stellar-relay" || path[0] === "elysium-relay" || path[0] === "bnb-relay") ? 60_000
+        : req.method === "POST" && (path[0] === "base-relay" || path[0] === "stellar-relay" || path[0] === "elysium-relay" || path[0] === "bnb-relay" || path[0] === "shield-request" || path[0] === "shield-address") ? 60_000
         : 15_000,
       ),
     });
