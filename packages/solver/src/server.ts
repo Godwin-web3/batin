@@ -303,6 +303,7 @@ export function createSolverServer(opts: {
 
       if (req.method === "POST" && route === "/shield-receipts") {
         if (!shieldAddresses) throw new SolverError("SHIELD_ADDRESS_DISABLED", "Shield addresses are not enabled on this solver.", 503);
+        const body = await readJsonBody(req);
         return sendJson(res, 200, shieldAddresses.receipts(body));
       }
       if (req.method === "POST" && route === "/shield-address") {
