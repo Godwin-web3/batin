@@ -11,8 +11,8 @@ import { fileBackupStore, defaultStoreDir, type BackupStore, type BackupRecord }
 export type { BackupStore, BackupRecord };
 export { decideWrite } from "./backup-store-core";
 
-function blobStore(token: string): BackupStore {
-  const path = (id: string) => `passkey-backups/v1/${id}.json`;
+function blobStore(token: string, prefix = "passkey-backups/v1"): BackupStore {
+  const path = (id: string) => `${prefix}/${id}.json`;
   return {
     async get(id) {
       const r = await get(path(id), { access: "private", token, useCache: false });
@@ -29,12 +29,21 @@ function blobStore(token: string): BackupStore {
   };
 }
 
-let cached: BackupStore | null | undefined;
-export function backupStore(): BackupStore | null {
-  if (cached !== undefined) return cached;
+const cached = new Map<string, BackupStore | null>();
+function storeFor(prefix: string, fileDir: string): BackupStore | null {
+  if (cached.has(prefix)) return cached.get(prefix)!;
   const token = process.env.BATIN_BACKUP_BLOB_TOKEN || process.env.BLOB_READ_WRITE_TOKEN;
-  if (token) cached = blobStore(token);
-  else if (process.env.BATIN_BACKUP_STORE === "file" || process.env.NODE_ENV !== "production") cached = fileBackupStore(defaultStoreDir());
-  else cached = null;
-  return cached;
+  let store: BackupStore | null;
+  if (token) store = blobStore(token, prefix);
+  else if (process.env.BATIN_BACKUP_STORE === "file" || process.env.NODE_ENV !== "production") store = fileBackupStore(fileDir);
+  else store = null;
+  cached.set(prefix, store);
+  return store;
+}
+export function backupStore(): BackupStore | null {
+  return storeFor("passkey-backups/v1", defaultStoreDir());
+}
+/** Encrypted activity-log sync: same private Blob store, separate prefix. Ciphertext only. */
+export function activitySyncStore(): BackupStore | null {
+  return storeFor("activity-sync/v1", defaultStoreDir().replace(/passkey-backups$/, "activity-sync"));
 }

@@ -7,7 +7,8 @@ import { loadVault, saveVault, createVault, unlockWithPasskey, unlockWithPassphr
 import { uploadCloudBackup, downloadCloudBackup } from "@/lib/wallet/cloud-backup";
 import { rememberMine } from "@/lib/wallet/tags";
 import { makeClient, openWallet, openBaseWallet, openElysiumWallet, openBnbWallet, relayerInfo, explain, type AppWallet, type RelayerInfo } from "@/lib/wallet/engine";
-import { readActivity, appendActivity, type Activity } from "@/lib/wallet/activity";
+import { readActivity, appendActivity, writeActivity, type Activity } from "@/lib/wallet/activity";
+import { syncActivity } from "@/lib/wallet/activity-sync";
 import { readAsks, writeAsks, applyMatch, ownNotes, leafHigh, type PaymentAsk, type AmbiguousPayment } from "@/lib/wallet/asks";
 import { readPayroll, writePayroll, EMPTY_PAYROLL } from "@/lib/wallet/payroll-store";
 import type { PayrollBook } from "@/lib/wallet/payroll";
@@ -208,10 +209,21 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         });
       }
       setActivity(all);
+      if (seedRef.current) syncLog(seedRef.current, all);
     });
     askQ.current = run.then(() => {}, () => {});
     return run;
   }
+
+  /** Best-effort encrypted activity sync: merge with the synced copy, keep the union here. */
+  const syncLog = useCallback((seed: Uint8Array, local: Activity[]) => {
+    void syncActivity(seed, local).then(async (merged) => {
+      if (!merged || seedRef.current !== seed || !lk.current) return;
+      if (JSON.stringify(merged) !== JSON.stringify(local)) {
+        setActivity(await writeActivity(lk.current, merged));
+      }
+    }).catch(() => {});
+  }, []);
 
   const doSyncBase = useCallback(async (bw: AppWallet) => {
     setBaseSyncing(true); setBaseSyncError(null);
@@ -273,7 +285,9 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     registerStellarWallet({ keys: w.keys, seed, prover: workerProver(onProve) as never });
     walletRef.current = w;
     setVault(v); setWallet(w); setAddress(a); setEntry(entryAccount(seed));
-    setActivity(await readActivity(lk.current));
+    const localLog = await readActivity(lk.current);
+    setActivity(localLog);
+    syncLog(seed, localLog);
     setAsks(await readAsks(lk.current));
     setPayroll(await readPayroll(lk.current));
     setPhase("ready");
@@ -288,7 +302,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     doSyncElysium(ew);
     doSyncBnb(nw);
     doSyncStellar(a);
-  }, [client, onProve, doSync, doSyncBase, doSyncElysium, doSyncBnb, doSyncStellar, getRelayer]);
+  }, [client, onProve, doSync, doSyncBase, doSyncElysium, doSyncBnb, doSyncStellar, getRelayer, syncLog]);
 
   const lock = useCallback(() => {
     setWallet(null); setAddress(null); setEntry(null); setState(null); setActivity([]); setAsks([]); setPayroll(EMPTY_PAYROLL); setAmbiguous([]);
@@ -385,7 +399,12 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     stellarBalance, stellarSyncing, stellarSyncError, stellarNotWired,
     syncStellar: async () => { if (address) await doSyncStellar(address); },
     refreshStellar: () => { if (address) void doSyncStellar(address); setTick((t) => t + 1); },
-    log: async (a) => { if (!lk.current) return; setActivity(await appendActivity(lk.current, { ...a, at: new Date().toISOString() })); },
+    log: async (a) => {
+      if (!lk.current) return;
+      const all = await appendActivity(lk.current, { ...a, at: new Date().toISOString() });
+      setActivity(all);
+      if (seedRef.current) syncLog(seedRef.current, all);
+    },
     savePayroll: async (book) => {
       const key = lk.current;
       if (!key) return;

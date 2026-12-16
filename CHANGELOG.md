@@ -4,6 +4,19 @@ Testnet only throughout. Dates are when work was proven live, not when started.
 
 ## 2026-12-16 — BNB Chain pool
 
+- **Encrypted activity sync + lock-screen escape**: device activity log
+  (links sent/take-back, QR notes, deposits feed) now syncs ciphertext-only
+  via `/api/activity-sync/v1` (same private Blob store as passkey backup,
+  separate prefix). Sealed with HKDF domain-separated keys derived from the
+  wallet seed (the material passkey backup seals; present on every unlock
+  and append, unlike a PRF output). Union merge on unlock/restore and every
+  append, deduped by kind+chain+tx hash, richer copy wins, 200-entry cap,
+  192 KiB ciphertext ceiling, write-token bound on first write. Fixes
+  restored-on-laptop wallet showing empty Activity. Best-effort: offline
+  never blocks the wallet. Lock screen gains "Restore a different wallet"
+  (all shells) with honest replace warning. SDK tests cover round-trip,
+  wrong seed, tamper, merge, cap.
+
 - **BNB Chain testnet (97) live**: Godwin claimed 0.1 tBNB (Telegram bot);
   MockUSDC + verifier + pool deployed block 148706406 (pool
   `0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca`, MockUSDC

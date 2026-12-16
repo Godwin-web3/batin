@@ -148,7 +148,7 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
   if (w.phase === "loading" || (boot.kind === "new" && w.phase !== "ready")) {
     return <div className="app"><Top title="Payment request" /><div className="app-col"><main id="main"><Busy text={boot.kind === "new" ? "Making your wallet…" : "Opening your wallet…"} /></main></div></div>;
   }
-  if (w.phase === "locked") return <div className="app"><Unlock /></div>;
+  if (w.phase === "locked") return <div className="app"><Unlock onRestoreDifferent={() => setOb("restore")} /></div>;
   if (w.phase === "none") {
     if (!req) return <div className="app"><Top title="Payment request" /><div className="app-col"><main id="main"><div className="screen"><p className="tiny">Reading the request…</p></div></main></div></div>;
     return (

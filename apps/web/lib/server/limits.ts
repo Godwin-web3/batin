@@ -12,6 +12,8 @@ export const limits = (g.__batinLimits ??= {
   archive: new RateLimiter(6, 3_600_000),
   backupRead: new RateLimiter(60, 3_600_000),
   backupWrite: new RateLimiter(20, 3_600_000),
+  activityRead: new RateLimiter(240, 3_600_000),
+  activityWrite: new RateLimiter(240, 3_600_000),
   budget: new DailyBudget(),
   inFlight: new Set<bigint>(),
   stats: { submitted: 0, refused: 0, approved: 0, startedAt: new Date().toISOString() },

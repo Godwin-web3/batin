@@ -111,7 +111,7 @@ export function ClaimShell() {
      : (elysiumLink || bnbLink) && link ? `${fmt(link.amount, 2)} MockUSDC`
     : link && (a === 1 || a === 2) ? `${fmt(link.amount, a)} ${ASSETS[a].symbol}` : "";
 
-  if (ob === "restore" && w.phase === "none") return <div className="app"><RestoreFlow onDone={() => setOb("welcome")} onBack={() => setOb("welcome")} /></div>;
+  if (ob === "restore" && w.phase !== "ready") return <div className="app"><RestoreFlow onDone={() => setOb("welcome")} onBack={() => setOb("welcome")} /></div>;
 
   let body: React.ReactNode;
   if (gone) body = (
@@ -133,7 +133,7 @@ export function ClaimShell() {
           {stellarPossible ? <p className="intro">After you set up your wallet you&apos;ll choose where this lands — your private Sei balance, or privately on Stellar{stellarNotWired ? " (preview: Stellar claiming isn't connected yet)" : ""}. Nothing is claimed until you choose; it never lands on Sei by itself.</p> : null}
           <StartFlow context="claim" onWallet={(how) => w.create(how)} onRestore={() => setOb("restore")} />
         </div></div>;
-  } else if (w.phase === "locked") return <div className="app"><Unlock /></div>;
+  } else if (w.phase === "locked") return <div className="app"><Unlock onRestoreDifferent={() => setOb("restore")} /></div>;
   else if (stellarLink && !bad) body = (
     <div className="screen">
       <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Payment link · Stellar</p><h2 className="gift-amt">{amount}</h2></div></div>

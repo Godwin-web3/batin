@@ -76,6 +76,17 @@ USDC (from HyperEVM native); testnet has none, hence MockUSDC. Batin holds
 
 ## 4. What works today (proven live on testnet, not simulated)
 
+- **2026-12-16 (activity sync)**: cross-device passkey restore proven live
+  by Godwin (laptop); Activity was empty there because the log was
+  device-local. Now encrypted activity sync: log sealed with HKDF
+  domain-separated seed-derived keys (lookup/write-auth/seal distinct),
+  ciphertext-only at `/api/activity-sync/v1` in the private backup Blob
+  store under `activity-sync/v1/`, union merge on unlock/restore + every
+  append, dedupe kind+chain+hash, richer copy (bearer link URL) wins,
+  200 entries / 192 KiB caps, best-effort offline. Server never sees seed
+  or entries. Lock screen: "Restore a different wallet" escape in all
+  shells, replace warning in RestoreFlow. Same batched deploy as BNB.
+
 - **2026-12-16 (BNB Chain)**: fifth pool deployed BSC testnet 97, block
   148706406, after Godwin claimed 0.1 tBNB via Telegram bot. Pool
   `0x301e4ed9…` (same address as Elysium pool, different chain — archive

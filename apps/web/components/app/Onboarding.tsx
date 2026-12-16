@@ -33,6 +33,7 @@ export function RestoreFlow({ onDone, onBack }: { onDone: () => void; onBack: ()
       <div className="app-col">
       <div className="screen" style={{ paddingBottom: 0 }}>
         <h2>Restore with your passkey</h2>
+        {w.phase === "locked" ? <p className="notice" role="note">A different wallet is locked on this device. Restoring replaces it here — the locked wallet stays safe only if you have its own passkey backup or backup file. Nothing on-chain moves.</p> : null}
         <p className="intro">If passkey backup was on, your wallet is sealed with your passkey and stored where Batin can&apos;t read it. Confirm with Face ID or your fingerprint and it comes back on this device.</p>
         <button className="btn block" onClick={viaPasskey} disabled={pkBusy}><IconLock className="ic" /> {pkBusy ? (pkStep ?? "Waiting for your passkey…") : "Restore with passkey"}</button>
         {err ? <p className="restore-err" role="alert">{err}</p> : null}
@@ -65,7 +66,7 @@ export function RestoreFlow({ onDone, onBack }: { onDone: () => void; onBack: ()
   );
 }
 
-export function Unlock() {
+export function Unlock({ onRestoreDifferent }: { onRestoreDifferent?: () => void } = {}) {
   const w = useWallet();
   const v = w.vault;
   const canPass = !!v?.passWrapped;
@@ -111,6 +112,7 @@ export function Unlock() {
               <button className={pk?.madeHere ? "btn ghost block" : "btn block"} type="submit" disabled={busy || !pass}>{busy ? "Unlocking…" : "Unlock with passphrase"}</button>
             </form>
           ) : canPass ? <button className="btn ghost block" onClick={() => setUsePass(true)}>Use backup passphrase instead</button> : null}
+          {onRestoreDifferent ? <button className="textbtn" type="button" onClick={onRestoreDifferent}>Restore a different wallet</button> : null}
         </div>
       </div></div>
     </>

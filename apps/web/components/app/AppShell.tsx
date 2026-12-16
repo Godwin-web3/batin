@@ -41,7 +41,7 @@ export function AppShell({ intent, onExit }: { intent: Intent; onExit: () => voi
   if (ob === "restore" && w.phase !== "ready") body = <RestoreFlow onDone={() => setOb("none")} onBack={() => (w.phase === "none" ? onExit() : setOb("none"))} />;
   else if (w.phase === "loading" || (intent.kind === "new" && !opened.current && w.phase !== "ready")) body = <><Top /><div className="app-col"><Busy text={intent.kind === "new" ? "Making your wallet…" : "Opening your wallet…"} /></div></>;
   else if (w.phase === "none") body = <><Top /><div className="app-col"><StartFlow onWallet={(how) => w.create(how)} onRestore={() => setOb("restore")} /></div></>;
-  else if (w.phase === "locked") body = <Unlock />;
+  else if (w.phase === "locked") body = <Unlock onRestoreDifferent={() => setOb("restore")} />;
   else {
     ready = true;
     body = view === "receive" ? <Receive back={back} />

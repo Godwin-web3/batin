@@ -7,6 +7,7 @@ export * from "./babyjub.ts";
 export * from "./noteenc.ts";
 export * from "./keys.ts";
 export * from "./cloud-backup.ts";
+export * from "./activity-sync.ts";
 export * from "./link.ts";
 export * from "./tag.ts";
 export * from "./name.ts";
