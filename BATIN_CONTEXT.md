@@ -580,3 +580,8 @@ web adapter+archive 6/6, typecheck clean, web build flag on/off. Live e2e:
 - Limits: testnet unaudited, operator sweep trust, detection covers
   shield-address sweeps (private Batin-to-Batin checkout payments still
   matched receiver-side), tunnel rotates manual redeploy.
+
+- 2026-12-16 navigation wiring: POS/checkout/phone/handle/merchant are
+  in-app views in wallet shell (sidebar+tabbar), Receive opens in-app,
+  back+breadcrumb to Receive, deep links open shell at view. Request/claim
+  standalone guest entry audited, exits present.

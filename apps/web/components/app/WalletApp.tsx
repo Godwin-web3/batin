@@ -21,24 +21,19 @@ export function RequestApp({ boot, onExit }: { boot: Intent; onExit: () => void 
 export function GuestRequestApp() {
   return <WalletProvider><AutoShieldProvider><GuestRequest /></AutoShieldProvider></WalletProvider>;
 }
-import { Pos } from "./Pos";
-import { Checkout } from "./Checkout";
-import { PhoneClaim } from "./PhoneClaim";
-import { HandlePay } from "./HandlePay";
-import { MerchantDashboard } from "./MerchantDashboard";
 export function PosApp() {
-  return <WalletProvider><AutoShieldProvider><Pos /></AutoShieldProvider></WalletProvider>;
+  return <WalletProvider><AutoShieldProvider><AppShell intent={{ kind: "open" }} onExit={() => location.assign("/app")} initialView="pos" /></AutoShieldProvider></WalletProvider>;
 }
 export function CheckoutApp() {
-  return <WalletProvider><AutoShieldProvider><Checkout /></AutoShieldProvider></WalletProvider>;
+  return <WalletProvider><AutoShieldProvider><AppShell intent={{ kind: "open" }} onExit={() => location.assign("/app")} initialView="checkout" /></AutoShieldProvider></WalletProvider>;
 }
 export function PhoneApp() {
-  return <WalletProvider><AutoShieldProvider><PhoneClaim /></AutoShieldProvider></WalletProvider>;
+  return <WalletProvider><AutoShieldProvider><AppShell intent={{ kind: "open" }} onExit={() => location.assign("/app")} initialView="phone" /></AutoShieldProvider></WalletProvider>;
 }
 
 export function HandleApp() {
-  return <WalletProvider><AutoShieldProvider><HandlePay /></AutoShieldProvider></WalletProvider>;
+  return <WalletProvider><AutoShieldProvider><AppShell intent={{ kind: "open" }} onExit={() => location.assign("/app")} initialView="handle" /></AutoShieldProvider></WalletProvider>;
 }
 export function MerchantApp() {
-  return <WalletProvider><AutoShieldProvider><MerchantDashboard /></AutoShieldProvider></WalletProvider>;
+  return <WalletProvider><AutoShieldProvider><AppShell intent={{ kind: "open" }} onExit={() => location.assign("/app")} initialView="merchant" /></AutoShieldProvider></WalletProvider>;
 }

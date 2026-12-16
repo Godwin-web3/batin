@@ -36,7 +36,7 @@ import { parseLink, linkCommitment, formatRequest, requestFor, formatTag } from 
 import { findTag, myListedName, myTagName, rememberListed } from "@/lib/wallet/tags";
 import { ownName, readName, resolvePayee } from "@/lib/names";
 
-export type View = "home" | "chain" | "receive" | "add" | "send" | "withdraw" | "activity" | "settings" | "payroll" | "cash";
+export type View = "home" | "chain" | "receive" | "add" | "send" | "withdraw" | "activity" | "settings" | "payroll" | "cash" | "pos" | "checkout" | "phone" | "handle" | "merchant";
 type Go = (v: View) => void;
 /** Which pool a Send/Add screen works on. Base only when a solver is configured; Stellar only when its preview flag is on. */
 export type ChainChoice = "sei" | "base" | "stellar" | "elysium" | "bnb";
@@ -438,7 +438,7 @@ function BaseBalanceCard({ goChain }: { goChain: GoChain }) {
 }
 
 // ------------------------------------------------------------------ receive
-export function Receive({ back }: { back: () => void }) {
+export function Receive({ back, go }: { back: () => void; go?: Go }) {
   const w = useWallet();
   const [tab, setTab] = useState<"private" | "deposit">("private");
   const [toast, say] = useToast();
@@ -608,11 +608,11 @@ export function Receive({ back }: { back: () => void }) {
         <p className="intro">For a shop, a job, a split bill. Make a QR with the amount and what it is for; they scan and pay privately from any chain, it lands in your private balance. No wallet needed for them to start — claiming creates theirs. Anyone without Batin can start at <span className="mono">batin.online/request</span>.</p>
         <MerchantRequestCard />
         <RequestList />
-        <Link href="/pos" className="btn ghost block">Merchant point of sale</Link>
-        <Link href="/phone" className="btn ghost block">Pay by phone number</Link>
-        <Link href="/checkout" className="btn ghost block">Checkout for apps and shops</Link>
-        <Link href="/handle" className="btn ghost block">Pay by $handle</Link>
-        <Link href="/merchant" className="btn ghost block">Merchant dashboard</Link>
+        <button type="button" className="btn ghost block" onClick={() => go?.("pos")}>Merchant point of sale</button>
+        <button type="button" className="btn ghost block" onClick={() => go?.("phone")}>Pay by phone number</button>
+        <button type="button" className="btn ghost block" onClick={() => go?.("checkout")}>Checkout for apps and shops</button>
+        <button type="button" className="btn ghost block" onClick={() => go?.("handle")}>Pay by $handle</button>
+        <button type="button" className="btn ghost block" onClick={() => go?.("merchant")}>Merchant dashboard</button>
         <div className="h-sec"><h3>Ask to be paid (link or invoice)</h3></div>
         <p className="intro">A request link holds no money and no secret. Whoever opens it can pay you, and only you can spend what arrives. Nothing moves until they do.</p>
         <div className="seg" role="group" aria-label="What to ask for">

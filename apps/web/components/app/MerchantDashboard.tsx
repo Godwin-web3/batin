@@ -6,7 +6,7 @@ import { useMemo, useState } from "react";
 import { useWallet } from "./WalletProvider";
 import { Top } from "./chrome";
 const fmtUsdc = (base?: string) => base ? (Number(BigInt(base)) / 1e6).toFixed(2) : "—";
-export function MerchantDashboard() {
+export function MerchantDashboard({ back }: { back?: () => void } = {}) {
   const w = useWallet(); const [staff, setStaff] = useState(false);
   const today = new Date().toISOString().slice(0, 10);
   const rows = useMemo(() => {
@@ -25,7 +25,7 @@ export function MerchantDashboard() {
     const text = `Batin receipt\n${r.label}\n${fmtUsdc(r.amount)} USDC · ${r.status} · ${r.chain}\n${new Date(r.at).toLocaleString()}${r.hash ? `\nTx: ${r.hash}` : ""}\nTestnet only`;
     navigator.clipboard?.writeText(text).catch(() => {});
   };
-  return <div className="app"><Top title="Merchant dashboard" /><div className="app-col"><main id="main"><div className="screen">
+  return <div className="app"><Top title="Merchant dashboard" onBack={back} /><div className="app-col"><main id="main"><div className="screen">
     <h2>Merchant dashboard</h2>
     <p className="intro">Today&apos;s sales, pending and paid, POS, checkout and requests in one list. Staff see paid — never your total balance.</p>
     <label className="check"><input type="checkbox" checked={staff} onChange={e => setStaff(e.target.checked)} /> Staff view (hide totals)</label>

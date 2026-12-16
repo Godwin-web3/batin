@@ -17,6 +17,10 @@ const ITEMS: { v: View; label: string; Icon: (p: React.SVGProps<SVGSVGElement>) 
   { v: "withdraw", label: "Withdraw", Icon: IconOut },
   { v: "cash", label: "QR cash", Icon: IconLink },
   { v: "payroll", label: "Pay a team (Sei)", Icon: IconTeam },
+  { v: "pos", label: "Point of sale", Icon: IconReceive },
+  { v: "merchant", label: "Merchant dashboard", Icon: IconList },
+  { v: "handle", label: "Pay by $handle", Icon: IconLink },
+  { v: "phone", label: "Pay by phone", Icon: IconReceive },
   { v: "activity", label: "Activity", Icon: IconList },
   { v: "settings", label: "Backup and settings", Icon: IconGear },
 ];
@@ -54,7 +58,7 @@ export function WalletFrame({ view, go, reset, children }: { view: View; go: (v:
   const toggle = () => setMini((m) => { const n = !m; try { localStorage.setItem(KEY, n ? "mini" : "open"); } catch {} return n; });
   const close = useCallback(() => setOpen(false), []);
   const openMenu = useCallback(() => setOpen(true), []);
-  const pick = (v: View) => { setOpen(false); if (v === view) return; reset(); if (v !== "home") go(v); };
+  const pick = (v: View) => { setOpen(false); if (v === view) return; go(v); };
   return (
     <MenuCtx.Provider value={openMenu}>
       <div className="app shell" data-side={mini ? "mini" : "open"}>
@@ -64,7 +68,7 @@ export function WalletFrame({ view, go, reset, children }: { view: View; go: (v:
             <button type="button" className="iconbtn side-toggle" aria-label={mini ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!mini} onClick={toggle}><IconPanel /></button>
           </div>
           <nav aria-label="Wallet"><NavList view={view} pick={pick} mini={mini} /></nav>
-          {mini ? null : <p className="side-net"><span className="nq r" aria-hidden="true" /> Sei · Base · Stellar · Elysium testnets</p>}
+          {mini ? null : <p className="side-net"><span className="nq r" aria-hidden="true" /> Sei · Base · Stellar · Elysium · BNB testnets</p>}
         </aside>
         <main id="main">{children}</main>
         <nav className="tabbar" aria-label="Wallet">
@@ -80,7 +84,7 @@ export function WalletFrame({ view, go, reset, children }: { view: View; go: (v:
             <button type="button" className="iconbtn" aria-label="Close menu" onClick={close}><IconClose /></button>
           </div>
           <nav aria-label="Wallet"><NavList view={view} pick={pick} /></nav>
-          <p className="side-net"><span className="nq r" aria-hidden="true" /> Sei · Base · Stellar · Elysium testnets. Not audited.</p>
+          <p className="side-net"><span className="nq r" aria-hidden="true" /> Sei · Base · Stellar · Elysium · BNB testnets. Not audited.</p>
         </Drawer>
       </div>
     </MenuCtx.Provider>

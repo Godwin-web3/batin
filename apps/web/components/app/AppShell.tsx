@@ -6,6 +6,11 @@ import { RestoreFlow, Unlock } from "./Onboarding";
 import { StartFlow, type NewWalletHow } from "./Start";
 import { Home, ChainDetail, Receive, Add, Send, Withdraw, ActivityScreen, Settings, type View, type ChainChoice } from "./Screens";
 import { Payroll } from "./Payroll";
+import { Pos } from "./Pos";
+import { Checkout } from "./Checkout";
+import { PhoneClaim } from "./PhoneClaim";
+import { HandlePay } from "./HandlePay";
+import { MerchantDashboard } from "./MerchantDashboard";
 import { QrCash } from "./QrCash";
 import { Top } from "./ui";
 import { Busy } from "./chrome";
@@ -13,9 +18,9 @@ import { WalletFrame } from "./Sidebar";
 
 export type Intent = { kind: "open" } | { kind: "new"; how: NewWalletHow; done: () => void; fail: (e: unknown) => void } | { kind: "restore" };
 
-export function AppShell({ intent, onExit }: { intent: Intent; onExit: () => void }) {
+export function AppShell({ intent, onExit, initialView = "home" }: { intent: Intent; onExit: () => void; initialView?: View }) {
   const w = useWallet();
-  const { view, go, back, reset } = useViews<View>("home");
+  const { view, go, back, reset } = useViews<View>(initialView);
   // Which pool Send/Add/Withdraw open on. Navigation keeps the last chain
   // the user was on; home and chain detail pass a chain explicitly.
   const [chain, setChain] = useState<ChainChoice>("sei");
@@ -44,7 +49,17 @@ export function AppShell({ intent, onExit }: { intent: Intent; onExit: () => voi
   else if (w.phase === "locked") body = <Unlock onRestoreDifferent={() => setOb("restore")} />;
   else {
     ready = true;
-    body = view === "receive" ? <Receive back={back} />
+    const toReceive = () => goView("receive");
+    const sub = (label: string, el: React.ReactNode) => (<>
+      <nav className="crumbs" aria-label="Breadcrumb"><button type="button" onClick={toReceive}>Receive</button><span aria-hidden="true">/</span><span aria-current="page">{label}</span></nav>
+      {el}
+    </>);
+    body = view === "pos" ? sub("Point of sale", <Pos back={toReceive} />)
+      : view === "checkout" ? sub("Checkout", <Checkout back={toReceive} />)
+      : view === "phone" ? sub("Pay by phone number", <PhoneClaim back={toReceive} />)
+      : view === "handle" ? sub("Pay by $handle", <HandlePay back={toReceive} />)
+      : view === "merchant" ? sub("Merchant dashboard", <MerchantDashboard back={toReceive} />)
+      : view === "receive" ? <Receive back={back} go={goView} />
       : view === "add" ? <Add key={chain} back={back} initialChain={chain} goReceive={() => goView("receive")} />
       : view === "send" ? <Send key={chain} back={back} initialChain={chain} />
       : view === "withdraw" ? <Withdraw key={chain} back={back} initialChain={chain} goChain={goChain} />

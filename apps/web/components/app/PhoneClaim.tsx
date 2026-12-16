@@ -6,7 +6,7 @@ import { phoneLookupId, normalizePhone, merchantRequestFor, formatMerchantReques
 import { useWallet } from "./WalletProvider";
 import { Top } from "./chrome";
 import { ShareCopy, useToast } from "./ui";
-export function PhoneClaim(){
+export function PhoneClaim({ back }: { back?: () => void } = {}){
   const w=useWallet(); const [toast,say]=useToast();
   const [phone,setPhone]=useState(""); const [code,setCode]=useState(""); const [step,setStep]=useState<"idle"|"otp"|"done">("idle");
   const [err,setErr]=useState(""); const [payUrl,setPayUrl]=useState(""); const [lookup,setLookup]=useState("");
@@ -14,7 +14,7 @@ export function PhoneClaim(){
   const start=async()=>{ setErr(""); try{ if(!w.address) throw new Error("Unlock/create your Batin wallet first (open /app)."); const id=await phoneLookupId(phone); const j=await call({action:"start",id,address:w.address}); setStep("otp"); if(j.devCode) say(`Testnet OTP: ${j.devCode}`); }catch(e:any){setErr(e.message);} };
   const verify=async()=>{ setErr(""); try{ const id=await phoneLookupId(phone); await call({action:"verify",id,code}); setStep("done"); }catch(e:any){setErr(e.message);} };
   const find=async()=>{ setErr(""); setPayUrl(""); try{ const id=await phoneLookupId(lookup); const j=await call({action:"lookup",id}); const req=merchantRequestFor(j.address,{purpose:"Phone payment"}); setPayUrl(formatMerchantRequest(req,location.origin)); }catch(e:any){setErr(e.message);} };
-  return <div className="app"><Top title="Pay by phone number"/><div className="app-col"><main id="main"><div className="screen">
+  return <div className="app"><Top title="Pay by phone number" onBack={back} /><div className="app-col"><main id="main"><div className="screen">
     <h2>Phone-number payments</h2>
     <p className="intro">Register your number once. People pay your number; money lands in your private balance. Your number is hashed, never on-chain and never in the payment link.</p>
     <div className="field"><label>Your phone number, international format</label><input className="input" placeholder="+2348012345678" value={phone} onChange={e=>setPhone(e.target.value)}/></div>

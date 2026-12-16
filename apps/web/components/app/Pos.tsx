@@ -7,12 +7,12 @@ import { useWallet } from "./WalletProvider";
 import { MerchantRequestCard, RequestList } from "./Merchant";
 import { Top, Busy } from "./chrome";
 import { Unlock } from "./Onboarding";
-export function Pos(){
+export function Pos({ back }: { back?: () => void } = {}){
   const w=useWallet(); const [amt,setAmt]=useState(""); const [charge,setCharge]=useState<string|null>(null);
-  if(w.phase==="loading") return <div className="app"><Top title="Point of sale"/><div className="app-col"><main><Busy text="Opening…"/></main></div></div>;
+  if(w.phase==="loading") return <div className="app"><Top title="Point of sale" onBack={back} /><div className="app-col"><main><Busy text="Opening…"/></main></div></div>;
   if(w.phase!=="ready") return <div className="app"><Unlock onRestoreDifferent={()=>{}}/></div>;
   const key=(k:string)=>setAmt(a=>k==="⌫"?a.slice(0,-1):k==="."?(a.includes(".")?a:a+"."):(a+k).replace(/^0+(?=\d)/,"").slice(0,12));
-  return <div className="app"><Top title="Point of sale"/><div className="app-col"><main id="main"><div className="screen">
+  return <div className="app"><Top title="Point of sale" onBack={back} /><div className="app-col"><main id="main"><div className="screen">
     <h2>Charge privately</h2><p className="intro">Enter amount, show QR. Customer pays normal USDC from any wallet or privately from Batin. Money lands in your private balance.</p>
     {!charge?(<>
       <div style={{textAlign:"center",fontSize:44,fontWeight:700}}>{amt||"0"} <small>USDC</small></div>
@@ -23,7 +23,6 @@ export function Pos(){
       <button className="btn ghost block" onClick={()=>{setCharge(null);setAmt("");}}>New sale</button>
     </>)}
     <RequestList/>
-    <Link href="/app" className="btn ghost block">Open wallet</Link>
     <p className="tiny">Testnet only. Paid status marks on sync when matching payment arrives.</p>
   </div></main></div></div>;
 }

@@ -2,6 +2,18 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-16 — Navigation wiring for merchant tools
+
+- POS, checkout, phone, $handle and merchant dashboard are in-app wallet
+  views inside the shell (sidebar + bottom tab bar), opened from Receive
+  without leaving the app; header back button and Receive breadcrumb on
+  each, back always lands on Receive.
+- Deep links (/pos /checkout /phone /handle /merchant) open inside the
+  same shell at the right view; sidebar gains POS/dashboard/handle/phone.
+- /request and /c audited: standalone guest entry by design, wallet exit
+  links present; claim header back intentionally omitted so a tap cannot
+  lose an unclaimed link.
+
 ## 2026-12-16 — Handle, checkout paid detection, merchant dashboard
 
 - $handle directory (`/handle`, `/api/handle/v1`): claim a handle linked to

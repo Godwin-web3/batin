@@ -6,7 +6,7 @@ import { merchantRequestFor, formatMerchantRequest } from "@batin/sdk";
 import { useWallet } from "./WalletProvider";
 import { Top } from "./chrome";
 import { ShareCopy, useToast } from "./ui";
-export function HandlePay() {
+export function HandlePay({ back }: { back?: () => void } = {}) {
   const w = useWallet(); const [toast, say] = useToast();
   const [handle, setHandle] = useState(""); const [name, setName] = useState("");
   const [lookup, setLookup] = useState(""); const [found, setFound] = useState<any>(null);
@@ -24,7 +24,7 @@ export function HandlePay() {
   const confirm = () => { if (!found) return;
     const req = merchantRequestFor(found.address, { name: found.displayName, purpose: `Payment to $${found.handle}` });
     setPayUrl(formatMerchantRequest(req, location.origin)); };
-  return <div className="app"><Top title="Pay by handle" /><div className="app-col"><main id="main"><div className="screen">
+  return <div className="app"><Top title="Pay by handle" onBack={back} /><div className="app-col"><main id="main"><div className="screen">
     <h2>Your $handle</h2>
     <p className="intro">Claim a name linked to your wallet. People pay your handle, see your name, and confirm before sending. Money lands in your private balance. No phone number, no SMS.</p>
     <div className="field"><label>Handle</label><input className="input" placeholder="$yourname" value={handle} onChange={e => setHandle(e.target.value)} /></div>

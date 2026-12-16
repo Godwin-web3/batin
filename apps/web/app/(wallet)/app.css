@@ -752,3 +752,9 @@ details.more .field { margin-top: var(--s3); }
   .feed { padding: var(--s1) var(--s3); }
   .pill { white-space: normal; text-align: center; }
 }
+
+/* merchant tools (POS/checkout/phone/handle/dashboard) live inside the wallet shell */
+.crumbs { display: flex; align-items: center; gap: 8px; padding: 10px var(--s5) 0; font: 500 0.8125rem/1.2 var(--sans); color: var(--muted, #6B655A); }
+.crumbs button { border: 0; background: transparent; padding: 4px 0; font: inherit; color: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.app.shell main .app { min-height: 0; }
+@media (min-width: 960px) { .crumbs { padding-left: 32px; } }
