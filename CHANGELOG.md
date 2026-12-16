@@ -56,6 +56,23 @@ Testnet only throughout. Dates are when work was proven live, not when started.
   Deposit addresses tabs; ask-link/invoice tucked under a disclosure.
 - `docs/capability-matrix.md`: per-chain capability table.
 
+## 2026-12-16 — Deposit tracker persistence + shield address visible
+
+- **Tracker never vanishes**: deposit state persisted across tab switch /
+  reload / page kill, restored on mount, reconciled on
+  visibility/focus/pageshow return. A shield that landed in the pool but
+  whose ASP approval was interrupted is found by pending-deposit scan
+  (depositor match, Base/Elysium/BNB) and approval finished automatically
+  by deposit id; status shows on home banner + Add card until Private.
+  Godwin's stranded 20 USDC Base deposit #6 approved, private.
+- **Shield address primary**: Add/Receive cards on Base/Elysium/BNB now
+  lead with "Your shield address" + copy — plain-send USDC from any
+  exchange/public wallet, auto-shields receiver-offline from 0.5 up.
+  Old public deposit address is a labeled secondary fallback.
+- Proof: `packages/e2e/scripts/tracker-recovery.ts` PASS (BNB testnet,
+  shield 0.6, approval skipped, recovery scan + id-only approve,
+  private balance 0.6). Steps tracker layout fixed on phone.
+
 ## 2026-12-16 — Payment requests / merchant receive
 
 - **Merchant requests v2**: anyone asks to be paid (amount USDC, purpose,

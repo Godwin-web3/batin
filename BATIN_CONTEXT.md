@@ -440,6 +440,30 @@ web adapter+archive 6/6, typecheck clean, web build flag on/off. Live e2e:
 
 ## 15. Session update log (append, newest first)
 
+- **2026-12-16 midday (deposit tracker persistence + shield address UI)**:
+  Godwin sent 20 USDC to his Base deposit address; shield landed (deposit
+  #6, tx cd552627…), tab switch killed approval, tracker vanished, private
+  balance didn't reflect. Root: tracker state memory-only, no
+  visibility-resume for chain deposits, public balance 0 after shield so
+  nothing re-detected the PENDING pool deposit; solver/tunnel also dead.
+  His 20 approved manually (tx 7ccd7ec3…), now private. Fixes: tracker
+  persisted localStorage + restored on mount, visibility/focus/pageshow
+  resume tick, pending-deposit recovery scan by depositor (Base/Elysium/
+  BNB) finishing ASP approval by deposit id alone (solver reads
+  commitments from DepositPending event, verifies state before claiming
+  alreadyApproved), approval status visible home banner + Add card until
+  Private, steps layout fixed (detail no longer squeezes label).
+  Shield address now PRIMARY in Add/Receive deposit cards on
+  Base/Elysium/BNB (copy button, plain-send from exchange/wallet,
+  auto-shields receiver offline, >=0.5, wrong network/token warning);
+  old public deposit address secondary fallback in details. It was
+  backend-only before — Godwin correctly reported it invisible.
+  Proof: packages/e2e/scripts/tracker-recovery.ts PASS on BNB testnet —
+  shield 0.6, approval skipped (tab kill), public 0, fresh instance scan
+  found deposit #8, id-only approve tx 0c1bc3b1…, private balance 0.6.
+  WalletConnect still deferred (Godwin: one of the last things).
+
+
 - **2026-12-15 night (speed sweep)**: Receiver stuck minutes claiming;
   whole app slow. Root: affine BabyJub mul ~65ms (inversion per add) +
   full re-decrypt every sync + claim scanning notes it didn't need +

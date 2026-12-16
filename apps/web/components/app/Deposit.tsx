@@ -31,7 +31,7 @@ export function DepositTracker({ chainName, amountLabel, stage, detail, progress
   return (
     <div aria-label={`Deposit progress on ${chainName}`}>
       <Steps steps={steps} progress={progress} />
-      {amountLabel ? <p className="tiny" aria-live="polite">{amountLabel}{stage === "private" ? " is now private." : stage === "error" ? " didn't finish moving." : stage === "paused" ? " is paused, still public." : ". Keep Batin open until it says Private."}</p> : null}
+      {amountLabel ? <p className="tiny" aria-live="polite">{amountLabel}{stage === "private" ? " is now private." : stage === "error" ? " didn't finish moving." : stage === "paused" ? " is paused, still public." : ". Safe — if you switch tabs or close Batin, this resumes when you return."}</p> : null}
     </div>
   );
 }
@@ -49,10 +49,10 @@ export function DepositTrackerBanner() {
   }
   (Object.keys(NAME) as DepositChain[]).forEach((chain) => {
     const d = a.chains[chain];
-    if (!["detected", "gas", "shielding", "stuck"].includes(d.status)) return;
+    if (!["detected", "gas", "shielding", "approval", "stuck"].includes(d.status)) return;
     items.push(<DepositTracker key={chain} chainName={NAME[chain]}
       amountLabel={`${fmt(d.amount ?? 0n, 2, 2)} ${chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"}`}
-      stage={d.status === "stuck" ? "error" : d.status === "detected" || d.status === "gas" ? "received" : "moving"}
+      stage={d.status === "stuck" ? "error" : d.status === "approval" ? "approval" : d.status === "detected" || d.status === "gas" ? "received" : "moving"}
       detail={d.status === "stuck" ? d.message : d.status === "gas" ? "Getting gas from the testnet sponsor" : d.detail ?? "Shielding into your private balance"} />);
   });
   if (!items.length) return null;
@@ -71,11 +71,12 @@ export function DepositCard({ chain, say, compact }: {
     : chain === "stellar" ? fmtStellar(d.publicNative)
     : (Number(d.publicNative) / 1e18).toFixed(6).replace(/0+$/, "").replace(/\.$/, ".0");
   return (
-    <section className="fund" aria-label={`Deposit address on ${name}`}>
+    <section className="fund" aria-label={chain !== "stellar" ? `Shield address on ${name}` : `Deposit address on ${name}`}>
+      {chain !== "stellar" ? <ShieldAddressCard chain={chain} say={say} /> : null}
       <div className="h-sec">
-        <h3>{compact ? `Your ${name} address, but private` : `Your address, but private · ${name}`}</h3>
+        <h3>{chain !== "stellar" ? `Fallback public deposit address · ${name}` : compact ? `Your ${name} address, but private` : `Your address, but private · ${name}`}</h3>
         {d.publicUsdc !== null && d.publicUsdc > 0n
-          ? <span className="tiny">public on it: {fmt(d.publicUsdc, 2, 2)} {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"}</span>
+          ? <span className="tiny">public on fallback: {fmt(d.publicUsdc, 2, 2)} {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"}</span>
           : null}
       </div>
       {!compact ? (
@@ -89,7 +90,7 @@ export function DepositCard({ chain, say, compact }: {
       {address
         ? <p className="addr evm" style={{ wordBreak: "break-all" }}>{address}</p>
         : <p className="tiny">{chain === "stellar" ? "Setting up your Stellar deposit account…" : "Unlock the wallet to see your deposit address."}</p>}
-      {address ? <ShareCopy value={address} toast={say} label={`Copy ${name} deposit address`} /> : null}
+      {address ? <ShareCopy value={address} toast={say} label={chain !== "stellar" ? `Copy ${name} fallback address` : `Copy ${name} deposit address`} /> : null}
       {d.publicUsdc !== null ? (
         <p className="tiny">
           Public balance: {fmt(d.publicUsdc, 2, 2)} {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"}
@@ -98,13 +99,14 @@ export function DepositCard({ chain, say, compact }: {
           . Public means not private yet.
         </p>
       ) : null}
-      {["detected", "gas", "shielding", "private", "stuck", "paused"].includes(d.status) ? (
+      {["detected", "gas", "shielding", "approval", "private", "stuck", "paused"].includes(d.status) ? (
         <DepositTracker chainName={name}
           amountLabel={`${fmt(d.amount ?? 0n, 2, 2)} ${chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"}`}
-          stage={d.status === "private" ? "private" : d.status === "stuck" ? "error" : d.status === "paused" ? "paused" : d.status === "shielding" ? "moving" : "received"}
+          stage={d.status === "private" ? "private" : d.status === "stuck" ? "error" : d.status === "paused" ? "paused" : d.status === "approval" ? "approval" : d.status === "shielding" ? "moving" : "received"}
           detail={d.status === "gas" ? `No ${d.nativeSym} for gas — Batin asked the testnet gas sponsor`
             : d.status === "detected" ? "Shielding starts in a moment"
             : d.status === "shielding" ? (d.detail ?? "Shielding into your private balance")
+            : d.status === "approval" ? (d.detail ?? "In the pool, waiting for approval — safe")
             : d.status === "paused" ? "Auto-shield paused so it doesn't loop back in"
             : undefined}
           progress={w.prove} />
@@ -127,7 +129,6 @@ export function DepositCard({ chain, say, compact }: {
       ) : null}
       {d.status === "off" ? <p className="tiny">Automatic deposits are off (Settings). Shield manually below.</p> : null}
       {d.status === "unavailable" ? <p className="tiny">{name} deposits aren&apos;t available in this build right now. Nothing sent here is private until it shields.</p> : null}
-      <ShieldAddressCard chain={chain} say={say} />
       {chain === "stellar" ? <p className="tiny">XLM on this address stays public and is never auto-shielded — the account needs its reserve. Shield XLM manually in Add if you want it private.</p> : null}
     </section>
   );
@@ -141,6 +142,10 @@ export function ShieldAddressCard({ chain, say }: { chain: DepositChain; say: (m
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
     if (!w.address || chain === "stellar") return;
+    try {
+      const c = JSON.parse(localStorage.getItem("batin.v1.shield-addresses") ?? "{}");
+      if (c.receiver === w.address && c.vaults?.[chain]) setVault(c.vaults[chain]);
+    } catch {}
     let gone = false;
     fetch("/api/solver/shield-address", {
       method: "POST", headers: { "content-type": "application/json" },
@@ -148,7 +153,10 @@ export function ShieldAddressCard({ chain, say }: { chain: DepositChain; say: (m
     }).then(async (r) => {
       const j = await r.json().catch(() => ({}));
       if (gone) return;
-      if (r.ok && j.shieldAddresses?.[chain]) setVault(j.shieldAddresses[chain]);
+      if (r.ok && j.shieldAddresses?.[chain]) {
+        setVault(j.shieldAddresses[chain]);
+        try { localStorage.setItem("batin.v1.shield-addresses", JSON.stringify({ receiver: w.address, vaults: j.shieldAddresses })); } catch {}
+      }
       else setErr("Shield address isn't available on this chain yet.");
     }).catch(() => { if (!gone) setErr("Couldn't load your shield address — check connection."); });
     return () => { gone = true; };
@@ -157,9 +165,9 @@ export function ShieldAddressCard({ chain, say }: { chain: DepositChain; say: (m
   const name = NAME[chain];
   return (
     <section className="fund" aria-label={`Shield address on ${name}`}>
-      <div className="h-sec"><h3>Shield address · {name}</h3></div>
+      <div className="h-sec"><h3>Your shield address · {name}</h3></div>
       <p className="muted" style={{ margin: 0 }}>
-        Copy this address and send {TOKEN[chain]} on {name} testnet from any exchange or public wallet.
+        <strong>Send normal {TOKEN[chain]} here from any exchange or public wallet.</strong> Copy this address and send {TOKEN[chain]} on {name} testnet from any exchange or public wallet.
         It shields into your private balance by itself — you don't need Batin open. From 0.5 USDC up.
         Send only {TOKEN[chain]} on {name} testnet: other tokens or networks won't shield and may be stuck.
         The arrival amount is public; once shielded, what you do with it is private.

@@ -37,7 +37,7 @@ import {
   BASE_SEPOLIA, BASE_SEPOLIA_DEPLOYMENT, ELYSIUM_TESTNET_DEPLOYMENT, BNB_TESTNET_DEPLOYMENT, BATIN_POOL_ABI, callArgs, provedTxFromJSON,
   type ProvedTx,
 } from "../../sdk/src/index.ts";
-import { parseAbi } from "viem";
+import { parseAbi, parseAbiItem } from "viem";
 import { SolverError } from "./errors.ts";
 import { approveDeposits, type ApprovalItem } from "./aspApprove.ts";
 
@@ -304,6 +304,51 @@ export class BaseRelay {
     return { code: "Sent", hash };
   }
 
+  /** Finds a pending deposit's commitments from its DepositPending event,
+   *  scanning backwards in bounded windows (RPC log caps vary by chain). */
+  async #lookupPending(id: unknown): Promise<ApprovalItem> {
+    if (typeof id !== "string" || !/^[0-9]+$/.test(id)) {
+      throw new SolverError("BAD_DEPOSIT_ID", "Deposit id must be a numeric string.", 422);
+    }
+    const pub = createPublicClient({
+      chain: this.#chain, transport: http(this.#rpcUrl, { timeout: 30_000, retryCount: 2 }),
+    }) as PublicClient;
+    const ev = parseAbiItem(
+      "event DepositPending(uint256 indexed id, address indexed depositor, uint256 assetId, uint256 amount, bytes32 commitment0, bytes32 commitment1, bytes encryptedOutput0, bytes encryptedOutput1)",
+    );
+    const head = await pub.getBlockNumber();
+    const WINDOW = 50_000n;
+    for (let to = head; to >= 0n; to -= WINDOW) {
+      const from = to >= WINDOW ? to - WINDOW + 1n : 0n;
+      try {
+        const logs = await pub.getLogs({
+          address: this.pool, event: ev, args: { id: BigInt(id) }, fromBlock: from, toBlock: to,
+        });
+        const log = logs[logs.length - 1] as any;
+        if (log?.args?.commitment0 && log?.args?.commitment1) {
+          return { id: BigInt(id), c0: log.args.commitment0 as Hex, c1: log.args.commitment1 as Hex };
+        }
+      } catch { /* window too wide for this RPC: shrink below */ 
+        for (let t2 = to; t2 >= from; t2 -= 2_000n) {
+          const f2 = t2 >= from + 1_999n ? t2 - 1_999n : from;
+          const logs = await pub.getLogs({
+            address: this.pool, event: ev, args: { id: BigInt(id) }, fromBlock: f2, toBlock: t2,
+          }).catch(() => []);
+          const log = logs[logs.length - 1] as any;
+          if (log?.args?.commitment0 && log?.args?.commitment1) {
+            return { id: BigInt(id), c0: log.args.commitment0 as Hex, c1: log.args.commitment1 as Hex };
+          }
+          if (f2 === from) break;
+        }
+      }
+      if (from === 0n) break;
+      // A pending deposit a client is recovering is recent; cap the scan
+      // at ~40 windows so a bogus id cannot make the solver scan forever.
+      if (head - to > WINDOW * 40n) break;
+    }
+    throw new SolverError("DEPOSIT_NOT_FOUND", `No DepositPending event found for deposit ${id} on ${this.label}.`, 404);
+  }
+
   /**
    * ASP-approves one pending deposit on this relay's pool. `id` is the
    * numeric-string deposit id, `commitments` its two 32-byte commitments in
@@ -316,7 +361,46 @@ export class BaseRelay {
     id: unknown,
     commitments: unknown,
   ): Promise<{ hash: Hex | null; alreadyApproved: boolean; id: string }> {
-    const item = parseApproveDepositInput(id, commitments);
+    // Recovery path: a client that was killed/tab-switched mid-shield may
+    // only know the deposit id. Commitments are public in the
+    // DepositPending event, so look them up on-chain instead of stranding
+    // the deposit pending. The hash gate in approveDeposits still applies.
+    const item = commitments === undefined || commitments === null
+      ? await this.#lookupPending(id)
+      : parseApproveDepositInput(id, commitments);
+    console.log(`approveDeposit ${this.label} chain=${this.chainId} pool=${this.pool} id=${item.id} state=${await this.#depositState(item.id)} rpc=${new URL(this.#rpcUrl).host}`);
+    try {
+      return await this.#approveOnce(item);
+    } catch (e: any) {
+      // A lagging RPC node can report a just-mined deposit as already
+      // approved while it is still Pending. Verify on-chain; if still
+      // Pending, retry once instead of returning a false success that
+      // would strand the deposit (observed on BNB testnet public RPC).
+      if (/^AlreadyApproved:/.test(String(e?.message ?? e)) && await this.#depositState(item.id) === 1) {
+        await new Promise((r) => setTimeout(r, 3000));
+        return this.#approveOnce(item);
+      }
+      throw e;
+    }
+  }
+
+  async #depositState(id: bigint): Promise<number | null> {
+    try {
+      const pub = createPublicClient({
+        chain: this.#chain, transport: http(this.#rpcUrl, { timeout: 30_000, retryCount: 2 }),
+      }) as PublicClient;
+      const d = await pub.readContract({
+        address: this.pool,
+        abi: parseAbi(["function deposits(uint256) view returns (bytes32,address,uint8,uint8,uint80)"]),
+        functionName: "deposits", args: [id],
+      }) as any;
+      return Number(d[3]);
+    } catch { return null; }
+  }
+
+  async #approveOnce(
+    item: ApprovalItem,
+  ): Promise<{ hash: Hex | null; alreadyApproved: boolean; id: string }> {
     try {
       const hash = await this.#approve({
         pool: this.pool,
@@ -332,6 +416,9 @@ export class BaseRelay {
       // approveDeposits gates on checkApproval() before sending; its
       // AlreadyApproved verdict is the idempotent-retry case, not a failure.
       if (/^AlreadyApproved:/.test(message)) {
+        // Verify: a lagging/forked RPC read must not strand a Pending
+        // deposit behind a false success. Outer caller retries once.
+        if (await this.#depositState(item.id) === 1) throw e;
         return { hash: null, alreadyApproved: true, id: item.id.toString() };
       }
       if (/^NotPending:/.test(message)) {

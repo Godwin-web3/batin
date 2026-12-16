@@ -12,6 +12,7 @@ import { useWallet } from "./WalletProvider";
 import {
   deposit, depositBase, depositElysium, depositBnb, publicBalances, publicBaseBalances,
   publicElysiumBalances, publicBnbBalances, requestDepositGas, explain, fmt,
+  findPendingEvmDeposits, requestChainApprovalById, BASE_POOL, ELYSIUM_POOL, BNB_POOL,
 } from "@/lib/wallet/engine";
 import { STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, type AssetId } from "@/lib/config";
 import { getStellarAdapter } from "@/lib/wallet/stellar-adapter";
@@ -36,6 +37,28 @@ const readSuppress = (): SuppressMap => {
 };
 const writeSuppress = (m: SuppressMap) => { try { localStorage.setItem(SUPPRESS, JSON.stringify(m)); } catch {} };
 
+/** Tracker persistence: deposit state survives tab switch / reload / page
+ *  kill. Restored instantly on mount (banner never silently vanishes),
+ *  then the next tick reconciles against chain state. "private" records
+ *  expire after 10 minutes; in-flight records never expire silently —
+ *  they reconcile to private/stuck/approval on chain truth. */
+const TRACKER = "batin.v1.deposit-tracker";
+type SavedChain = { status: string; amount?: string; depositId?: string; hash?: string; message?: string; at: number };
+const saveTracker = (chains: Record<string, ChainDeposit>) => {
+  try {
+    const out: Record<string, SavedChain> = {};
+    for (const [k, d] of Object.entries(chains)) {
+      if (["detected", "gas", "shielding", "approval", "private", "stuck", "paused"].includes(d.status)) {
+        out[k] = { status: d.status, amount: d.amount?.toString(), depositId: d.depositId, hash: d.hash, message: d.message, at: Date.now() };
+      }
+    }
+    localStorage.setItem(TRACKER, JSON.stringify(out));
+  } catch {}
+};
+const loadTracker = (): Record<string, SavedChain> => {
+  try { return JSON.parse(localStorage.getItem(TRACKER) ?? "{}"); } catch { return {}; }
+};
+
 export type AutoStage = "received" | "moving" | "private";
 export type Auto =
   | { s: "off" }
@@ -58,8 +81,9 @@ export interface ChainDeposit {
   /** Public native token (ETH/HYPE/XLM), 18dp EVM / 7dp Stellar. */
   publicNative: bigint | null;
   nativeSym: string;
-  status: "watching" | "detected" | "gas" | "shielding" | "private" | "small" | "paused" | "stuck" | "off" | "unavailable";
+  status: "watching" | "detected" | "gas" | "shielding" | "approval" | "private" | "small" | "paused" | "stuck" | "off" | "unavailable";
   amount?: bigint;
+  depositId?: string;
   detail?: string;
   message?: string;
   hash?: string;
@@ -117,12 +141,33 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
   const nextAt = useRef(0);
   const sponsored = useRef<string | null>(null);
   const wref = useRef(w); wref.current = w;
-  const [chains, setChains] = useState<Record<DepositChain, ChainDeposit>>({
-    base: emptyChain("ETH"), elysium: emptyChain("HYPE"), stellar: emptyChain("XLM"), bnb: emptyChain("tBNB"),
+  const [chains, setChains] = useState<Record<DepositChain, ChainDeposit>>(() => {
+    const base: Record<DepositChain, ChainDeposit> = {
+      base: emptyChain("ETH"), elysium: emptyChain("HYPE"), stellar: emptyChain("XLM"), bnb: emptyChain("tBNB"),
+    };
+    if (typeof window !== "undefined") {
+      const saved = loadTracker();
+      for (const k of Object.keys(base) as DepositChain[]) {
+        const s = saved[k];
+        if (!s) continue;
+        if (s.status === "private" && Date.now() - s.at > 10 * 60_000) continue;
+        base[k] = {
+          ...base[k],
+          status: (s.status === "shielding" || s.status === "detected" ? "approval" : s.status) as ChainDeposit["status"],
+          amount: s.amount ? BigInt(s.amount) : undefined,
+          depositId: s.depositId, hash: s.hash, message: s.message,
+          detail: "Resuming — checking the pool",
+        };
+      }
+    }
+    return base;
   });
+  useEffect(() => { saveTracker(chains); }, [chains]);
+  const chainsRef = useRef(chains); chainsRef.current = chains;
   const chainFails = useRef<Record<DepositChain, number>>({ base: 0, elysium: 0, stellar: 0, bnb: 0 });
   const chainNextAt = useRef<Record<DepositChain, number>>({ base: 0, elysium: 0, stellar: 0, bnb: 0 });
   const chainGasAsked = useRef<Record<string, string>>({});
+  const pendingScanAt = useRef<Record<DepositChain, number>>({ base: 0, elysium: 0, stellar: 0, bnb: 0 });
   const setChain = useCallback((c: DepositChain, patch: Partial<ChainDeposit>) => {
     setChains((cur) => ({ ...cur, [c]: { ...cur[c], ...patch } }));
   }, []);
@@ -281,8 +326,30 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
         setChain(chain, { ...basePatch, status: "paused", amount: bal.usdc });
         return;
       }
+      // Recovery: a shield that landed in the pool but whose approval was
+      // interrupted (tab switch / page kill / solver gap) leaves public
+      // balance 0 and a PENDING deposit. Find it, show it, finish approval.
+      if (Date.now() - pendingScanAt.current[chain] > 45_000 && Date.now() >= chainNextAt.current[chain]) {
+        pendingScanAt.current[chain] = Date.now();
+        const pool = chain === "base" ? BASE_POOL : chain === "bnb" ? BNB_POOL : ELYSIUM_POOL;
+        const pending = await findPendingEvmDeposits(wallet.client, pool, from).catch(() => []);
+        if (pending.length) {
+          const p = pending[0];
+          setChain(chain, { ...basePatch, status: "approval", amount: p.amount, depositId: p.id.toString(),
+            detail: "In the pool — finishing approval, safe" });
+          jobs.push({
+            chain, amount: p.amount, logAmount: p.amount.toString(),
+            run: async () => {
+              const hash = await requestChainApprovalById(chain, p.id);
+              return { hash: hash ?? "" };
+            },
+            done: () => (chain === "base" ? w.refreshBase() : chain === "bnb" ? w.refreshBnb() : w.refreshElysium()),
+          });
+          return;
+        }
+      }
       if (bal.usdc < MIN_USDC) {
-        setChain(chain, { ...basePatch, status: bal.usdc > 0n ? "small" : "watching" });
+        setChain(chain, { ...basePatch, status: bal.usdc > 0n ? "small" : "watching", depositId: undefined });
         return;
       }
       const amount = bal.usdc > MAX[2] ? MAX[2] : bal.usdc;
@@ -364,10 +431,13 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
     if (!busy.current) await evm("elysium");
     if (!busy.current) await evm("bnb");
     if (!busy.current) await stellar();
-    const job = jobs.find((j) => Date.now() >= chainNextAt.current[j.chain] && chainFails.current[j.chain] < 3);
+    const job = jobs.find((j) => Date.now() >= chainNextAt.current[j.chain]
+      && (chainFails.current[j.chain] < 3 || chainsRef.current[j.chain].status === "approval"));
     if (!job || busy.current || held.current > 0 || !takeLock()) return;
     busy.current = true; (globalThis as any).__batinAutoBusy = true;
-    setChain(job.chain, { status: "shielding", detail: "Shielding into your private balance" });
+    setChain(job.chain, (chainsRef.current[job.chain].status === "approval")
+      ? { status: "approval", detail: "In the pool — finishing approval, safe" }
+      : { status: "shielding", detail: "Shielding into your private balance" });
     try {
       const r = await job.run();
       await w.log({ kind: "deposit", asset: 2, amount: job.logAmount, hash: r.hash, note: "automatic, from your deposit address", chain: job.chain });
@@ -378,9 +448,17 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
       setChain(job.chain, { status: "private", hash: r.hash, publicUsdc: 0n, message: undefined, detail: undefined });
     } catch (e) {
       chainFails.current[job.chain]++;
-      chainNextAt.current[job.chain] = Date.now() + 60_000 * chainFails.current[job.chain];
+      chainNextAt.current[job.chain] = Date.now() + 60_000 * Math.min(chainFails.current[job.chain], 3);
+      pendingScanAt.current[job.chain] = 0;
       job.done();
-      setChain(job.chain, {
+      const wasApproval = chainsRef.current[job.chain].status === "approval";
+      setChain(job.chain, wasApproval ? {
+        // Never vanish, never call it lost: it is pending in the pool and
+        // approval is retried automatically on return / next tick.
+        status: "approval",
+        detail: "In the pool, waiting for approval — safe. Batin keeps asking.",
+        message: explain(e).message,
+      } : {
         status: "stuck",
         message: `Shielding didn't finish: ${explain(e).message} The money is still public on your deposit address, not lost.${chainFails.current[job.chain] >= 3 ? " Batin stopped trying — tap Try again when you're ready." : " Batin tries again shortly."}`,
       });
@@ -391,7 +469,23 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
     if (w.phase !== "ready") return;
     const t = setInterval(tickChains, 15_000);
     const first = setTimeout(tickChains, 2_000);
-    return () => { clearInterval(t); clearTimeout(first); };
+    // Tab switch / app switch / bfcache restore: reconcile immediately on
+    // return instead of waiting for a throttled interval. Pending scan
+    // throttle resets so an interrupted approval resumes at once.
+    const resume = () => {
+      if (document.visibilityState !== "visible") return;
+      pendingScanAt.current = { base: 0, elysium: 0, stellar: 0, bnb: 0 };
+      void tickChains();
+    };
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("focus", resume);
+    window.addEventListener("pageshow", resume);
+    return () => {
+      clearInterval(t); clearTimeout(first);
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("focus", resume);
+      window.removeEventListener("pageshow", resume);
+    };
   }, [w.phase, tickChains, kick]);
 
   const firstDepositDone = w.activity.some((a) => a.kind === "deposit") || Object.values(w.state?.balances ?? {}).some((b) => (b as bigint) > 0n);

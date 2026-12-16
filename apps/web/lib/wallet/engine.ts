@@ -1124,6 +1124,57 @@ export async function requestBnbApproval(id: bigint, commitments: readonly bigin
 }
 
 
+/** Pending deposits this depositor made on an EVM pool, newest first.
+ *  Recovery scan: if the page was killed/tab-switched after the shield tx
+ *  landed but before ASP approval, public balance reads 0 and the tracker
+ *  would vanish — the deposit is pending in the pool, not lost. Bounded
+ *  scan of the most recent ids (testnet pools are small). */
+export async function findPendingEvmDeposits(
+  client: PublicClient, pool: Hex, depositor: Hex, maxScan = 64,
+): Promise<{ id: bigint; amount: bigint }[]> {
+  const next = (await client.readContract({
+    address: pool, abi: BATIN_POOL_ABI, functionName: "nextDepositId",
+  }).catch(() => null)) as bigint | null;
+  if (next === null || next === 0n) return [];
+  const out: { id: bigint; amount: bigint }[] = [];
+  const floor = next > BigInt(maxScan) ? next - BigInt(maxScan) : 0n;
+  for (let id = next - 1n; id >= floor; id--) {
+    const d = (await client.readContract({
+      address: pool, abi: BATIN_POOL_ABI, functionName: "deposits", args: [id],
+    }).catch(() => null)) as any;
+    if (!d) continue;
+    const dep = String(Array.isArray(d) ? d[1] : d.depositor).toLowerCase();
+    const state = Number(Array.isArray(d) ? d[3] : d.state);
+    if (state === 1 && dep === depositor.toLowerCase()) {
+      out.push({ id, amount: BigInt(Array.isArray(d) ? d[4] : d.amount) });
+    }
+    if (id === 0n) break;
+  }
+  return out;
+}
+
+/** Ask the solver to ASP-approve by deposit id alone (it reads the
+ *  commitments from the public DepositPending event). Recovery path. */
+export async function requestChainApprovalById(
+  chain: "base" | "elysium" | "bnb", id: bigint,
+): Promise<string | undefined> {
+  const prefix = chain === "base" ? "base-relay" : chain === "elysium" ? "elysium-relay" : "bnb-relay";
+  let last = "The approval service couldn't be reached.";
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, 2000 * attempt));
+    const r = await fetch(`/api/solver/${prefix}/approve`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: id.toString() }),
+    }).catch(() => null);
+    const j = r ? await r.json().catch(() => ({})) : {};
+    if (j?.alreadyApproved === true) return typeof j.hash === "string" ? j.hash : undefined;
+    if (r?.ok && typeof j.hash === "string") return j.hash;
+    last = solverErrorText(j, last);
+    if (r && r.status < 500) break;
+  }
+  throw new OpError(last, `Your deposit (#${id}) is safe and pending in the pool. Batin keeps asking for approval; only the account that deposited can refund it meanwhile.`);
+}
+
 export async function requestApproval(id: bigint, commitments: readonly bigint[]): Promise<string | undefined> {
   const h32 = (x: bigint) => "0x" + x.toString(16).padStart(64, "0");
   const r = await fetch("/api/asp/v1/approve", {

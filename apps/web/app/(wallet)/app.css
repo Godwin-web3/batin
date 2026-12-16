@@ -81,14 +81,16 @@
 .addr .g:nth-child(4n) { color: var(--rubric); }
 
 .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; border-top: 1px solid var(--rule); }
-.steps li { display: grid; grid-template-columns: 24px 1fr auto; gap: var(--s3); align-items: center; padding: var(--s3) 0; border-bottom: 1px solid var(--rule); font-size: 0.9375rem; }
+.steps li { display: grid; grid-template-columns: 24px minmax(0, 1fr); column-gap: var(--s3); row-gap: 2px; align-items: center; padding: var(--s3) 0; border-bottom: 1px solid var(--rule); font-size: 0.9375rem; }
+.steps li > span:nth-child(2) { min-width: 0; overflow-wrap: break-word; }
 .steps .dot { width: 10px; height: 11px; justify-self: center; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); background: var(--rule-strong); }
 .steps li[data-s="active"] .dot { background: var(--rubric); animation: nq 1.1s ease-in-out infinite; }
 .steps li[data-s="done"] .dot { background: var(--verdigris); }
 .steps li[data-s="error"] .dot { background: var(--rubric); }
 .steps li[data-s="skipped"] { color: var(--stone); }
 .steps li[data-s="todo"] { color: var(--stone); }
-.steps .d { font: 400 0.75rem/1.3 var(--mono); color: var(--stone); }
+.steps .d { font: 400 0.75rem/1.3 var(--mono); color: var(--stone); grid-column: 2; min-width: 0; overflow-wrap: break-word; }
+.steps .d:empty { display: none; }
 @keyframes nq { 50% { transform: scale(0.55); opacity: 0.55; } }
 .meter { height: 3px; background: var(--rule); position: relative; overflow: hidden; grid-column: 2 / -1; }
 .meter > i { position: absolute; inset: 0 auto 0 0; background: var(--rubric); transition: width 200ms ease; }
@@ -366,7 +368,7 @@ details.more .field { margin-top: var(--s3); }
 
 /* progress steps */
 .app .steps { border: 0; background: var(--surface); border-radius: var(--r2); box-shadow: var(--e1), inset 0 0 0 1px var(--line); padding: var(--s1) var(--s4); }
-.app .steps li { border-bottom: 0; grid-template-columns: 22px 1fr auto; }
+.app .steps li { border-bottom: 0; grid-template-columns: 22px minmax(0, 1fr); }
 .app .steps li + li { border-top: 1px solid var(--line); }
 .app .steps .dot { width: 18px; height: 18px; clip-path: none; border-radius: 99px; background: transparent; box-shadow: inset 0 0 0 1.5px var(--line-2); position: relative; }
 .app .steps li[data-s="active"] .dot { background: transparent; box-shadow: inset 0 0 0 2px var(--accent); animation: none; }
