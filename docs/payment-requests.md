@@ -6,18 +6,19 @@ and purpose pre-filled, and chooses how to pay:
 
 1. **Privately from Batin** — from their private balance on Sei, Base,
    Elysium or BNB; lands in the receiver's private balance on that chain.
-2. **From any wallet** (v3 requests) — normal USDC from any external
-   wallet or exchange, on Sei, Base, Stellar, Elysium (MockUSDC) or BNB
-   (MockUSDC), sent to the receiver's public deposit address carried in
-   the QR. No Batin wallet needed to pay. It auto-shields into the
-   receiver's private balance when their app next opens (from 0.5 USDC,
-   gas sponsored on testnet, Stellar account + USDC trustline prepared at
-   request creation). The arrival is public until it shields — the payer
-   page says so, shows the exact amount/reference, warns on wrong
-   network/amount, refuses expired requests, and polls the deposit
-   address to show waiting → arrived → shielded. Wrong-network sends
-   cannot be pulled back; a wrong amount still shields but may not match
-   the request (receiver matching is exact-amount, unique only).
+2. **From any wallet** — a non-user connects their normal browser wallet
+   (injected; WalletConnect deferred) and pays public USDC. Batin proves
+   the receiver's private note (proof binds chain/token/amount/receiver,
+   never touches funds), the payer wallet approves and submits, ASP
+   approval follows, and the money shields straight into the receiver's
+   private balance, receiver offline. Manual fallback: plain-send to the
+   receiver's shield address on Sei, Base, Stellar, Elysium (MockUSDC) or
+   BNB (MockUSDC); the watcher sweeps it private automatically. No Batin
+   wallet needed to pay. Arrival amount is public until it shields; the
+   payer page shows exact amount/reference, warns on wrong network/token,
+   refuses expired requests, and tracks waiting → arrived → shielded.
+   Wrong-network sends cannot be pulled back; a wrong amount still
+   shields but may not match the request (matching is exact, unique only).
 
 Claiming is automatic; withdraw to an external wallet any time after.
 Capture without trapping: guest to request, user by claim, withdraw always
@@ -37,16 +38,18 @@ Payer-driven flow: a Batin user paying a shop shows the Send-link QR;
 shopkeeper scans with their camera, claim page creates their wallet,
 money lands privately.
 
-## Deposit onboarding: your address, but private
+## Shield address: your address, but private
 
-You don't send money to Batin. You send USDC to your own public deposit
-address (one per chain, derived from your seed, same EVM address on
-Sei/Base/Elysium/BNB) and it shields itself into your private balance
-(auto-shield from 0.5 USDC, gas sponsored on testnet, ASP approval before
-spendable). Honest limits: the arrival is public until it shields —
-anyone can see it landed; after shielding and approval, what you do with
-it is private. Refunds go back to the depositing account; auto-shield
-pauses for a refunded amount so it doesn't loop.
+Copy your shield address per chain and share it like any address. Anyone
+plain-sends USDC to it from an exchange or public wallet and it shields
+into your private balance automatically, receiver offline (from 0.5 USDC,
+ASP approval before spendable, failed approvals retry). The fallback
+public deposit address shields while the app is open. Honest limits: the
+arrival is public — sender, amount, address; reusing one shield address
+links arrivals to it; after shielding, your balance and payments are
+private. Testnet sweep is operator-carried; bonded sweeper is the
+mainnet shape. Wrong token/network will not shield and may be stuck;
+address validation blocks wrong-format destinations in-app.
 
 ## Format (v2/v3, no circuit change)
 
@@ -76,8 +79,9 @@ it cannot stop payment to an old QR — expiry does that in the payer app.
 Money paid by mistake is sent back from Send (recourse is sender
 take-back on unclaimed links; a paid request is settled).
 
-Trust/privacy: testnet only, unaudited, single-party trusted setup.
-Private transfer hides amount/recipient on-chain; shield/unshield amounts
-and timing are public; pools are small. Solver/relayer/ASP are
-Batin-operated in v1. Stellar payer side: pay within Stellar from Send
-(request QR payer chains are Sei/Base/Elysium/BNB in v1).
+Trust/privacy: testnet only, unaudited, single-party trusted setup, no
+Batin token launched. Private transfer hides amount/recipient on-chain;
+shield/unshield amounts and timing are public; pools are small.
+Solver/relayer/ASP and the shield-address sweeper are Batin-operated in
+v1. Stellar request payer side: manual shield-address send, or pay within
+Stellar from Send.

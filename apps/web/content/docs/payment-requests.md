@@ -2,32 +2,30 @@
 title: Payment requests
 group: Concepts
 order: 13
-description: A link that asks to be paid. It holds no money and no secret.
+description: A QR or link that asks to be paid. Anyone can pay it; it holds no money and no secret.
 ---
 
-A payment request is the opposite of a [payment link](/docs/payment-links). The recipient makes it, sends it to whoever should pay, and nothing moves until that person confirms. The link cannot be spent.
+A payment request is the opposite of a [payment link](/docs/payment-links). The receiver makes it — amount, purpose, reference, expiry — and nothing moves until a payer confirms. The link cannot be spent; anyone who holds it can only pay you.
 
-## Format
+## Two ways to pay
 
-```
-https://<app>/r#v1.<chainId>.<pool>.<base64url(tokenId 1B ‖ amount 12B ‖ address 64B ‖ label)>
-```
+1. **Privately from Batin.** The payer pays from their private balance on Sei, Base, Elysium or BNB. It lands in the receiver's private balance on that chain.
+2. **From any wallet.** A non-user opens the request, connects their normal browser wallet, and pays public USDC. Batin proves the receiver's private note, the payer's wallet approves and submits, and the money shields straight into the receiver's private balance. The receiver does not need to be online, and the payer needs no Batin account. Manual copy of the shield address remains as a fallback: a plain transfer shields automatically too.
 
-- The fragment is the whole request. Browsers do not send it to the server, so a link preview never includes the address, the amount or the note.
-- `tokenId` 0 and `amount` 0 mean the payer chooses. An amount without an asset is rejected.
-- The address is the recipient's ordinary `batin1` address: owner public key and view public key. It is not a spend key and not a view key.
-- The label is at most 48 bytes, for the human holding the link. It is not encrypted into the note and it is not checked on-chain. Don't put anything in it you wouldn't put in the chat message next to the link.
+WalletConnect is not built yet; it is deferred to late in the roadmap. Injected browser wallets work today.
 
-Making a request does not touch the chain. There is no proof and no gas.
+## Guest requests
 
-## Paying one
+No wallet needed first. At `/request`, fill in amount, name, purpose, reference and expiry, tap once with a passkey, and the QR appears. A shopkeeper who never heard of Batin can be paid the same day; the money lands private by default, and they can withdraw to an external wallet any time after.
 
-Opening the link shows the note and the amount they asked for. The payer confirms, and can pay a different amount. The wallet then does a normal private transfer to that address: two nullifiers, two commitments, sponsored on testnet. Sei does not learn the amount, the asset, the sender or the recipient.
+## What the payer sees
 
-The recipient sees the note the next time their app syncs. There is no on-chain "this invoice was paid" flag. If the request named an asset and an amount, the app on the phone that created it marks that request paid when a new note of that size arrives, ignoring notes the phone itself created (including a deposit it submitted from a connected wallet). A note above the last leaf this phone had already seen still counts, including one that arrives in the same sync. Two open requests for the same amount are left unmarked, because the app will not guess. A payer who sends a different amount is not matched.
+The exact amount, purpose and reference, the network to pay on, and plain warnings: send only the named token on the named network, the arrival amount is public until it shields, expired requests are refused by the payer app. Name and purpose are unverified text written by whoever made the QR. Expiry is enforced by the payer app, not on-chain.
+
+## Status
+
+Requests list in **Receive** and **Activity** as waiting, paid or expired. Paid matching is by exact amount and is never guessed when two requests share an amount. Cancelling removes the local record; it cannot stop payment to an old QR — expiry does that in the payer app.
 
 ## What a request does not hide
 
-Anyone you send the link to learns your address, and the amount and note if you set them. Your address is the same on every request from one wallet, so two requests shown to the same person are obviously the same recipient. That person still cannot read your balance or your other notes, and a chain observer who never saw the link learns nothing about either of you.
-
-A request is not cash. Forwarding it lets more people pay you. It does not let them take money out.
+Anyone you send the link to learns the amount, purpose and reference you set. A public-wallet payment is a public transfer to the shield address; after shielding, the receiver's balance and later payments are private.

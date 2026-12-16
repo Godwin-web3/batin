@@ -6,8 +6,8 @@ import { IconIn, IconOut, IconSend, IconReceive } from "@/components/app/icons";
 
 const steps = [
   {
-    t: "Deposit",
-    p: "Add USDC on Sei, Base or Stellar (MockUSDC on Elysium and BNB testnets) into that chain's private pool. The deposit waits as a pending record until the approval service admits it. If it never does, only you can take it back.",
+    t: "Receive privately",
+    p: "Share your shield address on Sei, Base, Stellar, Elysium or BNB. Anyone can send normal USDC to it from an exchange or public wallet — no Batin account, no wallet connection — and it shields into your private balance automatically, even while your app is closed. Elysium and BNB use MockUSDC on testnet.",
     pub: "Your address, the asset, the exact amount, the time.",
     hid: "Which note you now own.",
   },
@@ -19,7 +19,7 @@ const steps = [
   },
   {
     t: "Pay",
-    p: "Your phone proves the payment balances without revealing it, and a relayer submits the proof. Pay a batin1 address, pay a request someone sent you, or pay into a link.",
+    p: "Your phone proves the payment balances without revealing it, and a relayer submits the proof. Pay a batin1 address, pay a payment request, pay into a claim link, or hand over printable QR cash.",
     pub: "Two spent-note tags, two new hashes, two ciphertexts, the time.",
     hid: "Sender, recipient, amount and whether it was SEI or USDC.",
   },
@@ -38,12 +38,12 @@ const steps = [
 ];
 
 const features = [
-  { k: "01", t: "Private balances on four chains", p: "Sei, Base, Stellar and Elysium each have a shielded pool. A link sent from one chain can be claimed privately on another — no wallet needed first, no wrong-chain losses." },
-  { k: "02", t: "Payment and claim links", p: "Put money behind a link and send it in any chat. The secret lives after the #, which a browser never sends to a server. The person who opens it claims it, with no wallet set up beforehand." },
-  { k: "03", t: "Payment requests", p: "Ask for an exact amount with a request link. It holds no money, only where to pay, and your wallet marks it paid when the payment arrives." },
-  { k: "04", t: "Passkey self-custody", p: "The seed is made on your phone and wrapped by a passkey, so Face ID or a fingerprint opens the wallet. Your backup is a file sealed with a passphrase you choose." },
-  { k: "05", t: "Approval, with a refund", p: "New deposits wait for an approval service before they join the pool. It can delay or refuse a deposit. It cannot move funds, and only the depositor can take a refused deposit back." },
-  { k: "06", t: "Pay a team", p: "Fill in a table of names, addresses and amounts, and pay everyone from the private balance. Each payment is its own private transfer." },
+  { k: "01", t: "Private balances on five chains", p: "Sei, Base, Stellar, Elysium and BNB each have a shielded pool. A link sent from one chain can be claimed privately on another — no wallet needed first, no wrong-chain losses." },
+  { k: "02", t: "Shield address: public in, private out", p: "Copy your shield address and share it like any address. Normal USDC sent from an exchange or public wallet shields itself into your private balance automatically, receiver offline. The arrival amount is public; after shielding, your balance and payments are private." },
+  { k: "03", t: "Payment requests anyone can pay", p: "Ask for an exact amount with a QR or link. A Batin user pays privately, or a non-user connects their normal wallet and pays public USDC that shields straight to you. No Batin account needed to pay you." },
+  { k: "04", t: "Claim links and QR cash, with recourse", p: "Put money behind a link or printable QR note. The receiver chooses where it lands, and you can take it back until it is claimed. Bearer cash: whoever holds it can claim it, first claim wins." },
+  { k: "05", t: "Passkey self-custody and backup", p: "The seed is made on your phone and wrapped by a passkey, so Face ID or a fingerprint opens the wallet. Passkey cloud backup restores on another device; the encrypted backup file stays as a fallback." },
+  { k: "06", t: "Address checks that block losses", p: "Wrong-format addresses are blocked before anything sends: an EVM address pasted into a Stellar field, a bad checksum, or a truncated address stops with a plain explanation. That exact mistake has cost people thousands elsewhere." },
 ];
 
 function PhoneMock() {
@@ -62,7 +62,7 @@ function PhoneMock() {
           <div className="mock-vault">
             <p className="mock-lab">Private balance</p>
             <div className="mock-bal"><img src="/tokens/usdc.svg" alt="" width={32} height={32} /><span>148.20</span><small>USDC</small></div>
-            <div className="mock-bal"><img src="/tokens/sei.svg" alt="" width={32} height={32} /><span>12.50</span><small>SEI</small></div>
+            <div className="mock-bal"><img src="/chains/base.svg" alt="" width={32} height={32} /><span>Base · Stellar · Sei</span><small>5 chains</small></div>
             <p className="mock-sync"><i /> Up to date</p>
           </div>
           <div className="mock-actions">
@@ -74,7 +74,7 @@ function PhoneMock() {
           <ul className="mock-list">
             <Row dir="in" title="Paid by link" amt="25.00" asset="USDC" />
             <Row dir="in" title="Request paid" amt="40.00" asset="USDC" />
-            <Row dir="out" title="Sent privately" amt="2.00" asset="SEI" />
+            <Row dir="in" title="Shield address" amt="20.00" asset="USDC" />
           </ul>
         </div>
       </div>
@@ -90,12 +90,12 @@ export default function Home() {
         <section className="hero2">
           <div className="wrap hero2-grid">
             <div className="hero2-copy">
-              <p className="eyebrow"><span className="nq r" aria-hidden="true" /> Private money across Sei, Base, Stellar and Elysium · testnet</p>
+              <p className="eyebrow"><span className="nq r" aria-hidden="true" /> Private money across Sei, Base, Stellar, Elysium and BNB · testnet</p>
               <h1>Send private money. They choose where it lands.</h1>
               <p className="lead">
-                Batin is a phone wallet with private balances on Sei, Base, Stellar, Elysium and BNB. Send a payment link or
-                printable QR cash; the receiver chooses which chain it lands on, privately or to a public address —
-                and you can take it back until it's claimed. Who paid whom, and how much, stays encrypted.
+                Batin is a phone wallet with private balances on Sei, Base, Stellar, Elysium and BNB. Anyone can pay your
+                shield address with normal USDC and it lands private automatically. Send a payment link or printable QR
+                cash; the receiver chooses which chain it lands on — and you can take it back until it's claimed.
               </p>
               <div className="ctas">
                 <Link href="/app" className="btn">Open the testnet app</Link>
@@ -108,7 +108,7 @@ export default function Home() {
                 <li>No admin key</li>
               </ul>
               <ul className="chain-strip" aria-label="Supported chains">
-                {([["sei", "Sei"], ["base", "Base"], ["stellar", "Stellar"], ["elysium", "Elysium"]] as const).map(([c, n]) => (
+                {([["sei", "Sei"], ["base", "Base"], ["stellar", "Stellar"], ["elysium", "Elysium"], ["bnb", "BNB"]] as const).map(([c, n]) => (
                   <li key={c}><img src={`/chains/${c}.svg`} alt="" width={22} height={22} decoding="async" />{n}</li>
                 ))}
               </ul>
@@ -136,7 +136,7 @@ export default function Home() {
                 <p className="label">Product</p>
                 <h2 id="feat-h">A wallet that keeps its inside to itself.</h2>
               </div>
-              <p>Everything a payments app needs on a phone, built on one shielded pool. No extension, no desktop step and no QR codes. Add it to your home screen from the browser.</p>
+              <p>Everything a payments app needs on a phone, built on five shielded pools. No extension and no desktop step: shield addresses, payment requests, claim links and QR cash all work from the browser. Add it to your home screen.</p>
             </div>
             <div className="cards">
               {features.map((f) => (
@@ -187,8 +187,8 @@ export default function Home() {
               <h2 id="dev-h">Join the same pool from your own code.</h2>
               <p className="muted dev-p">
                 <code>batin-sdk</code> is the TypeScript library the app uses: wallet keys, deposits, private transfers,
-                payment links, requests and recovery by scanning the chain. It targets the one live pool, so every
-                integration adds to the same anonymity set instead of splitting it. You bring the prover; snarkjs works.
+                payment links, requests and recovery by scanning the chain, across the Sei, Base, Stellar, Elysium
+                and BNB testnet pools. Each pool is its own anonymity set. You bring the prover; snarkjs works.
               </p>
               <div className="ctas">
                 <Link href="/docs/sdk-quickstart" className="btn">SDK quickstart</Link>
@@ -250,7 +250,8 @@ await batinSubmitter()(tx);   // share url: 0.05 SEI`}</code></pre>
                 <ul className="ticks hollow">
                   <li><strong>The test setup.</strong> One operator ran it, and that operator could forge proofs. Mainnet needs a public ceremony.</li>
                   <li><strong>The approval service.</strong> It can refuse or delay a deposit. It can&apos;t move funds or block your refund.</li>
-                  <li><strong>The relayer.</strong> It sees your IP and timing and can refuse to submit. It can&apos;t change where money goes.</li>
+                  <li><strong>The relayer and solver.</strong> They see timing and, for cross-chain legs, amount and destination. They can delay or refuse; cross-chain completion is solver-carried on testnet, not trustless.</li>
+                  <li><strong>The shield-address operator.</strong> On testnet a Batin-operated watcher sweeps shield-address arrivals into your private note. A bonded sweeper is the mainnet shape.</li>
                   <li><strong>Circle,</strong> which can freeze USDC held by the pool. SEI is not affected.</li>
                   <li><strong>Your phone.</strong> Malware on an unlocked phone can spend.</li>
                 </ul>
@@ -264,6 +265,8 @@ await batinSubmitter()(tx);   // share url: 0.05 SEI`}</code></pre>
                   <tr><td>Vault contract</td><td><span className="status ok">On testnet</span></td><td><a href={addr(CONTRACTS.pool)} rel="noreferrer">BatinPool · verified</a>, no owner, no upgrade path</td></tr>
                   <tr><td>SDK and relayer</td><td><span className="status ok">On testnet</span></td><td><a href={NPM_URL} rel="noreferrer">batin-sdk</a> on npm</td></tr>
                   <tr><td>Protocol spec v2.1</td><td><span className="status wait">Draft</span></td><td><Link href="/docs/spec">Read the spec</Link></td></tr>
+                  <tr><td>Shield address + requests</td><td><span className="status ok">On testnet</span></td><td>Five chains, receiver offline; request connect-wallet proven</td></tr>
+                  <tr><td>Batin token</td><td><span className="status wait">Not launched</span></td><td>No official token exists. Anything trading under the name is not Batin.</td></tr>
                   <tr><td>Independent audit</td><td><span className="status no">Not started</span></td><td>Required before mainnet</td></tr>
                   <tr><td>Public setup ceremony</td><td><span className="status no">Not started</span></td><td>Required before mainnet</td></tr>
                 </tbody>
@@ -290,7 +293,7 @@ await batinSubmitter()(tx);   // share url: 0.05 SEI`}</code></pre>
           <div className="cta-band">
             <div>
               <h2 id="end-h">Try it with test money.</h2>
-              <p>Open the app on your phone, tap Start,, then send it free testnet SEI from the faucet.</p>
+              <p>Open the app on your phone, tap Start, copy your shield address, and send it free testnet USDC from a faucet or any wallet. It lands private by itself.</p>
             </div>
             <div className="ctas">
               <Link href="/app" className="btn inv">Open the testnet app</Link>

@@ -430,6 +430,17 @@ web adapter+archive 6/6, typecheck clean, web build flag on/off. Live e2e:
 
 ## 15. Session update log (append, newest first)
 
+- **2026-12-16 evening (landing + in-app copy + docs truth pass)**: Godwin
+  flagged landing/app/docs outdated. Landing now five chains with BNB logo,
+  shield address headline, request connect-wallet, QR cash/recourse,
+  passkey cloud backup, address validation, token-not-launched status;
+  removed four-chain/no-QR/SEI-mock copy. Footer, onboarding, Records,
+  Settings/about copy aligned. Docs site introduction/FAQ/quickstart/
+  payment-requests/status rewritten to current truth; README,
+  architecture, capability matrix and payment-requests docs updated
+  (shield design/trust, validation, Activity backfill, Stellar archive
+  paging + daily extend). No feature change.
+
 - **2026-12-16 midday (deposit tracker persistence + shield address UI)**:
   Godwin sent 20 USDC to his Base deposit address; shield landed (deposit
   #6, tx cd552627…), tab switch killed approval, tracker vanished, private

@@ -7,34 +7,22 @@ description: What is built, what has been tested, and what has not started.
 
 | Part | State |
 |---|---|
+| Chains | Five testnets live: Sei Atlantic-2, Base Sepolia, Stellar testnet, Elysium testnet (MockUSDC), BNB testnet (MockUSDC). Each pool is a separate anonymity set. |
+| Shield address | Live on all five chains. Plain USDC from an exchange or public wallet shields into the private balance automatically, receiver offline. Testnet operator sweep; a bonded sweeper is the mainnet shape. |
+| Payment requests | Live. Private Batin payment, or non-user connect-wallet public payment that shields to the receiver. Guest requests at `/request` need no wallet first. |
+| Claim links / QR cash | Live, with sender take-back until claimed. Receiver chooses landing chain. |
+| Passkey backup | Live. Encrypted blob only, cross-device restore proven; backup file kept as fallback. |
+| Address validation | Live. Wrong-format, bad-checksum and truncated addresses blocked before sending, on every chain. |
+| Activity | Unified across chains, encrypted sync across devices, deposits backfilled on sync including shield-address arrivals. |
+| Stellar archive | Pool events archived with root integrity checks and refreshed daily, because Stellar RPC retention is about 7 days. |
 | Protocol spec | v2.1, draft ([read it](/docs/spec)) |
-| Circuit | Passing and deployed: 12,606 constraints and 11 public inputs after dropping `aspRoot` (was 22,292). Live pool since 27 Nov 2026. |
-| Contracts | Deployed on Atlantic-2, source-verified on Sourcify |
-| SDK | Apache-2.0 client of the one Atlantic-2 pool |
-| Relayer and testnet approval | Running as Vercel functions on this site |
-| Web app | Testnet beta |
-| Independent audit | Not started |
-| Public setup ceremony | Not started |
-| Mainnet | Not planned until the two above are done |
-| One-reader proof | Not started. A CSV total is not a proof. See [Proofs for one reader](/docs/proofs). |
-| Fees | Private transfers are free. A withdrawal pays the relayer fee. |
-| Deposit caps | 100 SEI or 500 USDC per deposit; 10,000 SEI and 25,000 USDC for the whole pool. Fixed in the contract. |
-| Live health | [/status](/status) |
-| Event archive | Verified copy of pool events, because public RPC nodes prune old logs. See [Event archive](/docs/archive). |
-| Agents | [batin-mcp](/docs/mcp): per-agent keys and limits, enforced in the server |
+| Independent audit | Not started. Required before mainnet. |
+| Public setup ceremony | Not started. Required before mainnet. |
+| Batin token | Not launched. No official token exists. |
+| WalletConnect | Not built. Deferred to late in the roadmap; injected wallets and plain shield-address transfers work today. |
+| Mainnet | Not live. Gated on audit, ceremony, stable solver hosting and a governed approval service. |
+| Live health | [/status](/status) details the Sei pool; other pools report in the app sync line. |
 
-## Tested
+## Honest limits
 
-- End-to-end on Atlantic-2 from Node: deposit, approval, link, claim, both claim races, address payment, restore by scan, withdrawal, refund.
-- End-to-end in a headless mobile browser against this site (390 × 844 viewport): see the repository's `apps/web/e2e-results/`.
-- Passkey PRF on a physical phone: unlock, and a USDC deposit into the hidden balance.
-
-## Not yet tested
-
-- Proving time on a mid-range phone. The old desktop figure (about 1 second) was the 22,292-constraint circuit. This rebuild was not timed on that machine.
-- WalletConnect. Not built; money comes in through the wallet's own Sei address (automatic deposit) or an in-app browser wallet.
-- Automatic deposits run only while the app is open. Nothing watches your address in the background, by design: the server never holds keys that can move your money.
-
-## Open before any real value
-
-Audit, public ceremony, deposit caps on mainnet until both of those exist, a governed approval service (multisig or timelock), a shared-state relayer, an event indexer, Poseidon gas optimisation, reproducible app builds, and a licence for the contracts. The SDK is Apache-2.0. Testnet deposits are capped in the pool contract itself (see the table above); the caps are immutable, so raising them means a new pool.
+Testnet only, unaudited, single-party trusted setup. Cross-chain legs are solver-carried, not trustless. Shield/unshield amounts and timing are public; anonymity sets are small on testnet. Payroll and Records are Sei-only and labelled as such. Stellar payment-request payer side goes through Send within Stellar. The solver runs on a VM behind a rotating tunnel, so cross-chain and shield-address services can have short safe gaps; links are never silently spent.

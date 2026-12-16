@@ -2,6 +2,21 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-16 — Landing, in-app copy and docs truth pass
+
+- Landing: five chains (BNB added, real logos), shield address as the
+  headline receiving flow, payment requests with connect-wallet, claim
+  links/QR cash/recourse, passkey cloud backup, address validation,
+  token-not-launched status. Removed four-chain, no-QR-codes and SEI-mock
+  copy.
+- In-app: footer, onboarding, Records chain list, delete-wallet backup
+  copy and logo attribution aligned to current truth.
+- Docs site: introduction, FAQ, quickstart, payment requests and status
+  rewritten (five testnets, shield address, guest requests, WalletConnect
+  deferred, no token). README, architecture, capability matrix and
+  payment-requests docs updated with shield design/trust, validation,
+  Activity backfill and Stellar archive paging/daily extend.
+
 ## 2026-12-16 — Sei + Stellar shield proven live; Activity deposit backfill
 
 - Godwin's 20 USDC to his Sei shield address swept + ASP-approved

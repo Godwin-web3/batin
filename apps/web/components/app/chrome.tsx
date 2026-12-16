@@ -8,7 +8,7 @@ export function Top({ title, onBack, right }: { title?: string; onBack?: () => v
       <div className="bar">
         {onBack ? <button className="iconbtn" onClick={onBack} aria-label="Back" style={{ marginLeft: -12 }}><IconBack /></button> : null}
         {title ? <h1 className="grow">{title}</h1> : <span className="grow" />}
-        <span className="net" title="Sei Atlantic-2 testnet">Testnet</span>
+        <span className="net" title="Testnet only — Sei, Base, Stellar, Elysium and BNB">Testnet</span>
         {right}
       </div>
     </header>

@@ -9,10 +9,13 @@ into the unified USDC total.
 |---|---|---|---|---|---|
 | Asset | USDC (+SEI) | USDC | USDC (+XLM) | MockUSDC | MockUSDC |
 | Private balance in unified total | yes | yes | yes | no (test) | no (test) |
-| Add: deposit address + auto-shield | yes | yes | yes (auto account+trustline) | yes | yes |
+| Add: shield address (public in, private out, receiver offline) | yes | yes | yes (auto account+trustline) | yes | yes |
+| Add: fallback deposit address + auto-shield (app open) | yes | yes | yes | yes | yes |
+| Address validation (format/checksum/cross-format block) | yes | yes | yes | yes | yes |
 | Send private to batin1/@name | yes | yes | yes (within Stellar) | yes | yes |
 | Send claim link | yes | yes | yes (s1 link) | yes | yes |
-| Pay a payment request QR | yes | yes | — (use Send within Stellar) | yes | yes |
+| Pay a payment request QR privately | yes | yes | — (use Send within Stellar) | yes | yes |
+| Pay a request from a public wallet (connect, shields to receiver) | yes | yes | manual shield-address send | yes | yes |
 | QR cash give | yes | yes | yes | yes | yes |
 | QR cash receive (scan/paste) | yes — receiver picks landing chain | yes | yes | yes | yes |
 | Withdraw to external wallet | yes (relayer fee) | yes (sponsored) | yes (sponsored, G… address) | yes (sponsored) | yes (sponsored) |
@@ -23,5 +26,7 @@ into the unified USDC total.
 | Payroll / Records | yes | — Sei-only, labelled | — | — | — |
 
 Trust notes that stay in the UI copy: cross-chain legs are solver-carried
-(not trustless); destination payouts are public; claim links and QR notes
-are bearer cash until claimed; testnet only, unaudited.
+(not trustless); shield-address sweep is operator-carried on testnet;
+destination payouts and shield arrivals are public; claim links and QR
+notes are bearer cash until claimed; WalletConnect deferred; no Batin
+token has launched; testnet only, unaudited.

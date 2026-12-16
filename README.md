@@ -1,9 +1,10 @@
 # Batin
 
 Batin (Arabic *bātin*, "the hidden, inner side") is a phone-first private payments
-network: shielded pools, private transfers, claim links the receiver can land on
-the chain of their choice, passkey self-custody. Send privately, claim privately
-on any chain — or take it back until it's claimed.
+network: shielded pools on five testnets, shield addresses anyone can pay with
+normal USDC that lands private automatically, payment requests a non-user can
+pay from a public wallet, claim links and QR cash the receiver can land on the
+chain of their choice, passkey self-custody. Private money. Open payments.
 
 > **Testnet only. Not audited. Not for real funds.** Every pool below is a
 > testnet deployment. The Groth16 verifier comes from a single-party
@@ -20,19 +21,35 @@ Spec: [`spec/Spec-v2.1.md`](spec/Spec-v2.1.md). Build log: [`CHANGELOG.md`](CHAN
 |---|---|---|---|---|---|
 | Sei Atlantic-2 (1328) | `0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D` | SEI, USDC | yes | private / public | origin for solver + CCTP routes |
 | Base Sepolia (84532) | `0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27` | ETH, USDC | yes | private / public | CCTP in from Sei + Stellar (wrapper v2) |
-| Elysium testnet (99801) | `0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca` | HYPE, MockUSDC | relay (solver-only, no web UI yet) | private | — |
+| Elysium testnet (99801) | `0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca` | HYPE, MockUSDC | yes | private | solver relay |
 | Stellar testnet | `CBS5ID4Y7X4GMMDOBPVRWV7AYHMALE5ZJ7ZIP75S4WQUO5BZYD4CP6K5` | XLM, USDC | yes | private | CCTP in from Sei; out to Base private |
-| BNB Chain testnet (97) | not deployed yet | MockUSDC planned | — | — | hackathon prep only |
+| BNB Chain testnet (97) | `0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca` | tBNB, MockUSDC | yes | private / public | solver relay (no CCTP) |
 
 Each pool is a separate anonymity set. Deployment records with proof txs:
 [`deployments/`](deployments/) (`atlantic-2.json`, `base-sepolia.json`,
-`elysium-testnet.json`, `stellar-testnet.json`).
+`elysium-testnet.json`, `stellar-testnet.json`, `bnb-testnet.json`).
 
-Production web app: https://batin.online (Sei pool + cross-chain public payout +
-passkey backup; private Base/Stellar claiming is preview-only until approved).
-Preview: https://batin-preview-git-feat-stellar-wiring-godwin-web3s-projects.vercel.app
+Production web app: https://batin.online — all five pools, shield addresses,
+payment requests, claim links, QR cash, passkey backup. Testnet only.
 
-## What works today (all proven live on testnet, 2026-12-15)
+## What works today (proven live on testnet)
+
+- **Shield address (all five chains)**: copy it, anyone plain-sends USDC
+  (MockUSDC on Elysium/BNB) from an exchange or public wallet, and it shields
+  into the receiver's private balance automatically, receiver offline.
+  Arrival amount public; balance private after shielding. Testnet
+  operator-sweep trust; bonded sweeper is the mainnet shape.
+- **Payment requests**: guest QR/link with no wallet first; payer pays
+  privately from Batin or connects a normal wallet and pays public USDC that
+  shields straight to the receiver. WalletConnect deferred (late roadmap);
+  injected wallets today.
+- **Claim links + QR cash + recourse**: receiver chooses landing chain,
+  sender take-back until claimed, bearer-cash warnings.
+- **Address validation**: wrong-format/bad-checksum/truncated addresses
+  blocked before sending on every chain (EVM address in a Stellar field
+  included).
+- **Activity**: unified, encrypted cross-device sync, deposits backfilled
+  on sync including shield-address arrivals credited while away.
 
 - **Shield / private transfer / claim link / unshield** on Sei, Base, Stellar;
   Elysium pool deployed + smoke-proven (shield/ASP/unshield, real proofs).
@@ -46,8 +63,8 @@ Preview: https://batin-preview-git-feat-stellar-wiring-godwin-web3s-projects.ver
 - **Private Stellar claiming via CCTP**: Sei → Stellar pool, fee 0, proven
   0.5 USDC through the app solver route. Stellar → Base private also proven
   through wrapper v2 (multi-source allowlist {Sei 16, Stellar 27}, no setter).
-- **Send from Base**: direct shield, private sends, Base-funded claim links.
-  Elysium relay sponsors private sends (MockUSDC, solver-only).
+- **Send from every chain**: direct shield, private sends, claim links
+  funded from Sei, Base, Stellar, Elysium or BNB balances.
 - **Passkey cloud backup**: seed sealed by passkey PRF, only the encrypted blob
   uploaded; file restore kept. See [docs/passkey-cloud-backup.md](docs/passkey-cloud-backup.md).
 - **Fast quotes**: private-Base quotes ~2–3s through the preview proxy (was 51s;
@@ -56,8 +73,7 @@ Preview: https://batin-preview-git-feat-stellar-wiring-godwin-web3s-projects.ver
   checks, because Stellar RPC retention is ~7 days.
   See [docs/stellar-event-archive.md](docs/stellar-event-archive.md).
 
-In progress: QR cash + recourse UX (printable bearer notes, take-back until
-claimed) on `feat/qr-cash-recourse`.
+No Batin token has launched. Anything trading under the name is not Batin.
 
 ## Layout
 
@@ -92,8 +108,8 @@ the repo, never from the command line or git.
 
 ## Roadmap / gates
 
-- Private beta (testnet) after QR cash + stable solver hosting (today: VM + tunnel
-  rotating ~35–40 min with 1–2 min safe gaps).
+- Private beta (testnet) next; stable solver hosting before mainnet (today: VM +
+  tunnel rotating ~35–40 min with short safe gaps, manual redeploy).
 - Hackathons: BNB Chain Privacy (to 15 Jan 2027), Elysium Precompiles (~2 weeks),
   Codegeist 2026 (Disclosure Desk candidate, due 22 Dec 2026).
 - Mainnet gates: audit, trusted-setup ceremony, ASP/relayer key separation

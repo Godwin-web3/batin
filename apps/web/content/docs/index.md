@@ -5,22 +5,23 @@ order: 1
 description: What Batin is, what it hides, and what state it is in.
 ---
 
-<p class="lede">Batin is a private payments vault on Sei EVM. SEI and USDC sit in one shielded pool. Inside it, payments reveal no amount, no asset and no counterparty. Deposits and withdrawals stay public, because they touch ordinary accounts.</p>
+<p class="lede">Batin is a private payments network on five testnets: Sei, Base, Stellar, Elysium and BNB. Anyone can send normal USDC to your shield address and it lands in your private balance automatically. Inside the pool, payments reveal no amount and no counterparty. Deposits and withdrawals stay public, because they touch ordinary accounts.</p>
 
-> **Testnet only.** Batin runs on Sei Atlantic-2 (chain 1328). It is unaudited. Its proving key comes from a single-operator setup, so the person who ran that setup could forge proofs. Use test funds.
+> **Testnet only. Unaudited. Not for real funds.** Elysium and BNB hold MockUSDC (test money, no value). The proving key comes from a single-operator setup, so the person who ran that setup could forge proofs. There is no Batin token; anything trading under the name is not Batin.
 
 ## The idea in one paragraph
 
-A deposit turns public money into a **note**: a commitment (a hash) in a Merkle tree, whose amount, asset and owner are known only to whoever holds the matching keys. To pay, your phone proves in zero knowledge that it is spending notes it owns, that it creates new notes worth exactly the same, and that nothing else changes. The chain checks the proof and records two spent-note tags (nullifiers) and two new commitments. Amounts and assets never appear. A withdrawal is the same proof with a public exit: a recipient, an asset and an amount.
+A deposit turns public money into a **note**: a commitment (a hash) in a Merkle tree, whose amount, asset and owner are known only to whoever holds the matching keys. To pay, your phone proves in zero knowledge that it is spending notes it owns, that it creates new notes worth exactly the same, and that nothing else changes. The chain checks the proof and records spent-note tags (nullifiers) and new commitments. Amounts never appear. A withdrawal is the same proof with a public exit: a recipient, an asset and an amount.
 
 ## What makes it Batin
 
-- **One pool, two assets.** SEI and USDC share one tree. A private transfer doesn't reveal which of the two it moves ([Spec §2, §5](/docs/spec#s2)).
-- **Payment links.** You can pay into a link instead of an address. Whoever opens it claims the money, gas-free on testnet. The secret lives in the URL fragment, which browsers don't send to servers ([Payment links](/docs/payment-links)).
-- **Payroll.** A list of people is paid from the same pool, one private transfer each. A blank address becomes a claim link. A payday reminder stays on the phone and never pays by itself ([Private payroll](/docs/payroll)).
+- **Shield address.** Copy it, share it like any address. Normal USDC from an exchange or public wallet shields itself into your private balance, receiver offline, on all five chains. The arrival amount is public; after shielding, your balance and payments are private.
+- **Payment requests anyone can pay.** A QR or link with amount, purpose, reference and expiry. A Batin user pays privately, or a non-user connects their normal wallet and pays public USDC that shields straight to you. Guest requests need no wallet first ([Payment requests](/docs/payment-requests)).
+- **Claim links and QR cash, with recourse.** Pay into a link or printable QR note; the receiver chooses which chain it lands on, privately or to a public address. You can take it back until it is claimed ([Payment links](/docs/payment-links)).
+- **Five pools, one wallet.** Sei, Base, Stellar, Elysium and BNB each have a shielded pool and a separate anonymity set. USDC is the asset; Elysium and BNB use MockUSDC on testnet.
 - **Gated deposits with a refund.** A deposit waits as *pending* until an approval service (ASP) admits it into the tree. If it never does, only the depositor can take it back ([Deposits and approval](/docs/deposits-and-approval)).
-- **Phone-first keys.** A random seed is made on the phone, sealed with a passkey's PRF output where available, and backed up to a file sealed with your passphrase ([Addresses and keys](/docs/addresses-and-keys)).
-- **No owner.** The contracts have no admin, no pause and no upgrade path.
+- **Passkey keys and backup.** A random seed is made on the phone, sealed with a passkey, backed up through passkey cloud backup (encrypted blob only), with an encrypted backup file as fallback ([Addresses and keys](/docs/addresses-and-keys)).
+- **Address checks.** Wrong-format addresses are blocked before anything sends — an EVM address in a Stellar field, a bad checksum, a truncated address.
 
 None of these parts is a new cryptographic primitive. Batin combines established techniques; the [prior art](/docs/prior-art) page says where each comes from.
 

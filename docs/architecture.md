@@ -5,7 +5,7 @@ version; marketing copy must not contradict it.
 
 ## Shape
 
-- One shielded pool per chain (Sei, Base, Elysium, Stellar testnets). Each pool
+- One shielded pool per chain (Sei, Base, Stellar, Elysium, BNB testnets). Each pool
   is a separate anonymity set; notes do not move between pools, value does.
 - Join-split notes, Poseidon Merkle tree (depth 20), Groth16 proofs generated
   on the user's device. Same seed/keys/`batin1…` address across EVM and Stellar.
@@ -14,6 +14,26 @@ version; marketing copy must not contradict it.
   sender reclaim and double-claim races resolve by nullifier, first included wins.
 - ASP (association-set provider) approves deposits before they become spendable;
   pending deposits can ragequit-refund. Relayer/sponsor pays gas for private ops.
+- Shield address: per-user receiving address per chain (vault contract on
+  Base/Elysium/BNB, operator account on Sei/Stellar testnet). A plain USDC
+  transfer in is swept by a watcher into a private note for the receiver and
+  ASP-approved, receiver offline. Failed approvals persist and retry.
+  Fallback public deposit address shields while the app is open.
+- Payment requests: QR/link (amount/purpose/reference/expiry, no secret, no
+  money). Payer pays privately from Batin, or connects an injected wallet and
+  pays public USDC against a Batin-proven receiver note (proof binds
+  chain/token/amount/receiver; payer approves and submits), or plain-sends
+  to the shield address. WalletConnect deferred.
+- Address validation: strict per-chain format + checksum (EIP-55, Stellar
+  StrKey), exact length, zero-address and cross-format rejection, QR/paste
+  URI parsing, blocked before proving/sending with a plain error.
+- Activity: encrypted cross-device sync (ciphertext only); chain deposits
+  backfilled into the feed on every sync, deduped by deposit marker,
+  including shield-address sweeps credited while the receiver was away.
+  Stellar deposits are not chain-backfilled yet.
+- Stellar event archive: bounded-window `getEvents` fetchers page cursor
+  TOID to the tip (archive and wallet); archive rebuilt with root integrity
+  checks, daily extend cron refreshes it ahead of ~7-day RPC retention.
 - Cross-chain routes:
   - Public payout (solver inventory): Sei note → solver one-time address →
     public USDC on destination. Fee max(0.5%, 0.10 USDC).

@@ -1478,12 +1478,12 @@ export function Settings({ back }: { back: () => void }) {
         </section>
         <section className="field danger-zone">
           <div className="h-sec"><h3>Remove from this device</h3></div>
-          <p className="help">Deletes the sealed seed and local caches from this browser. Your money stays in the pool; you can restore it only with your backup file and passphrase. Type <strong>remove</strong> to confirm.</p>
+          <p className="help">Deletes the sealed seed and local caches from this browser. Your money stays in the pool; you can restore it with your passkey backup, or your backup file and passphrase. Type <strong>remove</strong> to confirm.</p>
           <input className="input" value={confirm} onChange={(e) => setConfirm(e.target.value)} aria-label="Type remove to confirm" autoCapitalize="off" />
           <button className="btn danger block" disabled={confirm.trim().toLowerCase() !== "remove"} onClick={() => w.forget()}>Remove wallet</button>
         </section>
         <p className="tiny">Batin testnet app. Unaudited. The proving key comes from a single-operator test setup. <Link href="/docs">Docs</Link> · <Link href="/docs/licences">Licences</Link></p>
-        <p className="tiny">The SEI and USDC token logos belong to the Sei Foundation and Circle. Batin uses them only to name the two assets; neither endorses Batin.</p>
+        <p className="tiny">Chain and token logos belong to their respective projects and issuers. Batin uses them only to name chains and assets; none of them endorses Batin.</p>
       </div></div>
       {toast}
     </>
