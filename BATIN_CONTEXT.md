@@ -515,3 +515,5 @@ web adapter+archive 6/6, typecheck clean, web build flag on/off. Live e2e:
   mainnet balance, Chainstack API key+ETH, no-login faucets captcha-gated,
   Telegram @bnbchain_official_bot up to 0.3/day). Next: fund, deploy,
   smoke, wire like Elysium.
+
+- 2026-12-16 UI audit fix: QR cash Give/Receive tabs (scan/paste claim), Sei-only copy killed (title/landing/status), home de-duplicated. Sync root cause: Elysium+BNB pools share one address — event cache/archive were pool-keyed and mixed logs; now chain-scoped, BNB archive added (chunk 9000, RPC cap 10k), Stellar archive daily cron added. Solver supervisor restarted after tunnel death; watchdog stays OFF per Godwin, redeploy manually on rotation.

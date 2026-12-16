@@ -7,7 +7,7 @@ import { IconIn, IconOut, IconSend, IconReceive } from "@/components/app/icons";
 const steps = [
   {
     t: "Deposit",
-    p: "Add USDC on Sei, Base or Stellar (MockUSDC on Elysium testnet) into that chain's private pool. The deposit waits as a pending record until the approval service admits it. If it never does, only you can take it back.",
+    p: "Add USDC on Sei, Base or Stellar (MockUSDC on Elysium and BNB testnets) into that chain's private pool. The deposit waits as a pending record until the approval service admits it. If it never does, only you can take it back.",
     pub: "Your address, the asset, the exact amount, the time.",
     hid: "Which note you now own.",
   },
@@ -25,7 +25,7 @@ const steps = [
   },
   {
     t: "Claim",
-    p: "Whoever opens a payment link chooses where it lands: privately on Sei, Base, Stellar or Elysium, or out to a public address. Until then, the sender can take it back. The secret sits in the part of the URL a browser never sends to a server.",
+    p: "Whoever opens a payment link chooses where it lands: privately on Sei, Base, Stellar, Elysium or BNB, or out to a public address. Until then, the sender can take it back. The secret sits in the part of the URL a browser never sends to a server.",
     pub: "The same as a payment: tags, hashes, ciphertexts.",
     hid: "Who opened the link, and what it held.",
   },
@@ -93,7 +93,7 @@ export default function Home() {
               <p className="eyebrow"><span className="nq r" aria-hidden="true" /> Private money across Sei, Base, Stellar and Elysium · testnet</p>
               <h1>Send private money. They choose where it lands.</h1>
               <p className="lead">
-                Batin is a phone wallet with private balances on Sei, Base, Stellar and Elysium. Send a payment link or
+                Batin is a phone wallet with private balances on Sei, Base, Stellar, Elysium and BNB. Send a payment link or
                 printable QR cash; the receiver chooses which chain it lands on, privately or to a public address —
                 and you can take it back until it's claimed. Who paid whom, and how much, stays encrypted.
               </p>

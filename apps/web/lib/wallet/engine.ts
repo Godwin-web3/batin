@@ -432,9 +432,9 @@ export function openBnbWallet(keys: AccountKeys, onProve?: (p: ProveProgress) =>
   const w = new AppWallet(keys, {
     client, prover: workerProver(onProve),
     pool: BNB_CONTRACTS.pool as Hex, chainId: BigInt(BNB_NETWORK.chainId),
-    fromBlock: BigInt(BNB_CONTRACTS.deployBlock), allowOtherPool: true, useArchive: false, logChunk: 2000n,
+    fromBlock: BigInt(BNB_CONTRACTS.deployBlock), allowOtherPool: true, useArchive: false, logChunk: 9000n,
   });
-  w.syncOpts = { chunk: 2000n, archive: false };
+  w.syncOpts = { chunk: 9000n, archive: true };
   return w;
 }
 

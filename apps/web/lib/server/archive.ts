@@ -9,23 +9,26 @@
 import "server-only";
 import { put, list } from "@vercel/blob";
 import { createPublicClient, http, encodeAbiParameters, keccak256, parseAbiItem, type Hex, type PublicClient } from "viem";
-import { ATLANTIC_2, BASE_SEPOLIA, ELYSIUM_TESTNET, BATIN_POOL_ABI, fullTreeRoot, TREE_DEPTH } from "@batin/sdk";
-import { CONTRACTS, NETWORK, BASE_CONTRACTS, BASE_NETWORK, ELYSIUM_CONTRACTS, ELYSIUM_NETWORK } from "@/lib/config";
+import { ATLANTIC_2, BASE_SEPOLIA, ELYSIUM_TESTNET, BNB_TESTNET, BATIN_POOL_ABI, fullTreeRoot, TREE_DEPTH } from "@batin/sdk";
+import { CONTRACTS, NETWORK, BASE_CONTRACTS, BASE_NETWORK, ELYSIUM_CONTRACTS, ELYSIUM_NETWORK, BNB_CONTRACTS, BNB_NETWORK } from "@/lib/config";
 
 export interface RawLog { k: string; b: number; i: number; e: string; a: Record<string, string>; tx: string }
 export interface Archive { v: 1; pool: string; to: number; logs: RawLog[] }
 
-export type ArchivePool = "sei" | "base" | "elysium";
+export type ArchivePool = "sei" | "base" | "elysium" | "bnb";
 export const ARCHIVE_POOLS: Record<ArchivePool, { pool: Hex; deployBlock: number; rpc: string; chain: any; chunk: bigint }> = {
   sei: { pool: CONTRACTS.pool as Hex, deployBlock: CONTRACTS.deployBlock, rpc: NETWORK.rpc, chain: ATLANTIC_2, chunk: 2000n },
   // Base Sepolia's public RPC caps eth_getLogs at 200 blocks: a fresh phone
   // would need ~330 ranges. The archive turns that into one fetch.
   base: { pool: BASE_CONTRACTS.pool as Hex, deployBlock: BASE_CONTRACTS.deployBlock, rpc: BASE_NETWORK.rpc, chain: BASE_SEPOLIA, chunk: 200n },
   elysium: { pool: ELYSIUM_CONTRACTS.pool as Hex, deployBlock: ELYSIUM_CONTRACTS.deployBlock, rpc: ELYSIUM_NETWORK.rpc, chain: ELYSIUM_TESTNET, chunk: 2000n },
+  // BNB testnet RPC caps eth_getLogs at 10,000 blocks; pool address equals Elysium's (same deployer/nonce, different chain).
+  bnb: { pool: BNB_CONTRACTS.pool as Hex, deployBlock: BNB_CONTRACTS.deployBlock, rpc: BNB_NETWORK.rpc, chain: BNB_TESTNET, chunk: 9000n },
 };
 export const archivePoolKey = (raw: string | null): ArchivePool =>
-  raw === "base" || raw === "elysium" ? raw : "sei";
-const pathFor = (k: ArchivePool) => `events/v1/${ARCHIVE_POOLS[k].pool.toLowerCase()}.json`;
+  raw === "base" || raw === "elysium" || raw === "bnb" ? raw : "sei";
+// Key in path: Elysium and BNB pools share an address on different chains.
+const pathFor = (k: ArchivePool) => k === "bnb" ? `events/v1/bnb-${ARCHIVE_POOLS[k].pool.toLowerCase()}.json` : `events/v1/${ARCHIVE_POOLS[k].pool.toLowerCase()}.json`;
 const clients = new Map<ArchivePool, PublicClient>();
 const poolClient = (k: ArchivePool): PublicClient => {
   let c = clients.get(k);

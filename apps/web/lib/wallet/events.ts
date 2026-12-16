@@ -13,11 +13,13 @@ const EV = [
 ] as const;
 
 interface RawLog { k: string; b: number; i: number; e: string; a: Record<string, string>; tx: string }
-interface Cache { v: 1; pool: string; to: number; logs: RawLog[] }
+interface Cache { v: 1; pool: string; chainId?: number; to: number; logs: RawLog[] }
 
 const CHUNK = 2000n;
 const OVERLAP = 40n;
-const keyFor = (pool: string) => `batin.v1.events.${pool.toLowerCase()}`;
+// Chain-scoped: Elysium and BNB pools share one address (same deployer/nonce)
+// on different chains — a pool-only key mixed their logs and broke both syncs.
+const keyFor = (pool: string, chainId?: number) => `batin.v2.events.${chainId ?? 0}.${pool.toLowerCase()}`;
 const hexOf = (u: Uint8Array) => "0x" + Array.from(u, (x) => x.toString(16).padStart(2, "0")).join("");
 const bytesOf = (h: string) => {
   const s = h.startsWith("0x") ? h.slice(2) : h;
@@ -26,20 +28,20 @@ const bytesOf = (h: string) => {
   return out;
 };
 
-function load(pool: string, deployBlock: bigint): Cache {
+function load(pool: string, deployBlock: bigint, chainId?: number): Cache {
   try {
-    const raw = localStorage.getItem(keyFor(pool));
+    const raw = localStorage.getItem(keyFor(pool, chainId));
     if (raw) {
       const c = JSON.parse(raw) as Cache;
       if (c.v === 1 && c.pool === pool.toLowerCase()) return c;
     }
   } catch {}
-  return { v: 1, pool: pool.toLowerCase(), to: Number(deployBlock) - 1, logs: [] };
+  return { v: 1, pool: pool.toLowerCase(), chainId, to: Number(deployBlock) - 1, logs: [] };
 }
 function save(c: Cache) {
-  try { localStorage.setItem(keyFor(c.pool), JSON.stringify(c)); } catch { /* quota: the cache is an optimisation only */ }
+  try { localStorage.setItem(keyFor(c.pool, c.chainId), JSON.stringify(c)); } catch { /* quota: the cache is an optimisation only */ }
 }
-export function clearEventCache(pool: string) { try { localStorage.removeItem(keyFor(pool)); } catch {} }
+export function clearEventCache(pool: string, chainId?: number) { try { localStorage.removeItem(keyFor(pool, chainId)); } catch {} }
 
 async function pool<T>(items: (() => Promise<T>)[], n: number): Promise<T[]> {
   const out: T[] = new Array(items.length);
@@ -68,12 +70,14 @@ async function getLogsRetry(client: PublicClient, address: Hex, fromBlock: bigin
 
 // ---- archive (public RPC nodes prune logs after a few days; see lib/server/archive.ts)
 const ARCHIVE = "/api/events/v1";
-const ARCHIVE_POOL_BY_ADDRESS: Record<string, string> = {
-  "0xc0a0d2e64cb30afd4128748a34c767fd5cf1598d": "sei",
-  "0x8c60c3469bbe0ef30f8cd4be892b41fd4aeecb27": "base",
-  "0x301e4ed96fa1a6c40e1d2e750c9687b0bfcf34ca": "elysium",
+// Keyed by chainId:pool — Elysium (99801) and BNB (97) pools share an address.
+const ARCHIVE_POOL_BY_CHAIN: Record<string, string> = {
+  "1328:0xc0a0d2e64cb30afd4128748a34c767fd5cf1598d": "sei",
+  "84532:0x8c60c3469bbe0ef30f8cd4be892b41fd4aeecb27": "base",
+  "99801:0x301e4ed96fa1a6c40e1d2e750c9687b0bfcf34ca": "elysium",
+  "97:0x301e4ed96fa1a6c40e1d2e750c9687b0bfcf34ca": "bnb",
 };
-const archiveUrl = (pool: string) => `${ARCHIVE}?pool=${ARCHIVE_POOL_BY_ADDRESS[pool.toLowerCase()] ?? "sei"}`;
+const archiveUrl = (pool: string, chainId?: number) => `${ARCHIVE}?pool=${ARCHIVE_POOL_BY_CHAIN[`${chainId}:${pool.toLowerCase()}`] ?? "sei"}`;
 /** Behind by more than this: one archive fetch beats hundreds of log ranges. */
 const PRUNE_RISK = 4_000n;
 const contributed = new Set<string>();
@@ -89,7 +93,7 @@ const h32 = (x: bigint) => ("0x" + x.toString(16).padStart(64, "0")) as Hex;
 /** Loads the server's copy and keeps it only if its leaves hash to a root the pool knows. */
 async function adoptArchive(client: PublicClient, address: Hex, cache: Cache): Promise<boolean> {
   try {
-    const r = await fetch(archiveUrl(cache.pool) + "&extend=1", { cache: "no-store" });
+    const r = await fetch(archiveUrl(cache.pool, cache.chainId) + "&extend=1", { cache: "no-store" });
     if (!r.ok) return false;
     const a = (await r.json()) as Cache;
     if (a.v !== 1 || a.pool !== cache.pool || a.to <= cache.to) return false;
@@ -108,7 +112,7 @@ async function adoptArchive(client: PublicClient, address: Hex, cache: Cache): P
 function maybeContribute(cache: Cache, leaves: number) {
   if (contributed.has(cache.pool) || typeof fetch === "undefined") return;
   contributed.add(cache.pool);
-  const url = archiveUrl(cache.pool);
+  const url = archiveUrl(cache.pool, cache.chainId);
   fetch(url + "&meta=1", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((m) => {
     if (!m || (m.leaves >= leaves && (m.to ?? 0) >= cache.to - 100_000)) return;
     return fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(cache) });
@@ -133,7 +137,7 @@ export async function syncPoolEvents(
   const chunk = opts.chunk ?? CHUNK;
   const useArchive = opts.archive ?? true;
   const t0 = performance.now();
-  const cache = load(address, deployBlock);
+  const cache = load(address, deployBlock, client.chain?.id);
   let ranges = 0;
   for (let attempt = 0; ; attempt++) {
     let latest = await client.getBlockNumber();

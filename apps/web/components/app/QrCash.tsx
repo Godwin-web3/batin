@@ -27,6 +27,10 @@ export function QrCash({ back }: { back: () => void }) {
   const [chain, setChain] = useState<ChainChoice>("sei");
   const [days, setDays] = useState<number>(30);
   const [err, setErr] = useState<string | null>(null);
+  const [mode, setMode] = useState<"give" | "receive">("give");
+  const [paste, setPaste] = useState("");
+  const [scanErr, setScanErr] = useState<string | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const [note, setNote] = useState<{ url: string; hash: string; denom: number; days: number; qr: string } | null>(null);
   const spendable: Record<ChainChoice, bigint> = {
     sei: maxSpendable(w.state ?? undefined, 2),
@@ -107,6 +111,33 @@ export function QrCash({ back }: { back: () => void }) {
     }
   };
 
+
+  const openClaim = (raw: string) => {
+    const s = raw.trim();
+    const m = s.match(/(\/(?:c|claim)[^\s]*#[^\s]+)/);
+    if (m) { location.href = m[1]; return; }
+    if (/^https?:\/\//.test(s)) { location.href = s; return; }
+    setScanErr("That doesn't look like a Batin note or claim link. Paste the full link from the note.");
+  };
+  const scan = async () => {
+    setScanErr(null);
+    const BD = (window as any).BarcodeDetector;
+    if (!BD || !navigator.mediaDevices?.getUserMedia) { setScanErr("Camera scanning isn't available in this browser. Use your phone camera on the note, or paste the claim link below."); return; }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+      const v = videoRef.current; if (!v) { stream.getTracks().forEach((x) => x.stop()); return; }
+      v.srcObject = stream; await v.play();
+      const det = new BD({ formats: ["qr_code"] });
+      const t0 = Date.now();
+      const tick = async () => {
+        if (Date.now() - t0 > 60_000) { stream.getTracks().forEach((x) => x.stop()); setScanErr("No QR found. Try again, or paste the claim link."); return; }
+        try { const codes = await det.detect(v); if (codes?.[0]?.rawValue) { stream.getTracks().forEach((x) => x.stop()); openClaim(codes[0].rawValue); return; } } catch {}
+        requestAnimationFrame(tick);
+      };
+      tick();
+    } catch { setScanErr("Camera was blocked. Allow camera access, use your phone camera on the note, or paste the claim link below."); }
+  };
+
   if (note) return (
     <>
       <Top title="QR cash" onBack={back} />
@@ -142,7 +173,25 @@ export function QrCash({ back }: { back: () => void }) {
     <>
       <Top title="QR cash" onBack={back} />
       <div className="app-col"><div className="screen">
+        <div className="seg" role="group" aria-label="QR cash direction">
+          <button type="button" aria-pressed={mode === "give"} onClick={() => setMode("give")}>Give cash</button>
+          <button type="button" aria-pressed={mode === "receive"} onClick={() => setMode("receive")}>Receive cash</button>
+        </div>
+        {mode === "receive" ? (<>
+        <h2>Receive QR cash</h2>
+        <p className="intro">Got a paper note or a claim QR? Scan it, or paste its link. You choose where the money lands, private balance on any chain or a public address. No wallet needed first.</p>
+        <video ref={videoRef} playsInline muted style={{ width: "100%", borderRadius: 12, background: "#000", aspectRatio: "1", objectFit: "cover" }} aria-label="Camera preview for scanning a QR cash note" />
+        <button className="btn block" onClick={scan}>Scan a note with camera</button>
+        <div className="field">
+          <label htmlFor="qr-paste">Or paste the claim link</label>
+          <input id="qr-paste" value={paste} onChange={(e) => setPaste(e.target.value)} placeholder="https://batin.online/c#..." autoComplete="off" />
+        </div>
+        {scanErr ? <p className="field err" role="alert">{scanErr}</p> : null}
+        <button className="btn ghost block" disabled={!paste.trim()} onClick={() => openClaim(paste)}>Open claim</button>
+        <p className="tiny">A note is bearer cash: whoever claims first gets it. Claim it as soon as you receive it.</p>
+        </>) : (<>
         <h2>Print money</h2>
+
         <p className="intro">Turn private balance into a paper note. Hand it to anyone; they scan and choose where it lands, private balance or public address, no wallet needed first. It can&apos;t go to the wrong chain, and you can take it back from Activity until it&apos;s claimed.</p>
         <div className="field">
           <label>1. Choose which chain pays for the note</label>
@@ -199,6 +248,7 @@ export function QrCash({ back }: { back: () => void }) {
           : `A ${denom} ${symbol} note is more than your spendable ${chainName} balance (${fmt(max, 2)}). Pick a smaller denomination or another chain.`}</p> : null}
         <button className="btn block" onClick={start} disabled={op.running || amount > max}>Make {denom} {symbol} note from {chainName}</button>
         <p className="tiny">Bearer instrument: whoever holds the note can claim it, first claim wins. Testnet only, unaudited, not real money.</p>
+        </>)}
       </div></div>
       {toast}
     </>

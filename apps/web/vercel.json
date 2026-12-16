@@ -1,4 +1,13 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "crons": [{ "path": "/api/asp/v1/sweep", "schedule": "17 6 * * *" }]
+  "crons": [
+    {
+      "path": "/api/asp/v1/sweep",
+      "schedule": "17 6 * * *"
+    },
+    {
+      "path": "/api/stellar-events/v1/extend",
+      "schedule": "23 6 * * *"
+    }
+  ]
 }

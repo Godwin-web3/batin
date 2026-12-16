@@ -213,12 +213,12 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
         {showEmpty && !empty ? <button type="button" className="textbtn" onClick={() => setShowEmpty(false)}>Hide empty chains</button> : null}
         <button className="rowlink" type="button" onClick={act("cash")}>
           <span className="rl-i"><IconLink /></span>
-          <span className="rl-t"><b>QR cash</b><small>Print a note, hand it over. They scan and choose where it lands. Take it back until claimed.</small></span>
+          <span className="rl-t"><b>QR cash</b><small>Give or receive cash by QR. Scan a note to claim it, or print one to hand over.</small></span>
           <IconChevron className="rl-c" />
         </button>
         <button className="rowlink" type="button" onClick={act("payroll")}>
           <span className="rl-i"><IconTeam /></span>
-          <span className="rl-t"><b>Pay a team</b><small>{payday ? `Payday is due, ${dueText(payday)}` : "Several people in one go, each paid privately (Sei)"}</small></span>
+          <span className="rl-t"><b>Pay a team</b><small>{payday ? `Payday is due, ${dueText(payday)}` : "Several people in one go, each paid privately"}</small></span>
           <IconChevron className="rl-c" />
         </button>
         <BackupStatus onSettings={() => go("settings")} />
@@ -228,7 +228,6 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
             <p><strong>{a.notes === 1 ? "A payment" : `${a.notes} payments`} of {fmt(BigInt(a.amount), a.asset)} {ASSETS[a.asset].symbol} arrived</strong>, but {a.requests} open requests ask for that amount. Batin will not guess which one. Cancel the request that was not paid, under Receive.</p>
           </div>
         ))}
-        {showFund && !empty ? <FundingCard say={say} compact /> : null}
         <AddPasskeyNotice say={say} />
         {pending.length ? (
           <div className="notice"><p><strong>{pending.length === 1 ? "A deposit is" : `${pending.length} deposits are`} waiting for approval.</strong> It becomes spendable once the approval service admits it. You can refund it any time.</p>

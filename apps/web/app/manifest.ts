@@ -4,7 +4,7 @@ export default function manifest(): MetadataRoute.Manifest {
     id: "/app",
     name: "Batin (testnet)",
     short_name: "Batin",
-    description: "Private payments on Sei. Testnet only.",
+    description: "Private payments across chains. Testnet only.",
     start_url: "/app",
     scope: "/",
     display: "standalone",
