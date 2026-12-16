@@ -24,6 +24,8 @@ export function GuestRequestApp() {
 import { Pos } from "./Pos";
 import { Checkout } from "./Checkout";
 import { PhoneClaim } from "./PhoneClaim";
+import { HandlePay } from "./HandlePay";
+import { MerchantDashboard } from "./MerchantDashboard";
 export function PosApp() {
   return <WalletProvider><AutoShieldProvider><Pos /></AutoShieldProvider></WalletProvider>;
 }
@@ -32,4 +34,11 @@ export function CheckoutApp() {
 }
 export function PhoneApp() {
   return <WalletProvider><AutoShieldProvider><PhoneClaim /></AutoShieldProvider></WalletProvider>;
+}
+
+export function HandleApp() {
+  return <WalletProvider><AutoShieldProvider><HandlePay /></AutoShieldProvider></WalletProvider>;
+}
+export function MerchantApp() {
+  return <WalletProvider><AutoShieldProvider><MerchantDashboard /></AutoShieldProvider></WalletProvider>;
 }

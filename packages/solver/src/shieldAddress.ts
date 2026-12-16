@@ -72,6 +72,8 @@ export class ShieldAddresses {
   #pendingFile: string;
   #pending: { chain: string; id: string; commitments: string[] }[] = [];
   #busy = false;
+  #receiptsFile: string;
+  #receipts: {receiver:string;chain:string;amount:string;tx:string;depositId:string|null;at:string}[] = [];
 
   constructor(opts: {
     file: string; evmPrivateKey: Hex; seed: Uint8Array; prover: ShieldRequester;
@@ -89,6 +91,8 @@ export class ShieldAddresses {
     // gas) persist and retry every sweep cycle — money must never sit
     // pending because one approval call reverted.
     this.#pendingFile = this.#file.replace(/shield-addresses\.json$/, "shield-pending-approvals.json");
+    this.#receiptsFile = this.#file.replace(/shield-addresses\.json$/, "shield-receipts.json");
+    if (existsSync(this.#receiptsFile)) { try { this.#receipts = JSON.parse(readFileSync(this.#receiptsFile, "utf8")); } catch {} }
     if (existsSync(this.#pendingFile)) {
       try { this.#pending = JSON.parse(readFileSync(this.#pendingFile, "utf8")); } catch { /* start fresh */ }
     }
@@ -107,6 +111,17 @@ export class ShieldAddresses {
     }
   }
 
+  #record(receiver:string,chain:string,amount:bigint,tx:string,depositId:bigint|null){
+    this.#receipts.push({receiver,chain,amount:amount.toString(),tx,depositId:depositId?.toString()??null,at:new Date().toISOString()});
+    this.#receipts=this.#receipts.slice(-500);
+    writeFileSync(this.#receiptsFile, JSON.stringify(this.#receipts,null,2));
+  }
+  /** Checkout paid detection: shield sweeps for a receiver since a time. */
+  receipts(body:any){
+    const receiver=String(body?.receiver||""); const since=String(body?.since||"");
+    if(!/^batin1[A-Za-z0-9_-]+$/.test(receiver)) throw new SolverError("BAD_RECEIVER","Send a valid batin receiver.",422);
+    return { receipts: this.#receipts.filter(r=>r.receiver===receiver && (!since || r.at>=since)) };
+  }
   #save() {
     writeFileSync(this.#file, JSON.stringify([...this.#entries.values()], null, 2));
   }
@@ -247,7 +262,7 @@ export class ShieldAddresses {
     const rc = await pub.waitForTransactionReceipt({ hash: sh });
     if (rc.status !== "success") throw new Error(`sweep reverted ${sh}`);
     const depId = this.#depositId(rc.logs, cfg.pool, proof.commitments[0]);
-    console.log(`shield-address swept ${amount} on ${chainName} vault=${vault} tx=${sh} deposit=${depId}`);
+    console.log(`shield-address swept ${amount} on ${chainName} vault=${vault} tx=${sh} deposit=${depId}`); this.#record(receiver,chainName,amount,sh,depId);
     if (depId !== null) await this.#approveOrQueue(chainName, depId, proof.commitments);
   }
 
@@ -281,7 +296,7 @@ export class ShieldAddresses {
     const rc = await pub.waitForTransactionReceipt({ hash: sh });
     if (rc.status !== "success") throw new Error(`sei sweep reverted ${sh}`);
     const depId = this.#depositId(rc.logs, cfg.pool, proof.commitments[0]);
-    console.log(`shield-address swept ${amount} on sei eoa=${acct.address} tx=${sh} deposit=${depId}`);
+    console.log(`shield-address swept ${amount} on sei eoa=${acct.address} tx=${sh} deposit=${depId}`); this.#record(receiver,"sei",amount,sh,depId);
     if (depId !== null) await this.#approveOrQueue("sei", depId, proof.commitments);
   }
 
@@ -303,7 +318,7 @@ export class ShieldAddresses {
       archiveUrl: "https://batin.online/api/stellar-events/v1",
     });
     const r = await wallet.shieldTo(2n, amount, receiver);
-    console.log(`shield-address swept ${amount} on stellar acct=${kp.publicKey()} tx=${r.hash} pending=${r.pending}`);
+    console.log(`shield-address swept ${amount} on stellar acct=${kp.publicKey()} tx=${r.hash} pending=${r.pending}`); this.#record(receiver,"stellar",amount/10n,r.hash,null);
   }
 
   #depositId(logs: readonly any[], pool: Hex, commitment: string): bigint | null {

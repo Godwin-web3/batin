@@ -45,3 +45,20 @@ Private USDC → unshield to licensed off-ramp partner (Yellow Card/Kotani/
 MoneyGram class) → bank/mobile money. Partner KYCs receiver for larger
 amounts; sender/history stay hidden, cash-out edge visible. No partner signed,
 no fake live claim. MoonPay/Swapped are buy-side only for Nigeria.
+
+## 2026-12-16 — Handle, checkout paid detection, merchant dashboard
+
+- $handle directory (`/handle`, `/api/handle/v1`): claim a handle linked to
+  passkey wallet, payer sees display name and confirms before paying,
+  reserved names blocked, first claim wins, claim secret for updates.
+  No SMS spend.
+- Checkout paid detection: solver records shield-sweep receipts
+  (`/shield-receipts`); checkout session with receiver+amount flips to
+  paid from on-chain shield deposit alone, webhook fires with tx proof.
+  mark_paid remains authenticated fallback.
+- Merchant dashboard (`/merchant`): today sales, pending vs paid,
+  POS/checkout/request payments one list, copyable receipts, staff view
+  hides totals; balance never shown.
+- Limits: testnet unaudited, operator sweep trust, detection covers
+  shield-address sweeps (private Batin-to-Batin checkout payments still
+  matched receiver-side), tunnel rotates manual redeploy.

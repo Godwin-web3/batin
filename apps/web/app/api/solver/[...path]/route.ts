@@ -55,6 +55,7 @@ function allowed(method: string, parts: string[]): boolean {
   // request pay (receiver offline). Both POST, rate-limited solver-side.
   if (parts.length === 1 && parts[0] === "shield-address") return method === "POST";
   if (parts.length === 1 && parts[0] === "shield-request") return method === "POST";
+  if (parts.length === 1 && parts[0] === "shield-receipts") return method === "POST";
   return false;
 }
 

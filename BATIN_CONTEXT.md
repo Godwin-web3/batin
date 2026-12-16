@@ -563,3 +563,20 @@ web adapter+archive 6/6, typecheck clean, web build flag on/off. Live e2e:
   (watchdog off per Godwin); solver supervisor keeps solver+tunnel alive.
 
 - 2026-12-16 next-level: POS /pos, checkout /checkout+SDK embed+webhook API, phone identity /phone hashed directory testnet OTP (SMS mainnet), agent escrow MCP pay-on-proof server-enforced. Ajo parked not scalable. Cash-out design only.
+
+## 2026-12-16 — Handle, checkout paid detection, merchant dashboard
+
+- $handle directory (`/handle`, `/api/handle/v1`): claim a handle linked to
+  passkey wallet, payer sees display name and confirms before paying,
+  reserved names blocked, first claim wins, claim secret for updates.
+  No SMS spend.
+- Checkout paid detection: solver records shield-sweep receipts
+  (`/shield-receipts`); checkout session with receiver+amount flips to
+  paid from on-chain shield deposit alone, webhook fires with tx proof.
+  mark_paid remains authenticated fallback.
+- Merchant dashboard (`/merchant`): today sales, pending vs paid,
+  POS/checkout/request payments one list, copyable receipts, staff view
+  hides totals; balance never shown.
+- Limits: testnet unaudited, operator sweep trust, detection covers
+  shield-address sweeps (private Batin-to-Batin checkout payments still
+  matched receiver-side), tunnel rotates manual redeploy.

@@ -2,6 +2,23 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-16 — Handle, checkout paid detection, merchant dashboard
+
+- $handle directory (`/handle`, `/api/handle/v1`): claim a handle linked to
+  passkey wallet, payer sees display name and confirms before paying,
+  reserved names blocked, first claim wins, claim secret for updates.
+  No SMS spend.
+- Checkout paid detection: solver records shield-sweep receipts
+  (`/shield-receipts`); checkout session with receiver+amount flips to
+  paid from on-chain shield deposit alone, webhook fires with tx proof.
+  mark_paid remains authenticated fallback.
+- Merchant dashboard (`/merchant`): today sales, pending vs paid,
+  POS/checkout/request payments one list, copyable receipts, staff view
+  hides totals; balance never shown.
+- Limits: testnet unaudited, operator sweep trust, detection covers
+  shield-address sweeps (private Batin-to-Batin checkout payments still
+  matched receiver-side), tunnel rotates manual redeploy.
+
 ## 2026-12-16 — Landing, in-app copy and docs truth pass
 
 - Landing: five chains (BNB added, real logos), shield address as the
