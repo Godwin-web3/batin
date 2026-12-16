@@ -2,7 +2,7 @@
 // TESTNET ONLY. Unaudited. Batin-operated solver (not trustless).
 import { randomBytes } from "node:crypto";
 import { loadConfig } from "./config.ts";
-import { buildSolver, buildBaseRelay, buildElysiumRelay, buildBnbRelay, buildStellarRelay, createSolverServer } from "./server.ts";
+import { buildSolver, buildBaseRelay, buildElysiumRelay, buildBnbRelay, buildStellarRelay, buildShieldRequester, buildShieldAddresses, createSolverServer } from "./server.ts";
 
 const config = loadConfig();
 if (!config.hmacSecret) {
@@ -16,12 +16,15 @@ if (!config.hmacSecret) {
 
 const solver = await buildSolver(config);
 solver.startWorker();
+const baseRelay = buildBaseRelay(config);
+const elysiumRelay = buildElysiumRelay(config);
+const bnbRelay = buildBnbRelay(config);
 const server = createSolverServer({
   config, solver,
-  baseRelay: buildBaseRelay(config),
-  elysiumRelay: buildElysiumRelay(config), // null unless ELYSIUM_RELAY=1
-  bnbRelay: buildBnbRelay(config), // null unless BNB_RELAY=1
+  baseRelay, elysiumRelay, bnbRelay,
   stellarRelay: buildStellarRelay(config), // null unless PRIVATE_STELLAR=1
+  shieldRequester: buildShieldRequester(config),
+  shieldAddresses: buildShieldAddresses(config, { base: baseRelay, elysium: elysiumRelay, bnb: bnbRelay }),
 });
 server.listen(config.port, config.host, () => {
   console.log(

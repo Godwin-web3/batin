@@ -47,6 +47,9 @@ import { BaseRelay, ELYSIUM_POOL, elysiumChain, BNB_POOL, bnbChain } from "./bas
 import { StellarRelay } from "./stellarRelay.ts";
 import { MockPrivateElysiumAdapter, PrivateElysiumExecutor } from "./privateElysium.ts";
 import { MockPrivateBnbAdapter, PrivateBnbExecutor } from "./privateBnb.ts";
+import { ShieldRequester } from "./shieldRequest.ts";
+import { ShieldAddresses } from "./shieldAddress.ts";
+import path from "node:path";
 
 function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
   const payload = JSON.stringify(body);
@@ -96,12 +99,16 @@ export function createSolverServer(opts: {
   bnbRelay?: BaseRelay | null;
   /** Stellar relay sponsor + ASP approver; null/absent = /stellar-relay/* 503. */
   stellarRelay?: StellarRelay | null;
+  shieldRequester?: ShieldRequester | null;
+  shieldAddresses?: ShieldAddresses | null;
 }): http.Server {
   const { config, solver } = opts;
   const baseRelay = opts.baseRelay ?? null;
   const elysiumRelay = opts.elysiumRelay ?? null;
   const bnbRelay = opts.bnbRelay ?? null;
   const stellarRelay = opts.stellarRelay ?? null;
+  const shieldRequester = opts.shieldRequester ?? null;
+  const shieldAddresses = opts.shieldAddresses ?? null;
   const quoteHits = new Map<string, number[]>(); // ip -> timestamps (ms)
   function rateLimited(ip: string): boolean {
     const now = Date.now();
@@ -284,6 +291,22 @@ export function createSolverServer(opts: {
           if (route.endsWith("/transact")) return sendJson(res, 200, await stellarRelay.transact(body));
           return sendJson(res, 200, await stellarRelay.approveDeposit(body.id, body.commitments));
         }
+      }
+
+      if (req.method === "POST" && route === "/shield-request") {
+        if (!shieldRequester) throw new SolverError("SHIELD_REQUEST_DISABLED", "Direct shield proving is not enabled on this solver.", 503);
+        if (rateLimited(req.socket.remoteAddress ?? "unknown"))
+          throw new SolverError("RATE_LIMITED", "Too many requests. Wait a minute and try again.", 429);
+        const body = await readJsonBody(req);
+        return sendJson(res, 200, await shieldRequester.prove(body));
+      }
+
+      if (req.method === "POST" && route === "/shield-address") {
+        if (!shieldAddresses) throw new SolverError("SHIELD_ADDRESS_DISABLED", "Shield addresses are not enabled on this solver.", 503);
+        if (rateLimited(req.socket.remoteAddress ?? "unknown"))
+          throw new SolverError("RATE_LIMITED", "Too many requests. Wait a minute and try again.", 429);
+        const body = await readJsonBody(req);
+        return sendJson(res, 200, await shieldAddresses.register(body));
       }
 
       throw new SolverError("NOT_FOUND", `No route for ${req.method} ${route}.`, 404);
@@ -532,4 +555,35 @@ export function buildStellarRelay(config: SolverConfig): StellarRelay | null {
   return new StellarRelay({
     relayerKp, aspKp, rpcUrl: config.stellarRpcUrl, poolId: config.stellarPoolId,
   });
+}
+
+/** Direct shield proving for payment requests (receiver offline). */
+export function buildShieldRequester(config: SolverConfig): ShieldRequester | null {
+  if (config.demoMode || config.watcherMode !== "sdk") return null;
+  return new ShieldRequester({
+    seed: loadSolverSeed(config),
+    prover: createSnarkjsProver({ wasmPath: config.circuitWasmPath, zkeyPath: config.circuitZkeyPath }),
+    rpcs: { sei: config.seiRpcUrl, base: config.rpcUrls[84532], elysium: config.elysiumRpcUrl, bnb: config.bnbRpcUrl },
+  });
+}
+
+/** Shield-address registry + sweep watcher. */
+export function buildShieldAddresses(
+  config: SolverConfig,
+  relays: { base: BaseRelay | null; elysium: BaseRelay | null; bnb: BaseRelay | null },
+): ShieldAddresses | null {
+  const prover = buildShieldRequester(config);
+  if (!prover) return null;
+  const byChain: Record<string, BaseRelay | null> = relays;
+  const svc = new ShieldAddresses({
+    file: path.join(path.dirname(config.ledgerPath), "shield-addresses.json"),
+    evmPrivateKey: loadEvmPrivateKey(config) as `0x${string}`,
+    prover,
+    approve: async (chain, id, commitments) => {
+      const relay = byChain[chain];
+      if (relay) await relay.approveDeposit(id.toString(), commitments);
+    },
+  });
+  svc.start();
+  return svc;
 }

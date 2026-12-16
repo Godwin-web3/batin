@@ -3,6 +3,7 @@
 // deposit address, the PUBLIC balance sitting on it, and what auto-shield
 // is doing. Public money is never presented as private; it is always
 // findable here until it shields.
+import { useEffect, useState } from "react";
 import { useWallet } from "./WalletProvider";
 import { useAuto, type DepositChain } from "./AutoShield";
 import { ShareCopy, Steps } from "./ui";
@@ -126,7 +127,47 @@ export function DepositCard({ chain, say, compact }: {
       ) : null}
       {d.status === "off" ? <p className="tiny">Automatic deposits are off (Settings). Shield manually below.</p> : null}
       {d.status === "unavailable" ? <p className="tiny">{name} deposits aren&apos;t available in this build right now. Nothing sent here is private until it shields.</p> : null}
+      <ShieldAddressCard chain={chain} say={say} />
       {chain === "stellar" ? <p className="tiny">XLM on this address stays public and is never auto-shielded — the account needs its reserve. Shield XLM manually in Add if you want it private.</p> : null}
+    </section>
+  );
+}
+
+/** Shield address: plain transfer from exchange/public wallet auto-shields
+ *  into private balance without opening Batin. Per-chain vault contract. */
+export function ShieldAddressCard({ chain, say }: { chain: DepositChain; say: (m: string) => void }) {
+  const w = useWallet();
+  const [vault, setVault] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    if (!w.address || chain === "stellar") return;
+    let gone = false;
+    fetch("/api/solver/shield-address", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ receiver: w.address }),
+    }).then(async (r) => {
+      const j = await r.json().catch(() => ({}));
+      if (gone) return;
+      if (r.ok && j.shieldAddresses?.[chain]) setVault(j.shieldAddresses[chain]);
+      else setErr("Shield address isn't available on this chain yet.");
+    }).catch(() => { if (!gone) setErr("Couldn't load your shield address — check connection."); });
+    return () => { gone = true; };
+  }, [w.address, chain]);
+  if (chain === "stellar") return null;
+  const name = NAME[chain];
+  return (
+    <section className="fund" aria-label={`Shield address on ${name}`}>
+      <div className="h-sec"><h3>Shield address · {name}</h3></div>
+      <p className="muted" style={{ margin: 0 }}>
+        Copy this address and send {TOKEN[chain]} on {name} testnet from any exchange or public wallet.
+        It shields into your private balance by itself — you don't need Batin open. From 0.5 USDC up.
+        Send only {TOKEN[chain]} on {name} testnet: other tokens or networks won't shield and may be stuck.
+        The arrival amount is public; once shielded, what you do with it is private.
+      </p>
+      {vault ? <p className="addr evm" style={{ wordBreak: "break-all" }}>{vault}</p>
+        : <p className="tiny">{err ?? "Loading your shield address…"}</p>}
+      {vault ? <ShareCopy value={vault} toast={say} label={`Copy ${name} shield address`}
+        copyWarning={`Copied. Send ${TOKEN[chain]} on ${name} testnet only — wrong token or network won't shield.`} /> : null}
     </section>
   );
 }

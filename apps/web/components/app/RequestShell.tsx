@@ -329,12 +329,12 @@ function PayModeSeg({ mode, setMode }: { mode: "private" | "external"; setMode: 
 }
 
 type ExtChain = "sei" | "base" | "stellar" | "elysium" | "bnb";
-const EXT: Record<ExtChain, { label: string; network: string; token: string; rpc?: string; usdc?: string; chainId?: number; native?: string; explorer?: string }> = {
-  sei: { label: "Sei", network: "Sei Atlantic-2 testnet", token: "USDC", rpc: NETWORK.rpc, usdc: CONTRACTS.usdc, chainId: NETWORK.chainId, native: "SEI", explorer: NETWORK.explorer },
-  base: { label: "Base", network: "Base Sepolia testnet", token: "USDC", rpc: BASE_NETWORK.rpc, usdc: BASE_CONTRACTS.usdc, chainId: BASE_NETWORK.chainId, native: "ETH", explorer: BASE_NETWORK.explorer },
+const EXT: Record<ExtChain, { label: string; network: string; token: string; rpc?: string; usdc?: string; chainId?: number; native?: string; explorer?: string; pool?: string }> = {
+  sei: { label: "Sei", network: "Sei Atlantic-2 testnet", token: "USDC", rpc: NETWORK.rpc, usdc: CONTRACTS.usdc, chainId: NETWORK.chainId, native: "SEI", explorer: NETWORK.explorer, pool: CONTRACTS.pool },
+  base: { label: "Base", network: "Base Sepolia testnet", token: "USDC", rpc: BASE_NETWORK.rpc, usdc: BASE_CONTRACTS.usdc, chainId: BASE_NETWORK.chainId, native: "ETH", explorer: BASE_NETWORK.explorer, pool: BASE_CONTRACTS.pool },
   stellar: { label: "Stellar", network: "Stellar testnet", token: "USDC" },
-  elysium: { label: "Elysium", network: "Elysium testnet", token: "MockUSDC (test, no value)", rpc: ELYSIUM_NETWORK.rpc, usdc: ELYSIUM_CONTRACTS.usdc, chainId: ELYSIUM_NETWORK.chainId, native: "HYPE", explorer: ELYSIUM_NETWORK.explorer },
-  bnb: { label: "BNB", network: "BNB Smart Chain testnet", token: "MockUSDC (test, no value)", rpc: BNB_NETWORK.rpc, usdc: BNB_CONTRACTS.usdc, chainId: BNB_NETWORK.chainId, native: "tBNB", explorer: BNB_NETWORK.explorer },
+  elysium: { label: "Elysium", network: "Elysium testnet", token: "MockUSDC (test, no value)", rpc: ELYSIUM_NETWORK.rpc, usdc: ELYSIUM_CONTRACTS.usdc, chainId: ELYSIUM_NETWORK.chainId, native: "HYPE", explorer: ELYSIUM_NETWORK.explorer, pool: ELYSIUM_CONTRACTS.pool },
+  bnb: { label: "BNB", network: "BNB Smart Chain testnet", token: "MockUSDC (test, no value)", rpc: BNB_NETWORK.rpc, usdc: BNB_CONTRACTS.usdc, chainId: BNB_NETWORK.chainId, native: "tBNB", explorer: BNB_NETWORK.explorer, pool: BNB_CONTRACTS.pool },
 };
 
 /** Public USDC balance (6dp) of a deposit address, for arrival detection. */
@@ -361,6 +361,20 @@ async function publicUsdc(chain: ExtChain, address: string): Promise<bigint | nu
     const j = await r.json();
     return typeof j.result === "string" ? BigInt(j.result) : null;
   } catch { return null; }
+}
+
+async function waitReceipt(rpc: string, hash: string): Promise<any> {
+  for (let i = 0; i < 60; i++) {
+    const r = await fetch(rpc, { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getTransactionReceipt", params: [hash] }) });
+    const j = await r.json().catch(() => ({}));
+    if (j.result) {
+      if (j.result.status === "0x0") throw new Error("The transaction reverted on-chain — nothing was paid.");
+      return j.result;
+    }
+    await new Promise((res) => setTimeout(res, 2000));
+  }
+  throw new Error("Transaction not confirmed yet — check your wallet before retrying, do not pay twice.");
 }
 
 /** Pay normal USDC from any external wallet/exchange to the receiver's
@@ -429,14 +443,54 @@ function ExternalPay({ m }: { m: MerchantRequest }) {
           await eth.request({ method: "wallet_addEthereumChain", params: [{ chainId: hexId, chainName: cfg.network, nativeCurrency: { name: cfg.native, symbol: cfg.native, decimals: 18 }, rpcUrls: [cfg.rpc], blockExplorerUrls: [cfg.explorer] }] });
         } else throw e;
       }
-      const data = "0xa9059cbb" + address.slice(2).toLowerCase().padStart(64, "0") + want.toString(16).padStart(64, "0");
-      const hash: string = await eth.request({ method: "eth_sendTransaction", params: [{ from, to: cfg.usdc, data }] });
+      // Direct shield: Batin proves a note for the receiver (never touches
+      // funds); your wallet approves + submits. Receiver need not be online.
+      say("Preparing your private payment…");
+      const pr = await fetch("/api/solver/shield-request", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ chain, amount: want.toString(), receiver: encodeAddress(m.address) }),
+      });
+      const proof = await pr.json().catch(() => ({}));
+      if (!pr.ok) throw new Error(proof?.error ?? "Could not prepare the shield proof. Send manually to the address below instead.");
+      if (String(proof.pool).toLowerCase() !== cfg.pool!.toLowerCase()
+        || String(proof.usdc).toLowerCase() !== cfg.usdc!.toLowerCase()
+        || proof.amount !== want.toString() || proof.chainId !== cfg.chainId) {
+        throw new Error("Shield proof did not match this request (chain/token/amount). Nothing was sent.");
+      }
+      const approveData = "0x095ea7b3" + cfg.pool!.slice(2).toLowerCase().padStart(64, "0") + want.toString(16).padStart(64, "0");
+      const ah: string = await eth.request({ method: "eth_sendTransaction", params: [{ from, to: cfg.usdc, data: approveData }] });
+      await waitReceipt(cfg.rpc!, ah);
+      const hash: string = await eth.request({ method: "eth_sendTransaction", params: [{ from, to: cfg.pool, data: proof.calldata }] });
       setPayTx(hash);
-      say("Payment sent — watching for it to arrive.");
+      const rc = await waitReceipt(cfg.rpc!, hash);
+      // DepositPending(uint256 indexed id, ...) from the pool.
+      let depId: bigint | null = null;
+      for (const log of rc?.logs ?? []) {
+        if (String(log.address).toLowerCase() === cfg.pool!.toLowerCase() && Array.isArray(log.topics) && log.topics.length >= 3) {
+          // topics[1] is indexed id only for DepositPending; verify via data length heuristic is unsafe,
+          // so match commitment0 in data instead.
+          const data = String(log.data ?? "");
+          if (data.toLowerCase().includes(String(proof.commitments[0]).slice(2).toLowerCase())) {
+            depId = BigInt(log.topics[1]);
+          }
+        }
+      }
+      if (depId !== null) {
+        const approveUrl = chain === "sei" ? "/api/asp/v1/approve" : `/api/solver/${chain}-relay/approve`;
+        const ar = await fetch(approveUrl, {
+          method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ id: depId.toString(), commitments: proof.commitments }),
+        }).catch(() => null);
+        if (ar?.ok) setStatus("shielded");
+        else say("Shielded into the pool — approval is pending, it becomes spendable shortly.");
+      } else {
+        say("Shielded into the pool — approval follows automatically.");
+      }
     } catch (e: any) {
-      setPayErr(e?.code === 4001 ? "You cancelled in your wallet — nothing was sent." : (e?.message ?? "Wallet payment failed — nothing was sent. Copy the address below and send manually."));
+      setPayErr(e?.code === 4001 ? "You cancelled in your wallet — nothing was sent." : (e?.message ?? "Wallet payment failed. Copy the address below and send manually."));
     } finally { setPaying(false); }
   };
+
   return (
     <div style={{ display: "grid", gap: 12 }}>
       <p className="label">Send from any wallet or exchange, on</p>
@@ -455,7 +509,7 @@ function ExternalPay({ m }: { m: MerchantRequest }) {
           <button type="button" className="btn primary block" disabled={paying || want === null || want <= 0n} onClick={() => void connectAndPay()}>
             {paying ? "Confirm in your wallet…" : connected ? `Pay ${amount || "…"} ${cfg.token} on ${cfg.label}` : `Connect wallet and pay on ${cfg.label}`}
           </button>
-          {connected ? <p className="tiny">Connected: <span className="mono">{short(connected)}</span> — one confirm sends exactly {amount} {cfg.token} to their deposit address. You pay the {cfg.label} gas.</p> : null}
+          {connected ? <p className="tiny">Connected: <span className="mono">{short(connected)}</span> — your wallet approves, then shields exactly {amount} {cfg.token} straight into their private balance — they don't need to be online. You pay the {cfg.label} gas.</p> : null}
           {!hasInjected ? <p className="tiny">No browser wallet detected on this page. Open this link inside your wallet app's browser to connect, or send manually to the address below.</p> : null}
           {payErr ? <p className="field err" role="alert">{payErr}</p> : null}
           {payTx ? <p className="tiny">Sent: <a href={`${cfg.explorer}/tx/${payTx}`} target="_blank" rel="noreferrer">{short(payTx)}</a> — status below updates when it arrives, then shields when they open Batin.</p> : null}
@@ -472,7 +526,7 @@ function ExternalPay({ m }: { m: MerchantRequest }) {
         copyWarning={`Copied. Send ${cfg.token} on ${cfg.network} only — the same address on a different network is a different place, and Batin cannot pull it back.`} />
       <div className="notice">
         <p><strong>Check the network: {cfg.network}.</strong> Send {cfg.token} only{m.reference ? <> — reference <span className="mono">{m.reference}</span> is for their records; most wallets can't attach it, the amount is what matches</> : null}.</p>
-        <p>Your payment is <strong>public until it shields</strong>: anyone can see it arrive at this address. When they next open Batin it shields itself into their private balance automatically, and from there what they do with it is private. If they never open Batin, it stays public on their address — it is theirs, not lost.</p>
+        <p><strong>Connect wallet</strong> shields straight into their private balance — they don't need to be online, and it shows on their next sync. The amount is public on-chain (like any deposit); who it belongs to and what they do next is private.</p><p><strong>Manual send</strong> to the address below is public until it shields: it moves into their private balance when they next open Batin. If they never open Batin, it stays public on their address — it is theirs, not lost.</p>
       </div>
       <p className="tiny" aria-live="polite">
         {status === "waiting" ? `Waiting for your ${cfg.token} to arrive on ${cfg.label}… keep this page open, it checks every few seconds.`
