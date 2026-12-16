@@ -205,10 +205,15 @@ export async function fetchStellarPoolEvents(
       } else if (e.type === "unshield") out.unshields.push(e);
       // cctp_shield is tracked via its deposit_pending/new_commitment companions.
     }
-    if (!res.cursor || res.events.length === 0) break;
-    // A short page means we reached the tip; a full page may have more.
-    if (res.events.length < limit) break;
+    // Bounded ledger window per getEvents call: a short page is NOT the tip
+    // (see stellar-archive fetchRawStellarPoolEvents). Page until the cursor
+    // TOID ledger reaches the tip or stops advancing.
+    if (!res.cursor || res.cursor === cursor) break;
+    const head = res.cursor.split("-")[0];
     cursor = res.cursor;
+    if (/^\d+$/.test(head)) {
+      if (Number(BigInt(head) >> 32n) >= res.latestLedger) break;
+    } else if (res.events.length < limit) break; // non-TOID cursor (mocks): old rule
   }
   out.commitments.sort((a, b) => a.leafIndex - b.leafIndex);
   return out;

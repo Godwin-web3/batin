@@ -18,29 +18,7 @@ import { DepositCard } from "./Deposit";
 
 export function ElysiumBalanceCard({ goChain }: { goChain: GoChain }) {
   const w = useWallet();
-  const op = useOp();
-  const [open, setOpen] = useState(false);
-  const [amount, setAmount] = useState("");
-  const [to, setTo] = useState("");
-  const [err, setErr] = useState<string | null>(null);
-  const [done, setDone] = useState<string | null>(null);
   const bal = w.elysiumState?.balances["2"] ?? 0n;
-  const max = maxSpendable(w.elysiumState ?? undefined, 2);
-  const start = async () => {
-    setErr(null); setDone(null);
-    let v: bigint;
-    try { v = parseAmount(amount, 2); } catch (e) { return setErr(explain(e).message); }
-    if (v > max) return setErr(max === 0n ? "No private Elysium MockUSDC to withdraw yet." : `You can withdraw up to ${fmt(max, 2)} MockUSDC at once.`);
-    if (!w.elysiumWallet) return setErr("Wallet is locked.");
-    const r = await op.run(
-      [{ id: "sync", label: "Read the Elysium pool" }, { id: "prove", label: "Prove the withdrawal on this device" }, { id: "submit", label: "Submit (Batin pays the Elysium gas, testnet)" }, { id: "final", label: "Update your Elysium balance" }],
-      (rep) => withdrawElysium(w.elysiumWallet!, v, to.trim() as Hex, rep),
-    );
-    if (r) {
-      await w.log({ kind: "withdraw", asset: 2, amount: v.toString(), hash: r.hash, to: short(to.trim(), 4), note: "private Elysium balance", chain: "elysium" });
-      w.refreshElysium(); setDone(r.hash); setAmount("");
-    }
-  };
   return (
     <section className="balance" aria-label="Private Elysium balance" style={{ display: "grid", gap: 8 }}>
       <div className="vault-head">
@@ -56,33 +34,13 @@ export function ElysiumBalanceCard({ goChain }: { goChain: GoChain }) {
       <p className="tiny">
         {w.elysiumSyncError
           ? "Couldn't read the Elysium pool just now. Your money is safe — tap Sync to retry."
-          : "On Elysium testnet, same wallet. MockUSDC only — it has no value, there is no real USDC on Elysium testnet yet. Links claimed privately on Elysium land here; you can also send from here or shield MockUSDC in. The pool is small, so this hides you among few people for now."}
+          : "On Elysium testnet, same wallet. MockUSDC only — test money with no value. The pool is small, so this hides you among few people for now."}
       </p>
-      {done ? <p className="help">Withdrawn. <a href={elysiumTxUrl(done)} target="_blank" rel="noreferrer">View the Elysium transaction</a></p> : null}
-      {op.view}
-      {!open ? (
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("send", "elysium"); }}>Send</button>
-          <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("add", "elysium"); }}>Add MockUSDC</button>
-          {bal > 0n ? <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => setOpen(true)}>Withdraw</button> : null}
-        </div>
-      ) : null}
-      {open ? (
-        <div style={{ display: "grid", gap: 10 }}>
-          <AmountField asset={2} value={amount} onChange={setAmount} max={max}
-            help={<>No fee: Batin sponsors the Elysium gas on testnet. The withdrawal itself is public — recipient and amount — so use a fresh address.</>} />
-          <div className="field">
-            <label htmlFor="eto">To (Elysium address)</label>
-            <input id="eto" className="input mono" placeholder="0x…" value={to} onChange={(e) => setTo(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
-            <div className="chips">
-              <button className="chip" type="button" onClick={async () => { try { setTo((await navigator.clipboard.readText()).trim()); } catch {} }}>Paste</button>
-            </div>
-          </div>
-          {err ? <p className="field err" role="alert">{err}</p> : null}
-          <button className="btn block" onClick={start} disabled={op.running || !amount.trim() || !to.trim()}>Withdraw from Elysium</button>
-          <button className="btn ghost block" onClick={() => setOpen(false)} disabled={op.running}>Cancel</button>
-        </div>
-      ) : null}
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("add", "elysium"); }}>Add</button>
+        <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("send", "elysium"); }}>Send</button>
+        <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("withdraw", "elysium"); }}>Withdraw</button>
+      </div>
     </section>
   );
 }
@@ -132,7 +90,7 @@ export function ElysiumAddForm({ back, header }: { back: () => void; header?: Re
 
   if (op.steps) return (
     <>
-    <Top title="Add funds" onBack={op.running ? undefined : () => { op.reset(); setDone(null); }} />
+    <Top title="Add money" onBack={op.running ? undefined : () => { op.reset(); setDone(null); }} />
     <div className="app-col"><div className="screen">
       <h2>{done ? "In your private Elysium balance" : op.error ? "Deposit stopped" : "Shielding on Elysium"}</h2>
       {op.view}
@@ -150,9 +108,11 @@ export function ElysiumAddForm({ back, header }: { back: () => void; header?: Re
 
   return (
     <>
-    <Top title="Add funds" onBack={back} />
+    <Top title="Add money" onBack={back} />
     <div className="app-col"><div className="screen">
       {header}
+      <div className="flow-head"><h2>Add money on Elysium</h2><p className="intro">Send MockUSDC to your own Elysium address and it shields itself. MockUSDC is test money with no value; the arrival is public, everything after shielding is private.</p></div>
+      <div className="field"><span className="step-label"><span className="step-n" aria-hidden="true">1</span>Send to your Elysium deposit address</span></div>
       <DepositCard chain="elysium" say={() => {}} />
       <p className="intro">Shield MockUSDC on Elysium testnet into your private Elysium balance. MockUSDC is a free public mint with no value — there is no real USDC on Elysium testnet yet. The deposit itself is public on Elysium; everything afterwards is private, in a pool that is still small.</p>
       <div className="field">

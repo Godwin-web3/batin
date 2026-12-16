@@ -45,7 +45,7 @@ export function AppShell({ intent, onExit }: { intent: Intent; onExit: () => voi
   else {
     ready = true;
     body = view === "receive" ? <Receive back={back} />
-      : view === "add" ? <Add key={chain} back={back} initialChain={chain} />
+      : view === "add" ? <Add key={chain} back={back} initialChain={chain} goReceive={() => goView("receive")} />
       : view === "send" ? <Send key={chain} back={back} initialChain={chain} />
       : view === "withdraw" ? <Withdraw key={chain} back={back} initialChain={chain} goChain={goChain} />
       : view === "chain" ? <ChainDetail chain={chain} back={back} go={goView} goChain={goChain} />

@@ -433,9 +433,19 @@ export async function fetchRawStellarPoolEvents(
       throw new StellarEventRetentionError(cfg.fromLedger, oldestLedger);
     const pageEvents = (result.events ?? []) as RawStellarEvent[];
     events.push(...pageEvents.filter((e) => e.contractId === pool));
-    cursor = result.cursor;
-    // A short page means the tip; a full page may have more behind the cursor.
-    if (pageEvents.length < limit) break;
+    const nextCursor = result.cursor as string | undefined;
+    // Soroban RPC scans a bounded ledger window per getEvents call: a SHORT
+    // page does NOT mean the tip (proven live 2026-12-16: 7 events returned
+    // with ~11k ledgers still unscanned, newest leaves silently dropped and
+    // wallet sync then refused as "event index behind the pool"). The cursor
+    // is a TOID ("<id>-<op>"); its ledger is id >> 32. Keep paging until the
+    // cursor reaches the tip or stops advancing.
+    if (!nextCursor || nextCursor === cursor) break;
+    const head = nextCursor.split("-")[0];
+    cursor = nextCursor;
+    if (/^\d+$/.test(head)) {
+      if (Number(BigInt(head) >> 32n) >= latestLedger) break;
+    } else if (pageEvents.length < limit) break; // non-TOID cursor (mocks): old rule
   }
   events.sort(byPosition);
   return { events, latestLedger, oldestLedger, cursor: cursor ?? null };

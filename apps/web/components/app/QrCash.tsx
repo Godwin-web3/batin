@@ -30,6 +30,7 @@ export function QrCash({ back }: { back: () => void }) {
   const [mode, setMode] = useState<"give" | "receive">("give");
   const [paste, setPaste] = useState("");
   const [scanErr, setScanErr] = useState<string | null>(null);
+  const [scanning, setScanning] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [note, setNote] = useState<{ url: string; hash: string; denom: number; days: number; qr: string } | null>(null);
   const spendable: Record<ChainChoice, bigint> = {
@@ -126,16 +127,17 @@ export function QrCash({ back }: { back: () => void }) {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
       const v = videoRef.current; if (!v) { stream.getTracks().forEach((x) => x.stop()); return; }
+      setScanning(true);
       v.srcObject = stream; await v.play();
       const det = new BD({ formats: ["qr_code"] });
       const t0 = Date.now();
       const tick = async () => {
-        if (Date.now() - t0 > 60_000) { stream.getTracks().forEach((x) => x.stop()); setScanErr("No QR found. Try again, or paste the claim link."); return; }
+        if (Date.now() - t0 > 60_000) { stream.getTracks().forEach((x) => x.stop()); setScanning(false); setScanErr("No QR found. Try again, or paste the claim link below."); return; }
         try { const codes = await det.detect(v); if (codes?.[0]?.rawValue) { stream.getTracks().forEach((x) => x.stop()); openClaim(codes[0].rawValue); return; } } catch {}
         requestAnimationFrame(tick);
       };
       tick();
-    } catch { setScanErr("Camera was blocked. Allow camera access, use your phone camera on the note, or paste the claim link below."); }
+    } catch { setScanning(false); setScanErr("Camera was blocked. Allow camera access, use your phone camera on the note, or paste the claim link below."); }
   };
 
   if (note) return (
@@ -178,16 +180,26 @@ export function QrCash({ back }: { back: () => void }) {
           <button type="button" aria-pressed={mode === "receive"} onClick={() => setMode("receive")}>Receive cash</button>
         </div>
         {mode === "receive" ? (<>
-        <h2>Receive QR cash</h2>
-        <p className="intro">Got a paper note or a claim QR? Scan it, or paste its link. You choose where the money lands, private balance on any chain or a public address. No wallet needed first.</p>
-        <video ref={videoRef} playsInline muted style={{ width: "100%", borderRadius: 12, background: "#000", aspectRatio: "1", objectFit: "cover" }} aria-label="Camera preview for scanning a QR cash note" />
-        <button className="btn block" onClick={scan}>Scan a note with camera</button>
-        <div className="field">
-          <label htmlFor="qr-paste">Or paste the claim link</label>
-          <input id="qr-paste" value={paste} onChange={(e) => setPaste(e.target.value)} placeholder="https://batin.online/c#..." autoComplete="off" />
+        <div className="flow-head"><h2>Receive QR cash</h2>
+        <p className="intro">Scan the paper note. You choose where the money lands, private balance on any chain or a public address. No wallet needed first.</p></div>
+        <div className={scanning ? "scan-frame" : "scan-frame idle"}>
+          <video ref={videoRef} playsInline muted hidden={!scanning} aria-label="Camera preview for scanning a QR cash note" />
+          <span className="scan-reticle" aria-hidden="true" />
+          <p className="scan-hint">{scanning ? "Point at the note's QR code" : "Your camera opens here"}</p>
         </div>
+        <button className="btn block" onClick={scan} disabled={scanning}>{scanning ? "Scanning…" : "Scan a note"}</button>
         {scanErr ? <p className="field err" role="alert">{scanErr}</p> : null}
-        <button className="btn ghost block" disabled={!paste.trim()} onClick={() => openClaim(paste)}>Open claim</button>
+        <details className="paste-alt">
+          <summary>Paste the claim link instead</summary>
+          <div className="field">
+            <label htmlFor="qr-paste">Claim link from the note</label>
+            <input id="qr-paste" className="input mono addr-input" value={paste} onChange={(e) => setPaste(e.target.value)} placeholder="https://batin.online/c#…" autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+            <div className="chips">
+              <button className="chip" type="button" onClick={async () => { try { setPaste((await navigator.clipboard.readText()).trim()); } catch { say("Paste isn't allowed here. Long-press the box instead."); } }}>Paste</button>
+            </div>
+          </div>
+          <button className="btn ghost block" disabled={!paste.trim()} onClick={() => openClaim(paste)}>Open claim</button>
+        </details>
         <p className="tiny">A note is bearer cash: whoever claims first gets it. Claim it as soon as you receive it.</p>
         </>) : (<>
         <h2>Print money</h2>

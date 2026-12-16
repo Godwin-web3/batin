@@ -179,3 +179,126 @@ export function AssetMark({ chain, sym, size = 38 }: { chain: "sei" | "base" | "
     </span>
   );
 }
+
+// ------------------------------------------------------------------ craft flow kit (2026-12-16 polish)
+/** One clear heading per money flow: what this screen does, in plain words. */
+export function FlowHead({ title, sub }: { title: string; sub: string }) {
+  return (
+    <div className="flow-head">
+      <h2>{title}</h2>
+      <p className="intro">{sub}</p>
+    </div>
+  );
+}
+
+/** Numbered step label so every form reads top-to-bottom the same way. */
+export function StepLabel({ n, children }: { n: number; children: React.ReactNode }) {
+  return <span className="step-label"><span className="step-n" aria-hidden="true">{n}</span>{children}</span>;
+}
+
+/** The balance a flow spends from, always visible before amount entry. */
+export function BalanceStrip({ chain, label, amount, sym, note }: {
+  chain: "sei" | "base" | "stellar" | "elysium" | "bnb"; label: string; amount: string; sym: string; note?: string;
+}) {
+  return (
+    <div className="balance-strip" aria-label={`${label}: ${amount} ${sym}`}>
+      <AssetMark chain={chain} sym={sym} size={36} />
+      <span className="bs-t"><b>{label}</b>{note ? <small>{note}</small> : null}</span>
+      <span className="bs-v">{amount} <span className="sym">{sym}</span></span>
+    </div>
+  );
+}
+
+/** Confirm summary: exactly what leaves, fee, and where it lands. */
+export function Summary({ rows }: { rows: [string, React.ReactNode][] }) {
+  return (
+    <dl className="kv summary" aria-label="Summary">
+      {rows.map(([k, v]) => (
+        <div className="sum-row" key={k}><dt>{k}</dt><dd>{v}</dd></div>
+      ))}
+    </dl>
+  );
+}
+
+/**
+ * Destination address field with Paste and camera Scan. Scan uses the
+ * browser BarcodeDetector where available and fails plainly where not;
+ * paste is always there. Extracts a bare address from common QR payloads.
+ */
+export function AddressField({ id, label, value, onChange, placeholder, help, say }: {
+  id: string; label: string; value: string; onChange: (v: string) => void;
+  placeholder: string; help?: React.ReactNode; say?: (m: string) => void;
+}) {
+  const [scanning, setScanning] = useState(false);
+  const [scanErr, setScanErr] = useState<string | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const stop = () => { streamRef.current?.getTracks().forEach((t) => t.stop()); streamRef.current = null; setScanning(false); };
+  useEffect(() => stop, []);
+  const scan = async () => {
+    setScanErr(null);
+    const BD = (window as any).BarcodeDetector;
+    if (!BD || !navigator.mediaDevices?.getUserMedia) {
+      setScanErr("Camera scanning isn't available in this browser. Paste the address instead.");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+      streamRef.current = stream;
+      setScanning(true);
+      requestAnimationFrame(async () => {
+        const v = videoRef.current;
+        if (!v) { stop(); return; }
+        v.srcObject = stream;
+        await v.play().catch(() => {});
+        const det = new BD({ formats: ["qr_code"] });
+        const t0 = Date.now();
+        const tick = async () => {
+          if (!streamRef.current) return;
+          if (Date.now() - t0 > 60_000) { stop(); setScanErr("No QR found. Try again, or paste the address."); return; }
+          try {
+            const codes = await det.detect(v);
+            const raw: string | undefined = codes?.[0]?.rawValue;
+            if (raw) {
+              const m = raw.match(/0x[0-9a-fA-F]{40}/) ?? raw.match(/\bG[A-Z2-7]{55}\b/) ?? raw.match(/batin1[0-9a-z]+/i);
+              onChange((m ? m[0] : raw).trim());
+              stop();
+              say?.("Address scanned. Check it before you confirm.");
+              return;
+            }
+          } catch { /* keep looking */ }
+          requestAnimationFrame(tick);
+        };
+        tick();
+      });
+    } catch {
+      setScanErr("Camera was blocked. Allow camera access, or paste the address instead.");
+    }
+  };
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <input id={id} className="input mono addr-input" placeholder={placeholder} value={value}
+        onChange={(e) => onChange(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} autoComplete="off" />
+      <div className="chips">
+        <button className="chip" type="button" onClick={async () => {
+          try { onChange((await navigator.clipboard.readText()).trim()); }
+          catch { say?.("Paste isn't allowed here. Long-press the box instead."); }
+        }}>Paste</button>
+        <button className="chip" type="button" onClick={scanning ? stop : scan} aria-pressed={scanning}>
+          {scanning ? "Stop camera" : "Scan QR"}
+        </button>
+        {value.trim() ? <button className="chip" type="button" onClick={() => onChange("")}>Clear</button> : null}
+      </div>
+      {scanning ? (
+        <div className="scan-frame">
+          <video ref={videoRef} playsInline muted aria-label="Camera preview for scanning an address QR code" />
+          <span className="scan-reticle" aria-hidden="true" />
+          <p className="scan-hint">Point at the address QR code</p>
+        </div>
+      ) : null}
+      {scanErr ? <p className="field err" role="alert">{scanErr}</p> : null}
+      {help ? <p className="help">{help}</p> : null}
+    </div>
+  );
+}

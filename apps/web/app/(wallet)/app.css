@@ -750,3 +750,55 @@ details.more .field { margin-top: var(--s3); }
   .feed { padding: var(--s1) var(--s3); }
   .pill { white-space: normal; text-align: center; }
 }
+
+/* ===================== v4: craft polish (2026-12-16) ===================== */
+/* One rhythm for every money flow: head, balance, numbered steps, summary, confirm. */
+.flow-head { display: grid; gap: 6px; }
+.flow-head h2 { margin: 0; }
+.flow-head .intro { margin: 0; }
+.step-label { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 0.9375rem; }
+.step-n { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 99px; background: var(--text); color: var(--bg); font: 600 0.75rem/1 var(--sans); flex: none; }
+.balance-strip { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4); border-radius: var(--r2); background: var(--surface); box-shadow: var(--e1), inset 0 0 0 1px var(--line); }
+.bs-t { flex: 1; display: grid; gap: 2px; min-width: 0; }
+.bs-t b { font-weight: 600; font-size: 0.9375rem; }
+.bs-t small { color: var(--muted); font-size: 0.8125rem; }
+.bs-v { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bs-v .sym { font: 600 0.75rem/1 var(--sans); letter-spacing: 0.06em; color: var(--muted); }
+.app .kv.summary { display: grid; gap: 0; padding: var(--s1) var(--s4); }
+.sum-row { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s4); padding: 10px 0; }
+.sum-row + .sum-row { border-top: 1px solid var(--line); }
+.sum-row dt { color: var(--muted); font-size: 0.875rem; }
+.sum-row dd { margin: 0; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; word-break: break-all; }
+.sum-row:last-child dd { font-size: 1.0625rem; }
+.addr-input { font-family: var(--mono); font-size: 0.9375rem; }
+.chain-pick { display: grid; gap: 8px; }
+.chain-pick > .lab { font-weight: 600; font-size: 0.875rem; }
+.app .seg.chain-seg button { min-height: 44px; padding: 0 12px; }
+/* Add-money sources: three plain choices, honest about what is not live yet */
+.source-list { display: grid; gap: var(--s2); }
+.source-row { display: flex; align-items: center; gap: var(--s3); width: 100%; padding: var(--s3) var(--s4); border: 0; border-radius: var(--r2); background: var(--surface); box-shadow: var(--e1), inset 0 0 0 1px var(--line); color: var(--text); text-align: left; cursor: pointer; font: inherit; }
+.source-row[aria-pressed="true"] { box-shadow: var(--e1), inset 0 0 0 2px var(--text); }
+.source-row[disabled] { cursor: default; opacity: 0.72; }
+.source-row .rl-t { flex: 1; display: grid; gap: 2px; min-width: 0; }
+.source-row .rl-t b { font-weight: 600; font-size: 0.9375rem; }
+.source-row .rl-t small { color: var(--muted); font-size: 0.8125rem; line-height: 1.45; }
+/* scanner-first QR receive */
+.scan-frame { position: relative; border-radius: var(--r3); overflow: hidden; background: #111; aspect-ratio: 1; max-height: 340px; width: 100%; }
+.scan-frame video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.scan-frame.idle { display: grid; place-items: center; background: var(--vault); color: var(--vault-muted); }
+.scan-reticle { position: absolute; inset: 18%; border: 2px solid rgba(255,255,255,0.9); border-radius: 18px; box-shadow: 0 0 0 999px rgba(0,0,0,0.35); pointer-events: none; }
+.scan-frame.idle .scan-reticle { position: relative; inset: auto; width: 128px; height: 128px; border-color: var(--vault-muted); box-shadow: none; }
+.scan-hint { position: absolute; left: 0; right: 0; bottom: 14px; margin: 0; text-align: center; color: #fff; font-size: 0.875rem; font-weight: 600; text-shadow: 0 1px 8px rgba(0,0,0,0.6); }
+.scan-frame.idle .scan-hint { position: static; color: var(--vault-muted); text-shadow: none; padding: 0 var(--s4) var(--s4); }
+.paste-alt { background: var(--surface); border-radius: var(--r2); box-shadow: inset 0 0 0 1px var(--line); padding: 0 var(--s4); }
+.paste-alt > summary { list-style: none; display: flex; align-items: center; justify-content: space-between; min-height: 52px; font-weight: 600; font-size: 0.9375rem; cursor: pointer; }
+.paste-alt > summary::-webkit-details-marker { display: none; }
+.paste-alt > summary::after { content: ""; width: 8px; height: 8px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(45deg) translate(-2px,-2px); transition: transform 160ms var(--ease); }
+.paste-alt[open] > summary::after { transform: rotate(225deg) translate(-2px,-2px); }
+.paste-alt[open] { padding-bottom: var(--s4); }
+.paste-alt .field { margin-top: var(--s2); }
+/* sticky confirm on long forms, thumb-reachable */
+.confirm-bar { position: sticky; bottom: 0; display: grid; gap: var(--s2); padding: 12px 0 calc(12px + env(safe-area-inset-bottom)); background: linear-gradient(to top, var(--bg) 72%, transparent); z-index: 5; }
+@media (max-width: 959px) { .confirm-bar { bottom: 52px; } }
+
+.sync-retry{flex:none;border:1px solid var(--vault-border,rgba(255,255,255,.25));background:transparent;color:inherit;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:600;cursor:pointer}

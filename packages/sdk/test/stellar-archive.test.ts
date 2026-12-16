@@ -233,3 +233,26 @@ test("parse validates pool/network and recomputes integrity; slice by ledger ran
   assert.equal(slice.sliceFromLedger, DEPLOY + 5);
   assert.equal(slice.toLedger, archive.toLedger);
 });
+
+test("fetch keeps paging past a short page while the cursor window is behind the tip", async () => {
+  // Live 2026-12-16: Soroban RPC scans a bounded ledger window per call, so
+  // a short page with a cursor far behind latestLedger still has events
+  // behind it. Stopping there dropped the newest leaves and wallet sync
+  // refused as "event index behind the pool".
+  const events = history();
+  const toid = (ledger: number) => `${(BigInt(ledger) << 32n) | 4294967295n}-4294967295`;
+  let call = 0;
+  const fetchFn = (async (_url: string, init: any) => {
+    call++;
+    const latest = DEPLOY + 9000;
+    const page = call === 1 ? events.slice(0, 1) : call === 2 ? events.slice(1) : [];
+    const cursor = call === 1 ? toid(DEPLOY + 5000) : toid(latest);
+    return {
+      ok: true, status: 200,
+      json: async () => ({ jsonrpc: "2.0", id: 1, result: { events: page, cursor, latestLedger: latest, oldestLedger: DEPLOY } }),
+    } as Response;
+  }) as typeof fetch;
+  const r = await fetchRawStellarPoolEvents({ fromLedger: DEPLOY, fetchFn, limit: 200 });
+  assert.equal(r.events.length, events.length);
+  assert.equal(call, 2);
+});

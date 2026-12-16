@@ -2,6 +2,33 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-16 — Craft polish + Stellar sync root cause
+
+- **Stellar sync fixed at the root**: Soroban RPC `getEvents` scans a
+  bounded ledger window per call; both event fetchers stopped on a short
+  page and silently dropped the newest leaves once the archive aged past
+  one window (pool 32 leaves, scan saw 30), so wallet sync refused as
+  "event index behind the pool" and Godwin's Stellar balance never showed.
+  Fetchers now page until the cursor TOID ledger reaches the tip.
+  Regression test added; live proof: fresh wallet sync 32/32 leaves with
+  view-source verification on.
+- **Home total**: shows the known sum with a clear "so far — X not
+  included yet" warning instead of a blank total when a chain is still
+  reading or failed; per-chain Retry buttons in the sync line.
+- **Withdraw** is a standalone flow on every chain: pick chain/balance,
+  destination external wallet (paste or camera scan), amount, fee summary,
+  confirm, status. No more withdraw form hidden inside a balance card;
+  Stellar withdraw no longer reuses the full Send form.
+- **Add money** names its sources: send from an external wallet/exchange
+  to your own deposit address (auto-shields), someone pays you (Receive),
+  buy with card/bank honestly marked mainnet. Fixed Add chain list
+  duplicating BNB and missing Elysium.
+- **QR cash Receive** is scanner-first: framed viewfinder with reticle,
+  paste link demoted to a secondary disclosure.
+- **Receive** decluttered into Request payment / Private address /
+  Deposit addresses tabs; ask-link/invoice tucked under a disclosure.
+- `docs/capability-matrix.md`: per-chain capability table.
+
 ## 2026-12-16 — Payment requests / merchant receive
 
 - **Merchant requests v2**: anyone asks to be paid (amount USDC, purpose,

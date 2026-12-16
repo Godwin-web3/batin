@@ -73,7 +73,7 @@ function StellarSendTrustCopy({ quote }: { quote: StellarSendQuote }) {
 
 // ------------------------------------------------------------------ balance card
 /** Third pool, same seed: USDC/XLM claimed "privately on Stellar" lives here. */
-export function StellarBalanceCard({ onSend, onAdd }: { onSend: () => void; onAdd?: () => void }) {
+export function StellarBalanceCard({ onSend, onAdd, onWithdraw }: { onSend: () => void; onAdd?: () => void; onWithdraw?: () => void }) {
   const w = useWallet();
   const bal = w.stellarBalance;
   return (
@@ -104,8 +104,9 @@ export function StellarBalanceCard({ onSend, onAdd }: { onSend: () => void; onAd
               : "Reading the Stellar pool…"}
       </p>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        {onAdd ? <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); onAdd(); }}>Add USDC</button> : null}
-        <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); onSend(); }}>Send from Stellar</button>
+        {onAdd ? <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); onAdd(); }}>Add</button> : null}
+        <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); onSend(); }}>Send</button>
+        {onWithdraw ? <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); onWithdraw(); }}>Withdraw</button> : null}
       </div>
     </section>
   );
@@ -114,13 +115,13 @@ export function StellarBalanceCard({ onSend, onAdd }: { onSend: () => void; onAd
 // ------------------------------------------------------------------ send from Stellar
 type DestKind = "link" | "private" | "public";
 
-export function StellarSendForm({ back, header }: { back: () => void; header?: React.ReactNode }) {
+export function StellarSendForm({ back, header, withdraw = false }: { back: () => void; header?: React.ReactNode; withdraw?: boolean }) {
   const w = useWallet();
   const op = useOp();
   const [toast, say] = useToast();
   const [asset, setAsset] = useState<StellarAsset>("USDC");
   const [amount, setAmount] = useState("");
-  const [kind, setKind] = useState<DestKind>("link");
+  const [kind, setKind] = useState<DestKind>(withdraw ? "public" : "link");
   const [chain, setChain] = useState<StellarDestChain>("stellar");
   const [address, setAddress] = useState("");
   const [quote, setQuote] = useState<StellarSendQuote | null>(null);
@@ -193,7 +194,7 @@ export function StellarSendForm({ back, header }: { back: () => void; header?: R
 
   if (op.steps) return (
     <>
-      <Top title="Send" onBack={op.running ? undefined : () => { op.reset(); setResult(null); setQuote(null); }} />
+      <Top title={withdraw ? "Withdraw" : "Send"} onBack={op.running ? undefined : () => { op.reset(); setResult(null); setQuote(null); }} />
       <div className="app-col"><div className="screen">
         <h2>{result?.status === "sent" ? (result.linkUrl ? "Your link is ready" : "Sent from Stellar") : op.error ? "Payment stopped" : "Sending from Stellar"}</h2>
         {op.view}
@@ -228,10 +229,14 @@ export function StellarSendForm({ back, header }: { back: () => void; header?: R
 
   return (
     <>
-      <Top title="Send" onBack={back} />
+      <Top title={withdraw ? "Withdraw" : "Send"} onBack={back} />
       <div className="app-col"><div className="screen">
         {header}
-        <p className="intro">Send from your private Stellar balance — as a claim link, into someone&apos;s private Stellar balance, or out to a public Stellar address. Sending from Stellar to Sei or Base isn&apos;t available yet. Nothing moves without your confirm, and you&apos;ll see the exact fee first.</p>
+        {withdraw ? (
+          <div className="flow-head"><h2>Withdraw to an external wallet</h2>
+          <p className="intro">Move money out of your private Stellar balance to a public Stellar address you control. The payout is public: recipient and amount. You&apos;ll see the exact fee and confirm before anything moves.</p></div>
+        ) : null}
+        <p className="intro" hidden={withdraw}>Send from your private Stellar balance — as a claim link, into someone&apos;s private Stellar balance, or out to a public Stellar address. Sending from Stellar to Sei or Base isn&apos;t available yet. Nothing moves without your confirm, and you&apos;ll see the exact fee first.</p>
         {w.stellarNotWired ? (
           <div className="notice rubric withicon" role="note">
             <IconWarn width={20} height={20} aria-hidden="true" />
@@ -254,14 +259,15 @@ export function StellarSendForm({ back, header }: { back: () => void; header?: R
               : "Sync your Stellar balance to see the maximum."}
           </p>
         </div>
-        <div className="seg" role="group" aria-label="Send to">
+        {withdraw ? <div className="field"><span className="step-label"><span className="step-n" aria-hidden="true">1</span>Destination external wallet</span></div> : null}
+        <div className="seg" role="group" aria-label="Send to" hidden={withdraw}>
           <button type="button" aria-pressed={kind === "link"} onClick={() => { setKind("link"); resetQuote(); }}>As a link</button>
           <button type="button" aria-pressed={kind === "private"} onClick={() => { setKind("private"); resetQuote(); }}>Private balance</button>
           <button type="button" aria-pressed={kind === "public"} onClick={() => { setKind("public"); resetQuote(); }}>Public address</button>
         </div>
         {kind !== "link" ? (
           <>
-            <div className="seg" role="group" aria-label="Destination chain">
+            <div className="seg" role="group" aria-label="Destination chain" hidden={withdraw}>
               {(["stellar", "sei", "base"] as StellarDestChain[]).map((c) => (
                 <button key={c} type="button" aria-pressed={chain === c} disabled={asset === "XLM" && c !== "stellar"}
                   onClick={() => { setChain(c); resetQuote(); }}>{CHAIN_NAME[c]}</button>
@@ -510,7 +516,7 @@ export function StellarAddForm({ back, header }: { back: () => void; header?: Re
   };
   if (op.steps) return (
     <>
-      <Top title="Add funds" onBack={op.running ? undefined : () => { op.reset(); setDone(null); }} />
+      <Top title="Add money" onBack={op.running ? undefined : () => { op.reset(); setDone(null); }} />
       <div className="app-col"><div className="screen">
         <h2>{done ? (done.pending ? "Deposit pending" : "In your private Stellar balance") : op.error ? "Deposit stopped" : "Shielding on Stellar"}</h2>
         {op.view}
@@ -528,9 +534,11 @@ export function StellarAddForm({ back, header }: { back: () => void; header?: Re
   );
   return (
     <>
-      <Top title="Add funds" onBack={back} />
+      <Top title="Add money" onBack={back} />
       <div className="app-col"><div className="screen">
         {header}
+        <div className="flow-head"><h2>Add money on Stellar</h2><p className="intro">Send USDC to your own Stellar deposit address and it shields itself. The arrival is public; everything after shielding is private.</p></div>
+        <div className="field"><span className="step-label"><span className="step-n" aria-hidden="true">1</span>Send to your Stellar deposit address</span></div>
         <DepositCard chain="stellar" say={say} />
         <p className="intro">Shield public Stellar testnet USDC or XLM into your private Stellar balance. Your deposit account below is derived from your Batin seed — same account on every device, no separate Stellar wallet to back up. The deposit is public; everything after is private. Testnet only, unaudited.</p>
         <div className="field">
