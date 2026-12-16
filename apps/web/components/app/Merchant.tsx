@@ -100,15 +100,15 @@ export function MerchantRequestCard({ initial, autoCreate = false }: { initial?:
           help="Leave empty and the payer chooses. They can pay privately from Batin, or send normal USDC from any wallet on Sei, Base, Stellar, Elysium or BNB — it shields itself into your private balance." />
         <div className="field">
           <label htmlFor="mr-name">Your name or shop, optional</label>
-          <input id="mr-name" className="input" maxLength={32} placeholder="Mama Ngozi Stores" value={name} onChange={(e) => setName(e.target.value)} />
+          <input id="mr-name" className="input" maxLength={32} placeholder="Your name or shop" value={name} onChange={(e) => setName(e.target.value)} />
         </div>
         <div className="field">
           <label htmlFor="mr-purpose">What is it for, optional</label>
-          <input id="mr-purpose" className="input" maxLength={64} placeholder="Rice and stew, invoice, split bill…" value={purpose} onChange={(e) => setPurpose(e.target.value)} />
+          <input id="mr-purpose" className="input" maxLength={64} placeholder="What is this payment for?" value={purpose} onChange={(e) => setPurpose(e.target.value)} />
         </div>
         <div className="field">
           <label htmlFor="mr-ref">Reference, optional</label>
-          <input id="mr-ref" className="input" maxLength={24} placeholder="SHOP-42" autoCapitalize="characters" autoCorrect="off" spellCheck={false} value={reference} onChange={(e) => setReference(e.target.value)} />
+          <input id="mr-ref" className="input" maxLength={24} placeholder="Reference" autoCapitalize="characters" autoCorrect="off" spellCheck={false} value={reference} onChange={(e) => setReference(e.target.value)} />
         </div>
         <div className="seg" role="group" aria-label="Request expiry">
           {EXPIRY_CHOICES.map((c) => (

@@ -43,6 +43,10 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
   const [done, setDone] = useState<{ hash: string; amount: string; asset: AssetId } | null>(null);
   const read = useRef(false);
   const ran = useRef(false);
+  // No wallet on this device: any-wallet is the zero-friction default.
+  useEffect(() => {
+    if (merchant && (merchant.evmDeposit || merchant.stellarDeposit) && (w.phase === "none" || w.phase === "locked")) setMode("external");
+  }, [merchant, w.phase]);
 
   useEffect(() => {
     if (boot.kind !== "new" || ran.current || w.phase === "loading") return;

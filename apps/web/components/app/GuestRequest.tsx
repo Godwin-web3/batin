@@ -69,15 +69,15 @@ export function GuestRequest() {
       </div>
       <div className="field">
         <label htmlFor="g-name">Your name or shop, optional</label>
-        <input id="g-name" className="input" maxLength={32} placeholder="Mama Ngozi Stores" value={draft.name} onChange={set("name")} />
+        <input id="g-name" className="input" maxLength={32} placeholder="Your name or shop" value={draft.name} onChange={set("name")} />
       </div>
       <div className="field">
         <label htmlFor="g-purpose">What is it for, optional</label>
-        <input id="g-purpose" className="input" maxLength={64} placeholder="Rice and stew, invoice, split bill…" value={draft.purpose} onChange={set("purpose")} />
+        <input id="g-purpose" className="input" maxLength={64} placeholder="What is this payment for?" value={draft.purpose} onChange={set("purpose")} />
       </div>
       <div className="field">
         <label htmlFor="g-ref">Reference, optional</label>
-        <input id="g-ref" className="input" maxLength={24} placeholder="SHOP-42" autoCapitalize="characters" autoCorrect="off" spellCheck={false} value={draft.reference} onChange={set("reference")} />
+        <input id="g-ref" className="input" maxLength={24} placeholder="Reference" autoCapitalize="characters" autoCorrect="off" spellCheck={false} value={draft.reference} onChange={set("reference")} />
       </div>
       <div className="seg" role="group" aria-label="Request expiry">
         {EXPIRY_CHOICES.map((c) => (

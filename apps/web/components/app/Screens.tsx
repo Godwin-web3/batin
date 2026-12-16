@@ -572,7 +572,7 @@ export function Receive({ back }: { back: () => void }) {
               <label htmlFor="tag-name" className="visually-hidden">Name</label>
               <div className="input-at">
                 <span aria-hidden="true">@</span>
-                <input id="tag-name" className="input" maxLength={16} placeholder="ada" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={tagName} onChange={(e) => setTagName(e.target.value)} />
+                <input id="tag-name" className="input" maxLength={16} placeholder="username" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={tagName} onChange={(e) => setTagName(e.target.value)} />
               </div>
               <p className="help">3 to 16 letters or numbers, starting with a letter.</p>
             </div>
@@ -606,7 +606,7 @@ export function Receive({ back }: { back: () => void }) {
           <div className="inv-fields">
             <div className="field">
               <label htmlFor="inv-ref">Reference</label>
-              <input id="inv-ref" className="input" maxLength={24} placeholder="INV-0042" autoCapitalize="characters" autoCorrect="off" spellCheck={false} value={ref} onChange={(e) => { setRef(e.target.value); setUrl(null); }} />
+              <input id="inv-ref" className="input" maxLength={24} placeholder="Reference" autoCapitalize="characters" autoCorrect="off" spellCheck={false} value={ref} onChange={(e) => { setRef(e.target.value); setUrl(null); }} />
             </div>
             <div className="field">
               <label htmlFor="inv-due">Due date</label>
@@ -616,7 +616,7 @@ export function Receive({ back }: { back: () => void }) {
         ) : (
         <div className="field">
           <label htmlFor="req-note">Note, optional</label>
-          <input id="req-note" className="input" maxLength={48} placeholder="Dinner, invoice 14…" value={label} onChange={(e) => { setLabel(e.target.value); setUrl(null); }} />
+          <input id="req-note" className="input" maxLength={48} placeholder="Note (optional)" value={label} onChange={(e) => { setLabel(e.target.value); setUrl(null); }} />
           <p className="help">Stays in the link, for the person paying. It is not written on Sei, and it is not proof that you wrote it.</p>
         </div>
         )}
@@ -1100,7 +1100,7 @@ export function Send({ back, initialChain = "sei" }: { back: () => void; initial
         {mode === "address" ? (
           <div className="field">
             <label htmlFor="to">Recipient</label>
-            <textarea id="to" className="textarea" placeholder={evm ? "batin1…" : "batin1… or @ada"} value={to} onChange={(e) => setTo(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+            <textarea id="to" className="textarea" placeholder={evm ? "batin1…" : "batin1… or @username"} value={to} onChange={(e) => setTo(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
             <div className="chips"><button className="chip" type="button" onClick={async () => { try { setTo(await navigator.clipboard.readText()); } catch { say("Paste isn't allowed here. Long-press the box instead."); } }}>Paste</button></div>
             {evm
               ? (to.trim().startsWith("@") ? <p className="field err">@names aren&apos;t resolved on {evmName} yet. Paste their batin1 address instead.</p> : null)

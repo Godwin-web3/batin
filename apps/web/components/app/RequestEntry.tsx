@@ -17,7 +17,7 @@ const RequestApp = lazy(() => load().then((m) => ({ default: m.RequestApp })));
 let warmed = false;
 const warm = () => { if (!warmed) { warmed = true; load().catch(() => { warmed = false; }); } };
 
-type Lead = { tokenId: bigint; amount: bigint; label: string };
+type Lead = { tokenId: bigint; amount: bigint; label: string; hasDeposit?: boolean };
 
 function b64urlToBytes(s: string): Uint8Array {
   const pad = s.length % 4 === 0 ? "" : "=".repeat(4 - (s.length % 4));
@@ -30,8 +30,9 @@ function b64urlToBytes(s: string): Uint8Array {
 /** Enough of the fragment to show the amount, or to reject a link that is not for this pool. The point check happens once the wallet is open. */
 function previewRequest(raw: string): { ok: true; lead: Lead } | { ok: false; message: string } {
   const frag = raw.includes("#") ? raw.slice(raw.indexOf("#") + 1) : raw;
-  if (frag.startsWith("v2.")) {
-    // Merchant request: amount 12B || expiry 6B || address 64B || name/purpose/ref.
+  if (frag.startsWith("v2.") || frag.startsWith("v3.")) {
+    // Merchant request: amount 12B || expiry 6B || address 64B || name/purpose/ref
+    // (v3 appends deposit addresses for pay-from-any-wallet).
     let bytes: Uint8Array;
     try { bytes = b64urlToBytes(frag.slice(3)); } catch { return { ok: false, message: "This isn't a complete Batin payment request. Ask them to share it again." }; }
     if (bytes.length < 85) return { ok: false, message: "This isn't a complete Batin payment request. Ask them to share it again." };
@@ -45,9 +46,14 @@ function previewRequest(raw: string): { ok: true; lead: Lead } | { ok: false; me
     let i = 82;
     const field = () => { const len = bytes[i++]; const t = new TextDecoder().decode(bytes.subarray(i, i + len)); i += len; return t; };
     try {
-      const name = field(); const purpose = field();
+      const name = field(); const purpose = field(); field(); // reference
+      let hasDeposit = false;
+      if (frag.startsWith("v3.")) {
+        if (i + 21 > bytes.length) return { ok: false, message: "This isn't a complete Batin payment request. Ask them to share it again." };
+        hasDeposit = bytes.subarray(i, i + 20).some((b) => b !== 0) || bytes[i + 20] > 0;
+      }
       const label = [name ? `Pay ${name}` : "", purpose].filter(Boolean).join(" — ");
-      return { ok: true, lead: { tokenId: 2n, amount, label } };
+      return { ok: true, lead: { tokenId: 2n, amount, label, hasDeposit } };
     } catch { return { ok: false, message: "This isn't a complete Batin payment request. Ask them to share it again." }; }
   }
   const m = /^v1\.(\d{1,20})\.(0x[0-9a-fA-F]{40})\.([A-Za-z0-9_-]+)$/.exec(frag);
@@ -90,13 +96,15 @@ export function RequestEntry() {
     } else {
       try { raw = sessionStorage.getItem(STASH) ?? ""; } catch { raw = ""; }
     }
+    let deposit = false;
     if (!raw) setProblem("gone");
     else {
       const p = previewRequest(raw);
-      if (p.ok) setLead(p.lead);
+      if (p.ok) { setLead(p.lead); deposit = !!p.lead.hasDeposit; }
       else setProblem(p.message);
     }
-    if (hasVault()) setBoot({ kind: "open" });
+    // Pay-from-any-wallet needs no wallet: go straight to the pay options.
+    if (hasVault() || deposit) setBoot({ kind: "open" });
     else document.documentElement.classList.remove("has-vault");
   }, []);
 
