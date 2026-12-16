@@ -36,3 +36,19 @@ test("merchant request v2: open amount, no expiry, tamper rejected, not v1", () 
   assert.throws(() => merchantRequestFor(who, { purpose: "x".repeat(65) }));
   assert.throws(() => merchantRequestFor(who, { amount: -1n }));
 });
+
+test("merchant request v3: deposit addresses round trip, v2 stays private-only", () => {
+  const evm = "0xd53802c416195560bdba2b63FfB91F657cDEC6ff";
+  const stellar = "GBABNTOGAZLVQ2R4AOVZLPMYW3Q5RHVYRNSEQHDQQIDXCRU674DEQTBH";
+  const url = formatMerchantRequest(merchantRequestFor(who, { amount: 1_000_000n, reference: "EXT-1", evmDeposit: evm, stellarDeposit: stellar }), "https://batin.online");
+  assert.ok(url.startsWith("https://batin.online/r#v3."));
+  assert.ok(isMerchantRequest(url));
+  const back = parseMerchantRequest(url);
+  assert.equal(back.evmDeposit, evm.toLowerCase());
+  assert.equal(back.stellarDeposit, stellar);
+  assert.equal(back.amount, 1_000_000n);
+  const v2 = parseMerchantRequest(formatMerchantRequest(merchantRequestFor(who)));
+  assert.equal(v2.evmDeposit, undefined);
+  assert.throws(() => merchantRequestFor(who, { evmDeposit: "0x123" }));
+  assert.throws(() => merchantRequestFor(who, { stellarDeposit: "not-a-stellar-address" }));
+});

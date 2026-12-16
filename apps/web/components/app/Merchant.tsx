@@ -10,6 +10,8 @@ import { merchantRequestFor, formatMerchantRequest } from "@batin/sdk";
 import { useWallet } from "./WalletProvider";
 import { AmountField, ShareCopy, ChainMark, useToast } from "./ui";
 import { fmt, parseAmount, explain } from "@/lib/wallet/engine";
+import { STELLAR_ENABLED } from "@/lib/config";
+import { getStellarAdapter } from "@/lib/wallet/stellar-adapter";
 
 export const EXPIRY_CHOICES = [
   { label: "1 hour", secs: 3600 },
@@ -46,7 +48,8 @@ export function MerchantRequestCard({ initial, autoCreate = false }: { initial?:
   const [err, setErr] = useState<string | null>(null);
   const [made, setMade] = useState<{ amount: bigint; expiry: number } | null>(null);
 
-  const make = () => {
+  const [making, setMaking] = useState(false);
+  const make = async () => {
     setErr(null);
     if (!w.address) return setErr("Unlock your wallet first.");
     let amt = 0n;
@@ -55,8 +58,23 @@ export function MerchantRequestCard({ initial, autoCreate = false }: { initial?:
       if (amt <= 0n) return setErr("Amount must be above zero, or leave it empty and they choose.");
     }
     const expiry = expirySecs > 0 ? Math.floor(Date.now() / 1000) + expirySecs : 0;
+    setMaking(true);
     try {
-      const req = merchantRequestFor(w.address, { amount: amt, expiry, name, purpose, reference });
+      // v3: carry deposit addresses so anyone can pay normal USDC from any
+      // wallet; it auto-shields into this private balance on arrival.
+      // Stellar account + USDC trustline prepared now, best-effort: if setup
+      // fails the QR still works for EVM chains + private payment.
+      let stellarDeposit: string | undefined;
+      if (STELLAR_ENABLED) {
+        try {
+          const acct = await getStellarAdapter().prepareDepositAccount({ batinAddress: w.address });
+          if (acct.exists && acct.usdcTrustline) stellarDeposit = acct.address;
+        } catch { /* EVM + private paths still work */ }
+      }
+      const req = merchantRequestFor(w.address, {
+        amount: amt, expiry, name, purpose, reference,
+        evmDeposit: w.entry?.address, stellarDeposit,
+      });
       setUrl(formatMerchantRequest(req, location.origin));
       setMade({ amount: amt, expiry });
       void w.saveAsk({
@@ -65,7 +83,7 @@ export function MerchantRequestCard({ initial, autoCreate = false }: { initial?:
         name: name.trim() || undefined, reference: reference.trim() || undefined,
         expiry: expiry || undefined,
       });
-    } catch (e) { setErr(explain(e).message); }
+    } catch (e) { setErr(explain(e).message); } finally { setMaking(false); }
   };
 
   useEffect(() => {
@@ -79,7 +97,7 @@ export function MerchantRequestCard({ initial, autoCreate = false }: { initial?:
     <div style={{ display: "grid", gap: 12 }}>
       {!url ? (<>
         <AmountField asset={2} value={amount} onChange={setAmount} label="Amount (USDC)"
-          help="Leave empty and the payer chooses. They can pay from Sei, Base, Elysium or BNB private balance; it lands in yours on that chain." />
+          help="Leave empty and the payer chooses. They can pay privately from Batin, or send normal USDC from any wallet on Sei, Base, Stellar, Elysium or BNB — it shields itself into your private balance." />
         <div className="field">
           <label htmlFor="mr-name">Your name or shop, optional</label>
           <input id="mr-name" className="input" maxLength={32} placeholder="Mama Ngozi Stores" value={name} onChange={(e) => setName(e.target.value)} />
@@ -98,7 +116,7 @@ export function MerchantRequestCard({ initial, autoCreate = false }: { initial?:
           ))}
         </div>
         {err ? <p className="field err" role="alert">{err}</p> : null}
-        <button className="btn block" type="button" onClick={make} disabled={!w.address}>Make payment QR</button>
+        <button className="btn block" type="button" onClick={make} disabled={!w.address || making}>{making ? "Preparing your deposit addresses…" : "Make payment QR"}</button>
         <p className="tiny">The QR holds no money and no secret. Anyone who scans it can pay you; only you can spend what arrives. Testnet only.</p>
       </>) : (<>
         <div style={{ textAlign: "center", display: "grid", gap: 8, justifyItems: "center" }}>

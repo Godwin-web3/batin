@@ -222,6 +222,14 @@ export interface MerchantRequest {
   name: string;
   purpose: string;
   reference: string;
+  /** v3: receiver's public EVM deposit address (same on Sei/Base/Elysium/BNB).
+   *  Pay-from-any-wallet: normal USDC sent here auto-shields into the
+   *  receiver's private balance when their app next opens. Public until then.
+   *  Absent on v2 requests (private-balance payment only). */
+  evmDeposit?: string;
+  /** v3: receiver's Stellar deposit account (G...), trustline prepared at
+   *  request creation. Absent if Stellar setup didn't finish. */
+  stellarDeposit?: string;
 }
 
 function cleanField(s: string, max: number, what: string): string {
@@ -232,7 +240,7 @@ function cleanField(s: string, max: number, what: string): string {
 
 export function merchantRequestFor(
   to: Address | string,
-  opts: { amount?: bigint; expiry?: number; name?: string; purpose?: string; reference?: string } = {},
+  opts: { amount?: bigint; expiry?: number; name?: string; purpose?: string; reference?: string; evmDeposit?: string; stellarDeposit?: string } = {},
 ): MerchantRequest {
   const address = typeof to === "string" ? decodeAddress(to.trim()) : to;
   const amount = opts.amount ?? 0n;
@@ -240,30 +248,46 @@ export function merchantRequestFor(
   const expiry = opts.expiry ?? 0;
   if (!Number.isSafeInteger(expiry) || expiry < 0 || expiry >= 2 ** 48) throw new RangeError("bad expiry");
   encodeAddress(address);
+  const evmDeposit = opts.evmDeposit?.trim() || undefined;
+  if (evmDeposit && !/^0x[0-9a-fA-F]{40}$/.test(evmDeposit)) throw new TypeError("bad evm deposit address");
+  const stellarDeposit = opts.stellarDeposit?.trim() || undefined;
+  if (stellarDeposit && !/^G[A-Z2-7]{55}$/.test(stellarDeposit)) throw new TypeError("bad stellar deposit address");
   return {
     amount, expiry, address,
     name: cleanField(opts.name ?? "", MERCHANT_NAME_MAX, "name"),
     purpose: cleanField(opts.purpose ?? "", MERCHANT_PURPOSE_MAX, "purpose"),
     reference: cleanField(opts.reference ?? "", MERCHANT_REF_MAX, "reference"),
+    ...(evmDeposit ? { evmDeposit: evmDeposit.toLowerCase() } : {}),
+    ...(stellarDeposit ? { stellarDeposit } : {}),
   };
 }
 
 export function formatMerchantRequest(r: MerchantRequest, origin = DEFAULT_LINK_ORIGIN): string {
   const c = merchantRequestFor(r.address, r);
   const name = utf8ToBytes(c.name), purpose = utf8ToBytes(c.purpose), ref = utf8ToBytes(c.reference);
-  const payload = concat(
+  const head = concat(
     toBE(c.amount, 12), toBE(BigInt(c.expiry), 6), addressBody(c.address),
     Uint8Array.of(name.length), name, Uint8Array.of(purpose.length), purpose,
     Uint8Array.of(ref.length), ref,
   );
-  return `${origin.replace(/\/$/, "")}/r#v2.${b64url(payload)}`;
+  if (!c.evmDeposit && !c.stellarDeposit) {
+    return `${origin.replace(/\/$/, "")}/r#v2.${b64url(head)}`;
+  }
+  // v3 = v2 payload || evmDeposit 20B (zero = none) || stellarLen 1B stellar
+  const evm = c.evmDeposit
+    ? Uint8Array.from(c.evmDeposit.slice(2).match(/../g)!.map((h) => parseInt(h, 16)))
+    : new Uint8Array(20);
+  const stellar = utf8ToBytes(c.stellarDeposit ?? "");
+  const payload = concat(head, evm, Uint8Array.of(stellar.length), stellar);
+  return `${origin.replace(/\/$/, "")}/r#v3.${b64url(payload)}`;
 }
 
 export function parseMerchantRequest(url: string): MerchantRequest {
   const frag = url.includes("#") ? url.slice(url.indexOf("#") + 1) : url;
-  const m = /^v2\.([A-Za-z0-9_-]{110,320})$/.exec(frag);
-  if (!m) throw new TypeError("not a v2 Batin payment request");
-  const p = fromB64url(m[1]);
+  const m = /^v([23])\.([A-Za-z0-9_-]{110,460})$/.exec(frag);
+  if (!m) throw new TypeError("not a v2/v3 Batin payment request");
+  const version = Number(m[1]);
+  const p = fromB64url(m[2]);
   if (p.length < 85) throw new TypeError("bad request payload");
   const ownerPub = fromBE(p.subarray(18, 50));
   if (ownerPub >= FIELD) throw new TypeError("ownerPub not in field");
@@ -283,10 +307,18 @@ export function parseMerchantRequest(url: string): MerchantRequest {
     return s;
   };
   const name = field(MERCHANT_NAME_MAX), purpose = field(MERCHANT_PURPOSE_MAX), reference = field(MERCHANT_REF_MAX);
+  let evmDeposit: string | undefined;
+  let stellarDeposit: string | undefined;
+  if (version === 3) {
+    if (i + 21 > p.length) throw new TypeError("bad request payload");
+    const evm = p.subarray(i, i + 20); i += 20;
+    if (evm.some((b) => b !== 0)) evmDeposit = "0x" + [...evm].map((b) => b.toString(16).padStart(2, "0")).join("");
+    stellarDeposit = field(56) || undefined;
+  }
   if (i !== p.length) throw new TypeError("bad request payload");
   const r = merchantRequestFor(address, {
     amount: fromBE(p.subarray(0, 12)), expiry: Number(fromBE(p.subarray(12, 18))),
-    name, purpose, reference,
+    name, purpose, reference, evmDeposit, stellarDeposit,
   });
   if (r.name !== name || r.purpose !== purpose || r.reference !== reference) throw new TypeError("non-canonical text field");
   return r;
@@ -294,7 +326,7 @@ export function parseMerchantRequest(url: string): MerchantRequest {
 
 export function isMerchantRequest(url: string): boolean {
   const frag = url.includes("#") ? url.slice(url.indexOf("#") + 1) : url;
-  return frag.startsWith("v2.");
+  return frag.startsWith("v2.") || frag.startsWith("v3.");
 }
 
 export function merchantRequestExpired(r: MerchantRequest, nowSec = Math.floor(Date.now() / 1000)): boolean {

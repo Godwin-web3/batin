@@ -195,7 +195,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       const activityNow = await readActivity(key);
       const before = await readAsks(key);
       const depositor = seedRef.current ? entryAccount(seedRef.current).address : undefined;
-      const { asks: next, ambiguous: amb, newlyPaid } = applyMatch(before, w.state, ownNotes(CONTRACTS.pool, depositor, activityNow), anchorAt);
+      const { asks: next, ambiguous: amb, newlyPaid } = applyMatch(before, w.state, ownNotes(CONTRACTS.pool, depositor, activityNow), anchorAt, activityNow);
       if (JSON.stringify(next) !== JSON.stringify(before)) await writeAsks(key, next);
       setAsks(next);
       setAmbiguous(amb);
@@ -404,6 +404,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       const all = await appendActivity(lk.current, { ...a, at: new Date().toISOString() });
       setActivity(all);
       if (seedRef.current) syncLog(seedRef.current, all);
+      // A shielded deposit may pay an open request (pay-from-any-wallet).
+      if (a.kind === "deposit" && walletRef.current) void settleAsks(walletRef.current);
     },
     savePayroll: async (book) => {
       const key = lk.current;

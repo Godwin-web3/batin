@@ -122,6 +122,16 @@ USDC (from HyperEVM native); testnet has none, hence MockUSDC. Batin holds
   receiver 0 -> 0.5 private, expired refused. Deposit copy: "your address,
   but private" (auto-shield already all chains). Thesis adopted §2.
   `docs/payment-requests.md`. Solver start script now BNB_RELAY/PRIVATE_BNB.
+  **Pay-from-any-wallet (v3, same day)**: request QR carries receiver
+  deposit addresses (EVM + Stellar trustline-prepared); payer page two
+  options — privately from Batin, or normal USDC from any wallet/exchange
+  on Sei/Base/Stellar/Elysium/BNB to the deposit address, auto-shields on
+  receiver app open, public-until-shielded, wrong-network/amount +
+  expiry warnings, live arrival status, no Batin wallet needed to pay.
+  Receiver matching via auto-shield deposit activity (exact, unique).
+  v2 QRs private-only, labelled. Proof Base: external transfer
+  `0x74595a98…f54863` 0.5 USDC -> deposit, shield `0x03df836a…9ddcf`
+  deposit 5, ASP approve `0xe81bf1d2…2738`.
 
 - **2026-12-16 (activity sync)**: cross-device passkey restore proven live
   by Godwin (laptop); Activity was empty there because the log was

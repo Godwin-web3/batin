@@ -11,10 +11,11 @@ import { useWallet } from "./WalletProvider";
 import { RestoreFlow, Unlock } from "./Onboarding";
 import { StartFlow, RequestLead } from "./Start";
 import { useOp } from "./op";
-import { Top, AssetSeg, AmountField, short, Success, ChainMark } from "./ui";
+import { Top, AssetSeg, AmountField, short, Success, ChainMark, ShareCopy, useToast } from "./ui";
+import { RequestQr } from "./Merchant";
 import { Busy } from "./chrome";
 import { explain, fmt, maxSpendable, noteCount, splitBlocks, hiddenBalance, parseAmount, payAddress, combine, sendBase, sendElysium, sendBnb } from "@/lib/wallet/engine";
-import { ASSETS, NETWORK, CONTRACTS, txUrl, baseTxUrl, elysiumTxUrl, bnbTxUrl, SOLVER_URL, ELYSIUM_ENABLED, BNB_ENABLED, type AssetId } from "@/lib/config";
+import { ASSETS, NETWORK, CONTRACTS, txUrl, baseTxUrl, elysiumTxUrl, bnbTxUrl, SOLVER_URL, ELYSIUM_ENABLED, BNB_ENABLED, STELLAR_ENABLED, BASE_NETWORK, BASE_CONTRACTS, ELYSIUM_NETWORK, ELYSIUM_CONTRACTS, BNB_NETWORK, BNB_CONTRACTS, type AssetId } from "@/lib/config";
 import type { Intent } from "./AppShell";
 import { IconWarn } from "./icons";
 
@@ -30,6 +31,8 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
   const [req, setReq] = useState<PaymentRequest | null>(null);
   const [merchant, setMerchant] = useState<MerchantRequest | null>(null);
   const [chain, setChain] = useState<"sei" | "base" | "elysium" | "bnb">("sei");
+  const [mode, setMode] = useState<"private" | "external">("private");
+  const [wantPrivate, setWantPrivate] = useState(false);
   const [bad, setBad] = useState<string | null>(null);
   const [gone, setGone] = useState(false);
   const [ob, setOb] = useState<"welcome" | "restore">(boot.kind === "restore" ? "restore" : "welcome");
@@ -166,6 +169,25 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
   if (w.phase === "loading" || (boot.kind === "new" && w.phase !== "ready")) {
     return <div className="app"><Top title="Payment request" /><div className="app-col"><main id="main"><Busy text={boot.kind === "new" ? "Making your wallet…" : "Opening your wallet…"} /></main></div></div>;
   }
+  // Pay-from-any-wallet needs no Batin wallet: offer it before onboarding.
+  if (merchant && (merchant.evmDeposit || merchant.stellarDeposit) && (w.phase === "none" || w.phase === "locked") && !wantPrivate) {
+    return (
+      <div className="app"><Top title="Payment request" /><div className="app-col"><main id="main"><div className="screen">
+        <MerchantSummary m={merchant} />
+        <p className="label">How do you want to pay?</p>
+        <div className="seg" role="group" aria-label="Pay method">
+          <button type="button" aria-pressed={mode === "external"} onClick={() => setMode("external")}>From any wallet</button>
+          <button type="button" aria-pressed={mode === "private"} onClick={() => setMode("private")}>Privately from Batin</button>
+        </div>
+        {mode === "external"
+          ? <ExternalPay m={merchant} />
+          : <>
+              <p className="tiny">Paying privately needs your Batin wallet. {w.phase === "locked" ? "Unlock it to continue." : "Create one with a passkey, add funds, then pay — or pay from any wallet instead, no Batin needed."}</p>
+              <button className="btn block" type="button" onClick={() => setWantPrivate(true)}>{w.phase === "locked" ? "Unlock Batin" : "Create Batin wallet"}</button>
+            </>}
+      </div></main></div></div>
+    );
+  }
   if (w.phase === "locked") return <div className="app"><Unlock onRestoreDifferent={() => setOb("restore")} /></div>;
   if (w.phase === "none") {
     if (!req) return <div className="app"><Top title="Payment request" /><div className="app-col"><main id="main"><div className="screen"><p className="tiny">Reading the request…</p></div></main></div></div>;
@@ -197,9 +219,20 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
       ) : null}
     </div>
   );
+  else if (merchant && mode === "external" && (merchant.evmDeposit || merchant.stellarDeposit)) body = (
+    <div className="screen">
+      <MerchantSummary m={merchant} />
+      <PayModeSeg mode={mode} setMode={setMode} />
+      <ExternalPay m={merchant} />
+    </div>
+  );
   else body = (
     <div className="screen">
       {merchant ? <MerchantSummary m={merchant} /> : <RequestSummary req={req} />}
+      {merchant && (merchant.evmDeposit || merchant.stellarDeposit) ? <PayModeSeg mode={mode} setMode={setMode} /> : null}
+      {merchant && !merchant.evmDeposit && !merchant.stellarDeposit ? (
+        <p className="tiny">This is an older request QR: private Batin payment only. Ask them for a new QR to pay normal USDC from any wallet.</p>
+      ) : null}
       {merchant ? (
         <>
           <p className="label">Pay from your private balance on</p>
@@ -276,5 +309,128 @@ function MerchantSummary({ m }: { m: MerchantRequest }) {
       </dl>
       <p className="tiny">That name and note are written into the QR by whoever made it; Batin does not verify them. A request holds no money and no secret — only they can spend what you send, into their private balance.</p>
     </>
+  );
+}
+
+function PayModeSeg({ mode, setMode }: { mode: "private" | "external"; setMode: (m: "private" | "external") => void }) {
+  return (
+    <>
+      <p className="label">How do you want to pay?</p>
+      <div className="seg" role="group" aria-label="Pay method">
+        <button type="button" aria-pressed={mode === "private"} onClick={() => setMode("private")}>Privately from Batin</button>
+        <button type="button" aria-pressed={mode === "external"} onClick={() => setMode("external")}>From any wallet</button>
+      </div>
+    </>
+  );
+}
+
+type ExtChain = "sei" | "base" | "stellar" | "elysium" | "bnb";
+const EXT: Record<ExtChain, { label: string; network: string; token: string; rpc?: string; usdc?: string }> = {
+  sei: { label: "Sei", network: "Sei Atlantic-2 testnet", token: "USDC", rpc: NETWORK.rpc, usdc: CONTRACTS.usdc },
+  base: { label: "Base", network: "Base Sepolia testnet", token: "USDC", rpc: BASE_NETWORK.rpc, usdc: BASE_CONTRACTS.usdc },
+  stellar: { label: "Stellar", network: "Stellar testnet", token: "USDC" },
+  elysium: { label: "Elysium", network: "Elysium testnet", token: "MockUSDC (test, no value)", rpc: ELYSIUM_NETWORK.rpc, usdc: ELYSIUM_CONTRACTS.usdc },
+  bnb: { label: "BNB", network: "BNB Smart Chain testnet", token: "MockUSDC (test, no value)", rpc: BNB_NETWORK.rpc, usdc: BNB_CONTRACTS.usdc },
+};
+
+/** Public USDC balance (6dp) of a deposit address, for arrival detection. */
+async function publicUsdc(chain: ExtChain, address: string): Promise<bigint | null> {
+  try {
+    if (chain === "stellar") {
+      const r = await fetch(`https://horizon-testnet.stellar.org/accounts/${address}`, { cache: "no-store" });
+      if (!r.ok) return null;
+      const body = await r.json();
+      for (const b of body.balances ?? []) {
+        if (b.asset_code === "USDC" && b.asset_issuer === "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5") {
+          const [bi, bf = ""] = String(b.balance).split(".");
+          return (BigInt(bi || "0") * 10_000_000n + BigInt((bf + "0000000").slice(0, 7) || "0")) / 10n;
+        }
+      }
+      return 0n;
+    }
+    const cfg = EXT[chain];
+    const data = "0x70a08231" + address.slice(2).toLowerCase().padStart(64, "0");
+    const r = await fetch(cfg.rpc!, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_call", params: [{ to: cfg.usdc, data }, "latest"] }),
+    });
+    const j = await r.json();
+    return typeof j.result === "string" ? BigInt(j.result) : null;
+  } catch { return null; }
+}
+
+/** Pay normal USDC from any external wallet/exchange to the receiver's
+ *  deposit address. It auto-shields into their private balance when their
+ *  Batin app next opens. Public until it shields — said plainly. */
+function ExternalPay({ m }: { m: MerchantRequest }) {
+  const [toast, say] = useToast();
+  const chains: ExtChain[] = [
+    ...(m.evmDeposit ? (["sei", "base", ...(ELYSIUM_ENABLED ? ["elysium"] : []), ...(BNB_ENABLED ? ["bnb"] : [])] as ExtChain[]) : []),
+    ...(m.stellarDeposit && STELLAR_ENABLED ? (["stellar"] as ExtChain[]) : []),
+  ];
+  const [chain, setChain] = useState<ExtChain>(chains[0] ?? "sei");
+  const [amount, setAmount] = useState(m.amount > 0n ? asInput(m.amount, 2) : "");
+  const [status, setStatus] = useState<"waiting" | "arrived" | "shielded" | "wrong-amount">("waiting");
+  const baseline = useRef<bigint | null>(null);
+  const arrivedAt = useRef<bigint | null>(null);
+  const address = chain === "stellar" ? (m.stellarDeposit ?? "") : (m.evmDeposit ?? "");
+  let want: bigint | null = null;
+  try { want = amount.trim() ? parseAmount(amount, 2) : null; } catch { want = null; }
+  const expired = merchantRequestExpired(m);
+
+  useEffect(() => { baseline.current = null; arrivedAt.current = null; setStatus("waiting"); }, [chain, address]);
+  useEffect(() => {
+    if (!address || expired) return;
+    let gone = false;
+    const check = async () => {
+      const bal = await publicUsdc(chain, address);
+      if (gone || bal === null) return;
+      if (baseline.current === null) { baseline.current = bal; return; }
+      const delta = bal - baseline.current;
+      if (arrivedAt.current !== null && bal < arrivedAt.current - (want ?? 1n) / 2n) { setStatus("shielded"); return; }
+      if (delta > 0n) {
+        arrivedAt.current = bal;
+        setStatus(want !== null && delta !== want ? "wrong-amount" : "arrived");
+      }
+    };
+    void check();
+    const t = setInterval(check, 8000);
+    return () => { gone = true; clearInterval(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chain, address, expired]);
+
+  if (expired) return <div className="notice rubric" role="alert"><p>This payment request has expired. Ask them for a new QR — do not send anything.</p></div>;
+  const cfg = EXT[chain];
+  return (
+    <div style={{ display: "grid", gap: 12 }}>
+      <p className="label">Send from any wallet or exchange, on</p>
+      <div className="seg" role="group" aria-label="External pay chain">
+        {chains.map((c) => (
+          <button key={c} type="button" aria-pressed={chain === c} onClick={() => setChain(c)}>
+            <ChainMark chain={c} size={18} /> {EXT[c].label}
+          </button>
+        ))}
+      </div>
+      <AmountField asset={2} value={amount} onChange={setAmount} locked={m.amount > 0n}
+        help={m.amount > 0n ? `Send exactly ${fmt(m.amount, 2)} ${cfg.token}. A different amount still shields, but they may not match it to this request.` : "They didn't fix an amount — you choose. Batin shields automatically from 0.5 USDC up."} />
+      {want !== null && want < 500_000n ? <p className="field err" role="alert">Below 0.5 USDC it stays public on the address and does not auto-shield. Send 0.5 or more.</p> : null}
+      <div style={{ textAlign: "center", display: "grid", gap: 8, justifyItems: "center" }}>
+        <RequestQr url={address} alt={`QR code of the receiver's ${cfg.label} deposit address`} />
+        <p className="addr evm" style={{ wordBreak: "break-all", margin: 0 }}>{address}</p>
+      </div>
+      <ShareCopy value={address} label={`Copy ${cfg.label} deposit address`} toast={say}
+        copyWarning={`Copied. Send ${cfg.token} on ${cfg.network} only — the same address on a different network is a different place, and Batin cannot pull it back.`} />
+      <div className="notice">
+        <p><strong>Check the network: {cfg.network}.</strong> Send {cfg.token} only{m.reference ? <> — reference <span className="mono">{m.reference}</span> is for their records; most wallets can't attach it, the amount is what matches</> : null}.</p>
+        <p>Your payment is <strong>public until it shields</strong>: anyone can see it arrive at this address. When they next open Batin it shields itself into their private balance automatically, and from there what they do with it is private. If they never open Batin, it stays public on their address — it is theirs, not lost.</p>
+      </div>
+      <p className="tiny" aria-live="polite">
+        {status === "waiting" ? `Waiting for your ${cfg.token} to arrive on ${cfg.label}… keep this page open, it checks every few seconds.`
+          : status === "arrived" ? `Arrived on ${cfg.label}. It shields into their private balance when they next open Batin — that is their receipt.`
+          : status === "wrong-amount" ? `Something arrived on ${cfg.label}, but not the exact amount asked. It will still shield into their balance; tell them the amount you sent so they can match it${m.reference ? ` to ${m.reference}` : ""}.`
+          : `Shielded. The money has moved into their private ${cfg.label} balance.`}
+      </p>
+      {toast}
+    </div>
   );
 }

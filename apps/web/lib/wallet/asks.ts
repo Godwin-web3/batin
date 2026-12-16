@@ -55,8 +55,27 @@ export function leafHigh(state: ScanResult | null): number | null {
   return hi;
 }
 
-export function applyMatch(asks: PaymentAsk[], state: ScanResult | null, own: ReadonlySet<string>, anchorAt?: number | null) {
-  return matchAsks(asks, notesForMatch(state), own, anchorAt);
+export function applyMatch(asks: PaymentAsk[], state: ScanResult | null, own: ReadonlySet<string>, anchorAt?: number | null, activity: readonly Activity[] = []) {
+  const r = matchAsks(asks, notesForMatch(state), own, anchorAt);
+  // Pay-from-any-wallet: normal USDC landed on the deposit address and
+  // auto-shielded. That note is "own" (this device shielded it), so note
+  // matching skips it. Match the deposit activity instead: one open ask,
+  // exact amount, deposit after the ask was made, not already used to pay
+  // another ask. Ambiguous amounts are never guessed.
+  const usedHashes = new Set(r.asks.map((a) => a.paidCommitment).filter(Boolean));
+  const deposits = activity.filter((a) => a.kind === "deposit" && a.asset === 2 && a.amount && a.hash && !usedHashes.has(`deposit:${a.hash}`));
+  for (const ask of r.asks) {
+    if (ask.paidCommitment || ask.asset !== 2 || ask.amount === "0") continue;
+    const rivals = r.asks.filter((a) => a !== ask && !a.paidCommitment && a.asset === 2 && a.amount === ask.amount);
+    if (rivals.length) continue;
+    const hit = deposits.find((d) => d.amount === ask.amount && d.at >= ask.at && !usedHashes.has(`deposit:${d.hash}`));
+    if (!hit) continue;
+    ask.paidCommitment = `deposit:${hit.hash}`;
+    ask.paidChain = hit.chain ?? "sei";
+    usedHashes.add(ask.paidCommitment);
+    r.newlyPaid.push(ask);
+  }
+  return r;
 }
 
 export type { PaymentAsk, AmbiguousPayment };

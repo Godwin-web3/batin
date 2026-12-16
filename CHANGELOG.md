@@ -2,6 +2,33 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-16 — Pay from any wallet (payment requests v3)
+
+- Payment request QRs now carry the receiver's public deposit addresses
+  (EVM same on Sei/Base/Elysium/BNB; Stellar account + USDC trustline
+  prepared at creation, best-effort). Payer page offers two options:
+  **Privately from Batin** (existing) or **From any wallet** — normal USDC
+  from any external wallet/exchange, no Batin wallet needed to pay.
+- Any-wallet page: chain picker (Sei/Base/Stellar/Elysium MockUSDC/BNB
+  MockUSDC), exact amount + reference, deposit address QR + copy,
+  wrong-network and wrong-amount warnings, below-0.5 no-auto-shield
+  warning, expired refused, public-until-shielded copy, live
+  waiting/arrived/wrong-amount/shielded status by polling the deposit
+  address. Money auto-shields into the receiver's private balance when
+  their app next opens (existing auto-shield, gas sponsored testnet).
+- Receiver matching: auto-shielded deposits match open requests by exact
+  amount after the ask, unique only, paid chain recorded. Older v2 QRs
+  stay private-payment only and say so. No circuit change.
+- Proof Base Sepolia: fresh receiver v3 request (EXTPAY-1, 0.5 USDC),
+  external wallet transfer `0x74595a988cc5be05fa19750db34e25f71561067cd5e8eda991010ce1e9f54863`
+  to the deposit address (public 0.5), receiver shield
+  `0x03df836a68fc9e39db825543a3ea599b8b18db3ac40b04b2d74874d58629ddcf`
+  (deposit 5), ASP approve
+  `0xe81bf1d22ed4ce250ca766f433f440cf0a2b33d4a1df6114421648295eea2738`.
+  Note: solver tunnel had rotated during the proof (gas sponsor 404 via
+  stale proxy); supervisor restarted, gas topped up manually for the
+  proof shield. Deploy reconnects the fresh tunnel.
+
 ## 2026-12-16 — Craft polish + Stellar sync root cause
 
 - **Stellar sync fixed at the root**: Soroban RPC `getEvents` scans a
