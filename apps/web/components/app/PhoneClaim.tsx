@@ -12,7 +12,7 @@ export function PhoneClaim({ back }: { back?: () => void } = {}){
   const [err,setErr]=useState(""); const [payUrl,setPayUrl]=useState(""); const [lookup,setLookup]=useState("");
   const call=async(body:any)=>{ const r=await fetch("/api/phone/v1",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)}); const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||"failed"); return j; };
   const start=async()=>{ setErr(""); try{ if(!w.address) throw new Error("Unlock/create your Batin wallet first (open /app)."); const id=await phoneLookupId(phone); const j=await call({action:"start",id,address:w.address}); setStep("otp"); if(j.devCode) say(`Testnet OTP: ${j.devCode}`); }catch(e:any){setErr(e.message);} };
-  const verify=async()=>{ setErr(""); try{ const id=await phoneLookupId(phone); await call({action:"verify",id,code}); setStep("done"); }catch(e:any){setErr(e.message);} };
+  const verify=async()=>{ setErr(""); try{ const id=await phoneLookupId(phone); await call({action:"verify",id,code,address:w.address}); setStep("done"); }catch(e:any){setErr(e.message);} };
   const find=async()=>{ setErr(""); setPayUrl(""); try{ const id=await phoneLookupId(lookup); const j=await call({action:"lookup",id}); const req=merchantRequestFor(j.address,{purpose:"Phone payment"}); setPayUrl(formatMerchantRequest(req,location.origin)); }catch(e:any){setErr(e.message);} };
   return <div className="app"><Top title="Pay by phone number" onBack={back} /><div className="app-col"><main id="main"><div className="screen">
     <h2>Phone-number payments</h2>
@@ -27,7 +27,7 @@ export function PhoneClaim({ back }: { back?: () => void } = {}){
     <button className="btn block" onClick={find}>Get payment link</button>
     {payUrl&&<ShareCopy value={payUrl} label="Share payment link" shareTitle="Pay privately on Batin" toast={say} copyWarning="Copied payment link."/>}
     {err?<p className="field err" role="alert">{err}</p>:null}
-    <p className="tiny">Testnet: OTP is shown on screen until an SMS provider is connected for mainnet. Directory stores only a hashed number and your batin address. Lookup is rate-limited.</p>
+    <p className="tiny">Registration is off until SMS verification is available. Directory stores only a hashed number and your batin address. Lookup is rate-limited.</p>
     {toast}
   </div></main></div></div>;
 }
