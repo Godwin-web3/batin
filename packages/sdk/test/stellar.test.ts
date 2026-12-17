@@ -215,17 +215,24 @@ test("stellar events: decode + pagination + retention error (mock RPC)", async (
   const page = (events: unknown[], cursor: string, oldest = 1) => ({
     events, cursor, latestLedger: 6266000, oldestLedger: oldest,
   });
-  let calls = 0;
+  // Soroban cursors are "<toid>-<index>", with the ledger in the toid's high 32 bits.
+  const cursorAt = (ledger: number) => `${BigInt(ledger) << 32n}-0`;
+  // RPC scans a bounded ledger window per call, so an empty page short of the tip is not the end.
+  const pages = [
+    page([raw], cursorAt(6265141)),
+    page([], cursorAt(6265500)),
+    page([{ ...raw, id: "2", ledger: 6265900 }], cursorAt(6266000)),
+  ];
+  const seenCursors: (string | undefined)[] = [];
   const mockRpc = {
     getEvents: async (req: { cursor?: string }) => {
-      calls++;
-      if (!req.cursor) return page([raw], "c1");
-      return page([], "c2");
+      seenCursors.push(req.cursor);
+      return pages[seenCursors.length - 1] ?? assert.fail("paged past the tip");
     },
   };
   const ev = await fetchStellarPoolEvents(cfg, mockRpc as never, { limit: 1 });
-  assert.equal(calls, 2);
-  assert.equal(ev.commitments.length, 1);
+  assert.deepEqual(seenCursors, [undefined, cursorAt(6265141), cursorAt(6265500)]);
+  assert.equal(ev.commitments.length, 2);
   const staleRpc = { getEvents: async () => page([], "c", cfg.deployLedger + 1) };
   await assert.rejects(fetchStellarPoolEvents(cfg, staleRpc as never, {}), EventRetentionError);
 });
