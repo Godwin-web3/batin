@@ -2,6 +2,17 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## Unreleased — Phone number hijack fix (not deployed)
+
+- Anyone could point a phone number at their own address: `start` saved it
+  before verification, lookup returned it, and the code came back to the caller.
+- Pending registrations are now stored apart from verified ones; lookup reads
+  only verified. Codes are bound to the requesting address, expire, allow
+  5 guesses and work once.
+- Registration is off until real SMS exists (`BATIN_PHONE_DEV_CODES=1` enables
+  on-screen codes outside production).
+- Directory moved to `phone-directory/v2`; old entries are not trusted.
+
 ## 2026-12-16 — Five-tab consolidation (traditional payment app shape)
 
 - Navigation is now five intents everywhere (sidebar, drawer, phone tab
