@@ -202,6 +202,7 @@ export function DepositCard({ chain, say, compact }: {
             It shields itself into your private balance — you don&apos;t need Batin open, and the sender needs no Batin account.
             From 0.5 {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"} up. Wrong network or wrong token won&apos;t shield.
             The arrival amount is public; after shielding, what you do with it is private.
+            Batin watches this address and your balance updates itself — no refresh needed.
           </p>
           {shield
             ? <p className="addr evm" style={{ wordBreak: "break-all" }}>{shield}</p>

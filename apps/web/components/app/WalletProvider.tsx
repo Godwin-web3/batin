@@ -374,6 +374,46 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     return () => document.removeEventListener("visibilitychange", onVis);
   }, [lock]);
 
+  // Balances refresh themselves: shield-address sweeps, claim links and
+  // incoming private payments credit the pool while the app just sits open,
+  // so sync every chain on a short interval and immediately on return to
+  // the tab — never make the user pull-to-refresh to see their money.
+  // Skipped while hidden, while another op is proving/sending, or while a
+  // sync is already in flight; scans are incremental (decrypt memo), so a
+  // quiet tick is cheap.
+  const autoSyncBusy = useRef(false);
+  const phaseRef = useRef(phase); phaseRef.current = phase;
+  const addressRef = useRef(address); addressRef.current = address;
+  useEffect(() => {
+    if (phase !== "ready") return;
+    const tick = async () => {
+      if (autoSyncBusy.current || document.visibilityState === "hidden") return;
+      if ((globalThis as any).__batinOpBusy || (globalThis as any).__batinAutoBusy) return;
+      autoSyncBusy.current = true;
+      try {
+        await Promise.allSettled([
+          walletRef.current ? doSync(walletRef.current) : null,
+          baseWalletRef.current ? doSyncBase(baseWalletRef.current) : null,
+          elysiumWalletRef.current ? doSyncElysium(elysiumWalletRef.current) : null,
+          bnbWalletRef.current ? doSyncBnb(bnbWalletRef.current) : null,
+          celoWalletRef.current ? doSyncCelo(celoWalletRef.current) : null,
+          addressRef.current ? doSyncStellar(addressRef.current) : null,
+        ]);
+      } finally { autoSyncBusy.current = false; }
+    };
+    const t = setInterval(() => void tick(), 20_000);
+    const resume = () => { if (document.visibilityState === "visible") void tick(); };
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("focus", resume);
+    window.addEventListener("pageshow", resume);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("focus", resume);
+      window.removeEventListener("pageshow", resume);
+    };
+  }, [phase, doSync, doSyncBase, doSyncElysium, doSyncBnb, doSyncCelo, doSyncStellar]);
+
   const ctx: Ctx = {
     phase, vault, wallet, address, entry, state, info, syncing, syncProgress, syncError, relayer, relayerError, activity, asks, payroll, ambiguous, prove, conceal, client,
     setConceal: (b) => { setConcealS(b); localStorage.setItem("batin.v1.conceal", b ? "1" : "0"); },

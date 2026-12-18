@@ -135,9 +135,18 @@ export async function approveDeposits(opts: ApproveOptions): Promise<Hex> {
     throw new Error(`signer ${account.address} is not the pool ASP poster ${poster}`);
   }
   for (const item of opts.items) {
-    const d = await pub.readContract({
+    // A deposit approved seconds after its shield tx can read as state None
+    // on a load-balanced RPC that hasn't seen the block yet (Celo forno did
+    // exactly this). Re-read a few times before declaring it missing.
+    let d = await pub.readContract({
       address: opts.pool, abi: POOL_ASP_ABI, functionName: "deposits", args: [item.id],
     });
+    for (let i = 0; i < 5 && Number(d[3]) === DepositState.None; i++) {
+      await new Promise((r) => setTimeout(r, 3_000));
+      d = await pub.readContract({
+        address: opts.pool, abi: POOL_ASP_ABI, functionName: "deposits", args: [item.id],
+      });
+    }
     const deposit: DepositRecord = {
       commitmentsHash: d[0], depositor: d[1], assetId: Number(d[2]), state: Number(d[3]), amount: BigInt(d[4]),
     };
