@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useWallet } from "./WalletProvider";
 import { useAuto } from "./AutoShield";
 import { shareText } from "./ui";
-import { DepositTracker, useShieldAddress } from "./Deposit";
+import { DepositTracker, ShieldRotation, useShieldAddress } from "./Deposit";
 import { IconCopy, IconShare, IconLock } from "./icons";
 import { fmt } from "@/lib/wallet/engine";
 import { shareBackup, loadVault } from "@/lib/wallet/vault";
@@ -21,7 +21,8 @@ export function FundingCard({ compact, say }: { compact?: boolean; say: (m: stri
   if (!w.entry) return null;
   const address = w.entry.address;
   const st = a.auto;
-  const { shield, error: shieldError, retry: retryShield } = useShieldAddress("sei");
+  const shieldHook = useShieldAddress("sei");
+  const { shield, error: shieldError, retry: retryShield } = shieldHook;
   return (
     <section className="fund" aria-label="Add money">
       <div className="h-sec"><h3>Your shield address · Sei</h3>{a.pub && (a.pub.sei > 0n || a.pub.usdc > 0n) ? <span className="tiny">on fallback: {fmt(a.pub.sei, 1, 3)} SEI · {fmt(a.pub.usdc, 2, 2)} USDC</span> : null}</div>
@@ -37,6 +38,7 @@ export function FundingCard({ compact, say }: { compact?: boolean; say: (m: stri
           <button className="btn ghost" onClick={async () => { const r = await shareText({ text: shield, title: "My Sei shield address" }); if (r === "copied") say("Shield address copied"); }}><IconShare className="ic" /> Share</button>
         </div>
       ) : null}
+      <ShieldRotation chain="sei" say={say} hook={shieldHook} />
       <details>
         <summary className="tiny">Fallback public deposit address (Batin must be open to shield; SEI goes here)</summary>
         <p className="addr evm" data-testid="funding-address">{address}</p>

@@ -58,7 +58,22 @@ const STELLAR_USDC_ISSUER = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZL
 // Sei sweep gas: approve ~107k + shield ~728k at ~51 gwei.
 const SEI_SWEEP_WEI = 55_000_000_000_000_000n; // 0.055 SEI: approve 120k + shield 800k gas caps at 51 gwei = 0.0469, plus headroom
 
-type Entry = { receiver: string; vaults: Record<string, string> };
+export type ShieldSlot = {
+  id: string; label: string; mode: "fresh" | "rotated";
+  createdAt: string; expiresAt: string | null;
+  status: "active" | "expired" | "rotated";
+  vaults: Record<string, string>;
+};
+type Entry = {
+  receiver: string; vaults: Record<string, string>;
+  // Optional rotating shield addresses: the standing address above stays
+  // for long-term senders; fresh slots are per sender/request so payments
+  // cannot be linked by reusing one address. Expired/rotated slots keep
+  // forwarding (watcher still sweeps) so money sent to an old address is
+  // never stranded — expiry only means "stop sharing this one".
+  slots?: ShieldSlot[]; standingGen?: number;
+};
+const MAX_SLOTS = 24;
 
 export class ShieldAddresses {
   #file: string;
@@ -129,12 +144,12 @@ export class ShieldAddresses {
   #derive(domain: string, receiver: string): Buffer {
     return createHash("sha256").update(domain).update(this.#seed).update(receiver).digest();
   }
-  #seiAccount(receiver: string) {
-    return privateKeyToAccount(("0x" + this.#derive("batin-shield-sei-v1\0", receiver).toString("hex")) as Hex);
+  #seiAccount(key: string) {
+    return privateKeyToAccount(("0x" + this.#derive("batin-shield-sei-v1\0", key).toString("hex")) as Hex);
   }
-  #stellarKeypair(receiver: string): StellarKeypair {
+  #stellarKeypair(key: string): StellarKeypair {
     return StellarSdk.Keypair.fromRawEd25519Seed(
-      this.#derive("batin-shield-stellar-v1\0", receiver) as never) as StellarKeypair;
+      this.#derive("batin-shield-stellar-v1\0", key) as never) as StellarKeypair;
   }
 
   #clients(chainName: string) {
@@ -151,13 +166,9 @@ export class ShieldAddresses {
     };
   }
 
-  async register(body: any) {
-    const receiver = String(body?.receiver ?? "");
-    try { decodeAddress(receiver); } catch {
-      throw new SolverError("BAD_RECEIVER", "receiver must be a batin1 address.", 400);
-    }
-    const hash = keccak256(toBytes(receiver));
-    const vaults: Record<string, string> = { sei: this.#seiAccount(receiver).address };
+  async #vaultsFor(key: string): Promise<{ vaults: Record<string, string>; unavailable: string[] }> {
+    const hash = keccak256(toBytes(key));
+    const vaults: Record<string, string> = { sei: this.#seiAccount(key).address };
     for (const [name, factory] of Object.entries(SHIELD_FACTORIES)) {
       if (!factory || !CHAINS[name]) continue;
       const { pub } = this.#clients(name);
@@ -167,19 +178,77 @@ export class ShieldAddresses {
     }
     const unavailable: string[] = [];
     if (this.#stellarAsp) {
-      vaults.stellar = this.#stellarKeypair(receiver).publicKey();
-      // Create account + trustline now so a plain USDC send cannot bounce.
-      await this.#ensureStellarAccount(receiver).catch((e) =>
+      vaults.stellar = this.#stellarKeypair(key).publicKey();
+      await this.#ensureStellarAccount(key).catch((e) =>
         console.error("shield-address stellar setup:", (e as Error).message));
     } else unavailable.push("stellar");
-    this.#entries.set(receiver, { receiver, vaults });
+    return { vaults, unavailable };
+  }
+
+  #standingKey(e: Entry): string {
+    return e.standingGen ? `${e.receiver}#standing-${e.standingGen}` : e.receiver;
+  }
+
+  async register(body: any) {
+    const receiver = String(body?.receiver ?? "");
+    try { decodeAddress(receiver); } catch {
+      throw new SolverError("BAD_RECEIVER", "receiver must be a batin1 address.", 400);
+    }
+    const action = String(body?.action ?? "standing");
+    let entry = this.#entries.get(receiver);
+    if (!entry) {
+      const { vaults } = await this.#vaultsFor(receiver);
+      entry = { receiver, vaults, slots: [] };
+      this.#entries.set(receiver, entry);
+    }
+    entry.slots ??= [];
+    let unavailable: string[] = this.#stellarAsp ? [] : ["stellar"];
+    if (action === "fresh") {
+      if (entry.slots.filter((x) => x.status === "active").length >= MAX_SLOTS)
+        throw new SolverError("TOO_MANY_SLOTS", `At most ${MAX_SLOTS} active fresh shield addresses — expire one first.`, 422);
+      const id = createHash("sha256").update(receiver).update(String(Date.now()))
+        .update(Math.random().toString()).digest("hex").slice(0, 12);
+      const key = `${receiver}#slot-${id}`;
+      const got = await this.#vaultsFor(key); unavailable = got.unavailable;
+      const days = Math.min(365, Math.max(1, Number(body?.expiresDays ?? 30) || 30));
+      entry.slots.push({
+        id, label: String(body?.label ?? "").slice(0, 48) || "Fresh address",
+        mode: "fresh", createdAt: new Date().toISOString(),
+        expiresAt: new Date(Date.now() + days * 86400_000).toISOString(),
+        status: "active", vaults: got.vaults,
+      });
+    } else if (action === "expire") {
+      const slot = entry.slots.find((x) => x.id === String(body?.slotId ?? ""));
+      if (!slot) throw new SolverError("BAD_SLOT", "No such shield address slot.", 404);
+      slot.status = "expired"; // still forwards; stop sharing it
+    } else if (action === "rotate-standing") {
+      // Old standing becomes a forwarding slot; new standing derives fresh.
+      entry.slots.push({
+        id: `standing-${entry.standingGen ?? 0}`, label: "Previous standing address",
+        mode: "rotated", createdAt: new Date().toISOString(), expiresAt: null,
+        status: "rotated", vaults: entry.vaults,
+      });
+      entry.standingGen = (entry.standingGen ?? 0) + 1;
+      const got = await this.#vaultsFor(this.#standingKey(entry));
+      entry.vaults = got.vaults; unavailable = got.unavailable;
+    } else if (action !== "standing") {
+      throw new SolverError("BAD_ACTION", "action must be standing, fresh, expire, or rotate-standing.", 400);
+    }
+    // Auto-expire fresh slots past their date (forwarding continues).
+    const now = new Date().toISOString();
+    for (const slot of entry.slots)
+      if (slot.status === "active" && slot.expiresAt && slot.expiresAt < now) slot.status = "expired";
     this.#save();
-    return { receiver, shieldAddresses: vaults, unavailable };
+    return {
+      receiver, shieldAddresses: entry.vaults, unavailable,
+      slots: entry.slots.map(({ id, label, mode, createdAt, expiresAt, status, vaults }) =>
+        ({ id, label, mode, createdAt, expiresAt, status, shieldAddresses: vaults })),
+    };
   }
 
   /** Friendbot-create the operator account and add the USDC trustline. */
-  async #ensureStellarAccount(receiver: string): Promise<void> {
-    const kp = this.#stellarKeypair(receiver);
+  async #ensureStellarAccount(key: string): Promise<void> {
+    const kp = this.#stellarKeypair(key);
     const horizon = new StellarSdk.Horizon.Server(STELLAR_HORIZON);
     let acct: any;
     try { acct = await horizon.loadAccount(kp.publicKey()); }
@@ -225,22 +294,31 @@ export class ShieldAddresses {
         } catch (e) { console.error(`shield-address pending approval ${p.chain} ${p.id}:`, (e as Error).message); }
       }
       for (const entry of this.#entries.values()) {
-        for (const [name, addr] of Object.entries(entry.vaults)) {
-          try {
-            // Per-sweep timeout: one hanging RPC must never block the rest
-            // (a stuck sweepAll once left a 20 USDC Sei shield unswept).
-            const sweep = name === "sei" ? this.#sweepSei(entry.receiver)
-              : name === "stellar" ? this.#sweepStellar(entry.receiver)
-              : this.#sweepOne(name, entry.receiver, addr as Hex);
-            await Promise.race([sweep, new Promise((_, rej) =>
-              setTimeout(() => rej(new Error("sweep timeout 90s")), 90_000))]);
-          } catch (e) { console.error(`shield-address sweep ${name} ${addr}:`, (e as Error).message); }
+        // Standing + every slot (expired/rotated keep forwarding).
+        const targets: { key: string; vaults: Record<string, string> }[] = [
+          { key: this.#standingKey(entry), vaults: entry.vaults },
+          ...(entry.slots ?? []).map((slot) => ({
+            key: slot.mode === "fresh" ? `${entry.receiver}#slot-${slot.id}`
+              : slot.id === "standing-0" ? entry.receiver : `${entry.receiver}#${slot.id}`,
+            vaults: slot.vaults,
+          })),
+        ];
+        for (const t of targets) {
+          for (const [name, addr] of Object.entries(t.vaults)) {
+            try {
+              const sweep = name === "sei" ? this.#sweepSei(entry.receiver, t.key)
+                : name === "stellar" ? this.#sweepStellar(entry.receiver, t.key)
+                : this.#sweepOne(name, entry.receiver, addr as Hex, t.key);
+              await Promise.race([sweep, new Promise((_, rej) =>
+                setTimeout(() => rej(new Error("sweep timeout 90s")), 90_000))]);
+            } catch (e) { console.error(`shield-address sweep ${name} ${addr}:`, (e as Error).message); }
+          }
         }
       }
     } finally { this.#busy = false; }
   }
 
-  async #sweepOne(chainName: string, receiver: string, vault: Hex) {
+  async #sweepOne(chainName: string, receiver: string, vault: Hex, key: string = receiver) {
     const { cfg, pub, wal } = this.#clients(chainName);
     const bal = await pub.readContract({
       address: cfg.usdc, abi: ERC20, functionName: "balanceOf", args: [vault],
@@ -248,7 +326,7 @@ export class ShieldAddresses {
     if (bal < MIN) return;
     const amount = bal > MAX ? MAX : bal;
     const proof = await this.#prover.prove({ chain: chainName, amount: amount.toString(), receiver });
-    const hash = keccak256(toBytes(receiver));
+    const hash = keccak256(toBytes(key));
     const code = await pub.getCode({ address: vault });
     if (!code || code === "0x") {
       const dh = await wal.writeContract({
@@ -267,9 +345,9 @@ export class ShieldAddresses {
   }
 
   /** Sei: operator EOA approves + shields directly (no vault deploy). */
-  async #sweepSei(receiver: string) {
+  async #sweepSei(receiver: string, key: string = receiver) {
     const { cfg, chain, pub, wal } = this.#clients("sei");
-    const acct = this.#seiAccount(receiver);
+    const acct = this.#seiAccount(key);
     const bal = await pub.readContract({
       address: cfg.usdc, abi: ERC20, functionName: "balanceOf", args: [acct.address],
     }) as bigint;
@@ -301,10 +379,10 @@ export class ShieldAddresses {
   }
 
   /** Stellar: operator account shields to the receiver, ASP auto-approves. */
-  async #sweepStellar(receiver: string) {
+  async #sweepStellar(receiver: string, key: string = receiver) {
     if (!this.#stellarAsp) return;
-    const kp = this.#stellarKeypair(receiver);
-    await this.#ensureStellarAccount(receiver);
+    const kp = this.#stellarKeypair(key);
+    await this.#ensureStellarAccount(key);
     const horizon = new StellarSdk.Horizon.Server(STELLAR_HORIZON);
     const acct: any = await horizon.loadAccount(kp.publicKey());
     const line = (acct.balances ?? []).find(

@@ -10,6 +10,7 @@ into the unified USDC total.
 | Asset | USDC (+SEI) | USDC | USDC (+XLM) | MockUSDC | MockUSDC |
 | Private balance in unified total | yes | yes | yes | no (test) | no (test) |
 | Add: shield address (public in, private out, receiver offline) | yes | yes | yes (auto account+trustline) | yes | yes |
+| Add: optional rotating/fresh shield addresses (old keep forwarding) | yes | yes | yes | yes | yes |
 | Add: fallback deposit address + auto-shield (app open) | yes | yes | yes | yes | yes |
 | Address validation (format/checksum/cross-format block) | yes | yes | yes | yes | yes |
 | Send private to batin1/@name | yes | yes | yes (within Stellar) | yes | yes |
@@ -23,7 +24,7 @@ into the unified USDC total.
 | Claim a link to public address here | yes | yes (solver inventory) | — | — | — |
 | Cross-chain send out | via claim choice | via claim choice | — not a solver service yet | via claim choice | via claim choice |
 | Activity / take-back | yes | yes | yes | yes | yes |
-| Payroll + payslips | yes | yes | — not wired | yes (MockUSDC) | yes (MockUSDC) |
+| Payroll + payslips (chain logos in selector/review) | yes | yes | yes | yes (MockUSDC) | yes (MockUSDC) |
 | Records | yes | — Sei-only, labelled | — | — | — |
 
 Trust notes that stay in the UI copy: cross-chain legs are solver-carried

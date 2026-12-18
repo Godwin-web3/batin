@@ -2,11 +2,23 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-18 — Optional rotating shield addresses
+
+- The shield address is now explicitly a **standing address** for long-term
+  senders, with a plain warning that payments to it are linkable.
+- Optional **fresh shield addresses** per sender/request (label, 30-day
+  default expiry, max 24 active) on all five chains; watcher sweeps every
+  slot. Expire or rotate the standing address any time — old addresses
+  keep forwarding into the private balance, never stranded.
+- Shared anonymity pool design written (`docs/shared-anonymity-pool.md`):
+  one logical note tree/nullifier set, per-chain vault backing, mainnet
+  fewer-chains-first. Design only, not built.
+
 ## 2026-12-18 — Private payroll + payslips
 
 - Payroll is no longer Sei-only: batch-pay a team from private Sei, Base
-  Sepolia, Elysium (MockUSDC) or BNB (MockUSDC) balances. Stellar payroll
-  is not wired yet and says so in-app.
+  Sepolia, Stellar, Elysium (MockUSDC) or BNB (MockUSDC) balances, with
+  real chain logos in the selector, review and run cards.
 - Employees are reached by $handle (name confirmed before paying),
   verified +phone, batin1 address, or blank for a claim link — no wallet
   needed first. Phone registration stays off in production until SMS;

@@ -430,6 +430,13 @@ web adapter+archive 6/6, typecheck clean, web build flag on/off. Live e2e:
 
 ## 15. Session update log (append, newest first)
 
+- **2026-12-18 (rotating shield addresses)**: Godwin approved optional
+  rotation first + shared-anonymity design. Standing shield address stays
+  for long-term senders (linkable warning in-app); fresh per-sender slots
+  (label/expiry/expire, max 24 active) all five chains, watcher sweeps
+  standing + every slot, expired/rotated keep forwarding. Solver
+  `shieldAddress.ts` slots + tests; UI in Add/Receive shield cards.
+  Shared pool design: `docs/shared-anonymity-pool.md` (design only).
 - **2026-12-18 (private payroll + payslips)**: Godwin picked payroll first
   from the financial-privacy features plan. Payroll batch-pays from private
   Sei/Base Sepolia/Elysium MockUSDC/BNB MockUSDC balances (Stellar not

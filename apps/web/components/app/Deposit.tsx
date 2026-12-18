@@ -20,9 +20,11 @@ const TOKEN: Record<DepositChain, string> = { base: "USDC", elysium: "MockUSDC (
  *  receiver offline. Registered with the solver watcher; cached so it
  *  shows instantly and survives reloads. */
 const SHIELD_CACHE = "batin.v1.shield-addresses";
-export function useShieldAddress(chain: DepositChain | "sei"): { shield: string | null; error: string | null; retry: () => void } {
+export type ShieldSlot = { id: string; label: string; mode: string; expiresAt: string | null; status: string; shieldAddresses: Record<string, string> };
+export function useShieldAddress(chain: DepositChain | "sei"): { shield: string | null; slots: ShieldSlot[]; error: string | null; retry: () => void; act: (body: Record<string, unknown>) => Promise<string | null> } {
   const w = useWallet();
   const [shield, setShield] = useState<string | null>(null);
+  const [slots, setSlots] = useState<ShieldSlot[]>([]);
   const [error, setError] = useState<string | null>(null);
   const receiver = w.address;
   const [attempt, setAttempt] = useState(0);
@@ -40,7 +42,7 @@ export function useShieldAddress(chain: DepositChain | "sei"): { shield: string 
       const j = await r.json().catch(() => ({}));
       if (!live) return;
       if (r.ok && j.shieldAddresses?.[chain]) {
-        setShield(j.shieldAddresses[chain]); setError(null);
+        setShield(j.shieldAddresses[chain]); setSlots(j.slots ?? []); setError(null);
         try { localStorage.setItem(SHIELD_CACHE, JSON.stringify({ receiver, vaults: j.shieldAddresses })); } catch {}
       } else if (!shield) {
         setError("Shield address couldn't load — check connection and reopen Add. The fallback address below still works.");
@@ -49,7 +51,82 @@ export function useShieldAddress(chain: DepositChain | "sei"): { shield: string 
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [receiver, chain, attempt]);
-  return { shield, error, retry: () => { setError(null); setAttempt((a) => a + 1); } };
+  const act = async (body: Record<string, unknown>): Promise<string | null> => {
+    try {
+      const r = await fetch("/api/solver/shield-address", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ receiver, ...body }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) return j.error ?? "That didn't work — try again.";
+      if (j.shieldAddresses?.[chain]) setShield(j.shieldAddresses[chain]);
+      setSlots(j.slots ?? []);
+      try { localStorage.setItem(SHIELD_CACHE, JSON.stringify({ receiver, vaults: j.shieldAddresses })); } catch {}
+      return null;
+    } catch { return "Couldn't reach the shield service — try again."; }
+  };
+  return { shield, slots, error, act, retry: () => { setError(null); setAttempt((a) => a + 1); } };
+}
+
+
+/** Optional rotating shield addresses: standing address above is for
+ *  long-term senders (payments to it are linkable to each other); a fresh
+ *  address per sender/request breaks that link. Expired/rotated addresses
+ *  keep forwarding, so money sent to an old one still shields. */
+export function ShieldRotation({ chain, say, hook }: { chain: DepositChain | "sei"; say: (m: string) => void; hook?: ReturnType<typeof useShieldAddress> }) {
+  const own = useShieldAddress(chain);
+  const { slots, act } = hook ?? own;
+  const [label, setLabel] = useState("");
+  const [busy, setBusy] = useState(false);
+  const run = async (body: Record<string, unknown>, ok: string) => {
+    setBusy(true);
+    const err = await act(body);
+    setBusy(false);
+    say(err ?? ok);
+    if (!err) setLabel("");
+  };
+  return (
+    <details>
+      <summary className="tiny">Rotating addresses (optional, more private)</summary>
+      <p className="tiny">
+        The address above is your <strong>standing address</strong> — keep it for people who pay you often.
+        Payments to it can be linked to each other publicly. For a new sender or a one-off payment,
+        make a <strong>fresh address</strong> instead. Expired or rotated addresses keep forwarding into
+        your private balance, so money sent to an old one is never lost — just stop sharing it.
+      </p>
+      <div className="row2">
+        <input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={48}
+          placeholder="Who is it for? (optional)" aria-label="Fresh address label" />
+        <button className="btn ghost" type="button" disabled={busy}
+          onClick={() => run({ action: "fresh", label, expiresDays: 30 }, "Fresh shield address made (30 days)")}>
+          New fresh address
+        </button>
+      </div>
+      {slots.map((slot) => (
+        <div key={slot.id} style={{ marginTop: 8 }}>
+          <p className="tiny" style={{ margin: 0 }}>
+            <strong>{slot.label}</strong> · {slot.status}
+            {slot.expiresAt && slot.status === "active" ? ` · expires ${new Date(slot.expiresAt).toLocaleDateString()}` : ""}
+            {slot.status !== "active" ? " · still forwards, stop sharing" : ""}
+          </p>
+          {slot.shieldAddresses[chain]
+            ? <><p className="addr evm" style={{ wordBreak: "break-all" }}>{slot.shieldAddresses[chain]}</p>
+              <ShareCopy value={slot.shieldAddresses[chain]} toast={say} label={`Copy ${slot.label} shield address`} /></>
+            : <p className="tiny">Not available on this chain.</p>}
+          {slot.status === "active" ? (
+            <button className="btn ghost" type="button" disabled={busy}
+              onClick={() => run({ action: "expire", slotId: slot.id }, "Address expired — it still forwards")}>
+              Expire this address
+            </button>
+          ) : null}
+        </div>
+      ))}
+      <button className="btn ghost" type="button" disabled={busy} style={{ marginTop: 8 }}
+        onClick={() => run({ action: "rotate-standing" }, "Standing address rotated — old one still forwards")}>
+        Rotate standing address
+      </button>
+    </details>
+  );
 }
 
 export type TrackerStage = "received" | "moving" | "approval" | "private" | "error" | "paused";
@@ -104,7 +181,8 @@ export function DepositCard({ chain, say, compact }: {
   const d = a.chains[chain];
   const address = d.address ?? (chain !== "stellar" ? w.entry?.address ?? null : null);
   const name = NAME[chain];
-  const { shield, error: shieldError, retry: retryShield } = useShieldAddress(chain);
+  const shieldHook = useShieldAddress(chain);
+  const { shield, error: shieldError, retry: retryShield } = shieldHook;
   const hasShield = true;
   const native = d.publicNative === null ? null
     : chain === "stellar" ? fmtStellar(d.publicNative)
@@ -131,6 +209,7 @@ export function DepositCard({ chain, say, compact }: {
               ? <><p className="field err" role="alert">{shieldError}</p><button className="btn ghost" type="button" onClick={retryShield}>Retry</button></>
               : <p className="tiny">Loading your shield address…</p>}
           {shield ? <ShareCopy value={shield} toast={say} label={`Copy ${name} shield address`} /> : null}
+          <ShieldRotation chain={chain} say={say} hook={shieldHook} />
           <details>
             <summary className="tiny">Fallback public deposit address (Batin must be open to shield)</summary>
             {address

@@ -4,10 +4,11 @@ import type { Hex } from "viem";
 import type { ScanResult } from "@batin/sdk";
 import { decodeAddress } from "@batin/sdk";
 import { useWallet } from "./WalletProvider";
-import { Top, AssetSeg, useToast, short, TokenLogo } from "./ui";
+import { Top, AssetSeg, useToast, short, TokenLogo, ChainMark } from "./ui";
 import { IconCheck, IconDownload, IconEye, IconFile, IconLink, IconPlus, IconWarn, IconX } from "./icons";
-import { ASSETS, txUrl, baseTxUrl, elysiumTxUrl, bnbTxUrl, type AssetId } from "@/lib/config";
-import { combine, createLink, createLinkBase, createLinkElysium, createLinkBnb, explain, fmt, hiddenBalance, noteCount, payAddress, sendBase, sendElysium, sendBnb } from "@/lib/wallet/engine";
+import { ASSETS, txUrl, baseTxUrl, elysiumTxUrl, bnbTxUrl, stellarTxUrl, type AssetId } from "@/lib/config";
+import { getStellarAdapter } from "@/lib/wallet/stellar-adapter";
+import { combine, createLink, createLinkBase, createLinkElysium, createLinkBnb, explain, fmt, noteCount, payAddress, sendBase, sendElysium, sendBnb } from "@/lib/wallet/engine";
 import { phoneLookupId } from "@batin/sdk";
 import {
   capBlock, duePayday, editorLines, firstUnpayable, linesToCsv, onPayrollRunning, parsePayroll, paydayText, payrollCursor, payrollLiveId, payrollRunning, payrollStopRequested,
@@ -20,11 +21,12 @@ const EXAMPLE = "name,address,amount\nAda,$ada,10\nBo,,10\n";
 export const PAYROLL_CHAINS: { id: PayrollChain; label: string; mock?: boolean }[] = [
   { id: "sei", label: "Sei" },
   { id: "base", label: "Base Sepolia" },
+  { id: "stellar", label: "Stellar testnet" },
   { id: "elysium", label: "Elysium testnet", mock: true },
   { id: "bnb", label: "BNB testnet", mock: true },
 ];
 const chainTxUrl = (chain: PayrollChain | undefined, hash: string) =>
-  chain === "base" ? baseTxUrl(hash) : chain === "elysium" ? elysiumTxUrl(hash) : chain === "bnb" ? bnbTxUrl(hash) : txUrl(hash);
+  chain === "base" ? baseTxUrl(hash) : chain === "elysium" ? elysiumTxUrl(hash) : chain === "bnb" ? bnbTxUrl(hash) : chain === "stellar" ? stellarTxUrl(hash) : txUrl(hash);
 
 /** Resolve a $handle/+phone row to a batin1 + the name to confirm. Verified
  *  phone entries only; registration stays off in production until SMS. */
@@ -125,11 +127,15 @@ export function Payroll({ back }: { back: () => void }) {
   const chainState = chain === "base" ? w.baseState : chain === "elysium" ? w.elysiumState : chain === "bnb" ? w.bnbState : w.state;
   const payAsset: AssetId = chain === "sei" ? asset : 2;
   const notes = notesOf(chainState, payAsset);
-  const have = notes.reduce((s, n) => s + n, 0n);
+  // Stellar USDC is 7dp in-pool; payroll amounts stay 6dp like every chain.
+  const have = chain === "stellar"
+    ? (w.stellarBalance ? w.stellarBalance.usdc / 10n : 0n)
+    : notes.reduce((s, n) => s + n, 0n);
   const shortfall = rows.length > 0 && sum > have;
   const overCap = schedule ? capBlock(schedule.cap, sum, ASSETS[payAsset].decimals) : null;
   const dueOn = schedule ? duePayday(schedule) : null;
-  const stuckAt = !parsed.fileError && !bad && !shortfall && rows.length ? firstUnpayable(notes, rows.map((r) => r.base)) : null;
+  const stuckAt = chain !== "stellar" && !parsed.fileError && !bad && !shortfall && rows.length ? firstUnpayable(notes, rows.map((r) => r.base)) : null;
+  const stellarTooBig = chain === "stellar" && !!w.stellarBalance && rows.some((r) => !r.error && r.base * 10n > w.stellarBalance!.maxSpendable.USDC);
   const sym = chain === "elysium" || chain === "bnb" ? "MockUSDC" : ASSETS[payAsset].symbol;
   const live = payrollLiveId();
   const running = payrollRunning();
@@ -149,7 +155,7 @@ export function Payroll({ back }: { back: () => void }) {
     await saveRun(run);
     const runChain = run.chain ?? "sei";
     const wallet = runChain === "base" ? w.baseWallet : runChain === "elysium" ? w.elysiumWallet : runChain === "bnb" ? w.bnbWallet : w.wallet;
-    if (!wallet) { setPayrollRun(null, -1); return; }
+    if (!wallet && runChain !== "stellar") { setPayrollRun(null, -1); return; }
     let relayer: Hex | null = null;
     try { if (runChain === "sei") relayer = (w.relayer ?? (await w.getRelayer())).relayer; }
     catch (e) {
@@ -173,18 +179,30 @@ export function Payroll({ back }: { back: () => void }) {
       try {
         const amount = BigInt(row.base);
         const dest = row.resolvedAddress || (row.kind === "address" || !row.kind ? row.address : "");
-        if (dest) {
-          const r = runChain === "base" ? await sendBase(wallet, amount, dest, () => {})
-            : runChain === "elysium" ? await sendElysium(wallet, amount, dest, () => {})
-            : runChain === "bnb" ? await sendBnb(wallet, amount, dest, () => {})
-            : await payAddress(wallet, relayer!, payAsset, amount, dest, () => {});
+        if (runChain === "stellar") {
+          if (!w.address) throw new Error("Wallet is locked.");
+          const ctx = { batinAddress: w.address };
+          const quote = await getStellarAdapter().quoteSendFromStellar({
+            ctx, asset: "USDC", amount: amount * 10n,
+            destination: dest ? { kind: "private", chain: "stellar", batinAddress: dest } : { kind: "link" },
+          });
+          const r = await getStellarAdapter().executeSendFromStellar({ ctx, quote });
+          if (r.status !== "sent") throw new Error(`Stellar payment ${r.status}.`);
+          run.lines[i] = { ...row, status: dest ? "paid" : "link", hash: r.stellarTxHash, url: r.linkUrl, error: undefined };
+          await w.log({ kind: dest ? "payment" : "link", asset: payAsset, amount: row.base, hash: r.stellarTxHash, chain: "stellar", to: dest ? (row.resolvedName || short(dest, 5)) : undefined, note: `payroll: ${row.name}`, link: r.linkUrl });
+          w.refreshStellar();
+        } else if (dest) {
+          const r = runChain === "base" ? await sendBase(wallet!, amount, dest, () => {})
+            : runChain === "elysium" ? await sendElysium(wallet!, amount, dest, () => {})
+            : runChain === "bnb" ? await sendBnb(wallet!, amount, dest, () => {})
+            : await payAddress(wallet!, relayer!, payAsset, amount, dest, () => {});
           run.lines[i] = { ...row, status: "paid", hash: r.hash, error: undefined };
           await w.log({ kind: "payment", asset: payAsset, amount: row.base, hash: r.hash, chain: runChain, to: row.resolvedName || short(dest, 5), note: `payroll: ${row.name}` });
         } else {
-          const r = runChain === "base" ? await createLinkBase(wallet, amount, () => {})
-            : runChain === "elysium" ? await createLinkElysium(wallet, amount, () => {})
-            : runChain === "bnb" ? await createLinkBnb(wallet, amount, () => {})
-            : await createLink(wallet, relayer!, payAsset, amount, () => {});
+          const r = runChain === "base" ? await createLinkBase(wallet!, amount, () => {})
+            : runChain === "elysium" ? await createLinkElysium(wallet!, amount, () => {})
+            : runChain === "bnb" ? await createLinkBnb(wallet!, amount, () => {})
+            : await createLink(wallet!, relayer!, payAsset, amount, () => {});
           run.lines[i] = { ...row, status: "link", hash: r.hash, url: r.url, error: undefined };
           await w.log({ kind: "link", asset: payAsset, amount: row.base, hash: r.hash, chain: runChain, note: `payroll: ${row.name}` });
         }
@@ -280,11 +298,13 @@ export function Payroll({ back }: { back: () => void }) {
   const blockers = [
     parsed.fileError && parsed.fileError !== "Add at least one person." ? parsed.fileError : null,
     bad ? "Fix the rows marked in red before paying." : null,
-    !parsed.fileError && !bad && shortfall ? `This list is ${fmt(sum, payAsset)} ${sym}. Your private balance on this chain is ${fmt(hiddenBalance(chainState ?? undefined, payAsset), payAsset)} ${sym}.` : null,
+    !parsed.fileError && !bad && shortfall ? `This list is ${fmt(sum, payAsset)} ${sym}. Your private balance on this chain is ${fmt(have, payAsset)} ${sym}.` : null,
+    chain === "stellar" && !w.stellarBalance ? "Stellar balance hasn't synced yet — open Home, let it sync, then come back." : null,
+    stellarTooBig ? "One payment is bigger than a single Stellar spend can cover from your notes. Split it, or shield a larger amount first." : null,
     stuckAt !== null ? `${rows[stuckAt].name || "One person"} needs more than one payment can spend at that point in the list. Put smaller payments first, or combine notes so the balance sits in fewer notes.` : null,
     overCap,
   ].filter(Boolean) as string[];
-  const canPay = !parsed.fileError && !bad && !!rows.length && stuckAt === null && sum <= have && !overCap && !!chainState && !running;
+  const canPay = !parsed.fileError && !bad && !!rows.length && stuckAt === null && !stellarTooBig && sum <= have && !overCap && (chain === "stellar" ? !!w.stellarBalance : !!chainState) && !running;
   const links = rows.filter((r) => !r.error && r.kind === "link").length;
 
   if (review && canPay) {
@@ -296,6 +316,7 @@ export function Payroll({ back }: { back: () => void }) {
             <p className="label">You're paying</p>
             <p className="pay-total-n"><TokenLogo a={payAsset} size={32} /><span>{fmt(sum, payAsset)}</span><small>{sym}</small></p>
             <dl className="pay-kv">
+              <div><dt>Chain</dt><dd><ChainMark chain={chain} size={18} /> {PAYROLL_CHAINS.find((c) => c.id === chain)?.label}</dd></div>
               <div><dt>People</dt><dd>{rows.length}</dd></div>
               <div><dt>To private balance</dt><dd>{rows.length - links}</dd></div>
               <div><dt>By claim link</dt><dd>{links}</dd></div>
@@ -328,10 +349,10 @@ export function Payroll({ back }: { back: () => void }) {
         <p className="intro">Pay your team privately. Each salary lands in that person\u2019s private balance with their own payslip — staff cannot see each other\u2019s pay, and the chain shows no names or amounts. Reach people by $handle, verified phone, batin1 address, or leave blank for a claim link they can claim with no wallet first.</p>
         <div className="seg" role="group" aria-label="Payroll chain">
           {PAYROLL_CHAINS.map((c) => (
-            <button key={c.id} type="button" aria-pressed={chain === c.id} onClick={() => { setChain(c.id); setResolved({}); }}>{c.label}</button>
+            <button key={c.id} type="button" aria-pressed={chain === c.id} onClick={() => { setChain(c.id); setResolved({}); }}><ChainMark chain={c.id} size={18} /> {c.label}</button>
           ))}
         </div>
-        {chain === "sei" ? <AssetSeg value={asset} onChange={setAsset} /> : <p className="tiny">Paying {sym} from your private {PAYROLL_CHAINS.find((c) => c.id === chain)?.label} balance.{chain === "elysium" || chain === "bnb" ? " MockUSDC is test money." : ""} Stellar payroll is not wired yet.</p>}
+        {chain === "sei" ? <AssetSeg value={asset} onChange={setAsset} /> : <p className="tiny">Paying {sym} from your private {PAYROLL_CHAINS.find((c) => c.id === chain)?.label} balance.{chain === "elysium" || chain === "bnb" ? " MockUSDC is test money." : ""}</p>}
         <div className="field"><label htmlFor="payroll-employer">Employer name on payslips</label>
           <input id="payroll-employer" className="input" placeholder="Your company or name" value={employer} onChange={(e) => setEmployer(e.target.value)} /></div>
         <div className="field"><label htmlFor="payroll-period">Pay period</label>
@@ -623,7 +644,7 @@ function RunCard({ run, onResume, say }: { run: PayrollRun; onResume?: () => voi
       <div className="rc-head">
         <div>
           <p className="rc-when">{when}</p>
-          <p className="rc-total">{fmt(paid, run.asset)} <small>{ASSETS[run.asset].symbol}</small></p>
+          <p className="rc-total"><ChainMark chain={run.chain ?? "sei"} size={20} /> {fmt(paid, run.asset)} <small>{run.chain === "elysium" || run.chain === "bnb" ? "MockUSDC" : ASSETS[run.asset].symbol}</small></p>
         </div>
         <span className={`pill ${all ? "ok" : "wait"}`}>{count} of {run.lines.length} paid</span>
       </div>
