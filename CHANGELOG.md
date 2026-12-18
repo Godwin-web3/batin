@@ -2,6 +2,18 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-18 — Copy and clarity pass (branch design/serious-pass, not merged)
+
+- Landing page: shorter headline and lead, one chain list instead of
+  several, no eyebrow or duplicate header pill, shorter feature and
+  how-it-works copy. Every limit and trust disclosure is kept.
+- App: shorter start screen with the brand mark in place of the faint
+  illustration; tighter copy on receive, add, withdraw, payroll, QR cash.
+- Fixed: BNB claim screen named HYPE as its gas token and spelled "Bnb";
+  payroll intro printed a literal \u2019.
+- Checked: tsc, 45 web tests, next build; landing and start screen looked
+  at on 1280px and 375px. Screens behind the wallet were not looked at.
+
 ## 2026-12-18 — Permissionless relayer + escrow shield
 
 - Godwin's call: no required operator. New `EscrowShield` CREATE2 escrow

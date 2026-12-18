@@ -99,16 +99,16 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }
   return (
     <div className="welcome start-ssr">
       <div style={{ display: "grid", gap: 24 }}>
-        {context ? null : lead ? <Mark className="mark" /> : <img className="welcome-art" src="/art/welcome.webp" width={240} height={240} alt="" fetchPriority="high" />}
+        {context ? null : <Mark className="mark" />}
         {lead ?? (
           <>
-            <h2>{context === "claim" ? "Someone sent you money, privately." : context === "request" ? "Someone asked you to pay them." : "Private money, on the chain you choose."}</h2>
+            <h2>{context === "claim" ? "Someone sent you money, privately." : context === "request" ? "Someone asked you to pay them." : "Private payments."}</h2>
             <p className="intro" style={{ maxWidth: "26rem" }}>
               {context === "claim"
                 ? "Tap Start and confirm with Face ID or your fingerprint. That makes your wallet on this device, then the payment moves into it."
                 : context === "request"
                   ? "Tap Start and confirm with Face ID or your fingerprint. That makes your wallet on this device. The request moves nothing by itself: you pay from a private balance, after you add funds."
-                  : "One wallet, private balances on Sei, Base, Stellar, Elysium, BNB and Celo testnets. Anyone can pay your shield address with normal USDC and it lands private. Pay anyone with a link, and they choose where it lands. One tap and Face ID or your fingerprint, and the wallet is yours."}
+                  : "Payments between Batin wallets hide who paid whom and how much. Open your wallet with Face ID or a fingerprint."}
             </p>
           </>
         )}

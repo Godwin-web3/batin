@@ -325,9 +325,9 @@ export function ClaimShell() {
         </>
       ) : (
         <>
-          <p className="intro">This link holds MockUSDC in Batin&apos;s Bnb testnet pool. MockUSDC has no value — there is no real USDC on BNB testnet yet. Nothing has been claimed yet — choose where it lands. Claiming onto Sei isn&apos;t available for Bnb links, so your Sei balance is untouched either way.</p>
+          <p className="intro">This link holds MockUSDC in Batin&apos;s BNB testnet pool. MockUSDC has no value — there is no real USDC on BNB testnet yet. Nothing has been claimed yet — choose where it lands. Claiming onto Sei isn&apos;t available for BNB links, so your Sei balance is untouched either way.</p>
           <button className="btn block" onClick={() => bnbClaim.startPrivate()}>Claim into my private BNB balance</button>
-          <p className="help">Stays private, and you can send or withdraw from there later. Batin sponsors the BNB gas on testnet, so you need no BNB wallet or HYPE. The BNB pool is small for now, so this hides you among few people.</p>
+          <p className="help">Stays private, and you can send or withdraw from there later. Batin sponsors the BNB gas on testnet, so you need no BNB wallet or tBNB. The BNB pool is small for now, so this hides you among few people.</p>
           <button className="btn ghost block" onClick={() => setBnbDest("public")}>Claim to a public BNB address</button>
           <p className="help">Two steps: claim privately, then withdraw the full amount out. The withdrawal is public.</p>
         </>

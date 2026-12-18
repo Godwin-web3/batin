@@ -28,7 +28,6 @@ export function SiteHeader({ current }: { current?: "home" | "docs" | "brand" | 
           ))}
         </nav>
         <div className="head-end">
-          <span className="net-pill" title="Six testnets: Sei, Base, Stellar, Elysium, BNB and Celo. Unaudited.">Testnet</span>
           <Link href="/app" className="btn sm">Open app</Link>
           <SiteMenu />
         </div>
@@ -44,8 +43,8 @@ export function SiteFooter() {
         <div className="cols">
           <div className="foot-brand">
             <Wordmark className="foot-mark" />
-            <p>Send normal. Receive private. Claim anywhere. Private USDC payments on Sei, Base, Stellar, Elysium, BNB and Celo testnets, with payroll, point of sale and checkout for businesses.</p>
-            <p className="foot-warn"><span className="nq r" aria-hidden="true" />&nbsp; Testnet only. Not audited. Use test funds only. Elysium and BNB use MockUSDC.</p>
+            <p>Private USDC payments, on testnet.</p>
+            <p className="foot-warn"><span className="nq r" aria-hidden="true" />&nbsp; Not audited. Use test funds only. Elysium and BNB use MockUSDC.</p>
           </div>
           <div>
             <h2>Product</h2>

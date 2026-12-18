@@ -132,7 +132,7 @@ export function Receive({ back, go }: { back: () => void; go?: Go }) {
         </div>
         {tab === "deposit" ? (
           <>
-            <p className="intro"><strong>Your shield address.</strong> Send normal USDC from any exchange or public wallet to your shield address on Sei, Base, Stellar, Elysium, BNB or Celo — it shields itself into your private balance, Batin closed, sender needs no account. Arrival is public, after shielding it is private. Check the network before sending.</p>
+            <p className="intro">USDC sent to your shield address from any exchange or wallet becomes private on arrival. The arrival amount is public. Check the network before sending.</p>
             <FundingCard compact say={say} />
             {SOLVER_URL ? <DepositCard chain="base" say={say} compact /> : null}
             {STELLAR_ENABLED ? <DepositCard chain="stellar" say={say} compact /> : null}
@@ -187,7 +187,7 @@ export function Receive({ back, go }: { back: () => void; go?: Go }) {
         )}
 
         <div className="h-sec"><h3>Request payment</h3></div>
-        <p className="intro">For a shop, a job, a split bill. Make a QR with the amount and what it is for; they scan and pay privately from any chain, it lands in your private balance. No wallet needed for them to start — claiming creates theirs. Anyone without Batin can start at <span className="mono">batin.online/request</span>.</p>
+        <p className="intro">Make a QR with an amount and a note. They scan and pay privately, even without a wallet yet. Anyone can also start at <span className="mono">batin.online/request</span>.</p>
         <MerchantRequestCard />
         <RequestList />
         <p className="tiny">Running a shop? Point of sale, dashboard and checkout live under More, in Business.</p>

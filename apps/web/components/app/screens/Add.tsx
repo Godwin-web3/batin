@@ -214,7 +214,7 @@ export function Add({ back, initialChain = "sei", goReceive }: { back: () => voi
       <Top title="Add funds" onBack={back} />
       <div className="app-col"><div className="screen">
         <ChainSeg value={chain} onChange={setChain} label="Add to" chains={["sei", "base", "stellar", "elysium", "bnb", "celo"]} />
-        <p className="intro">Money comes in from an ordinary Sei account into your private Sei balance. Pick another chain above to add there instead. The deposit itself is public. Everything you do with it afterwards is private.</p>
+        <p className="intro">Move USDC from an ordinary Sei account into your private balance. The deposit is public; what you do after it is private.</p>
         <div className="field">
           <span className="lab">From</span>
           <div className="seg" role="group" aria-label="Funding source">

@@ -349,7 +349,7 @@ export function Payroll({ back }: { back: () => void }) {
     <>
       <Top title="Pay a team" onBack={back} />
       <div className="app-col"><div className="screen pay">
-        <p className="intro">Pay your team privately. Each salary lands in that person\u2019s private balance with their own payslip — staff cannot see each other\u2019s pay, and the chain shows no names or amounts. Reach people by $handle, verified phone, batin1 address, or leave blank for a claim link they can claim with no wallet first.</p>
+        <p className="intro">Pay your team from your private balance. Each person gets their own payslip, and the chain shows no names or amounts. Use a $handle, verified phone or batin1 address, or leave it blank to make a claim link.</p>
         <div className="seg" role="group" aria-label="Payroll chain">
           {PAYROLL_CHAINS.map((c) => (
             <button key={c.id} type="button" aria-pressed={chain === c.id} onClick={() => { setChain(c.id); setResolved({}); }}><ChainMark chain={c.id} size={18} /> {c.label}</button>
@@ -442,7 +442,7 @@ export function Payroll({ back }: { back: () => void }) {
             {w.payroll.runs.slice(1, 4).map((r) => <RunCard key={r.id} run={r} say={say} />)}
           </details>
         ) : null}
-        <p className="tiny">What stays public is the deposit that filled this balance, and any amount someone later withdraws. Paying from a balance you already hold hides the total too. There is no fee on a private payment. A desktop proof takes about a second; a phone is slower. Each paid person gets a payslip showing only their own pay — share it with them for rent or loan proof. It is your issued record; the amount stays hidden on-chain. Testnet only, unaudited.</p>
+        <p className="tiny">The deposit that filled this balance stays public, as does any later withdrawal. Each person gets a payslip showing only their own pay. There is no fee on a private payment. Testnet only, unaudited.</p>
       </div></div>
       {toast}
     </>

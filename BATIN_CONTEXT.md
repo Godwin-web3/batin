@@ -438,6 +438,7 @@ web adapter+archive 6/6, typecheck clean, web build flag on/off. Live e2e:
 
 ## 15. Session update log (append, newest first)
 
+- **2026-12-18 (web cleanup + copy pass)**: PR #7 merged and live (6838959): web tests in CI, one EVM chain factory in engine.ts, Screens split into components/app/screens/. stellar-adapter.test.ts is excluded from npm test (plain Node cannot resolve @batin/sdk). CI deploy job fails: VERCEL_TOKEN secret not set. Copy/clarity pass on branch design/serious-pass, awaiting Godwin's approval to merge.
 - **2026-12-18 (Celo Sepolia pool + agent payments, deployed)**: Godwin
   approved processing repo code, claimed 20 USDC from the Circle faucet
   and 1 CELO from Google's faucet to the solver wallet. Pool

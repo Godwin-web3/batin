@@ -121,7 +121,7 @@ export function ActivityList({ items }: { items: Activity[] }) {
   if (!items.length) return (
     <div className="empty-art">
       <img src="/art/empty.webp" width={240} height={240} alt="" loading="lazy" decoding="async" />
-      <p><b>No activity yet</b>Add USDC, or open a payment link someone sent you. Everything you do shows up here. Your activity syncs encrypted between your devices — Batin stores only ciphertext it can’t read.</p>
+      <p><b>No activity yet</b>Add USDC or open a payment link. Activity syncs between your devices, encrypted so Batin can’t read it.</p>
       <span className="empty-chains" aria-hidden="true">{(["sei", "base", "stellar", "elysium", "bnb", "celo"] as const).map((c) => <ChainMark key={c} chain={c} size={26} />)}</span>
     </div>
   );

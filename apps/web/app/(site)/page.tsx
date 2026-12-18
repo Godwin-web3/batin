@@ -6,44 +6,44 @@ import { IconIn, IconOut, IconSend, IconReceive } from "@/components/app/icons";
 
 const steps = [
   {
-    t: "Receive privately",
-    p: "Share your shield address on Sei, Base, Stellar, Elysium, BNB or Celo. Anyone can send normal USDC to it from an exchange or public wallet — no Batin account, no wallet connection — and it shields into your private balance automatically, even while your app is closed. Elysium and BNB use MockUSDC on testnet.",
+    t: "Receive",
+    p: "Anyone can send USDC to your shield address from an exchange or wallet. It moves into your private balance, even with the app closed.",
     pub: "Your address, the asset, the exact amount, the time.",
     hid: "Which note you now own.",
   },
   {
-    t: "Hidden balance",
-    p: "Once approved, your money is a set of notes. On-chain, each note is a 32-byte hash. The amount, the asset and the owner are sealed inside it.",
+    t: "Hold",
+    p: "Your balance is a set of notes. On-chain, each one is a 32-byte hash that seals the amount, asset and owner.",
     pub: "Two new hashes in the note tree.",
     hid: "Amounts, asset, owner, your total.",
   },
   {
     t: "Pay",
-    p: "Your phone proves the payment balances without revealing it, and a relayer submits the proof. Pay a batin1 address, pay a payment request, pay into a claim link, or hand over printable QR cash.",
+    p: "Your phone proves the payment balances without revealing it. A relayer submits the proof.",
     pub: "Two spent-note tags, two new hashes, two ciphertexts, the time.",
     hid: "Sender, recipient and amount.",
   },
   {
     t: "Claim",
-    p: "Whoever opens a payment link chooses where it lands: privately on Sei, Base, Stellar, Elysium, BNB or Celo, or out to a public address. Until then, the sender can take it back. The secret sits in the part of the URL a browser never sends to a server.",
+    p: "Whoever opens a payment link chooses the chain it lands on. You can take it back until they do.",
     pub: "The same as a payment: tags, hashes, ciphertexts.",
     hid: "Who opened the link, and what it held.",
   },
   {
     t: "Withdraw",
-    p: "Leave the pool to a public address on the same chain, or claim a link onto another chain. The withdrawal is public by nature. Which deposit, payment or link it came from is not.",
+    p: "Move money out to a public address. The withdrawal is public; where the money came from is not.",
     pub: "Recipient, asset, exact amount, relayer fee, the time.",
     hid: "Which notes paid for it.",
   },
 ];
 
 const features = [
-  { k: "01", t: "Private balances on six chains", p: "Sei, Base, Stellar, Elysium, BNB and Celo each have a shielded pool. A link sent from one chain can be claimed privately on another — no wallet needed first, no wrong-chain losses." },
-  { k: "02", t: "Shield address: public in, private out", p: "Copy your shield address and share it like any address. Normal USDC sent from an exchange or public wallet shields itself into your private balance automatically, receiver offline. The arrival amount is public; after shielding, your balance and payments are private." },
-  { k: "03", t: "Payment requests anyone can pay", p: "Ask for an exact amount with a QR or link. A Batin user pays privately, or a non-user connects their normal wallet and pays public USDC that shields straight to you. No Batin account needed to pay you." },
-  { k: "04", t: "Claim links and QR cash, with recourse", p: "Put money behind a link or printable QR note. The receiver chooses where it lands, and you can take it back until it is claimed. Bearer cash: whoever holds it can claim it, first claim wins." },
-  { k: "05", t: "Passkey self-custody and backup", p: "The seed is made on your phone and wrapped by a passkey, so Face ID or a fingerprint opens the wallet. Passkey cloud backup restores on another device; the encrypted backup file stays as a fallback." },
-  { k: "06", t: "For businesses: payroll, POS, checkout", p: "Pay a team privately with payslips, take payment at a phone till, or add hosted checkout to a shop or app. Customers can pay from a normal wallet; the money still lands in your private balance." },
+  { t: "Shield address", p: "Share it like any address. USDC sent to it becomes private on arrival. The arrival amount stays public." },
+  { t: "Payment requests", p: "Ask for an exact amount by QR or link. The payer can use Batin or an ordinary wallet." },
+  { t: "Claim links and QR cash", p: "The receiver picks the chain, and you can take it back until it is claimed. Whoever holds the link can claim it." },
+  { t: "Passkey wallet", p: "Face ID or a fingerprint opens it. Restore on another device from your passkey or an encrypted backup file." },
+  { t: "Payroll", p: "Pay a team privately, with a payslip for each person." },
+  { t: "Point of sale and checkout", p: "Take payment at a phone till, or add hosted checkout to a shop or app." },
 ];
 
 function PhoneMock() {
@@ -62,7 +62,7 @@ function PhoneMock() {
           <div className="mock-vault">
             <p className="mock-lab">Private balance</p>
             <div className="mock-bal"><img src="/tokens/usdc.svg" alt="" width={32} height={32} /><span className="mock-hidden">••••••</span><small>USDC · hidden</small></div>
-            <div className="mock-bal mock-chains"><span>Sei · Base · Stellar · Elysium · BNB · Celo</span></div>
+            <div className="mock-bal mock-chains"><span>Six testnets</span></div>
             <p className="mock-sync"><i /> Up to date</p>
           </div>
           <div className="mock-actions">
@@ -90,24 +90,14 @@ export default function Home() {
         <section className="hero2">
           <div className="wrap hero2-grid">
             <div className="hero2-copy">
-              <p className="eyebrow"><span className="nq r" aria-hidden="true" /> Testnet · six chains · unaudited</p>
-              <h1>Send normal. Receive private. Claim anywhere.</h1>
+              <h1>Private payments. The receiver picks the chain.</h1>
               <p className="lead">
-                Batin is a phone wallet for private USDC payments on six testnets: Sei, Base, Stellar, Elysium, BNB
-                and Celo. Anyone can send ordinary USDC to your shield address from an exchange or public wallet and
-                it lands in your private balance automatically. Send a payment link or QR cash and the receiver
-                chooses which chain it lands on. You can take it back until it is claimed.
+                Send USDC by link. Whoever opens it chooses where it lands, and you can take it back until they claim it.
               </p>
               <div className="ctas">
                 <Link href="/app" className="btn">Open the testnet app</Link>
                 <Link href="#how" className="btn ghost">See how it works</Link>
               </div>
-              <ul className="facts" aria-label="Facts">
-                <li>Runs in the browser</li>
-                <li>Passkey unlock</li>
-                <li>Proofs made on your device</li>
-                <li>Address checks before sending</li>
-              </ul>
               <ul className="chain-strip" aria-label="Supported chains">
                 {([["sei", "Sei"], ["base", "Base"], ["stellar", "Stellar"], ["elysium", "Elysium"], ["bnb", "BNB"], ["celo", "Celo"]] as const).map(([c, n]) => (
                   <li key={c}><img src={`/chains/${c}.svg`} alt="" width={22} height={22} decoding="async" />{n}</li>
@@ -116,14 +106,13 @@ export default function Home() {
             </div>
             <div className="hero2-art">
               <PhoneMock />
-              <p className="mock-cap">Wallet home screen, drawn as a schematic. Balances stay hidden.</p>
             </div>
           </div>
         </section>
 
         <section className="proofbar" aria-label="What is published">
           <div className="wrap proofbar-in">
-            <div><span className="k">Networks</span><span>Six testnets: Sei, Base, Stellar, Elysium, BNB, Celo</span></div>
+            <div><span className="k">Status</span><span>Testnet only, not audited</span></div>
             <div><span className="k">Asset</span><span>USDC; MockUSDC on Elysium and BNB</span></div>
             <div><span className="k">Proof system</span><span>Groth16 on BN254</span></div>
             <div><span className="k">SDK</span><a href={NPM_URL} rel="noreferrer">batin-sdk · Apache-2.0</a></div>
@@ -135,14 +124,13 @@ export default function Home() {
             <div className="section-head">
               <div>
                 <p className="label">Product</p>
-                <h2 id="feat-h">Built for everyday payments.</h2>
+                <h2 id="feat-h">Get paid, pay, and run a till.</h2>
               </div>
-              <p>Shield addresses, payment requests, claim links and QR cash for people; payroll, point of sale and checkout for businesses. It all runs in the phone browser — no extension, no desktop step. Add it to your home screen.</p>
+              <p>It runs in your phone browser. There is nothing to install; add it to your home screen if you like.</p>
             </div>
             <div className="cards">
               {features.map((f) => (
-                <article className="card" key={f.k}>
-                  <span className="card-k">{f.k}</span>
+                <article className="card" key={f.t}>
                   <h3>{f.t}</h3>
                   <p>{f.p}</p>
                 </article>
@@ -158,10 +146,7 @@ export default function Home() {
                 <p className="label">How it works</p>
                 <h2 id="how-h">What the chain sees, and what it does not.</h2>
               </div>
-              <p>
-                Deposits and withdrawals touch public accounts, so they are public. Payments inside the pool are not.
-                Each step below separates the two, so the privacy claim is checkable rather than a slogan.
-              </p>
+              <p>Deposits and withdrawals are public. Payments inside the pool are not.</p>
             </div>
             <ol className="flow">
               {steps.map((s, i) => (
@@ -187,9 +172,7 @@ export default function Home() {
               <p className="label">Developers</p>
               <h2 id="dev-h">Join the same pool from your own code.</h2>
               <p className="muted dev-p">
-                <code>batin-sdk</code> is the TypeScript library the app uses: wallet keys, deposits, private transfers,
-                payment links, requests and recovery by scanning the chain, across the Sei, Base, Stellar, Elysium, BNB
-                and Celo testnet pools. Each pool is its own anonymity set. You bring the prover; snarkjs works.
+                <code>batin-sdk</code> is the TypeScript library the app runs on: keys, deposits, private transfers, payment links and recovery. You bring the prover.
               </p>
               <div className="ctas">
                 <Link href="/docs/sdk-quickstart" className="btn">SDK quickstart</Link>
@@ -219,12 +202,11 @@ await batinSubmitter()(tx);   // share the url`}</code></pre>
             <div className="section-head">
               <div>
                 <p className="label">Security and status</p>
-                <h2 id="trust-h">Testnet, verified, not audited.</h2>
+                <h2 id="trust-h">Know the limits.</h2>
               </div>
               <p>
-                A privacy tool is only as honest as its list of limits. This is the short version; the{" "}
-                <Link href="/docs/threat-model" className="textlink">threat model</Link> has the long one. Nothing runs on
-                mainnet, and nothing will before an independent audit and a public setup ceremony.
+                Nothing runs on mainnet until an independent audit and a public setup ceremony. The{" "}
+                <Link href="/docs/threat-model" className="textlink">threat model</Link> has the full list.
               </p>
             </div>
             <div className="three">
@@ -294,7 +276,7 @@ await batinSubmitter()(tx);   // share the url`}</code></pre>
           <div className="cta-band">
             <div>
               <h2 id="end-h">Try it with test money.</h2>
-              <p>Open the app on your phone, tap Start, copy your shield address, and send it testnet USDC from a faucet or any wallet. It lands in your private balance by itself. Test funds only — Batin is unaudited.</p>
+              <p>Open the app, tap Start, and send testnet USDC to your shield address. Test funds only.</p>
             </div>
             <div className="ctas">
               <Link href="/app" className="btn inv">Open the testnet app</Link>
