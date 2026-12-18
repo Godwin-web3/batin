@@ -43,11 +43,11 @@ export async function POST(req:Request){
                 const payload=JSON.stringify({id:b.id,status:"paid",amount:rec.blob.amount,reference:rec.blob.reference,paidAt:hit.at,tx:hit.tx,chain:hit.chain});
                 // Signed with session secret hash key material available server-side only via stored hash is not reversible;
                 // detection webhook carries tx proof merchant can verify on-chain.
-                fetch(rec.blob.webhookUrl,{method:"POST",headers:{"content-type":"application/json","x-batin-event":"checkout.paid"},body:payload}).catch(()=>{});
+                fetch(rec.blob.webhookUrl,{method:"POST",headers:{"content-type":"application/json","x-batin-event":"checkout.paid"},body:payload}).catch((e)=>console.error("checkout webhook failed",b.id,e?.message));
               }
             }
           }
-        }catch{}
+        }catch(e:any){console.error("checkout receipt check failed",b.id,e?.message);}
       }
       const {receiver,...pub}=rec.blob; return j(200,{id:b.id,...pub});
     }

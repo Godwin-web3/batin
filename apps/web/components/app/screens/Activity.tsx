@@ -1,0 +1,200 @@
+"use client";
+import { useMemo, useState } from "react";
+import type { Hex } from "viem";
+import { useWallet } from "../WalletProvider";
+import { useOp } from "../op";
+import { Top, ChainMark, AssetMark, useToast, shareText } from "../ui";
+import { IconSync, IconShare } from "../icons";
+import { useAuto } from "../AutoShield";
+import { RequestList } from "../Merchant";
+import { deposit, refund, claimLink, requestApproval, linkUrlForChain, requestBaseApproval, requestElysiumApproval, requestBnbApproval, requestCeloApproval, explain, OpError, claimBaseLink, claimElysiumLink, claimBnbLink, claimCeloLink } from "@/lib/wallet/engine";
+import { txIndex, depositCommitments } from "@/lib/wallet/events";
+import { ASSETS, CONTRACTS, txUrl, BASE_CONTRACTS, ELYSIUM_CONTRACTS, BNB_CONTRACTS, CELO_CONTRACTS, type AssetId } from "@/lib/config";
+import { getStellarAdapter } from "@/lib/wallet/stellar-adapter";
+import type { Activity } from "@/lib/wallet/activity";
+import { parseLink } from "@batin/sdk";
+import { Amount, CHAIN_NAME, when, ActivityList } from "./shared";
+import type { ChainChoice } from "./shared";
+import { Add } from "./Add";
+
+// ------------------------------------------------------------------ activity
+export function ActivityScreen({ back }: { back: () => void }) {
+  const w = useWallet();
+  const auto = useAuto();
+  const op = useOp();
+  const [toast, say] = useToast();
+  const [filter, setFilter] = useState<"all" | ChainChoice>("all");
+  const [busy, setBusy] = useState<string | null>(null);
+  const txs = useMemo(() => (w.state ? txIndex(CONTRACTS.pool) : new Map()), [w.state]);
+
+  type EvmChain = "sei" | "base" | "elysium" | "bnb" | "celo";
+  const states: Record<EvmChain, typeof w.state> = { sei: w.state, base: w.baseState, elysium: w.elysiumState, bnb: w.bnbState, celo: w.celoState };
+  const deposits = (Object.keys(states) as EvmChain[])
+    .flatMap((chain) => (states[chain]?.deposits.filter((d) => d.mine) ?? []).map((d) => ({ chain, d })))
+    .filter((x) => filter === "all" || filter === x.chain);
+  const links = (Object.keys(states) as EvmChain[])
+    .flatMap((chain) => (states[chain]?.notes.filter((n) => n.kind === "link") ?? []).map((n) => ({ chain, n })))
+    .filter((x) => filter === "all" || filter === x.chain);
+  const stellarLinks = w.activity.filter((a) => a.chain === "stellar" && a.kind === "link" && a.link)
+    .filter(() => filter === "all" || filter === "stellar");
+  const notes = (Object.keys(states) as EvmChain[])
+    .flatMap((chain) => (states[chain]?.notes.filter((n) => n.kind === "note" && !n.spent && n.note.amount > 0n) ?? []).map((n) => ({ chain, n })))
+    .filter((x) => filter === "all" || filter === x.chain);
+  const feed = w.activity.filter((a) => filter === "all" || (a.chain ?? "sei") === filter);
+  const linkCount = links.length + stellarLinks.length;
+
+  const doRefund = async (id: bigint) => {
+    if (!w.entry) return;
+    const dep = w.state?.deposits.find((x) => x.mine && x.id === id);
+    if (dep) auto.suppressAuto("sei", Number(dep.assetId), dep.amount);
+    setBusy("r" + id);
+    const r = await op.run([{ id: "submit", label: "Refund from your funding account" }, { id: "final", label: "Update" }], (rep) => refund(w.wallet!, { kind: "entry", account: w.entry! }, id, rep));
+    if (r) { await w.log({ kind: "refund", asset: Number(dep?.assetId) as AssetId, amount: dep?.amount.toString(), hash: r.hash }); w.refresh(); say("Refunded. Auto-shield is paused for this amount — shield it manually in Add when ready"); op.reset(); }
+    setBusy(null);
+  };
+  const doApprove = async (chain: EvmChain, id: bigint) => {
+    setBusy("a" + chain + id);
+    try {
+      const pool = chain === "base" ? BASE_CONTRACTS.pool : chain === "elysium" ? ELYSIUM_CONTRACTS.pool : chain === "bnb" ? BNB_CONTRACTS.pool : chain === "celo" ? CELO_CONTRACTS.pool : CONTRACTS.pool;
+      const cs = depositCommitments(pool, id);
+      if (!cs) throw new OpError("Couldn't find this deposit's record. Sync and try again.");
+      say("Asking for approval…");
+      if (chain === "base") await requestBaseApproval(id, cs);
+      else if (chain === "elysium") await requestElysiumApproval(id, cs);
+      else if (chain === "bnb") await requestBnbApproval(id, cs);
+      else if (chain === "celo") await requestCeloApproval(id, cs);
+      else await requestApproval(id, cs);
+      await w.sync();
+      say("Approved");
+    } catch (e) { const x = explain(e); say(x.hint ? `${x.message} ${x.hint}` : x.message); }
+    setBusy(null);
+  };
+  const reclaim = async (chain: EvmChain, n: (typeof links)[number]["n"]) => {
+    const url = linkUrlForChain(n, chain);
+    if (!url) return;
+    setBusy("l" + chain + n.leafIndex);
+    const defs = [{ id: "find", label: "Find the link's note" }, { id: "prove", label: "Prove on this device" }, { id: "submit", label: "Submit" }, { id: "final", label: "Update" }];
+    let r: { status: string; hash?: string } | null = null;
+    if (chain === "base" && w.baseWallet) r = (await op.run(defs, (rep) => claimBaseLink(w.baseWallet!, parseLink(url), rep))) ?? null;
+    else if (chain === "elysium" && w.elysiumWallet) r = (await op.run(defs, (rep) => claimElysiumLink(w.elysiumWallet!, parseLink(url), rep))) ?? null;
+    else if (chain === "bnb" && w.bnbWallet) r = (await op.run(defs, (rep) => claimBnbLink(w.bnbWallet!, parseLink(url), rep))) ?? null;
+    else if (chain === "celo" && w.celoWallet) r = (await op.run(defs, (rep) => claimCeloLink(w.celoWallet!, parseLink(url), rep))) ?? null;
+    else if (chain === "sei") {
+      let relayer: Hex;
+      try { relayer = (w.relayer ?? (await w.getRelayer())).relayer; } catch (e) { setBusy(null); return say(explain(e).message); }
+      r = (await op.run(defs, (rep) => claimLink(w.wallet!, relayer, parseLink(url), rep))) ?? null;
+    }
+    if (r?.status === "claimed") { await w.log({ kind: "reclaim", asset: Number(n.note.tokenId) as AssetId, amount: n.note.amount.toString(), hash: r.hash, chain }); w.refresh(); if (chain === "base") w.refreshBase(); if (chain === "elysium") w.refreshElysium(); if (chain === "bnb") w.refreshBnb(); if (chain === "celo") w.refreshCelo(); say(`Back in your private ${CHAIN_NAME[chain]} balance`); op.reset(); }
+    else if (r?.status === "already-claimed") { say("Too late: the link was claimed."); await w.sync(); op.reset(); }
+    setBusy(null);
+  };
+  const reclaimStellar = async (a: Activity) => {
+    if (!a.link || !w.address) return;
+    setBusy("ls" + a.at);
+    const r = await op.run(
+      [{ id: "find", label: "Find the link's note" }, { id: "final", label: "Take it back into your private Stellar balance" }],
+      (rep) => getStellarAdapter().claimStellarLink({ ctx: { batinAddress: w.address! }, linkUrl: a.link!, report: (s, st, d) => rep(s === "sync" ? "find" : "final", st, d) }),
+    );
+    if (r?.status === "claimed") { await w.log({ kind: "reclaim", asset: a.asset, amount: a.amount, hash: r.hash, chain: "stellar" }); w.refreshStellar(); say("Back in your private Stellar balance"); op.reset(); }
+    else if (r?.status === "already-claimed") { say("Too late: the link was claimed."); op.reset(); }
+    else if (r) { say("Couldn't take it back yet. The link is unchanged."); op.reset(); }
+    setBusy(null);
+  };
+
+  return (
+    <>
+      <Top title="Activity" onBack={back} right={<button className="iconbtn" aria-label="Sync" onClick={() => w.sync()}><IconSync /></button>} />
+      <div className="app-col"><div className="screen">
+        {op.steps && op.running ? op.view : op.error ? op.view : null}
+        <div className="seg" role="group" aria-label="Filter by chain">
+          {(["all", "sei", "base", "stellar", "elysium", "bnb", "celo"] as const).map((c) => (
+            <button key={c} type="button" aria-pressed={filter === c} onClick={() => setFilter(c)}>{c === "all" ? "All" : <><ChainMark chain={c} size={18} /> {CHAIN_NAME[c]}</>}</button>
+          ))}
+        </div>
+        <div className="h-sec"><h3>On this device</h3></div>
+        <ActivityList items={feed} />
+        {filter === "all" ? <RequestList /> : null}
+
+        <div className="h-sec"><h3>Deposits</h3>{deposits.length ? <span className="count">{deposits.length}</span> : null}</div>
+        {deposits.length ? (
+          <ul className="list act-list">
+            {[...deposits].reverse().map(({ chain, d }) => {
+              const a = Number(d.assetId) as AssetId;
+              const h = chain === "sei" ? txs.get("dep:" + d.id.toString()) : undefined;
+              return (
+                <li key={chain + String(d.id)}>
+                  <AssetMark chain={chain} sym={ASSETS[a].symbol} size={38} />
+                  <span className="t">Deposit #{String(d.id)} · {CHAIN_NAME[chain]}</span>
+                  <span className="v"><Amount v={d.amount} a={a} /></span>
+                  <span className="s">
+                    <span className={`pill ${d.state === "approved" ? "ok" : d.state === "pending" ? "wait" : ""}`}>{d.state === "approved" ? "Approved" : d.state === "pending" ? "Arriving — waiting for approval" : d.state === "refunded" ? "Refunded" : d.state}</span>
+                    {h ? <> · <a href={txUrl(h)}>Seiscan</a></> : null}
+                  </span>
+                  {d.state === "pending" ? (
+                    <span className="x">
+                      <button className="btn ghost sm" disabled={!!busy} onClick={() => doApprove(chain, d.id)}>{busy === "a" + chain + d.id ? "Asking…" : "Ask for approval"}</button>
+                      {chain === "sei" && w.entry && d.depositor.toLowerCase() === w.entry.address.toLowerCase()
+                        ? <button className="btn danger sm" disabled={!!busy} onClick={() => doRefund(d.id)}>{busy === "r" + d.id ? "Refunding…" : "Refund"}</button>
+                        : <span className="tiny">Only the depositing account can refund it.</span>}
+                    </span>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        ) : <p className="empty">No deposits from this wallet{filter === "all" ? "" : ` on ${CHAIN_NAME[filter]}`} yet.</p>}
+
+        <div className="h-sec"><h3>Links and QR cash you sent</h3>{linkCount ? <span className="count">{linkCount}</span> : null}</div>
+        {linkCount ? (
+          <ul className="list act-list">
+            {[...links].reverse().map(({ chain, n }) => {
+              const a = Number(n.note.tokenId) as AssetId;
+              const url = linkUrlForChain(n, chain);
+              return (
+                <li key={chain + n.leafIndex}>
+                  <AssetMark chain={chain} sym={ASSETS[a].symbol} size={38} />
+                  <span className="t">Payment link · {CHAIN_NAME[chain]}</span>
+                  <span className="v"><Amount v={n.note.amount} a={a} /></span>
+                  <span className="s"><span className={`pill ${n.spent ? "ok" : "wait"}`}>{n.spent ? "Claimed" : "Not claimed yet"}</span></span>
+                  {!n.spent && url ? (
+                    <span className="x">
+                      <button className="btn ghost sm" onClick={async () => { const r = await shareText({ url, title: "A private payment for you" }); if (r === "copied") say("Copied"); }}><IconShare className="ic" /> Share again</button>
+                      <button className="btn ghost sm" disabled={!!busy} onClick={() => reclaim(chain, n)}>{busy === "l" + chain + n.leafIndex ? "Taking back…" : "Take back"}</button>
+                    </span>
+                  ) : null}
+                </li>
+              );
+            })}
+            {stellarLinks.map((a) => (
+              <li key={"stellar" + a.at}>
+                <AssetMark chain="stellar" sym={a.asset ? ASSETS[a.asset].symbol : "USDC"} size={38} />
+                <span className="t">Payment link · Stellar</span>
+                <span className="v">{a.amount && a.asset ? <Amount v={BigInt(a.amount)} a={a.asset} /> : null}</span>
+                <span className="s"><span className="pill wait">Sent from this device</span></span>
+                <span className="x">
+                  <button className="btn ghost sm" onClick={async () => { const r = await shareText({ url: a.link!, title: "A private payment for you" }); if (r === "copied") say("Copied"); }}><IconShare className="ic" /> Share again</button>
+                  <button className="btn ghost sm" disabled={!!busy} onClick={() => reclaimStellar(a)}>{busy === "ls" + a.at ? "Taking back…" : "Take back"}</button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="empty">No links yet. Payments you send as a link or QR cash note, from any chain, show here until claimed, and you can take any of them back.</p>}
+
+        <div className="h-sec"><h3>What your balance is made of</h3>{notes.length ? <span className="count">{notes.length}</span> : null}</div>
+        {notes.length ? (
+          <ul className="list notes act-list">
+            {notes.map(({ chain, n }) => (
+              <li key={chain + n.leafIndex}>
+                <AssetMark chain={chain} sym={ASSETS[Number(n.note.tokenId) as AssetId].symbol} size={38} />
+                <span className="t">Note <span className="mono">#{n.leafIndex}</span> · {CHAIN_NAME[chain]}</span>
+                <span className="v"><Amount v={n.note.amount} a={Number(n.note.tokenId) as AssetId} /></span>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="empty">No unspent notes.</p>}
+        <p className="tiny">Each note is readable only with your view key. The device log is encrypted with a key from your seed and isn&apos;t in the backup. After a restore, the chain scans above are the full record.</p>
+      </div></div>
+      {toast}
+    </>
+  );
+}
