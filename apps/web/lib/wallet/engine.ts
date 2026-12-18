@@ -2,13 +2,14 @@
 // operations the screens run (deposit, pay, link, claim, withdraw, refund, combine), each reporting steps.
 import {
   createPublicClient, createWalletClient, http, custom, parseAbi, formatUnits, decodeEventLog,
-  type PublicClient, type Hex, type Account, type WalletClient,
+  type PublicClient, type Hex, type Account, type WalletClient, type Abi, type Chain,
 } from "viem";
 import {
   BatinWallet, ATLANTIC_2, BASE_SEPOLIA, ELYSIUM_TESTNET, BNB_TESTNET, BATIN_POOL_ABI, callArgs, scanEvents, scanEventsAsync, leavesOfEvents, deriveKeys, encodeAddress, decodeAddress,
   relayerSubmitter, provedTxToJSON, formatLink, parseLink, ZERO_ADDRESS, claimLinkToSolver,
   type ScanResult, type ProvedTx, type Link, type OwnedNote, type SolverQuote, type AccountKeys,
 } from "@batin/sdk";
+import { depositIdFromLogs } from "./deposit-log";
 import { syncPoolEvents, type SyncInfo } from "./events";
 import { workerProver, type ProveProgress } from "./prover";
 import { CONTRACTS, NETWORK, BASE_CONTRACTS, BASE_NETWORK, ELYSIUM_CONTRACTS, ELYSIUM_NETWORK, BNB_CONTRACTS, BNB_NETWORK, ASSETS, type AssetId } from "@/lib/config";
@@ -101,40 +102,6 @@ export function openWallet(seed: Uint8Array, client: PublicClient, onProve?: (p:
   return { wallet: w, address: encodeAddress({ ownerPub: keys.ownerPub, viewPub: keys.viewPub }) };
 }
 
-/**
- * The same keys on the Base Sepolia pool: one seed/passkey, two private
- * balances (Sei + Base), separate anonymity sets. Sync reads Base logs in
- * 200-block chunks (public RPC cap) with no archive.
- */
-export function openBaseWallet(keys: AccountKeys, onProve?: (p: ProveProgress) => void): AppWallet {
-  const client = createPublicClient({
-    chain: BASE_SEPOLIA,
-    transport: http(BASE_NETWORK.rpc, { retryCount: 2, timeout: 20_000 }),
-  }) as PublicClient;
-  const w = new AppWallet(keys, {
-    client, prover: workerProver(onProve),
-    pool: BASE_CONTRACTS.pool as Hex, chainId: BigInt(BASE_NETWORK.chainId),
-    fromBlock: BigInt(BASE_CONTRACTS.deployBlock), allowOtherPool: true, useArchive: false, logChunk: 200n,
-  });
-  w.syncOpts = { chunk: 200n, archive: true };
-  return w;
-}
-
-/**
- * Private Base operations (Base Sepolia pool, USDC only in this app). Proofs
- * are made on this device; submission of extAmount<=0, fee-0 transactions is
- * sponsored by the Batin solver (it pays the Base gas, testnet only) via
- * /api/solver/base-relay — so sending, linking, claiming and withdrawing
- * need no Base wallet or ETH. The sponsor can only submit the exact proved
- * transaction: recipient, amount and fee are bound in the proof. It learns
- * the timing (and, for a withdrawal, the recipient and amount), like any
- * relayer. Shielding public USDC in is the exception: that is self-submitted
- * from the user's own browser wallet (depositBase), because the pool takes
- * the public funds from whoever submits. Self-submit of the sponsored
- * operations with your own Base ETH is the future trustless path; not wired
- * in this prototype. The Base pool is a separate, currently small anonymity
- * set from Sei — the screens say so.
- */
 export interface BaseRelayInfo { relayer: Hex; chainId?: number; pool?: string; fee?: string }
 
 function solverErrorText(body: any, fallback: string): string {
@@ -142,420 +109,226 @@ function solverErrorText(body: any, fallback: string): string {
   return typeof m === "string" && m ? m : fallback;
 }
 
-/** Sponsor identity, checked against this app's Base pool before anything is proved for it. */
-export async function baseRelayInfo(): Promise<BaseRelayInfo> {
-  const r = await fetch("/api/solver/base-relay/info", { cache: "no-store" }).catch(() => null);
-  const info = r ? await r.json().catch(() => ({})) : {};
-  if (!r?.ok || typeof info.relayer !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(info.relayer)) {
-    throw new OpError("The Base sponsor is unavailable right now.", "Your private Base balance is safe. Nothing was sent. Try again shortly.");
-  }
-  if (info.chainId !== undefined && Number(info.chainId) !== BASE_NETWORK.chainId) {
-    throw new OpError("The Base sponsor is pointing at a different network.", "Nothing was sent. This is a deployment problem, not your balance.");
-  }
-  if (typeof info.pool === "string" && info.pool.toLowerCase() !== BASE_CONTRACTS.pool.toLowerCase()) {
-    throw new OpError("The Base sponsor is pointing at a different pool.", "Nothing was sent. This is a deployment problem, not your balance.");
-  }
-  if (info.fee !== undefined && String(info.fee) !== "0") {
-    throw new OpError("The Base sponsor is not offering fee-free submission right now.", "Nothing was sent, and no fee was taken from your balance.");
-  }
-  return info as BaseRelayInfo;
-}
-
-/** Hands one proved fee-0 transaction to the sponsor. Returns its hash; the caller waits/syncs. */
-async function baseRelaySubmit(tx: ProvedTx): Promise<{ hash: Hex }> {
-  const r = await fetch("/api/solver/base-relay/transact", {
-    method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify(provedTxToJSON(tx)),
-  }).catch(() => null);
-  const body = r ? await r.json().catch(() => ({})) : {};
-  if (!r?.ok || typeof body.hash !== "string") {
-    throw new OpError(solverErrorText(body, "The Base sponsor refused the transaction."), "Nothing left your private Base balance.");
-  }
-  return { hash: body.hash as Hex };
-}
-
-async function submitBaseAndSync(w: AppWallet, tx: ProvedTx, report: Reporter): Promise<Hex> {
-  report("submit", "active");
-  const { hash } = await baseRelaySubmit(tx);
-  const rc = await w.client.waitForTransactionReceipt({ hash });
-  if (rc.status !== "success") throw new OpError("The transaction reverted on Base.", hash);
-  report("submit", "done");
-  report("final", "active");
-  await w.sync(rc.blockNumber);
-  report("final", "done");
-  return hash;
-}
-
-/** Withdraw private Base USDC to a public Base address (sponsored, fee 0). */
-export async function withdrawBase(w: AppWallet, amount: bigint, recipient: Hex, report: Reporter) {
-  const problem = evmAddressProblem(recipient, "base");
-  if (problem) throw new OpError(problem);
-  report("sync", "active");
-  const [info] = await Promise.all([baseRelayInfo(), w.sync()]);
-  report("sync", "done");
-  report("prove", "active");
-  const tx = await w.unshield(2n, amount, recipient, 0n, info.relayer);
-  report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
-  return { hash: await submitBaseAndSync(w, tx, report), proveMs: tx.proveMs };
-}
-
 /**
- * Pay a batin1 address from the private Base balance (sponsored, fee 0).
- * @name resolution lives on Sei and is not wired for Base: the recipient's
- * batin1 address itself is required. The same address receives on either
- * pool, but the money lands in their private Base balance, not their Sei one.
+ * Private operations on the non-Sei EVM pools (Base Sepolia, Elysium, BNB testnet). Asset 2 is the
+ * pool's USDC (real testnet USDC on Base, MockUSDC on the other two). Proofs are made on this device;
+ * submission of extAmount<=0, fee-0 transactions is sponsored by the Batin solver (it pays the gas,
+ * testnet only) via /api/solver/<chain>-relay, so sending, linking, claiming and withdrawing need no
+ * wallet or gas on that chain. The sponsor can only submit the exact proved transaction: recipient,
+ * amount and fee are bound in the proof. It learns the timing (and, for a withdrawal, the recipient
+ * and amount), like any relayer. Shielding public USDC in is the exception: that is self-submitted
+ * from the user's own browser wallet (deposit<Chain>), because the pool takes the public funds from
+ * whoever submits. Each pool is a separate, small anonymity set from Sei; the screens say so.
+ * One seed/passkey gives the same keys on every pool, with a separate private balance on each.
  */
-export async function sendBase(w: AppWallet, amount: bigint, to: string, report: Reporter) {
-  const t = to.trim();
-  if (t.startsWith("@")) {
-    throw new OpError("@names aren't resolved on Base yet.", "Ask them for their batin1 address and paste that instead. It is the same address they use on Sei; the money lands in their private Base balance.");
+interface EvmChainSpec {
+  /** Key used in the relay path and in address validation. */
+  id: "base" | "elysium" | "bnb";
+  /** Name shown to the user. */
+  label: string;
+  /** "a" or "an", matching how the label is pronounced. */
+  article: "a" | "an";
+  /** Asset name shown in link errors. */
+  assetName: string;
+  chain: Chain;
+  network: { rpc: string; chainId: number };
+  contracts: { pool: string; deployBlock: number | string | bigint };
+  /** Max block range per eth_getLogs call (public RPC caps differ by chain). */
+  logChunk: bigint;
+}
+
+function makeEvmChainOps(c: EvmChainSpec) {
+  const { id, label } = c;
+  const relayUrl = (path: string) => `/api/solver/${id}-relay/${path}`;
+
+  function openWallet(keys: AccountKeys, onProve?: (p: ProveProgress) => void): AppWallet {
+    const client = createPublicClient({
+      chain: c.chain,
+      transport: http(c.network.rpc, { retryCount: 2, timeout: 20_000 }),
+    }) as PublicClient;
+    const w = new AppWallet(keys, {
+      client, prover: workerProver(onProve),
+      pool: c.contracts.pool as Hex, chainId: BigInt(c.network.chainId),
+      fromBlock: BigInt(c.contracts.deployBlock), allowOtherPool: true, useArchive: false, logChunk: c.logChunk,
+    });
+    w.syncOpts = { chunk: c.logChunk, archive: true };
+    return w;
   }
-  let dest;
-  try { dest = decodeAddress(t); } catch (e: any) { throw new OpError("That isn't a valid batin1 address.", String(e?.message ?? "")); }
-  report("sync", "active");
-  const [info] = await Promise.all([baseRelayInfo(), w.sync()]);
-  report("sync", "done");
-  report("prove", "active");
-  const tx = await w.payAddress(2n, amount, dest, info.relayer);
-  report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
-  return { hash: await submitBaseAndSync(w, tx, report), proveMs: tx.proveMs };
-}
 
-/**
- * A claim link funded from the private Base balance. The SDK binds the link
- * to this wallet's chainId and pool, so it is a Base Sepolia link: claimable
- * into a private Base balance or out to a public Base address, not onto Sei.
- */
-export async function createLinkBase(w: AppWallet, amount: bigint, report: Reporter) {
-  report("sync", "active");
-  const [info] = await Promise.all([baseRelayInfo(), w.sync()]);
-  report("sync", "done");
-  report("prove", "active");
-  const { url, tx } = await w.createPaymentLink(2n, amount, info.relayer, location.origin);
-  report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
-  const hash = await submitBaseAndSync(w, tx, report);
-  return { url, hash, proveMs: tx.proveMs };
-}
+  /** Sponsor identity, checked against this app's pool before anything is proved for it. */
+  async function relayInfo(): Promise<BaseRelayInfo> {
+    const r = await fetch(relayUrl("info"), { cache: "no-store" }).catch(() => null);
+    const info = r ? await r.json().catch(() => ({})) : {};
+    if (!r?.ok || typeof info.relayer !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(info.relayer)) {
+      throw new OpError(`The ${label} sponsor is unavailable right now.`, `Your private ${label} balance is safe. Nothing was sent. Try again shortly.`);
+    }
+    if (info.chainId !== undefined && Number(info.chainId) !== c.network.chainId) {
+      throw new OpError(`The ${label} sponsor is pointing at a different network.`, "Nothing was sent. This is a deployment problem, not your balance.");
+    }
+    if (typeof info.pool === "string" && info.pool.toLowerCase() !== c.contracts.pool.toLowerCase()) {
+      throw new OpError(`The ${label} sponsor is pointing at a different pool.`, "Nothing was sent. This is a deployment problem, not your balance.");
+    }
+    if (info.fee !== undefined && String(info.fee) !== "0") {
+      throw new OpError(`The ${label} sponsor is not offering fee-free submission right now.`, "Nothing was sent, and no fee was taken from your balance.");
+    }
+    return info as BaseRelayInfo;
+  }
 
-/** True for a link this app can claim on Base: Base Sepolia chain, Base pool, USDC. */
-export function isBaseLink(link: Link): boolean {
-  return link.chainId === BigInt(BASE_NETWORK.chainId)
-    && link.pool.toLowerCase() === BASE_CONTRACTS.pool.toLowerCase()
-    && link.tokenId === 2n;
-}
+  /** Hands one proved fee-0 transaction to the sponsor. Returns its hash; the caller waits/syncs. */
+  async function relaySubmit(tx: ProvedTx): Promise<{ hash: Hex }> {
+    const r = await fetch(relayUrl("transact"), {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify(provedTxToJSON(tx)),
+    }).catch(() => null);
+    const body = r ? await r.json().catch(() => ({})) : {};
+    if (!r?.ok || typeof body.hash !== "string") {
+      throw new OpError(solverErrorText(body, `The ${label} sponsor refused the transaction.`), `Nothing left your private ${label} balance.`);
+    }
+    return { hash: body.hash as Hex };
+  }
 
-/** Claim a Base link into your own private Base balance (sponsored, fee 0). */
-export async function claimBaseLink(w: AppWallet, link: Link, report: Reporter) {
-  if (!isBaseLink(link)) throw new OpError("This isn't a Base USDC link this app can claim.");
-  const info = await baseRelayInfo();
-  report("find", "active", "reading the pool");
-  w.onSyncProgress = (done, total) => { if (total > 1) report("find", "active", `reading the pool ${done}/${total}`); };
-  report("prove", "todo");
-  const res = await w.claim(link, async (tx) => {
-    report("find", "done");
-    report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
+  async function submitAndSync(w: AppWallet, tx: ProvedTx, report: Reporter): Promise<Hex> {
     report("submit", "active");
-    return baseRelaySubmit(tx);
-  }, info.relayer);
-  if (res.status === "claimed") { report("submit", "done"); report("final", "done"); }
-  return res;
-}
-
-/** Merge the two largest private Base notes into one (sponsored), when a payment is split. */
-export async function combineBase(w: AppWallet, report: Reporter) {
-  report("sync", "active"); await w.sync(); report("sync", "done");
-  const total = maxSpendable(w.state, 2);
-  if (noteCount(w.state, 2) < 3) throw new OpError("Nothing to combine: you have two notes or fewer.");
-  const info = await baseRelayInfo();
-  report("prove", "active");
-  const tx = await w.payAddress(2n, total, w.address, info.relayer);
-  report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
-  return { hash: await submitBaseAndSync(w, tx, report) };
-}
-
-/**
- * The same keys on the Elysium testnet pool: one seed/passkey, another
- * private balance, separate anonymity set. Asset 2 is MockUSDC (no
- * canonical USDC on Elysium testnet, not a CCTP domain — mock, no value).
- * Sponsored operations go through the solver elysium-relay (fee 0), same
- * trust shape as Base: the sponsor submits the exact proved transaction
- * and pays the HYPE gas; it learns timing (and withdrawal recipient).
- */
-export function openElysiumWallet(keys: AccountKeys, onProve?: (p: ProveProgress) => void): AppWallet {
-  const client = createPublicClient({
-    chain: ELYSIUM_TESTNET,
-    transport: http(ELYSIUM_NETWORK.rpc, { retryCount: 2, timeout: 20_000 }),
-  }) as PublicClient;
-  const w = new AppWallet(keys, {
-    client, prover: workerProver(onProve),
-    pool: ELYSIUM_CONTRACTS.pool as Hex, chainId: BigInt(ELYSIUM_NETWORK.chainId),
-    fromBlock: BigInt(ELYSIUM_CONTRACTS.deployBlock), allowOtherPool: true, useArchive: false, logChunk: 2000n,
-  });
-  w.syncOpts = { chunk: 2000n, archive: true };
-  return w;
-}
-
-export async function elysiumRelayInfo(): Promise<BaseRelayInfo> {
-  const r = await fetch("/api/solver/elysium-relay/info", { cache: "no-store" }).catch(() => null);
-  const info = r ? await r.json().catch(() => ({})) : {};
-  if (!r?.ok || typeof info.relayer !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(info.relayer)) {
-    throw new OpError("The Elysium sponsor is unavailable right now.", "Your private Elysium balance is safe. Nothing was sent. Try again shortly.");
+    const { hash } = await relaySubmit(tx);
+    const rc = await w.client.waitForTransactionReceipt({ hash });
+    if (rc.status !== "success") throw new OpError(`The transaction reverted on ${label}.`, hash);
+    report("submit", "done");
+    report("final", "active");
+    await w.sync(rc.blockNumber);
+    report("final", "done");
+    return hash;
   }
-  if (info.chainId !== undefined && Number(info.chainId) !== ELYSIUM_NETWORK.chainId) {
-    throw new OpError("The Elysium sponsor is pointing at a different network.", "Nothing was sent. This is a deployment problem, not your balance.");
-  }
-  if (typeof info.pool === "string" && info.pool.toLowerCase() !== ELYSIUM_CONTRACTS.pool.toLowerCase()) {
-    throw new OpError("The Elysium sponsor is pointing at a different pool.", "Nothing was sent. This is a deployment problem, not your balance.");
-  }
-  if (info.fee !== undefined && String(info.fee) !== "0") {
-    throw new OpError("The Elysium sponsor is not offering fee-free submission right now.", "Nothing was sent, and no fee was taken from your balance.");
-  }
-  return info as BaseRelayInfo;
-}
 
-async function elysiumRelaySubmit(tx: ProvedTx): Promise<{ hash: Hex }> {
-  const r = await fetch("/api/solver/elysium-relay/transact", {
-    method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify(provedTxToJSON(tx)),
-  }).catch(() => null);
-  const body = r ? await r.json().catch(() => ({})) : {};
-  if (!r?.ok || typeof body.hash !== "string") {
-    throw new OpError(solverErrorText(body, "The Elysium sponsor refused the transaction."), "Nothing left your private Elysium balance.");
-  }
-  return { hash: body.hash as Hex };
-}
-
-async function submitElysiumAndSync(w: AppWallet, tx: ProvedTx, report: Reporter): Promise<Hex> {
-  report("submit", "active");
-  const { hash } = await elysiumRelaySubmit(tx);
-  const rc = await w.client.waitForTransactionReceipt({ hash });
-  if (rc.status !== "success") throw new OpError("The transaction reverted on Elysium.", hash);
-  report("submit", "done");
-  report("final", "active");
-  await w.sync(rc.blockNumber);
-  report("final", "done");
-  return hash;
-}
-
-/** Withdraw private Elysium MockUSDC to a public Elysium address (sponsored, fee 0). */
-export async function withdrawElysium(w: AppWallet, amount: bigint, recipient: Hex, report: Reporter) {
-  const problem = evmAddressProblem(recipient, "elysium");
-  if (problem) throw new OpError(problem);
-  report("sync", "active");
-  const [info] = await Promise.all([elysiumRelayInfo(), w.sync()]);
-  report("sync", "done");
-  report("prove", "active");
-  const tx = await w.unshield(2n, amount, recipient, 0n, info.relayer);
-  report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
-  return { hash: await submitElysiumAndSync(w, tx, report), proveMs: tx.proveMs };
-}
-
-/** Pay a batin1 address from the private Elysium balance (sponsored, fee 0). @names not resolved here. */
-export async function sendElysium(w: AppWallet, amount: bigint, to: string, report: Reporter) {
-  const t = to.trim();
-  if (t.startsWith("@")) {
-    throw new OpError("@names aren't resolved on Elysium yet.", "Ask them for their batin1 address and paste that instead. It is the same address they use on Sei; the money lands in their private Elysium balance.");
-  }
-  let dest;
-  try { dest = decodeAddress(t); } catch (e: any) { throw new OpError("That isn't a valid batin1 address.", String(e?.message ?? "")); }
-  report("sync", "active");
-  const [info] = await Promise.all([elysiumRelayInfo(), w.sync()]);
-  report("sync", "done");
-  report("prove", "active");
-  const tx = await w.payAddress(2n, amount, dest, info.relayer);
-  report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
-  return { hash: await submitElysiumAndSync(w, tx, report), proveMs: tx.proveMs };
-}
-
-/** A claim link funded from the private Elysium balance (Elysium testnet link, MockUSDC). */
-export async function createLinkElysium(w: AppWallet, amount: bigint, report: Reporter) {
-  report("sync", "active");
-  const [info] = await Promise.all([elysiumRelayInfo(), w.sync()]);
-  report("sync", "done");
-  report("prove", "active");
-  const { url, tx } = await w.createPaymentLink(2n, amount, info.relayer, location.origin);
-  report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
-  const hash = await submitElysiumAndSync(w, tx, report);
-  return { url, hash, proveMs: tx.proveMs };
-}
-
-/** True for a link this app can claim on Elysium: Elysium testnet chain, Elysium pool, MockUSDC. */
-export function isElysiumLink(link: Link): boolean {
-  return link.chainId === BigInt(ELYSIUM_NETWORK.chainId)
-    && link.pool.toLowerCase() === ELYSIUM_CONTRACTS.pool.toLowerCase()
-    && link.tokenId === 2n;
-}
-
-/** Claim an Elysium link into your own private Elysium balance (sponsored, fee 0). */
-export async function claimElysiumLink(w: AppWallet, link: Link, report: Reporter) {
-  if (!isElysiumLink(link)) throw new OpError("This isn't an Elysium MockUSDC link this app can claim.");
-  const info = await elysiumRelayInfo();
-  report("find", "active", "reading the pool");
-  w.onSyncProgress = (done, total) => { if (total > 1) report("find", "active", `reading the pool ${done}/${total}`); };
-  report("prove", "todo");
-  const res = await w.claim(link, async (tx) => {
-    report("find", "done");
+  /** Withdraw private USDC to a public address on this chain (sponsored, fee 0). */
+  async function withdraw(w: AppWallet, amount: bigint, recipient: Hex, report: Reporter) {
+    const problem = evmAddressProblem(recipient, id);
+    if (problem) throw new OpError(problem);
+    report("sync", "active");
+    const [info] = await Promise.all([relayInfo(), w.sync()]);
+    report("sync", "done");
+    report("prove", "active");
+    const tx = await w.unshield(2n, amount, recipient, 0n, info.relayer);
     report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
-    report("submit", "active");
-    return elysiumRelaySubmit(tx);
-  }, info.relayer);
-  if (res.status === "claimed") { report("submit", "done"); report("final", "done"); }
-  return res;
-}
-
-/** Merge the two largest private Elysium notes into one (sponsored). */
-export async function combineElysium(w: AppWallet, report: Reporter) {
-  report("sync", "active"); await w.sync(); report("sync", "done");
-  const total = maxSpendable(w.state, 2);
-  if (noteCount(w.state, 2) < 3) throw new OpError("Nothing to combine: you have two notes or fewer.");
-  const info = await elysiumRelayInfo();
-  report("prove", "active");
-  const tx = await w.payAddress(2n, total, w.address, info.relayer);
-  report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
-  return { hash: await submitElysiumAndSync(w, tx, report) };
-}
-
-/**
- * The same keys on the BNB testnet pool: one seed/passkey, another
- * private balance, separate anonymity set. Asset 2 is MockUSDC (no
- * canonical USDC on BNB testnet, not a CCTP domain — mock, no value).
- * Sponsored operations go through the solver bnb-relay (fee 0), same
- * trust shape as Base: the sponsor submits the exact proved transaction
- * and pays the tBNB gas; it learns timing (and withdrawal recipient).
- */
-export function openBnbWallet(keys: AccountKeys, onProve?: (p: ProveProgress) => void): AppWallet {
-  const client = createPublicClient({
-    chain: BNB_TESTNET,
-    transport: http(BNB_NETWORK.rpc, { retryCount: 2, timeout: 20_000 }),
-  }) as PublicClient;
-  const w = new AppWallet(keys, {
-    client, prover: workerProver(onProve),
-    pool: BNB_CONTRACTS.pool as Hex, chainId: BigInt(BNB_NETWORK.chainId),
-    fromBlock: BigInt(BNB_CONTRACTS.deployBlock), allowOtherPool: true, useArchive: false, logChunk: 9000n,
-  });
-  w.syncOpts = { chunk: 9000n, archive: true };
-  return w;
-}
-
-export async function bnbRelayInfo(): Promise<BaseRelayInfo> {
-  const r = await fetch("/api/solver/bnb-relay/info", { cache: "no-store" }).catch(() => null);
-  const info = r ? await r.json().catch(() => ({})) : {};
-  if (!r?.ok || typeof info.relayer !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(info.relayer)) {
-    throw new OpError("The BNB sponsor is unavailable right now.", "Your private BNB balance is safe. Nothing was sent. Try again shortly.");
+    return { hash: await submitAndSync(w, tx, report), proveMs: tx.proveMs };
   }
-  if (info.chainId !== undefined && Number(info.chainId) !== BNB_NETWORK.chainId) {
-    throw new OpError("The BNB sponsor is pointing at a different network.", "Nothing was sent. This is a deployment problem, not your balance.");
-  }
-  if (typeof info.pool === "string" && info.pool.toLowerCase() !== BNB_CONTRACTS.pool.toLowerCase()) {
-    throw new OpError("The BNB sponsor is pointing at a different pool.", "Nothing was sent. This is a deployment problem, not your balance.");
-  }
-  if (info.fee !== undefined && String(info.fee) !== "0") {
-    throw new OpError("The BNB sponsor is not offering fee-free submission right now.", "Nothing was sent, and no fee was taken from your balance.");
-  }
-  return info as BaseRelayInfo;
-}
 
-async function bnbRelaySubmit(tx: ProvedTx): Promise<{ hash: Hex }> {
-  const r = await fetch("/api/solver/bnb-relay/transact", {
-    method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify(provedTxToJSON(tx)),
-  }).catch(() => null);
-  const body = r ? await r.json().catch(() => ({})) : {};
-  if (!r?.ok || typeof body.hash !== "string") {
-    throw new OpError(solverErrorText(body, "The BNB sponsor refused the transaction."), "Nothing left your private BNB balance.");
-  }
-  return { hash: body.hash as Hex };
-}
-
-async function submitBnbAndSync(w: AppWallet, tx: ProvedTx, report: Reporter): Promise<Hex> {
-  report("submit", "active");
-  const { hash } = await bnbRelaySubmit(tx);
-  const rc = await w.client.waitForTransactionReceipt({ hash });
-  if (rc.status !== "success") throw new OpError("The transaction reverted on BNB.", hash);
-  report("submit", "done");
-  report("final", "active");
-  await w.sync(rc.blockNumber);
-  report("final", "done");
-  return hash;
-}
-
-/** Withdraw private BNB MockUSDC to a public BNB address (sponsored, fee 0). */
-export async function withdrawBnb(w: AppWallet, amount: bigint, recipient: Hex, report: Reporter) {
-  const problem = evmAddressProblem(recipient, "bnb");
-  if (problem) throw new OpError(problem);
-  report("sync", "active");
-  const [info] = await Promise.all([bnbRelayInfo(), w.sync()]);
-  report("sync", "done");
-  report("prove", "active");
-  const tx = await w.unshield(2n, amount, recipient, 0n, info.relayer);
-  report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
-  return { hash: await submitBnbAndSync(w, tx, report), proveMs: tx.proveMs };
-}
-
-/** Pay a batin1 address from the private BNB balance (sponsored, fee 0). @names not resolved here. */
-export async function sendBnb(w: AppWallet, amount: bigint, to: string, report: Reporter) {
-  const t = to.trim();
-  if (t.startsWith("@")) {
-    throw new OpError("@names aren't resolved on BNB yet.", "Ask them for their batin1 address and paste that instead. It is the same address they use on Sei; the money lands in their private BNB balance.");
-  }
-  let dest;
-  try { dest = decodeAddress(t); } catch (e: any) { throw new OpError("That isn't a valid batin1 address.", String(e?.message ?? "")); }
-  report("sync", "active");
-  const [info] = await Promise.all([bnbRelayInfo(), w.sync()]);
-  report("sync", "done");
-  report("prove", "active");
-  const tx = await w.payAddress(2n, amount, dest, info.relayer);
-  report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
-  return { hash: await submitBnbAndSync(w, tx, report), proveMs: tx.proveMs };
-}
-
-/** A claim link funded from the private BNB balance (BNB testnet link, MockUSDC). */
-export async function createLinkBnb(w: AppWallet, amount: bigint, report: Reporter) {
-  report("sync", "active");
-  const [info] = await Promise.all([bnbRelayInfo(), w.sync()]);
-  report("sync", "done");
-  report("prove", "active");
-  const { url, tx } = await w.createPaymentLink(2n, amount, info.relayer, location.origin);
-  report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
-  const hash = await submitBnbAndSync(w, tx, report);
-  return { url, hash, proveMs: tx.proveMs };
-}
-
-/** True for a link this app can claim on BNB: BNB testnet chain, Bnb pool, MockUSDC. */
-export function isBnbLink(link: Link): boolean {
-  return link.chainId === BigInt(BNB_NETWORK.chainId)
-    && link.pool.toLowerCase() === BNB_CONTRACTS.pool.toLowerCase()
-    && link.tokenId === 2n;
-}
-
-/** Claim an Bnb link into your own private BNB balance (sponsored, fee 0). */
-export async function claimBnbLink(w: AppWallet, link: Link, report: Reporter) {
-  if (!isBnbLink(link)) throw new OpError("This isn't an BNB MockUSDC link this app can claim.");
-  const info = await bnbRelayInfo();
-  report("find", "active", "reading the pool");
-  w.onSyncProgress = (done, total) => { if (total > 1) report("find", "active", `reading the pool ${done}/${total}`); };
-  report("prove", "todo");
-  const res = await w.claim(link, async (tx) => {
-    report("find", "done");
+  /**
+   * Pay a batin1 address from the private balance on this chain (sponsored, fee 0). @name resolution
+   * lives on Sei and is not wired here: the recipient's batin1 address itself is required. The same
+   * address receives on every pool, but the money lands in their private balance on this chain.
+   */
+  async function send(w: AppWallet, amount: bigint, to: string, report: Reporter) {
+    const t = to.trim();
+    if (t.startsWith("@")) {
+      throw new OpError(`@names aren't resolved on ${label} yet.`, `Ask them for their batin1 address and paste that instead. It is the same address they use on Sei; the money lands in their private ${label} balance.`);
+    }
+    let dest;
+    try { dest = decodeAddress(t); } catch (e: any) { throw new OpError("That isn't a valid batin1 address.", String(e?.message ?? "")); }
+    report("sync", "active");
+    const [info] = await Promise.all([relayInfo(), w.sync()]);
+    report("sync", "done");
+    report("prove", "active");
+    const tx = await w.payAddress(2n, amount, dest, info.relayer);
     report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
-    report("submit", "active");
-    return bnbRelaySubmit(tx);
-  }, info.relayer);
-  if (res.status === "claimed") { report("submit", "done"); report("final", "done"); }
-  return res;
+    return { hash: await submitAndSync(w, tx, report), proveMs: tx.proveMs };
+  }
+
+  /**
+   * A claim link funded from the private balance. The SDK binds the link to this wallet's chainId and
+   * pool, so it is a link for this chain only: claimable into a private balance here or out to a
+   * public address here, not onto Sei.
+   */
+  async function createLink(w: AppWallet, amount: bigint, report: Reporter) {
+    report("sync", "active");
+    const [info] = await Promise.all([relayInfo(), w.sync()]);
+    report("sync", "done");
+    report("prove", "active");
+    const { url, tx } = await w.createPaymentLink(2n, amount, info.relayer, location.origin);
+    report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
+    const hash = await submitAndSync(w, tx, report);
+    return { url, hash, proveMs: tx.proveMs };
+  }
+
+  /** True for a link this app can claim here: this chain, this pool, asset 2. */
+  function isLink(link: Link): boolean {
+    return link.chainId === BigInt(c.network.chainId)
+      && link.pool.toLowerCase() === c.contracts.pool.toLowerCase()
+      && link.tokenId === 2n;
+  }
+
+  /** Claim a link into your own private balance on this chain (sponsored, fee 0). */
+  async function claimLink(w: AppWallet, link: Link, report: Reporter) {
+    if (!isLink(link)) throw new OpError(`This isn't ${c.article} ${label} ${c.assetName} link this app can claim.`);
+    const info = await relayInfo();
+    report("find", "active", "reading the pool");
+    w.onSyncProgress = (done, total) => { if (total > 1) report("find", "active", `reading the pool ${done}/${total}`); };
+    report("prove", "todo");
+    const res = await w.claim(link, async (tx) => {
+      report("find", "done");
+      report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
+      report("submit", "active");
+      return relaySubmit(tx);
+    }, info.relayer);
+    if (res.status === "claimed") { report("submit", "done"); report("final", "done"); }
+    return res;
+  }
+
+  /** Merge the two largest private notes into one (sponsored), when a payment is split. */
+  async function combine(w: AppWallet, report: Reporter) {
+    report("sync", "active"); await w.sync(); report("sync", "done");
+    const total = maxSpendable(w.state, 2);
+    if (noteCount(w.state, 2) < 3) throw new OpError("Nothing to combine: you have two notes or fewer.");
+    const info = await relayInfo();
+    report("prove", "active");
+    const tx = await w.payAddress(2n, total, w.address, info.relayer);
+    report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
+    return { hash: await submitAndSync(w, tx, report) };
+  }
+
+  return { openWallet, relayInfo, withdraw, send, createLink, isLink, claimLink, combine };
 }
 
-/** Merge the two largest private Bnb notes into one (sponsored). */
-export async function combineBnb(w: AppWallet, report: Reporter) {
-  report("sync", "active"); await w.sync(); report("sync", "done");
-  const total = maxSpendable(w.state, 2);
-  if (noteCount(w.state, 2) < 3) throw new OpError("Nothing to combine: you have two notes or fewer.");
-  const info = await bnbRelayInfo();
-  report("prove", "active");
-  const tx = await w.payAddress(2n, total, w.address, info.relayer);
-  report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
-  return { hash: await submitBnbAndSync(w, tx, report) };
-}
+// Base Sepolia reads logs in 200-block chunks (public RPC cap). Asset 2 is Circle's testnet USDC.
+const baseOps = makeEvmChainOps({
+  id: "base", label: "Base", article: "a", assetName: "USDC",
+  chain: BASE_SEPOLIA, network: BASE_NETWORK, contracts: BASE_CONTRACTS, logChunk: 200n,
+});
+// Elysium and BNB have no canonical USDC and are not CCTP domains: asset 2 is MockUSDC (no value).
+const elysiumOps = makeEvmChainOps({
+  id: "elysium", label: "Elysium", article: "an", assetName: "MockUSDC",
+  chain: ELYSIUM_TESTNET, network: ELYSIUM_NETWORK, contracts: ELYSIUM_CONTRACTS, logChunk: 2000n,
+});
+const bnbOps = makeEvmChainOps({
+  id: "bnb", label: "BNB", article: "a", assetName: "MockUSDC",
+  chain: BNB_TESTNET, network: BNB_NETWORK, contracts: BNB_CONTRACTS, logChunk: 9000n,
+});
+
+export const openBaseWallet = baseOps.openWallet;
+export const baseRelayInfo = baseOps.relayInfo;
+export const withdrawBase = baseOps.withdraw;
+export const sendBase = baseOps.send;
+export const createLinkBase = baseOps.createLink;
+export const isBaseLink = baseOps.isLink;
+export const claimBaseLink = baseOps.claimLink;
+export const combineBase = baseOps.combine;
+
+export const openElysiumWallet = elysiumOps.openWallet;
+export const elysiumRelayInfo = elysiumOps.relayInfo;
+export const withdrawElysium = elysiumOps.withdraw;
+export const sendElysium = elysiumOps.send;
+export const createLinkElysium = elysiumOps.createLink;
+export const isElysiumLink = elysiumOps.isLink;
+export const claimElysiumLink = elysiumOps.claimLink;
+export const combineElysium = elysiumOps.combine;
+
+export const openBnbWallet = bnbOps.openWallet;
+export const bnbRelayInfo = bnbOps.relayInfo;
+export const withdrawBnb = bnbOps.withdraw;
+export const sendBnb = bnbOps.send;
+export const createLinkBnb = bnbOps.createLink;
+export const isBnbLink = bnbOps.isLink;
+export const claimBnbLink = bnbOps.claimLink;
+export const combineBnb = bnbOps.combine;
 
 
 // ------------------------------------------------------------------ amounts
@@ -742,13 +515,7 @@ export async function deposit(
   const hash = await send(f, client, { address: POOL, abi: BATIN_POOL_ABI, functionName: "shield", args: callArgs(tx) as any, value: asset === 1 ? amount : 0n });
   const rc = await client.waitForTransactionReceipt({ hash });
   if (rc.status !== "success") throw new OpError("The deposit transaction reverted.", hash);
-  let id = -1n;
-  for (const l of rc.logs) {
-    try {
-      const d = decodeEventLog({ abi: BATIN_POOL_ABI, data: l.data, topics: l.topics }) as any;
-      if (d.eventName === "DepositPending") id = d.args.id;
-    } catch {}
-  }
+  const id = depositIdFromLogs(rc.logs, BATIN_POOL_ABI as Abi);
   report("submit", "done", "pending");
 
   if (opts.holdForRefundTest) {
@@ -846,13 +613,7 @@ export async function depositBase(
   const hash = await sendBase({ address: BASE_POOL, abi: BATIN_POOL_ABI, functionName: "shield", args: callArgs(tx) as any, value: 0n });
   const rc = await client.waitForTransactionReceipt({ hash });
   if (rc.status !== "success") throw new OpError("The deposit transaction reverted on Base.", hash);
-  let id = -1n;
-  for (const l of rc.logs) {
-    try {
-      const d = decodeEventLog({ abi: BATIN_POOL_ABI, data: l.data, topics: l.topics }) as any;
-      if (d.eventName === "DepositPending") id = d.args.id;
-    } catch {}
-  }
+  const id = depositIdFromLogs(rc.logs, BATIN_POOL_ABI as Abi);
   if (id < 0n) {
     throw new OpError("The deposit landed on Base but its id couldn't be read, so approval wasn't requested.", `Deposit transaction ${hash}. Your USDC is pending in the pool, not lost; only the account that deposited can refund it.`);
   }
@@ -962,13 +723,7 @@ export async function depositElysium(
   const hash = await sendEly({ address: ELYSIUM_POOL, abi: BATIN_POOL_ABI, functionName: "shield", args: callArgs(tx) as any, value: 0n });
   const rc = await client.waitForTransactionReceipt({ hash });
   if (rc.status !== "success") throw new OpError("The deposit transaction reverted on Elysium.", hash);
-  let id = -1n;
-  for (const l of rc.logs) {
-    try {
-      const d = decodeEventLog({ abi: BATIN_POOL_ABI, data: l.data, topics: l.topics }) as any;
-      if (d.eventName === "DepositPending") id = d.args.id;
-    } catch {}
-  }
+  const id = depositIdFromLogs(rc.logs, BATIN_POOL_ABI as Abi);
   if (id < 0n) {
     throw new OpError("The deposit landed on Elysium but its id couldn't be read, so approval wasn't requested.", `Deposit transaction ${hash}. Your MockUSDC is pending in the pool, not lost; only the account that deposited can refund it.`);
   }
@@ -1072,13 +827,7 @@ export async function depositBnb(
   const hash = await sendBnb({ address: BNB_POOL, abi: BATIN_POOL_ABI, functionName: "shield", args: callArgs(tx) as any, value: 0n });
   const rc = await client.waitForTransactionReceipt({ hash });
   if (rc.status !== "success") throw new OpError("The deposit transaction reverted on BNB.", hash);
-  let id = -1n;
-  for (const l of rc.logs) {
-    try {
-      const d = decodeEventLog({ abi: BATIN_POOL_ABI, data: l.data, topics: l.topics }) as any;
-      if (d.eventName === "DepositPending") id = d.args.id;
-    } catch {}
-  }
+  const id = depositIdFromLogs(rc.logs, BATIN_POOL_ABI as Abi);
   if (id < 0n) {
     throw new OpError("The deposit landed on BNB but its id couldn't be read, so approval wasn't requested.", `Deposit transaction ${hash}. Your MockUSDC is pending in the pool, not lost; only the account that deposited can refund it.`);
   }

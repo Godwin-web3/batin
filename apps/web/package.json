@@ -10,7 +10,8 @@
     "prebuild": "node scripts/prepare-assets.mjs",
     "build": "next build",
     "start": "next start",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --test lib/wallet/*.test.ts lib/server/*.test.ts"
   },
   "dependencies": {
     "@noble/ciphers": "^2.4.0",
