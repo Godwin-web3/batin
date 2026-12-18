@@ -18,6 +18,46 @@ import { WalletFrame } from "./Sidebar";
 
 export type Intent = { kind: "open" } | { kind: "new"; how: NewWalletHow; done: () => void; fail: (e: unknown) => void } | { kind: "restore" };
 
+/**
+ * A tab left open across a deploy keeps running the old bundle in memory —
+ * screens then look like last week's build (this bit withdraw: unified form
+ * live, phone still showing per-chain balance cards). Compare the commit
+ * baked into this bundle with the one /api/status reports, and offer a
+ * refresh instead of silently staying stale. Never auto-reloads: a proof
+ * or payment in flight must not be interrupted.
+ */
+function UpdateBanner() {
+  const [stale, setStale] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+  useEffect(() => {
+    const mine = process.env.BATIN_COMMIT;
+    if (!mine || mine === "unknown") return;
+    let live = true;
+    const check = async () => {
+      try {
+        const r = await fetch("/api/status", { cache: "no-store" });
+        if (!r.ok) return;
+        const j = await r.json();
+        const theirs = j?.version?.commit;
+        if (live && theirs && theirs !== "unknown" && theirs !== mine) setStale(true);
+      } catch { /* offline: keep running what we have */ }
+    };
+    check();
+    const onVis = () => { if (document.visibilityState === "visible") check(); };
+    document.addEventListener("visibilitychange", onVis);
+    const t = setInterval(check, 5 * 60_000);
+    return () => { live = false; document.removeEventListener("visibilitychange", onVis); clearInterval(t); };
+  }, []);
+  if (!stale || dismissed) return null;
+  return (
+    <div className="toast" role="status" style={{ display: "flex", gap: 12, alignItems: "center" }}>
+      <span>A new version of Batin is ready.</span>
+      <button type="button" className="textbtn" style={{ color: "inherit", fontWeight: 700 }} onClick={() => location.reload()}>Refresh</button>
+      <button type="button" className="textbtn" style={{ color: "inherit" }} aria-label="Dismiss update notice" onClick={() => setDismissed(true)}>Later</button>
+    </div>
+  );
+}
+
 export function AppShell({ intent, onExit, initialView = "home" }: { intent: Intent; onExit: () => void; initialView?: View }) {
   const w = useWallet();
   const { view, go, back, reset } = useViews<View>(initialView);
@@ -73,6 +113,6 @@ export function AppShell({ intent, onExit, initialView = "home" }: { intent: Int
       : view === "cash" ? <QrCash back={back} />
       : <Home go={goView} goChain={goChain} />;
   }
-  if (ready) return <WalletFrame view={view} go={goView} reset={reset}>{body}</WalletFrame>;
-  return <div className="app"><main id="main">{body}</main></div>;
+  if (ready) return <WalletFrame view={view} go={goView} reset={reset}>{body}<UpdateBanner /></WalletFrame>;
+  return <div className="app"><main id="main">{body}</main><UpdateBanner /></div>;
 }

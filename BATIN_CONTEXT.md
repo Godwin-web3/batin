@@ -455,6 +455,12 @@ web adapter+archive 6/6, typecheck clean, web build flag on/off. Live e2e:
   Prezenti Frontier due 29 Dec 2026 needs Celo mainnet + ERC-8004 + Self
   Agent ID; testnet is prep, not eligible, no submission.
 
+- **2026-12-18 (stale-tab update notice)**: after unified withdraw shipped
+  (`34cdd42`), Godwin's screenshots still showed old per-chain withdraw
+  screens — his tab was open across the deploy, running the old bundle.
+  Live bundle + main verified unified. Fix: baked commit vs `/api/status`
+  check (open / tab return / 5 min) with a Refresh banner, never
+  auto-reload mid-proof; SW shell v8.
 - **2026-12-18 (one withdraw design system)**: Godwin called the per-chain
   withdraw UI inconsistent slop. Now a single `WithdrawFlow` component for
   all six chains — same layout/steps/logos/amount/destination/fee/review/

@@ -2,6 +2,19 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-18 — Stale-tab update notice
+
+- Godwin's phone showed the old per-chain withdraw screens (balance cards
+  with Send/Add/Withdraw, Stellar send form) after the unified withdraw
+  shipped: the tab had been open across the deploy and kept running the
+  old bundle in memory. Verified live bundle and GitHub main already had
+  the single `WithdrawFlow` form on all six chains.
+- Fix: the app compares its baked-in commit with `/api/status` on open,
+  on tab return, and every five minutes; a mismatch shows "A new version
+  of Batin is ready — Refresh" instead of silently staying stale. Never
+  auto-reloads, so a proof or payment in flight is not interrupted.
+  Service-worker shell bumped to v8 so old cached shells are dropped.
+
 ## 2026-12-18 — One withdraw design system, all six chains
 
 - Withdraw is now a single component (`WithdrawFlow`) for Sei, Base,
