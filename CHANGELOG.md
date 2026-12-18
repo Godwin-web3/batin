@@ -12,7 +12,10 @@ Testnet only throughout. Dates are when work was proven live, not when started.
 - Fixed: BNB claim screen named HYPE as its gas token and spelled "Bnb";
   payroll intro printed a literal \u2019.
 - Checked: tsc, 45 web tests, next build; landing and start screen looked
-  at on 1280px and 375px. Screens behind the wallet were not looked at.
+  at on 1280px and 375px.
+- Follow-up: Receive shows the address first with other tools folded; Home
+  says there is no total when a chain fails to sync; start screen centred on
+  wide screens. Home and Receive looked at with a throwaway test wallet.
 
 ## 2026-12-18 — Permissionless relayer + escrow shield
 
