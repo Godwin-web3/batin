@@ -2,6 +2,20 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-18 — Withdraw balance strip layout fix
+
+- Godwin's screenshots of the unified withdraw showed the balance strip as
+  colliding inline text ("Private Base balance2 notes · up to 40 at
+  once40 USDC", icon overlapping the title). Root cause: the craft flow
+  kit components (`BalanceStrip`, `FlowHead`, `StepLabel`, `Summary`,
+  camera scan frame) shipped with class names but no CSS at all.
+- Fix: real styles in `app.css` — balance strip is one card row on all
+  six chains (token+chain mark | title and meta stacked | amount right,
+  tabular, wrapping cleanly at 360–430px), summary rows stack instead of
+  sitting side-by-side, step labels and the QR scan frame/reticle/hint
+  are styled, address input is mono. Class audit across the app found no
+  other unstyled layout classes.
+
 ## 2026-12-18 — Stale-tab update notice
 
 - Godwin's phone showed the old per-chain withdraw screens (balance cards

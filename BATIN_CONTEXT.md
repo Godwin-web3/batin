@@ -455,6 +455,15 @@ web adapter+archive 6/6, typecheck clean, web build flag on/off. Live e2e:
   Prezenti Frontier due 29 Dec 2026 needs Celo mainnet + ERC-8004 + Self
   Agent ID; testnet is prep, not eligible, no submission.
 
+- **2026-12-18 (withdraw balance strip fix)**: unified withdraw screenshots
+  showed the balance strip as colliding inline text (icon over title,
+  "balance2 notes…once40 USDC"). Root cause: craft flow kit classes
+  (`balance-strip`/`bs-t`/`bs-v`, `flow-head`, `step-label`, `summary`/
+  `sum-row`, `scan-frame`/`scan-reticle`/`scan-hint`, `addr-input`,
+  `paste-alt`) had no CSS. Added proper styles in
+  `apps/web/app/(wallet)/app.css`: one card row (mark | title+meta |
+  amount right) all six chains, summary rows stack, scan frame styled.
+  Full class audit: no other unstyled layout classes in the app.
 - **2026-12-18 (stale-tab update notice)**: after unified withdraw shipped
   (`34cdd42`), Godwin's screenshots still showed old per-chain withdraw
   screens — his tab was open across the deploy, running the old bundle.
