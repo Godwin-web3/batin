@@ -20,7 +20,7 @@ import { BNBBalanceCard } from "../Bnb";
 import { CeloBalanceCard } from "../Celo";
 import type { Activity } from "@/lib/wallet/activity";
 import { merchantRequestFor, formatMerchantRequest, phoneLookupId } from "@batin/sdk";
-import { CHAIN_NAME, chainAvailable, SyncLine } from "./shared";
+import { CHAIN_NAME, chainAvailable, SyncLine, ActivityList } from "./shared";
 import type { View, Go, ChainChoice, GoChain, AssetRow } from "./shared";
 import { Receive } from "./Receive";
 import { Add } from "./Add";
@@ -93,6 +93,10 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
   const visibleRows = rows.filter((r) => showEmpty || empty || !r.zero || r.unavailable);
   const hiddenCount = rows.length - visibleRows.length;
 
+  const live = visibleRows.filter((r) => !r.unavailable);
+  const offline = rows.filter((r) => r.unavailable).map((r) => CHAIN_NAME[r.chain]);
+  const recentActivity = w.activity.slice(0, 4);
+
   return (
     <>
       <header className="app-top">
@@ -101,78 +105,75 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
           <Wordmark className="wm" />
           <span className="grow" />
           <span className="net">Testnet</span>
+          <button className="iconbtn" aria-label="Scan a QR code" onClick={act("cash")}><IconScan /></button>
           <button className="iconbtn" aria-label="Settings" onClick={() => go("settings")}><IconGear /></button>
         </div>
       </header>
       <div className="app-col"><div className="screen home">
         <h1 className="visually-hidden">Your Batin wallet</h1>
         <div className="home-main">
-        <section className="balance vault" aria-label="Unified private balance">
-          <div className="vault-head">
-            <p className="label">Private balance</p>
-            <button type="button" className="vault-eye" aria-label={w.conceal ? "Show balances" : "Hide balances"} aria-pressed={w.conceal} onClick={() => { haptic(); w.setConceal(!w.conceal); }}>{w.conceal ? <IconEye /> : <IconConceal />}</button>
-          </div>
-          <div className="row lead">
-            <TokenLogo a={2} size={36} />
-            <span className="amt">{w.conceal ? <span className="concealed" aria-label="hidden" /> : totalKnown ? <CountUp v={total} a={2} /> : syncFailed ? <span aria-label="not available">–</span> : <Skeleton w="9rem" h={34} r={8} />}</span>
-            <span className="sym">USDC</span>
-          </div>
-          <p className="tiny" style={{ color: "var(--vault-muted)", margin: 0 }}>
-            {totalKnown ? `Across Sei, Base${STELLAR_ENABLED ? ", Stellar" : ""}${CELO_ENABLED ? " and Celo" : ""}. Elysium and BNB MockUSDC is test money and stays out of this total.` : syncFailed ? "No total until every chain syncs. A partial sum could mislead you." : "Reading every chain before showing a total."}
-            {arrivingUsdc > 0n && !w.conceal ? <> <strong>{fmt(arrivingUsdc, 2, 2)} USDC arriving</strong> — deposited, waiting for approval, not in this total yet.</> : null}
-          </p>
-          <SyncLine />
-        </section>
-        <div className="home-cta">
-          <button className="btn" onClick={act("add")}><IconIn width={18} height={18} /> Add money</button>
-          <button className="btn ghost" onClick={() => { haptic(); gc("withdraw", richest); }}><IconOut width={18} height={18} /> Withdraw</button>
-        </div>
-        <div className="h-sec"><h3>Quick actions</h3></div>
-        <nav className="actions" aria-label="Quick actions">
-          <button className="action" onClick={act("pay")}><span className="ab"><IconSend /></span>Pay</button>
-          <button className="action" onClick={act("receive")}><span className="ab"><IconReceive /></span>Receive</button>
-          <button className="action" onClick={act("cash")}><span className="ab"><IconScan /></span>Scan</button>
-          <button className="action" onClick={act("receive")}><span className="ab"><IconLink /></span>Request</button>
-        </nav>
-        <div className="h-sec"><h3>Services</h3></div>
-        <nav className="actions services" aria-label="Services">
-          <button className="action" onClick={act("more")}><span className="ab"><IconTeam /></span>Business</button>
-          <button className="action" onClick={act("cash")}><span className="ab"><IconLink /></span>Cash note</button>
-          <button className="action" onClick={act("payroll")}><span className="ab"><IconTeam /></span>Payroll{payday ? " · due" : ""}</button>
-          <button className="action" onClick={act("checkout")}><span className="ab"><IconReceive /></span>Checkout</button>
-        </nav>
-        <DepositTrackerBanner />
-        {showFund && empty ? <FundingCard say={say} /> : null}
-        <div className="h-sec"><h3>Your money, by chain</h3></div>
-        <ul className="asset-rows">
-          {visibleRows.map((r) => (
-            <li key={r.key}>
-              <button type="button" className="asset-row" disabled={r.unavailable} onClick={() => { haptic(); gc("chain", r.chain); }} aria-label={r.unavailable ? `${r.title}, unavailable` : `${r.title}, open chain`}>
-                <AssetMark chain={r.chain} sym={r.sym} /><span className="ar-t"><b>{r.title}</b><small>{r.sub}{r.badge ? <> · {r.badge}</> : null}</small></span>
-                <span className="ar-v">{r.unavailable ? <span className="pill mute">Unavailable</span> : w.conceal ? <span className="concealed" aria-label="hidden" /> : r.amount === null ? "…" : <>{r.amount} <span className="sym">{r.sym}</span></>}</span>
-                {r.unavailable ? null : <IconChevron className="rl-c" />}
-              </button>
-            </li>
+          <section className="hero-bal" aria-label="Unified private balance">
+            <div className="hb-head">
+              <p>Private balance</p>
+              <button type="button" className="hb-eye" aria-label={w.conceal ? "Show balances" : "Hide balances"} aria-pressed={w.conceal} onClick={() => { haptic(); w.setConceal(!w.conceal); }}>{w.conceal ? <IconEye /> : <IconConceal />}</button>
+            </div>
+            <div className="hb-amt">
+              <span className="n">{w.conceal ? <span className="concealed" aria-label="hidden" /> : totalKnown ? <CountUp v={total} a={2} /> : syncFailed ? <span aria-label="not available">–</span> : <Skeleton w="9rem" h={48} r={8} />}</span>
+              <span className="u">USDC</span>
+            </div>
+            {!totalKnown && syncFailed ? <p className="hb-note">No total until every chain syncs.</p> : null}
+            {arrivingUsdc > 0n && !w.conceal ? <p className="hb-note"><strong>{fmt(arrivingUsdc, 2, 2)} USDC arriving</strong>, waiting for approval.</p> : null}
+            <SyncLine />
+          </section>
+          <nav className="keys" aria-label="Money actions">
+            <button type="button" className="key primary" onClick={act("pay")}><span><IconSend /></span>Pay</button>
+            <button type="button" className="key" onClick={act("receive")}><span><IconReceive /></span>Receive</button>
+            <button type="button" className="key" onClick={act("add")}><span><IconIn /></span>Add</button>
+            <button type="button" className="key" onClick={() => { haptic(); gc("withdraw", richest); }}><span><IconOut /></span>Withdraw</button>
+          </nav>
+          <DepositTrackerBanner />
+          {w.ambiguous.map((a) => (
+            <div className="notice" role="status" key={`${a.asset}:${a.amount}`}>
+              <p><strong>{a.notes === 1 ? "A payment" : `${a.notes} payments`} of {fmt(BigInt(a.amount), a.asset)} {ASSETS[a.asset].symbol} arrived</strong>, but {a.requests} open requests ask for that amount. Batin will not guess which one. Cancel the request that was not paid, under Receive.</p>
+            </div>
           ))}
-        </ul>
-        {hiddenCount > 0 ? <button type="button" className="textbtn" onClick={() => setShowEmpty(true)}>Show empty chains ({hiddenCount})</button> : null}
-        {showEmpty && !empty ? <button type="button" className="textbtn" onClick={() => setShowEmpty(false)}>Hide empty chains</button> : null}
-        <BackupStatus onSettings={() => go("settings")} />
-        <BackupNudge say={say} />
-        {w.ambiguous.map((a) => (
-          <div className="notice" role="status" key={`${a.asset}:${a.amount}`}>
-            <p><strong>{a.notes === 1 ? "A payment" : `${a.notes} payments`} of {fmt(BigInt(a.amount), a.asset)} {ASSETS[a.asset].symbol} arrived</strong>, but {a.requests} open requests ask for that amount. Batin will not guess which one. Cancel the request that was not paid, under Receive.</p>
-          </div>
-        ))}
-        <AddPasskeyNotice say={say} />
-        {pending.length ? (
-          <div className="notice"><p><strong>{pending.length === 1 ? "A deposit is" : `${pending.length} deposits are`} waiting for approval.</strong> It becomes spendable once the approval service admits it. You can refund it any time.</p>
-            <div className="row"><button className="btn ghost" onClick={() => go("activity")}>See deposits</button></div></div>
-        ) : null}
-        {openLinks.length ? (
-          <div className="notice"><p><strong>{openLinks.length === 1 ? "One link you sent hasn't" : `${openLinks.length} links you sent haven't`} been claimed.</strong> Whoever holds the link can still claim it, and so can you.</p>
-            <div className="row"><button className="btn ghost" onClick={() => go("activity")}>Manage links</button></div></div>
-        ) : null}
+          {pending.length ? (
+            <div className="notice"><p><strong>{pending.length === 1 ? "A deposit is" : `${pending.length} deposits are`} waiting for approval.</strong> You can refund it any time.</p>
+              <div className="row"><button className="btn ghost" onClick={() => go("activity")}>See deposits</button></div></div>
+          ) : null}
+          {openLinks.length ? (
+            <div className="notice"><p><strong>{openLinks.length === 1 ? "One link you sent hasn't" : `${openLinks.length} links you sent haven't`} been claimed.</strong> Whoever holds the link can still claim it, and so can you.</p>
+              <div className="row"><button className="btn ghost" onClick={() => go("activity")}>Manage links</button></div></div>
+          ) : null}
+          {showFund && empty ? <FundingCard say={say} /> : null}
+          <section className="block" aria-labelledby="recent-h">
+            <div className="block-head"><h3 id="recent-h">Activity</h3>{recentActivity.length ? <button type="button" className="textbtn" onClick={act("activity")}>See all</button> : null}</div>
+            {recentActivity.length ? <ActivityList items={recentActivity} /> : <p className="block-empty">Your payments will show here.</p>}
+          </section>
+        </div>
+        <div className="home-feed">
+          <section className="block" aria-labelledby="acct-h">
+            <div className="block-head"><h3 id="acct-h">Accounts</h3>
+              {hiddenCount > 0 ? <button type="button" className="textbtn" onClick={() => setShowEmpty(true)}>Show all</button> : showEmpty && !empty ? <button type="button" className="textbtn" onClick={() => setShowEmpty(false)}>Hide empty</button> : null}
+            </div>
+            <ul className="accounts">
+              {live.map((r) => (
+                <li key={r.key}>
+                  <button type="button" onClick={() => { haptic(); gc("chain", r.chain); }} aria-label={`${r.title}, open chain`}>
+                    <AssetMark chain={r.chain} sym={r.sym} />
+                    <span className="ac-t"><b>{CHAIN_NAME[r.chain]}</b><small>{r.sym}{r.badge ? <> · {r.badge}</> : null}</small></span>
+                    <span className="ac-v">{w.conceal ? <span className="concealed" aria-label="hidden" /> : r.amount === null ? "…" : r.amount}</span>
+                    <IconChevron className="rl-c" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {offline.length ? <p className="block-note">{offline.join(", ")} {offline.length === 1 ? "is" : "are"} unavailable here. Any balance there is not shown, not gone.</p> : null}
+          </section>
+          <button type="button" className="rowlink" onClick={act("more")}><span className="rl-i"><IconTeam /></span><span className="rl-t"><b>Business tools</b><small>{payday ? "Payroll is due" : "Payroll, point of sale, checkout"}</small></span><IconChevron className="rl-c" /></button>
+          <BackupStatus onSettings={() => go("settings")} />
+          <BackupNudge say={say} />
+          <AddPasskeyNotice say={say} />
         </div>
       </div></div>
       {toast}

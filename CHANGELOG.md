@@ -2,6 +2,16 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-18 — Wallet home redesign (branch design/serious-pass, not merged)
+
+- Home is now one balance, four actions, recent activity and one account
+  list. Duplicate action grids removed; business tools are one row.
+- Lists that follow each other are grouped. Scan moved to the top bar.
+- Passphrase wallets are no longer told they came from a backup.
+- Checked: tsc, 45 web tests, next build; Home, Pay and More looked at on
+  a phone width with a throwaway test wallet. Send amount, Settings and
+  claim screens not yet reviewed.
+
 ## 2026-12-18 — Copy and clarity pass (branch design/serious-pass, not merged)
 
 - Landing page: shorter headline and lead, one chain list instead of
