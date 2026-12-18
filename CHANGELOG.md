@@ -2,6 +2,26 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-18 — Permissionless relayer + escrow shield
+
+- Godwin's call: no required operator. New `EscrowShield` CREATE2 escrow
+  per (ownerPub, slot) on all five EVM testnets: address derived on-device
+  (no server call, works offline), anyone can sweep into the pool for a
+  fee capped on-chain at 2% / 1 USDC, note bound to the receiver by an
+  on-chain Poseidon5 commitment check — a sweeper cannot redirect funds.
+  Old operator vaults/EOAs keep forwarding; Stellar shield stays
+  operator-swept testnet (no CREATE2). Factories + proof txs:
+  `deployments/escrow-shield.json`, design: `docs/permissionless-relayer-escrow.md`.
+- Proof on Base Sepolia with a fresh non-Batin sweeper/relayer key:
+  client-derived escrow matched factory, anyone-sweep landed, receiver
+  scan verified, deducted-mode unshield relayed for a proof-bound fee.
+- Withdraw review gains the exact-amount toggle (exact recipient amount
+  vs fee deducted) where a relayer fee applies; fee/recipient are
+  proof-bound, anyone can relay (`packages/relayer` is the open
+  implementation), self-submit remains the fallback.
+- Honest remainder: ASP approval is still an operator step (delay-only),
+  private transfers carry fee 0 in-pool until the next circuit version.
+
 ## 2026-12-18 — Withdraw balance strip layout fix
 
 - Godwin's screenshots of the unified withdraw showed the balance strip as

@@ -165,9 +165,9 @@ export class BatinWallet {
 
   /** Shield public funds into someone else's Batin address (they never sign). The caller
    *  still pays the public amount; only `to` can scan and spend the resulting note. */
-  async shieldTo(tokenId: bigint, amount: bigint, to: Address): Promise<ProvedTx> {
+  async shieldTo(tokenId: bigint, amount: bigint, to: Address, blinding?: bigint): Promise<ProvedTx> {
     assertAsset(tokenId);
-    return this.prove(planShieldTo(this.keys, tokenId, amount, to));
+    return this.prove(planShieldTo(this.keys, tokenId, amount, to, blinding));
   }
 
   /** Creates a claim link and the private transfer that funds it. Share the URL via the share sheet. */

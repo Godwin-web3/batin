@@ -23,7 +23,7 @@ import {
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import * as StellarSdk from "@stellar/stellar-sdk";
-import { decodeAddress, BatinStellarWallet, type Prover } from "../../sdk/src/index.ts";
+import { decodeAddress, escrowShieldAddress, randomField, BatinStellarWallet, type Prover } from "../../sdk/src/index.ts";
 import type { StellarKeypair } from "../../sdk/src/stellar/pool.ts";
 import { SolverError } from "./errors.ts";
 import type { ShieldRequester } from "./shieldRequest.ts";
@@ -35,6 +35,21 @@ export const SHIELD_FACTORIES: Record<string, Hex | null> = {
   bnb: "0xbca5205e087f3e7187a13e9c38ae8cf9faafa47f",
   celo: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca",
 };
+/** Permissionless escrow shield factories (2026-12-18): client-derived
+ *  CREATE2 escrow per (ownerPub, slot); ANYONE can sweep for a capped fee,
+ *  note bound to the receiver on-chain. Batin's watcher sweeps fee-0 as a
+ *  convenience; if it is down, anyone else (or the receiver's app) can. */
+export const ESCROW_FACTORIES: Record<string, { factory: Hex; poseidon5: Hex }> = {
+  sei: { factory: "0x5fd3ef1d3ba08ead04c2b1b8ed330d0d4cc740fb", poseidon5: "0xd87c6a7530d172f84053fd8e78be031523c3749b" },
+  base: { factory: "0x7831446973ee1b2cac98350aa84a0fd3f9e0d912", poseidon5: "0xd35e3ca3766cf55c67e1324868d4408d1ed706c0" },
+  elysium: { factory: "0xac9307943e9a873cc76a963f3fea8c1185c73e5d", poseidon5: "0x7a19d4b82bd07d778dccffbecdd2ebb7106f955b" },
+  bnb: { factory: "0xd6fcd7ecd8b59039746d7c2c2e8168ba07577f0f", poseidon5: "0x2ef273470de68ca8642112b82c61e61dbf8eccf4" },
+  celo: { factory: "0xfa9fb7bc847068e5edf177152a6c7c51c1c1ed5a", poseidon5: "0xbca5205e087f3e7187a13e9c38ae8cf9faafa47f" },
+};
+const ESCROW_FACTORY_ABI = parseAbi(["function deploy(uint256,uint256) returns (address)"]);
+const ESCROW_ABI = parseAbi([
+  "function sweep((uint256[2],uint256[2][2],uint256[2]),(bytes32,bytes32[2],bytes32[2],int256,uint256,uint256),(address,address,bytes,bytes),uint256,uint256) returns (uint256)",
+]);
 const CHAINS: Record<string, { id: number; rpc: string; usdc: Hex; pool: Hex }> = {
   sei: { id: 1328, rpc: "https://evm-rpc-testnet.sei-apis.com", usdc: "0x4fCF1784B31630811181f670Aea7A7bEF803eaED", pool: "0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D" },
   base: { id: 84532, rpc: "https://base-sepolia-rpc.publicnode.com", usdc: "0x036CbD53842c5426634e7929541eC2318f3dCF7e", pool: "0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27" },
@@ -65,9 +80,13 @@ export type ShieldSlot = {
   createdAt: string; expiresAt: string | null;
   status: "active" | "expired" | "rotated";
   vaults: Record<string, string>;
+  escrowSlot?: number;
+  legacyVaults?: Record<string, string>;
 };
 type Entry = {
   receiver: string; vaults: Record<string, string>;
+  escrowSlot?: number; nextEscrowSlot?: number;
+  legacyVaults?: Record<string, string>;
   // Optional rotating shield addresses: the standing address above stays
   // for long-term senders; fresh slots are per sender/request so payments
   // cannot be linked by reusing one address. Expired/rotated slots keep
@@ -169,16 +188,21 @@ export class ShieldAddresses {
     };
   }
 
-  async #vaultsFor(key: string): Promise<{ vaults: Record<string, string>; unavailable: string[] }> {
-    const hash = keccak256(toBytes(key));
-    const vaults: Record<string, string> = { sei: this.#seiAccount(key).address };
-    for (const [name, factory] of Object.entries(SHIELD_FACTORIES)) {
-      if (!factory || !CHAINS[name]) continue;
-      const { pub } = this.#clients(name);
-      vaults[name] = await pub.readContract({
-        address: factory, abi: FACTORY_ABI, functionName: "vaultAddress", args: [hash],
-      }) as string;
+  #escrowFor(receiver: string, slot: number): Record<string, string> {
+    const ownerPub = decodeAddress(receiver).ownerPub;
+    const out: Record<string, string> = {};
+    for (const [name, cfg] of Object.entries(ESCROW_FACTORIES)) {
+      out[name] = escrowShieldAddress(
+        { factory: cfg.factory, pool: CHAINS[name].pool, usdc: CHAINS[name].usdc, poseidon5: cfg.poseidon5 },
+        ownerPub, BigInt(slot));
     }
+    return out;
+  }
+
+  async #vaultsFor(key: string, receiver?: string, escrowSlot = 0): Promise<{ vaults: Record<string, string>; unavailable: string[] }> {
+    const vaults: Record<string, string> = receiver
+      ? this.#escrowFor(receiver, escrowSlot)
+      : { sei: this.#seiAccount(key).address };
     const unavailable: string[] = [];
     if (this.#stellarAsp) {
       vaults.stellar = this.#stellarKeypair(key).publicKey();
@@ -200,9 +224,18 @@ export class ShieldAddresses {
     const action = String(body?.action ?? "standing");
     let entry = this.#entries.get(receiver);
     if (!entry) {
-      const { vaults } = await this.#vaultsFor(receiver);
-      entry = { receiver, vaults, slots: [] };
+      const { vaults } = await this.#vaultsFor(receiver, receiver, 0);
+      entry = { receiver, vaults, slots: [], escrowSlot: 0, nextEscrowSlot: 1 };
       this.#entries.set(receiver, entry);
+    }
+    if (entry.escrowSlot === undefined) {
+      // Migrate pre-escrow registration: old operator vaults keep forwarding
+      // (legacyVaults), standing address becomes the client-derived escrow.
+      entry.legacyVaults = entry.vaults;
+      entry.escrowSlot = 0;
+      entry.nextEscrowSlot = 1;
+      entry.vaults = { ...this.#escrowFor(receiver, 0), stellar: entry.vaults.stellar };
+      if (!entry.vaults.stellar) delete entry.vaults.stellar;
     }
     entry.slots ??= [];
     let unavailable: string[] = this.#stellarAsp ? [] : ["stellar"];
@@ -212,13 +245,15 @@ export class ShieldAddresses {
       const id = createHash("sha256").update(receiver).update(String(Date.now()))
         .update(Math.random().toString()).digest("hex").slice(0, 12);
       const key = `${receiver}#slot-${id}`;
-      const got = await this.#vaultsFor(key); unavailable = got.unavailable;
+      const escrowSlot = entry.nextEscrowSlot ?? 1;
+      entry.nextEscrowSlot = escrowSlot + 1;
+      const got = await this.#vaultsFor(key, receiver, escrowSlot); unavailable = got.unavailable;
       const days = Math.min(365, Math.max(1, Number(body?.expiresDays ?? 30) || 30));
       entry.slots.push({
         id, label: String(body?.label ?? "").slice(0, 48) || "Fresh address",
         mode: "fresh", createdAt: new Date().toISOString(),
         expiresAt: new Date(Date.now() + days * 86400_000).toISOString(),
-        status: "active", vaults: got.vaults,
+        status: "active", vaults: got.vaults, escrowSlot,
       });
     } else if (action === "expire") {
       const slot = entry.slots.find((x) => x.id === String(body?.slotId ?? ""));
@@ -229,10 +264,15 @@ export class ShieldAddresses {
       entry.slots.push({
         id: `standing-${entry.standingGen ?? 0}`, label: "Previous standing address",
         mode: "rotated", createdAt: new Date().toISOString(), expiresAt: null,
-        status: "rotated", vaults: entry.vaults,
+        status: "rotated", vaults: entry.vaults, escrowSlot: entry.escrowSlot,
+        legacyVaults: entry.legacyVaults,
       });
       entry.standingGen = (entry.standingGen ?? 0) + 1;
-      const got = await this.#vaultsFor(this.#standingKey(entry));
+      const escrowSlot = entry.nextEscrowSlot ?? 1;
+      entry.nextEscrowSlot = escrowSlot + 1;
+      entry.escrowSlot = escrowSlot;
+      entry.legacyVaults = undefined;
+      const got = await this.#vaultsFor(this.#standingKey(entry), receiver, escrowSlot);
       entry.vaults = got.vaults; unavailable = got.unavailable;
     } else if (action !== "standing") {
       throw new SolverError("BAD_ACTION", "action must be standing, fresh, expire, or rotate-standing.", 400);
@@ -343,18 +383,22 @@ export class ShieldAddresses {
       const checks: (() => Promise<Job | null>)[] = [];
       for (const entry of this.#entries.values()) {
         // Standing + every slot (expired/rotated keep forwarding).
-        const targets: { key: string; vaults: Record<string, string> }[] = [
-          { key: this.#standingKey(entry), vaults: entry.vaults },
+        const targets: { key: string; vaults: Record<string, string>; escrowSlot?: number; legacy?: Record<string, string> }[] = [
+          { key: this.#standingKey(entry), vaults: entry.vaults, escrowSlot: entry.escrowSlot, legacy: entry.legacyVaults },
           ...(entry.slots ?? []).map((slot) => ({
             key: slot.mode === "fresh" ? `${entry.receiver}#slot-${slot.id}`
               : slot.id === "standing-0" ? entry.receiver : `${entry.receiver}#${slot.id}`,
-            vaults: slot.vaults,
+            vaults: slot.vaults, escrowSlot: slot.escrowSlot, legacy: slot.legacyVaults,
           })),
         ];
         for (const t of targets) {
-          for (const [name, addr] of Object.entries(t.vaults)) {
-            const run = () => name === "sei" ? this.#sweepSei(entry.receiver, t.key)
-              : name === "stellar" ? this.#sweepStellar(entry.receiver, t.key)
+          const allVaults = { ...(t.legacy ?? {}), ...t.vaults };
+          for (const [name, addr] of Object.entries(allVaults)) {
+            const isEscrow = name !== "stellar" && t.escrowSlot !== undefined
+              && this.#escrowFor(entry.receiver, t.escrowSlot)[name]?.toLowerCase() === addr.toLowerCase();
+            const run = () => name === "stellar" ? this.#sweepStellar(entry.receiver, t.key)
+              : isEscrow ? this.#sweepEscrow(name, entry.receiver, addr as Hex, t.escrowSlot!)
+              : name === "sei" ? this.#sweepSei(entry.receiver, t.key)
               : this.#sweepOne(name, entry.receiver, addr as Hex, t.key);
             checks.push(async (): Promise<Job | null> => {
               try {
@@ -407,6 +451,40 @@ export class ShieldAddresses {
       }
       console.log(`shield-address cycle ${Date.now() - cycleStart}ms at ${new Date().toISOString()}`);
     } finally { this.#busy = false; }
+  }
+
+  /** Permissionless escrow sweep: Batin watcher acts as one sweeper among
+   *  anyone, fee 0 on testnet. Contract binds the note to the receiver. */
+  async #sweepEscrow(chainName: string, receiver: string, escrow: Hex, slot: number) {
+    const { cfg, pub, wal } = this.#clients(chainName);
+    const bal = await pub.readContract({
+      address: cfg.usdc, abi: ERC20, functionName: "balanceOf", args: [escrow],
+    }) as bigint;
+    if (bal < MIN) return;
+    const amount = bal > MAX ? MAX : bal;
+    const code = await pub.getCode({ address: escrow });
+    if (!code || code === "0x") {
+      const ownerPub = decodeAddress(receiver).ownerPub;
+      const dh = await wal.writeContract({
+        address: ESCROW_FACTORIES[chainName].factory, abi: ESCROW_FACTORY_ABI,
+        functionName: "deploy", args: [ownerPub, BigInt(slot)],
+      });
+      await pub.waitForTransactionReceipt({ hash: dh });
+    }
+    const blinding = randomField();
+    const proof = await this.#prover.prove({ chain: chainName, amount: amount.toString(), receiver }, blinding);
+    const [pr, ar, ex] = proof.callArgs as any;
+    const sh = await wal.writeContract({
+      address: escrow, abi: ESCROW_ABI, functionName: "sweep",
+      args: [[pr.a, pr.b, pr.c], [ar.root, ar.nullifiers, ar.commitments, ar.extAmount, ar.fee, ar.publicAssetId],
+        [ex.recipient, ex.relayer, ex.encryptedOutput0, ex.encryptedOutput1], blinding, 0n] as any,
+    });
+    const rc = await pub.waitForTransactionReceipt({ hash: sh });
+    if (rc.status !== "success") throw new Error(`escrow sweep reverted ${sh}`);
+    const depId = this.#depositId(rc.logs, cfg.pool, proof.commitments[0]);
+    console.log(`shield-address escrow swept ${amount} on ${chainName} escrow=${escrow} tx=${sh} deposit=${depId}`);
+    this.#record(receiver, chainName, amount, sh, depId);
+    if (depId !== null) await this.#approveOrQueue(chainName, depId, proof.commitments);
   }
 
   async #sweepOne(chainName: string, receiver: string, vault: Hex, key: string = receiver) {

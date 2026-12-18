@@ -113,6 +113,7 @@ export function WithdrawFlow({ chain, back, seg }: { chain: WithdrawChain; back:
   const [reviewAmt, setReviewAmt] = useState<bigint | null>(null);
   const [quote, setQuote] = useState<StellarSendQuote | null>(null);
   const [busy, setBusy] = useState(false);
+  const [feeMode, setFeeMode] = useState<"exact" | "deducted">("exact");
   const [result, setResult] = useState<{ hash?: string; amount: bigint; to: string } | null>(null);
 
   // ---- chain data (the only place chains differ) ----
@@ -135,6 +136,7 @@ export function WithdrawFlow({ chain, back, seg }: { chain: WithdrawChain; back:
   const pending = chain === "stellar" ? 0n
     : (evmState?.deposits ?? []).filter((d) => d.mine && d.state === "pending" && Number(d.assetId) === asset.logAsset).reduce((s, d) => s + d.amount, 0n);
   const fee = asset.fee ?? 0n;
+  const checkFee = feeMode === "deducted" ? 0n : fee;
   const maxOut = maxWithdrawable(maxSpend, fee);
 
   const fmtAmt = (v: bigint) => chain === "stellar" ? fmtStellar(v) : fmt(v, asset.logAsset);
@@ -148,7 +150,7 @@ export function WithdrawFlow({ chain, back, seg }: { chain: WithdrawChain; back:
   let typed: bigint | null = null;
   try { typed = amount.trim() ? parse(amount) : null; } catch { typed = null; }
   const check = typed !== null && ready
-    ? checkWithdrawAmount({ amount: typed, fee, balance: bal, maxSpendable: maxSpend, notes, symbol: asset.symbol, chainName: m.name, fmt: fmtAmt })
+    ? checkWithdrawAmount({ amount: typed, fee: checkFee, balance: bal, maxSpendable: maxSpend, notes, symbol: asset.symbol, chainName: m.name, fmt: fmtAmt })
     : null;
   const split = !!(check && !check.ok && check.kind === "split");
   const canCombine = chain !== "stellar";
@@ -182,7 +184,7 @@ export function WithdrawFlow({ chain, back, seg }: { chain: WithdrawChain; back:
     let v: bigint;
     try { v = parse(amount); } catch (e) { return setErr(explain(e).message); }
     if (!ready) return setErr(`Still reading your private ${m.name} balance. Wait for it to sync, then try again.`);
-    const c = checkWithdrawAmount({ amount: v, fee, balance: bal, maxSpendable: maxSpend, notes, symbol: asset.symbol, chainName: m.name, fmt: fmtAmt });
+    const c = checkWithdrawAmount({ amount: v, fee: checkFee, balance: bal, maxSpendable: maxSpend, notes, symbol: asset.symbol, chainName: m.name, fmt: fmtAmt });
     if (!c.ok) return setErr(c.message);
     if (chain === "stellar") {
       if (!w.address) return setErr("Wallet is locked.");
@@ -223,7 +225,7 @@ export function WithdrawFlow({ chain, back, seg }: { chain: WithdrawChain; back:
       }
       if (chain === "sei") {
         const relayer = (w.relayer ?? (await w.getRelayer())).relayer;
-        return withdraw(w.wallet!, relayer, asset.logAsset, v, dest as Hex, rep);
+        return withdraw(w.wallet!, relayer, asset.logAsset, feeMode === "deducted" && fee > 0n ? v - fee : v, dest as Hex, rep);
       }
       const wallet = chain === "base" ? w.baseWallet : chain === "elysium" ? w.elysiumWallet : chain === "bnb" ? w.bnbWallet : w.celoWallet;
       if (!wallet) throw new OpError("Wallet is locked.");
@@ -275,8 +277,9 @@ export function WithdrawFlow({ chain, back, seg }: { chain: WithdrawChain; back:
   // ---- review (identical rows on every chain) ----
   if (phase === "review" && reviewAmt !== null) {
     const feeShown = chain === "stellar" && quote ? quote.fee : fee;
-    const receive = chain === "stellar" && quote ? quote.payoutAmount : reviewAmt;
-    const from = chain === "sei" ? reviewAmt + fee : reviewAmt;
+    const receive = chain === "stellar" && quote ? quote.payoutAmount
+      : feeMode === "deducted" && fee > 0n ? reviewAmt - fee : reviewAmt;
+    const from = chain === "sei" && feeMode === "exact" ? reviewAmt + fee : reviewAmt;
     return (
       <>
         <Top title="Withdraw" onBack={() => { setPhase("form"); setQuote(null); }} />
@@ -291,6 +294,13 @@ export function WithdrawFlow({ chain, back, seg }: { chain: WithdrawChain; back:
             ["Network", m.network],
             ["What the world sees", "Recipient and amount. Not which notes paid, not your balance."],
           ]} />
+          {fee > 0n ? (
+            <div className="seg" role="group" aria-label="Relayer fee">
+              <button type="button" aria-pressed={feeMode === "exact"} onClick={() => setFeeMode("exact")}>They receive exactly {fmtAmt(reviewAmt)}</button>
+              <button type="button" aria-pressed={feeMode === "deducted"} onClick={() => setFeeMode("deducted")}>Fee from amount</button>
+            </div>
+          ) : null}
+          {fee > 0n ? <p className="help">The relayer fee is bound into your proof — whoever submits it cannot change the recipient, amount, or fee. Anyone can relay; Batin&apos;s relayer is optional.</p> : null}
           <p className="help">A withdrawal to the wrong address or network cannot be pulled back. Check the address against the wallet or exchange account that should receive it{asset.symbol === "MockUSDC" ? ". MockUSDC is test money with no value" : ""}.</p>
           {isFunding ? <p className="help" style={{ color: "var(--amber)" }}>This is your funding account — it made your deposits, so withdrawing to it links them publicly. A fresh address keeps them apart.</p> : null}
           {err ? <p className="field err" role="alert">{err}</p> : null}

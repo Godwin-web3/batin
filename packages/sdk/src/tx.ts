@@ -17,7 +17,7 @@ export type Prover = (input: Record<string, unknown>) => Promise<{ proof: any; p
 
 export interface OutputSpec {
   amount: bigint;
-  to: { kind: "address"; address: Address } | { kind: "link"; link: Link };
+  to: { kind: "address"; address: Address; blinding?: bigint } | { kind: "link"; link: Link };
 }
 
 export interface TxPlan {
@@ -67,7 +67,7 @@ export function buildTx(plan: TxPlan, me: AccountKeys, leaves: readonly bigint[]
       owner = note.ownerPub;
       ownView = me.viewKey;
     } else {
-      const blinding = randomField();
+      const blinding = o.to.blinding ?? randomField();
       owner = o.to.address.ownerPub;
       V = o.to.address.viewPub;
       note = { tokenId: plan.tokenId, amount: o.amount, ownerPub: owner, blinding };
@@ -147,11 +147,11 @@ export function planShield(me: AccountKeys, tokenId: bigint, amount: bigint): Tx
  * USDC on Base for a receiver who never signs there (CctpShieldWrapper carries this proof in
  * the CCTP hook data).
  */
-export function planShieldTo(me: AccountKeys, tokenId: bigint, amount: bigint, to: Address): TxPlan {
+export function planShieldTo(me: AccountKeys, tokenId: bigint, amount: bigint, to: Address, blinding?: bigint): TxPlan {
   if (amount <= 0n) throw new Error("shield amount must be positive");
   return {
     kind: "shield", tokenId, inputs: [dummyInput(tokenId), dummyInput(tokenId)],
-    outputs: [{ amount, to: { kind: "address", address: to } }, { amount: 0n, to: self(me) }],
+    outputs: [{ amount, to: { kind: "address", address: to, blinding } }, { amount: 0n, to: self(me) }],
     extAmount: amount, fee: 0n, publicAssetId: tokenId, recipient: ZERO_ADDRESS, relayer: ZERO_ADDRESS,
   };
 }

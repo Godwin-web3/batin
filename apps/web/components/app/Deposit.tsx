@@ -10,6 +10,23 @@ import { ShareCopy, Steps } from "./ui";
 import type { Step } from "@/lib/wallet/engine";
 import { fmt } from "@/lib/wallet/engine";
 import { fmtStellar } from "@/lib/wallet/stellar-adapter";
+import { decodeAddress, escrowShieldAddress } from "@batin/sdk";
+
+/** Permissionless escrow shield factories: address is CREATE2-derived on
+ *  this device from the batin1 address — no server call, works offline,
+ *  anyone can sweep it into the pool for a capped fee, note bound to you. */
+const ESCROW: Record<string, { factory: string; pool: string; usdc: string; poseidon5: string }> = {
+  sei: { factory: "0x5fd3ef1d3ba08ead04c2b1b8ed330d0d4cc740fb", pool: "0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D", usdc: "0x4fCF1784B31630811181f670Aea7A7bEF803eaED", poseidon5: "0xd87c6a7530d172f84053fd8e78be031523c3749b" },
+  base: { factory: "0x7831446973ee1b2cac98350aa84a0fd3f9e0d912", pool: "0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27", usdc: "0x036CbD53842c5426634e7929541eC2318f3dCF7e", poseidon5: "0xd35e3ca3766cf55c67e1324868d4408d1ed706c0" },
+  elysium: { factory: "0xac9307943e9a873cc76a963f3fea8c1185c73e5d", pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca", usdc: "0x6A57A748771f2d499E4B499B51075feB382218A2", poseidon5: "0x7a19d4b82bd07d778dccffbecdd2ebb7106f955b" },
+  bnb: { factory: "0xd6fcd7ecd8b59039746d7c2c2e8168ba07577f0f", pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca", usdc: "0x6A57A748771f2d499E4B499B51075feB382218A2", poseidon5: "0x2ef273470de68ca8642112b82c61e61dbf8eccf4" },
+  celo: { factory: "0xfa9fb7bc847068e5edf177152a6c7c51c1c1ed5a", pool: "0x4451f9364AC7CF3f4a1791b6C613F471A969AB45", usdc: "0x01C5C0122039549AD1493B8220cABEdD739BC44E", poseidon5: "0xbca5205e087f3e7187a13e9c38ae8cf9faafa47f" },
+};
+export function derivedEscrowAddress(chain: string, receiver: string | null): string | null {
+  const cfg = ESCROW[chain];
+  if (!cfg || !receiver) return null;
+  try { return escrowShieldAddress(cfg, decodeAddress(receiver).ownerPub, 0n); } catch { return null; }
+}
 
 const NAME: Record<DepositChain, string> = { base: "Base", elysium: "Elysium", stellar: "Stellar", bnb: "BNB", celo: "Celo" };
 const TOKEN: Record<DepositChain, string> = { base: "USDC", elysium: "MockUSDC (test, no value)", stellar: "USDC", bnb: "MockUSDC (test, no value)", celo: "USDC" };
@@ -30,9 +47,11 @@ export function useShieldAddress(chain: DepositChain | "sei"): { shield: string 
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!receiver) return;
+    const derived = derivedEscrowAddress(chain, receiver);
+    if (derived) { setShield(derived); setError(null); }
     try {
       const c = JSON.parse(localStorage.getItem(SHIELD_CACHE) ?? "{}");
-      if (c.receiver === receiver && c.vaults?.[chain]) setShield(c.vaults[chain]);
+      if (!derived && c.receiver === receiver && c.vaults?.[chain]) setShield(c.vaults[chain]);
     } catch {}
     let live = true;
     fetch("/api/solver/shield-address", {
@@ -42,12 +61,16 @@ export function useShieldAddress(chain: DepositChain | "sei"): { shield: string 
       const j = await r.json().catch(() => ({}));
       if (!live) return;
       if (r.ok && j.shieldAddresses?.[chain]) {
-        setShield(j.shieldAddresses[chain]); setSlots(j.slots ?? []); setError(null);
+        // EVM standing address is the client-derived escrow; solver only
+        // registers the watcher + rotating slots. Never let a stale solver
+        // response replace the derived address.
+        if (!derivedEscrowAddress(chain, receiver)) setShield(j.shieldAddresses[chain]);
+        setSlots(j.slots ?? []); setError(null);
         try { localStorage.setItem(SHIELD_CACHE, JSON.stringify({ receiver, vaults: j.shieldAddresses })); } catch {}
-      } else if (!shield) {
+      } else if (!shield && !derivedEscrowAddress(chain, receiver)) {
         setError("Shield address couldn't load — check connection and reopen Add. The fallback address below still works.");
       }
-    }).catch(() => { if (live && !shield) setError("Shield address couldn't load — check connection and reopen Add. The fallback address below still works."); });
+    }).catch(() => { if (live && !shield && !derivedEscrowAddress(chain, receiver)) setError("Shield address couldn't load — check connection and reopen Add. The fallback address below still works."); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [receiver, chain, attempt]);
@@ -202,7 +225,7 @@ export function DepositCard({ chain, say, compact }: {
             It shields itself into your private balance — you don&apos;t need Batin open, and the sender needs no Batin account.
             From 0.5 {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"} up. Wrong network or wrong token won&apos;t shield.
             The arrival amount is public; after shielding, what you do with it is private.
-            Batin watches this address and your balance updates itself — no refresh needed.
+            Anyone can sweep it into the pool for a small capped fee — Batin's watcher does it free on testnet — and your balance updates itself, no refresh needed. The address is derived on your device; no server needs to be up for it to work.
           </p>
           {shield
             ? <p className="addr evm" style={{ wordBreak: "break-all" }}>{shield}</p>

@@ -34,7 +34,7 @@ export class ShieldRequester {
     this.#rpcs = opts.rpcs ?? {};
   }
 
-  async prove(body: any) {
+  async prove(body: any, blinding?: bigint) {
     const chainName = String(body?.chain ?? "");
     const cfg = CHAINS[chainName];
     if (!cfg) throw new SolverError("BAD_CHAIN", "chain must be sei, base, elysium, bnb or celo.", 400);
@@ -59,13 +59,14 @@ export class ShieldRequester {
       allowOtherPool: true, useArchive: chainName === "sei", logChunk: 2000n,
     });
     await w.sync();
-    const tx = await w.shieldTo(2n, amount, receiver);
+    const tx = await w.shieldTo(2n, amount, receiver, blinding);
     const h32 = (x: bigint) => ("0x" + x.toString(16).padStart(64, "0")) as Hex;
     return {
       chain: chainName, chainId: Number(cfg.chainId), pool: cfg.pool, usdc: cfg.usdc,
       amount: amount.toString(),
       calldata: encodeFunctionData({ abi: BATIN_POOL_ABI as any, functionName: "shield", args: callArgs(tx) as any }),
       commitments: [h32(tx.commitments[0]), h32(tx.commitments[1])],
+      callArgs: callArgs(tx),
     };
   }
 }

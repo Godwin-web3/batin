@@ -470,6 +470,18 @@ web adapter+archive 6/6, typecheck clean, web build flag on/off. Live e2e:
   Live bundle + main verified unified. Fix: baked commit vs `/api/status`
   check (open / tab return / 5 min) with a Refresh banner, never
   auto-reload mid-proof; SW shell v8.
+- **2026-12-18 (permissionless relayer + escrow shield)**: Godwin chose no
+  required operator. EscrowShield factories live on Sei/Base/Elysium/BNB/
+  Celo testnets (record `deployments/escrow-shield.json`, doc
+  `docs/permissionless-relayer-escrow.md`): shield address CREATE2-derived
+  client-side from ownerPub+slot, anyone sweeps for capped fee (2%/1 USDC),
+  note bound to receiver on-chain via Poseidon5; legacy operator
+  vaults/EOAs keep forwarding, Stellar still operator-swept. Base proof
+  with fresh non-Batin sweeper/relayer key (sweep `0xef5c6e02…`, relayed
+  unshield `0x063b8054…`). Exact/deducted fee toggle in withdraw review;
+  relayer fee proof-bound, open relayer in `packages/relayer`. ASP approval
+  remains delay-only operator step; private-transfer fee notes need next
+  circuit. Solver watcher sweeps escrows fee-0 as convenience only.
 - **2026-12-18 (one withdraw design system)**: Godwin called the per-chain
   withdraw UI inconsistent slop. Now a single `WithdrawFlow` component for
   all six chains — same layout/steps/logos/amount/destination/fee/review/
