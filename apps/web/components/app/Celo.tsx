@@ -8,42 +8,17 @@ import { useWallet } from "./WalletProvider";
 import { useOp } from "./op";
 import { Top, AmountField, short, haptic, Success } from "./ui";
 import {
-  fmt, parseAmount, maxSpendable, explain, withdrawCelo,
+  fmt, parseAmount, explain,
   depositCelo, connectInjectedCelo, publicCeloBalances,
 } from "@/lib/wallet/engine";
 import { CAP_TEXT, capProblem } from "@/lib/wallet/caps";
 import { celoTxUrl } from "@/lib/config";
 import type { GoChain } from "./Screens";
 import { DepositCard } from "./Deposit";
-import { evmAddressProblem } from "@/lib/wallet/address";
 
 export function CeloBalanceCard({ goChain }: { goChain: GoChain }) {
   const w = useWallet();
-  const op = useOp();
-  const [open, setOpen] = useState(false);
-  const [amount, setAmount] = useState("");
-  const [to, setTo] = useState("");
-  const [err, setErr] = useState<string | null>(null);
-  const [done, setDone] = useState<string | null>(null);
   const bal = w.celoState?.balances["2"] ?? 0n;
-  const max = maxSpendable(w.celoState ?? undefined, 2);
-  const start = async () => {
-    setErr(null); setDone(null);
-    let v: bigint;
-    try { v = parseAmount(amount, 2); } catch (e) { return setErr(explain(e).message); }
-    const problem = evmAddressProblem(to, "celo");
-    if (problem) return setErr(problem);
-    if (v > max) return setErr(max === 0n ? "No private Celo USDC to withdraw yet." : `You can withdraw up to ${fmt(max, 2)} USDC at once.`);
-    if (!w.celoWallet) return setErr("Wallet is locked.");
-    const r = await op.run(
-      [{ id: "sync", label: "Read the Celo pool" }, { id: "prove", label: "Prove the withdrawal on this device" }, { id: "submit", label: "Submit (Batin pays the Celo gas, testnet)" }, { id: "final", label: "Update your Celo balance" }],
-      (rep) => withdrawCelo(w.celoWallet!, v, to.trim() as Hex, rep),
-    );
-    if (r) {
-      await w.log({ kind: "withdraw", asset: 2, amount: v.toString(), hash: r.hash, to: short(to.trim(), 4), note: "private Celo balance", chain: "celo" });
-      w.refreshCelo(); setDone(r.hash); setAmount("");
-    }
-  };
   return (
     <section className="balance" aria-label="Private Celo balance" style={{ display: "grid", gap: 8 }}>
       <div className="vault-head">
@@ -61,37 +36,15 @@ export function CeloBalanceCard({ goChain }: { goChain: GoChain }) {
           ? "Couldn't read the Celo pool just now. Your money is safe — tap Sync to retry."
           : "On Celo Sepolia, same wallet. Links claimed privately on Celo land here; you can also send from here or shield USDC in. The pool is small, so this hides you among few people for now."}
       </p>
-      {done ? <p className="help">Withdrawn. <a href={celoTxUrl(done)} target="_blank" rel="noreferrer">View the Celo transaction</a></p> : null}
-      {op.view}
-      {!open ? (
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("send", "celo"); }}>Send</button>
-          <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("add", "celo"); }}>Add USDC</button>
-          {bal > 0n ? <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => setOpen(true)}>Withdraw</button> : null}
-        </div>
-      ) : null}
-      {open ? (
-        <div style={{ display: "grid", gap: 10 }}>
-          <AmountField asset={2} value={amount} onChange={setAmount} max={max}
-            help={<>No fee: Batin sponsors the Celo gas on testnet. The withdrawal itself is public — recipient and amount — so use a fresh address.</>} />
-          <div className="field">
-            <label htmlFor="celo-to">To (Celo address)</label>
-            <input id="celo-to" className="input mono" placeholder="0x…" value={to} onChange={(e) => setTo(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
-            <div className="chips">
-              <button className="chip" type="button" onClick={async () => { try { setTo((await navigator.clipboard.readText()).trim()); } catch {} }}>Paste</button>
-            </div>
-            {to.trim() && evmAddressProblem(to, "celo") ? <p className="field err" role="alert">{evmAddressProblem(to, "celo")}</p> : null}
-          </div>
-          {err ? <p className="field err" role="alert">{err}</p> : null}
-          <button className="btn block" onClick={start} disabled={op.running || !amount.trim() || !to.trim()}>Withdraw from Celo</button>
-          <button className="btn ghost block" onClick={() => setOpen(false)} disabled={op.running}>Cancel</button>
-        </div>
-      ) : null}
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("send", "celo"); }}>Send</button>
+        <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("add", "celo"); }}>Add USDC</button>
+        <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("withdraw", "celo"); }}>Withdraw</button>
+      </div>
     </section>
   );
 }
 
-/** Shield public Celo Sepolia USDC into the private Celo balance, from a browser wallet. */
 export function CeloAddForm({ back, header }: { back: () => void; header?: React.ReactNode }) {
   const w = useWallet();
   const op = useOp();

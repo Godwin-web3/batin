@@ -2,6 +2,31 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-18 — Withdraw made solid on all six chains
+
+- One canonical withdraw flow per chain family, identical steps everywhere:
+  balance strip with sync state, amount with Max, destination with
+  paste/scan and cross-format validation, review summary (amount, fee,
+  network, what the world sees), tracker, result with explorer link.
+  Base/Elysium/BNB/Celo share one form (`Withdraw.tsx`); the four balance
+  cards no longer carry clone inline withdraw forms and their Withdraw
+  button opens the canonical screen (it was also hidden at zero balance).
+- Stellar withdraw now actually opens in withdraw mode (public address
+  only, no link/private modes) — the mode existed but was never passed.
+  Sei gained the review step and scan/paste destination field.
+- Split-note amounts now say so up front on every chain with a Combine
+  path, instead of a bare "up to X at once" error after tapping.
+  Shared validation in `lib/wallet/withdraw.ts` with unit tests.
+- Sponsor/relay calls and receipt waits are time-bounded: a dead tunnel or
+  slow RPC now fails plainly with the transaction hash and "check Activity
+  before retrying" instead of hanging the tracker forever.
+- Proof (testnet): unshield 0.1 USDC from the Celo smoke wallet through the
+  solver celo-relay exactly as the app does — tx
+  `0x761ccb162b2b104efe7085562d6041639d541180209f788a3113f5ecd0bc4bc5`,
+  private 0.6 -> 0.5, fresh recipient 0 -> 0.1 USDC verified on-chain.
+  Solver/tunnel had died again and were restarted for this batch; stable
+  solver hosting remains the mainnet fix, watchdog stays off.
+
 ## 2026-12-18 — Base sync stall fix
 
 - Base balance sync appeared to stop: the Base event archive was ~295k

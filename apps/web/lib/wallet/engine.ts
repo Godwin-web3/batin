@@ -137,6 +137,27 @@ export function openBaseWallet(keys: AccountKeys, onProve?: (p: ProveProgress) =
  */
 export interface BaseRelayInfo { relayer: Hex; chainId?: number; pool?: string; fee?: string }
 
+/** Relay/sponsor calls must never hang the tracker: bound every fetch. */
+async function fetchBounded(url: string, init: RequestInit = {}, ms = 30_000): Promise<Response | null> {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), ms);
+  try { return await fetch(url, { ...init, signal: ctl.signal }); }
+  catch { return null; }
+  finally { clearTimeout(t); }
+}
+
+/** Wait for a receipt with a bound; a slow RPC must not strand the user on a spinner. */
+async function receiptBounded(w: AppWallet, hash: Hex, chainName: string) {
+  try {
+    return await w.client.waitForTransactionReceipt({ hash, timeout: 90_000 });
+  } catch {
+    throw new OpError(
+      `Submitted on ${chainName}, but confirmation is taking too long.`,
+      `It may still land. Check Activity or the explorer before retrying the same amount. Transaction: ${hash}`,
+    );
+  }
+}
+
 function solverErrorText(body: any, fallback: string): string {
   const m = body?.error?.message ?? body?.error;
   return typeof m === "string" && m ? m : fallback;
@@ -144,7 +165,7 @@ function solverErrorText(body: any, fallback: string): string {
 
 /** Sponsor identity, checked against this app's Base pool before anything is proved for it. */
 export async function baseRelayInfo(): Promise<BaseRelayInfo> {
-  const r = await fetch("/api/solver/base-relay/info", { cache: "no-store" }).catch(() => null);
+  const r = await fetchBounded("/api/solver/base-relay/info", { cache: "no-store" }, 15_000);
   const info = r ? await r.json().catch(() => ({})) : {};
   if (!r?.ok || typeof info.relayer !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(info.relayer)) {
     throw new OpError("The Base sponsor is unavailable right now.", "Your private Base balance is safe. Nothing was sent. Try again shortly.");
@@ -163,10 +184,10 @@ export async function baseRelayInfo(): Promise<BaseRelayInfo> {
 
 /** Hands one proved fee-0 transaction to the sponsor. Returns its hash; the caller waits/syncs. */
 async function baseRelaySubmit(tx: ProvedTx): Promise<{ hash: Hex }> {
-  const r = await fetch("/api/solver/base-relay/transact", {
+  const r = await fetchBounded("/api/solver/base-relay/transact", {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify(provedTxToJSON(tx)),
-  }).catch(() => null);
+  }, 60_000);
   const body = r ? await r.json().catch(() => ({})) : {};
   if (!r?.ok || typeof body.hash !== "string") {
     throw new OpError(solverErrorText(body, "The Base sponsor refused the transaction."), "Nothing left your private Base balance.");
@@ -177,7 +198,7 @@ async function baseRelaySubmit(tx: ProvedTx): Promise<{ hash: Hex }> {
 async function submitBaseAndSync(w: AppWallet, tx: ProvedTx, report: Reporter): Promise<Hex> {
   report("submit", "active");
   const { hash } = await baseRelaySubmit(tx);
-  const rc = await w.client.waitForTransactionReceipt({ hash });
+  const rc = await receiptBounded(w, hash, "Base");
   if (rc.status !== "success") throw new OpError("The transaction reverted on Base.", hash);
   report("submit", "done");
   report("final", "active");
@@ -296,7 +317,7 @@ export function openElysiumWallet(keys: AccountKeys, onProve?: (p: ProveProgress
 }
 
 export async function elysiumRelayInfo(): Promise<BaseRelayInfo> {
-  const r = await fetch("/api/solver/elysium-relay/info", { cache: "no-store" }).catch(() => null);
+  const r = await fetchBounded("/api/solver/elysium-relay/info", { cache: "no-store" }, 15_000);
   const info = r ? await r.json().catch(() => ({})) : {};
   if (!r?.ok || typeof info.relayer !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(info.relayer)) {
     throw new OpError("The Elysium sponsor is unavailable right now.", "Your private Elysium balance is safe. Nothing was sent. Try again shortly.");
@@ -314,10 +335,10 @@ export async function elysiumRelayInfo(): Promise<BaseRelayInfo> {
 }
 
 async function elysiumRelaySubmit(tx: ProvedTx): Promise<{ hash: Hex }> {
-  const r = await fetch("/api/solver/elysium-relay/transact", {
+  const r = await fetchBounded("/api/solver/elysium-relay/transact", {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify(provedTxToJSON(tx)),
-  }).catch(() => null);
+  }, 60_000);
   const body = r ? await r.json().catch(() => ({})) : {};
   if (!r?.ok || typeof body.hash !== "string") {
     throw new OpError(solverErrorText(body, "The Elysium sponsor refused the transaction."), "Nothing left your private Elysium balance.");
@@ -328,7 +349,7 @@ async function elysiumRelaySubmit(tx: ProvedTx): Promise<{ hash: Hex }> {
 async function submitElysiumAndSync(w: AppWallet, tx: ProvedTx, report: Reporter): Promise<Hex> {
   report("submit", "active");
   const { hash } = await elysiumRelaySubmit(tx);
-  const rc = await w.client.waitForTransactionReceipt({ hash });
+  const rc = await receiptBounded(w, hash, "Elysium");
   if (rc.status !== "success") throw new OpError("The transaction reverted on Elysium.", hash);
   report("submit", "done");
   report("final", "active");
@@ -438,7 +459,7 @@ export function openBnbWallet(keys: AccountKeys, onProve?: (p: ProveProgress) =>
 }
 
 export async function bnbRelayInfo(): Promise<BaseRelayInfo> {
-  const r = await fetch("/api/solver/bnb-relay/info", { cache: "no-store" }).catch(() => null);
+  const r = await fetchBounded("/api/solver/bnb-relay/info", { cache: "no-store" }, 15_000);
   const info = r ? await r.json().catch(() => ({})) : {};
   if (!r?.ok || typeof info.relayer !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(info.relayer)) {
     throw new OpError("The BNB sponsor is unavailable right now.", "Your private BNB balance is safe. Nothing was sent. Try again shortly.");
@@ -456,10 +477,10 @@ export async function bnbRelayInfo(): Promise<BaseRelayInfo> {
 }
 
 async function bnbRelaySubmit(tx: ProvedTx): Promise<{ hash: Hex }> {
-  const r = await fetch("/api/solver/bnb-relay/transact", {
+  const r = await fetchBounded("/api/solver/bnb-relay/transact", {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify(provedTxToJSON(tx)),
-  }).catch(() => null);
+  }, 60_000);
   const body = r ? await r.json().catch(() => ({})) : {};
   if (!r?.ok || typeof body.hash !== "string") {
     throw new OpError(solverErrorText(body, "The BNB sponsor refused the transaction."), "Nothing left your private BNB balance.");
@@ -470,7 +491,7 @@ async function bnbRelaySubmit(tx: ProvedTx): Promise<{ hash: Hex }> {
 async function submitBnbAndSync(w: AppWallet, tx: ProvedTx, report: Reporter): Promise<Hex> {
   report("submit", "active");
   const { hash } = await bnbRelaySubmit(tx);
-  const rc = await w.client.waitForTransactionReceipt({ hash });
+  const rc = await receiptBounded(w, hash, "BNB");
   if (rc.status !== "success") throw new OpError("The transaction reverted on BNB.", hash);
   report("submit", "done");
   report("final", "active");
@@ -581,7 +602,7 @@ export function openCeloWallet(keys: AccountKeys, onProve?: (p: ProveProgress) =
 }
 
 export async function celoRelayInfo(): Promise<BaseRelayInfo> {
-  const r = await fetch("/api/solver/celo-relay/info", { cache: "no-store" }).catch(() => null);
+  const r = await fetchBounded("/api/solver/celo-relay/info", { cache: "no-store" }, 15_000);
   const info = r ? await r.json().catch(() => ({})) : {};
   if (!r?.ok || typeof info.relayer !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(info.relayer)) {
     throw new OpError("The Celo sponsor is unavailable right now.", "Your private Celo balance is safe. Nothing was sent. Try again shortly.");
@@ -599,10 +620,10 @@ export async function celoRelayInfo(): Promise<BaseRelayInfo> {
 }
 
 async function celoRelaySubmit(tx: ProvedTx): Promise<{ hash: Hex }> {
-  const r = await fetch("/api/solver/celo-relay/transact", {
+  const r = await fetchBounded("/api/solver/celo-relay/transact", {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify(provedTxToJSON(tx)),
-  }).catch(() => null);
+  }, 60_000);
   const body = r ? await r.json().catch(() => ({})) : {};
   if (!r?.ok || typeof body.hash !== "string") {
     throw new OpError(solverErrorText(body, "The Celo sponsor refused the transaction."), "Nothing left your private Celo balance.");
@@ -613,7 +634,7 @@ async function celoRelaySubmit(tx: ProvedTx): Promise<{ hash: Hex }> {
 async function submitCeloAndSync(w: AppWallet, tx: ProvedTx, report: Reporter): Promise<Hex> {
   report("submit", "active");
   const { hash } = await celoRelaySubmit(tx);
-  const rc = await w.client.waitForTransactionReceipt({ hash });
+  const rc = await receiptBounded(w, hash, "Celo");
   if (rc.status !== "success") throw new OpError("The transaction reverted on Celo.", hash);
   report("submit", "done");
   report("final", "active");
@@ -1475,7 +1496,7 @@ async function submitAndSync(w: AppWallet, tx: ProvedTx, report: Reporter): Prom
   } catch (e: any) {
     throw explain(Object.assign(e, { code: e?.code }));
   }
-  const rc = await w.client.waitForTransactionReceipt({ hash });
+  const rc = await receiptBounded(w, hash, "Sei");
   if (rc.status !== "success") throw new OpError("The transaction reverted on-chain.", hash);
   report("submit", "done");
   report("final", "active");
@@ -1614,7 +1635,7 @@ export async function combine(w: AppWallet, relayer: Hex, asset: AssetId, report
 export async function refund(w: AppWallet, f: Funder, id: bigint, report: Reporter) {
   report("submit", "active");
   const hash = await send(f, w.client, { address: POOL, abi: BATIN_POOL_ABI, functionName: "refund", args: [id] });
-  const rc = await w.client.waitForTransactionReceipt({ hash });
+  const rc = await receiptBounded(w, hash, "Sei");
   if (rc.status !== "success") throw new OpError("The refund reverted.", hash);
   report("submit", "done");
   report("final", "active"); await w.sync(rc.blockNumber); report("final", "done");

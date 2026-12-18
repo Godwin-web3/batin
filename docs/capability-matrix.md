@@ -25,6 +25,8 @@ has been verified, so private claiming into Celo is solver-carried.
 | QR cash give | yes | yes | yes | yes | yes | yes |
 | QR cash receive (scan/paste) | yes — receiver picks landing chain | yes | yes | yes | yes | yes |
 | Withdraw to external wallet | yes (relayer fee) | yes (sponsored) | yes (sponsored, G… address) | yes (sponsored) | yes (sponsored) | yes (sponsored) |
+
+Withdraw is one canonical flow on every chain: balance + sync state, amount with Max, paste/scan destination with cross-format validation, review summary (fee and network named), tracker, result with explorer link. Split-note amounts offer Combine up front. Sei charges the relayer fee from the private balance; the other five are sponsor-paid on testnet. Sponsor calls and receipt waits are time-bounded and fail plainly with the hash.
 | Claim a link privately here | yes | yes (CCTP) | yes (CCTP) | yes (solver relay) | yes (solver relay) | yes (solver inventory, no CCTP) |
 | Claim a link to public address here | yes | yes (solver inventory) | — | — | — | — |
 | Cross-chain send out | via claim choice | via claim choice | — not a solver service yet | via claim choice | via claim choice | — no CCTP route verified |

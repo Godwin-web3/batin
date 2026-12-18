@@ -196,7 +196,7 @@ export function StellarSendForm({ back, header, withdraw = false }: { back: () =
     <>
       <Top title={withdraw ? "Withdraw" : "Send"} onBack={op.running ? undefined : () => { op.reset(); setResult(null); setQuote(null); }} />
       <div className="app-col"><div className="screen">
-        <h2>{result?.status === "sent" ? (result.linkUrl ? "Your link is ready" : "Sent from Stellar") : op.error ? "Payment stopped" : "Sending from Stellar"}</h2>
+        <h2>{result?.status === "sent" ? (result.linkUrl ? "Your link is ready" : withdraw ? "Withdrawn" : "Sent from Stellar") : op.error ? (withdraw ? "Withdrawal stopped" : "Payment stopped") : withdraw ? "Withdrawing from Stellar" : "Sending from Stellar"}</h2>
         {op.view}
         {result?.status === "sent" ? (
           <div className="result">
@@ -255,9 +255,10 @@ export function StellarSendForm({ back, header, withdraw = false }: { back: () =
               onChange={(e) => { setAmount(e.target.value.replace(/[^0-9.]/g, "")); resetQuote(); }} aria-describedby="stellar-amt-help" />
           </div>
           <p className="help" id="stellar-amt-help">
-            {bal ? <>In your private Stellar balance: {stellarAmt(asset === "USDC" ? bal.usdc : bal.xlm, asset)}{max !== null && max > 0n ? <>. One payment can spend up to {stellarAmt(max, asset)}.</> : null}</>
+            {bal ? <>In your private Stellar balance: {stellarAmt(asset === "USDC" ? bal.usdc : bal.xlm, asset)}{max !== null && max > 0n ? <>. One {withdraw ? "withdrawal" : "payment"} can spend up to {stellarAmt(max, asset)}.</> : null}</>
               : "Sync your Stellar balance to see the maximum."}
           </p>
+          {max !== null && max > 0n ? <div className="chips"><button type="button" className="chip" onClick={() => { setAmount(fmtStellar(max, 7)); resetQuote(); }}>Max {stellarAmt(max, asset)}</button></div> : null}
         </div>
         {withdraw ? <div className="field"><span className="step-label"><span className="step-n" aria-hidden="true">1</span>Destination external wallet</span></div> : null}
         <div className="seg" role="group" aria-label="Send to" hidden={withdraw}>
@@ -300,13 +301,13 @@ export function StellarSendForm({ back, header, withdraw = false }: { back: () =
               <dt>To</dt><dd className="mono">{kind === "link" ? "whoever opens the link" : short(address.trim())}</dd>
             </dl>
             <StellarSendTrustCopy quote={quote} />
-            <button className="btn block" onClick={confirm}>Confirm — send from Stellar</button>
+            <button className="btn block" onClick={confirm}>{withdraw ? "Confirm withdrawal" : "Confirm — send from Stellar"}</button>
             <button className="btn ghost block" onClick={resetQuote}>Back</button>
           </>
         ) : (
           <>
             <button className="btn block" disabled={busy || !amount.trim() || (kind !== "link" && !address.trim())} onClick={getQuote}>
-              {busy ? "Asking for a quote…" : "Get a quote"}
+              {busy ? "Asking for a quote…" : withdraw ? "Review withdrawal" : "Get a quote"}
             </button>
             <p className="tiny">Getting a quote sends nothing. You will see the exact fee and decide before anything moves.</p>
           </>

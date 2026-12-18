@@ -455,6 +455,19 @@ web adapter+archive 6/6, typecheck clean, web build flag on/off. Live e2e:
   Prezenti Frontier due 29 Dec 2026 needs Celo mainnet + ERC-8004 + Self
   Agent ID; testnet is prep, not eligible, no submission.
 
+- **2026-12-18 (withdraw solid, all six chains)**: Godwin said withdraw
+  was not solid. Audit found: Base/Elysium/BNB/Celo withdraw was a clone
+  inline form inside balance cards (button hidden at zero balance, no
+  review, no combine path, no scan), Stellar withdraw mode existed but was
+  never passed (opened the full send form), sponsor/receipt waits could
+  hang forever, solver tunnel dead again. Fix: one shared EVM withdraw
+  form (`apps/web/components/app/Withdraw.tsx`), Sei review step +
+  scan/paste, Stellar withdraw mode wired, cards navigate to the canonical
+  screen, shared validation `lib/wallet/withdraw.ts` + tests, bounded
+  relay/receipt waits with plain hash errors. Proof: Celo relay unshield
+  0.1 USDC tx `0x761ccb16…bc5`, recipient 0 -> 0.1 verified. Sponsor gas
+  floats checked: Base ~0.0023 ETH, Elysium ~0.00045 HYPE, BNB ~0.0039
+  tBNB, Celo ~0.38 CELO — thin, top up before beta.
 - **2026-12-18 (rotating shield addresses)**: Godwin approved optional
   rotation first + shared-anonymity design. Standing shield address stays
   for long-term senders (linkable warning in-app); fresh per-sender slots

@@ -8,42 +8,17 @@ import { useWallet } from "./WalletProvider";
 import { useOp } from "./op";
 import { Top, AmountField, short, haptic, Success } from "./ui";
 import {
-  fmt, parseAmount, maxSpendable, explain, withdrawBnb,
+  fmt, parseAmount, explain,
   depositBnb, connectInjectedBnb, publicBnbBalances,
 } from "@/lib/wallet/engine";
 import { CAP_TEXT, capProblem } from "@/lib/wallet/caps";
 import { bnbTxUrl } from "@/lib/config";
 import type { GoChain } from "./Screens";
 import { DepositCard } from "./Deposit";
-import { evmAddressProblem } from "@/lib/wallet/address";
 
 export function BNBBalanceCard({ goChain }: { goChain: GoChain }) {
   const w = useWallet();
-  const op = useOp();
-  const [open, setOpen] = useState(false);
-  const [amount, setAmount] = useState("");
-  const [to, setTo] = useState("");
-  const [err, setErr] = useState<string | null>(null);
-  const [done, setDone] = useState<string | null>(null);
   const bal = w.bnbState?.balances["2"] ?? 0n;
-  const max = maxSpendable(w.bnbState ?? undefined, 2);
-  const start = async () => {
-    setErr(null); setDone(null);
-    let v: bigint;
-    try { v = parseAmount(amount, 2); } catch (e) { return setErr(explain(e).message); }
-    const problem = evmAddressProblem(to, "bnb");
-    if (problem) return setErr(problem);
-    if (v > max) return setErr(max === 0n ? "No private BNB MockUSDC to withdraw yet." : `You can withdraw up to ${fmt(max, 2)} MockUSDC at once.`);
-    if (!w.bnbWallet) return setErr("Wallet is locked.");
-    const r = await op.run(
-      [{ id: "sync", label: "Read the BNB pool" }, { id: "prove", label: "Prove the withdrawal on this device" }, { id: "submit", label: "Submit (Batin pays the BNB gas, testnet)" }, { id: "final", label: "Update your BNB balance" }],
-      (rep) => withdrawBnb(w.bnbWallet!, v, to.trim() as Hex, rep),
-    );
-    if (r) {
-      await w.log({ kind: "withdraw", asset: 2, amount: v.toString(), hash: r.hash, to: short(to.trim(), 4), note: "private BNB balance", chain: "bnb" });
-      w.refreshBnb(); setDone(r.hash); setAmount("");
-    }
-  };
   return (
     <section className="balance" aria-label="Private BNB balance" style={{ display: "grid", gap: 8 }}>
       <div className="vault-head">
@@ -59,39 +34,17 @@ export function BNBBalanceCard({ goChain }: { goChain: GoChain }) {
       <p className="tiny">
         {w.bnbSyncError
           ? "Couldn't read the BNB pool just now. Your money is safe — tap Sync to retry."
-          : "On BNB testnet, same wallet. MockUSDC only — it has no value, there is no real USDC on BNB testnet yet. Links claimed privately on BNB land here; you can also send from here or shield MockUSDC in. The pool is small, so this hides you among few people for now."}
+          : "On BNB Smart Chain testnet, same wallet. MockUSDC is test money with no value. Links claimed privately on BNB land here; you can also send from here or shield MockUSDC in. The pool is small, so this hides you among few people for now."}
       </p>
-      {done ? <p className="help">Withdrawn. <a href={bnbTxUrl(done)} target="_blank" rel="noreferrer">View the Bnb transaction</a></p> : null}
-      {op.view}
-      {!open ? (
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("send", "bnb"); }}>Send</button>
-          <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("add", "bnb"); }}>Add MockUSDC</button>
-          {bal > 0n ? <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => setOpen(true)}>Withdraw</button> : null}
-        </div>
-      ) : null}
-      {open ? (
-        <div style={{ display: "grid", gap: 10 }}>
-          <AmountField asset={2} value={amount} onChange={setAmount} max={max}
-            help={<>No fee: Batin sponsors the BNB gas on testnet. The withdrawal itself is public — recipient and amount — so use a fresh address.</>} />
-          <div className="field">
-            <label htmlFor="eto">To (BNB address)</label>
-            <input id="eto" className="input mono" placeholder="0x…" value={to} onChange={(e) => setTo(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
-            <div className="chips">
-              <button className="chip" type="button" onClick={async () => { try { setTo((await navigator.clipboard.readText()).trim()); } catch {} }}>Paste</button>
-            </div>
-            {to.trim() && evmAddressProblem(to, "bnb") ? <p className="field err" role="alert">{evmAddressProblem(to, "bnb")}</p> : null}
-          </div>
-          {err ? <p className="field err" role="alert">{err}</p> : null}
-          <button className="btn block" onClick={start} disabled={op.running || !amount.trim() || !to.trim()}>Withdraw from Bnb</button>
-          <button className="btn ghost block" onClick={() => setOpen(false)} disabled={op.running}>Cancel</button>
-        </div>
-      ) : null}
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("send", "bnb"); }}>Send</button>
+        <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("add", "bnb"); }}>Add MockUSDC</button>
+        <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("withdraw", "bnb"); }}>Withdraw</button>
+      </div>
     </section>
   );
 }
 
-/** Shield MockUSDC into the private BNB balance, from a browser wallet. */
 export function BNBAddForm({ back, header }: { back: () => void; header?: React.ReactNode }) {
   const w = useWallet();
   const op = useOp();
