@@ -455,6 +455,11 @@ web adapter+archive 6/6, typecheck clean, web build flag on/off. Live e2e:
   Prezenti Frontier due 29 Dec 2026 needs Celo mainnet + ERC-8004 + Self
   Agent ID; testnet is prep, not eligible, no submission.
 
+- **2026-12-18 (one withdraw design system)**: Godwin called the per-chain
+  withdraw UI inconsistent slop. Now a single `WithdrawFlow` component for
+  all six chains — same layout/steps/logos/amount/destination/fee/review/
+  status/errors; chains differ only as config data (assets, fee model,
+  address format, explorer, execute). First batch live as `18f0774`.
 - **2026-12-18 (withdraw solid, all six chains)**: Godwin said withdraw
   was not solid. Audit found: Base/Elysium/BNB/Celo withdraw was a clone
   inline form inside balance cards (button hidden at zero balance, no

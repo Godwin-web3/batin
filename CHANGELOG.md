@@ -2,6 +2,18 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-18 — One withdraw design system, all six chains
+
+- Withdraw is now a single component (`WithdrawFlow`) for Sei, Base,
+  Stellar, Elysium, BNB and Celo: identical layout, steps, logos, amount
+  field, destination field, fee line, review summary, tracker, result and
+  error states on every chain. Chain differences are data only — assets,
+  fee model (Sei relayer fee / sponsor-paid / Stellar quoted fee), address
+  format, explorer, execute path. The separate Sei form and the Stellar
+  send-form-as-withdraw are gone; Stellar send remains its own screen.
+- Deployed as commit `18f0774` first (canonical EVM form + Stellar mode),
+  then unified. Solver tunnel restarted; health verified live.
+
 ## 2026-12-18 — Withdraw made solid on all six chains
 
 - One canonical withdraw flow per chain family, identical steps everywhere:

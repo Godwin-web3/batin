@@ -8,9 +8,8 @@ import Link from "next/link";
 import type { Hex } from "viem";
 import { useWallet } from "./WalletProvider";
 import { useOp } from "./op";
-import { Top, AssetSeg, AmountField, AddressField, BalanceStrip, Summary, ShareCopy, Address, ChainMark, AssetMark, useToast, shareText, short, haptic, TokenLogo, CountUp, Skeleton, Success } from "./ui";
-import { WithdrawEvm } from "./Withdraw";
-import { checkWithdrawAmount } from "@/lib/wallet/withdraw";
+import { Top, AssetSeg, AmountField, ShareCopy, Address, ChainMark, AssetMark, useToast, shareText, short, haptic, TokenLogo, CountUp, Skeleton, Success } from "./ui";
+import { WithdrawFlow } from "./Withdraw";
 import { IconIn, IconOut, IconSend, IconReceive, IconGear, IconEye, IconConceal, IconSync, IconShare, IconLink, IconMenu, IconTeam, IconChevron, IconShield, IconUndo, IconMerge, IconCheck, IconScan, IconBook, IconLock, IconList } from "./icons";
 import { useMenu } from "./Sidebar";
 import { Wordmark } from "@/components/Brand";
@@ -1223,150 +1222,7 @@ function PayeeLine({ input, client }: { input: string; client: ReturnType<typeof
 export function Withdraw({ back, initialChain = "sei", goChain }: { back: () => void; initialChain?: ChainChoice; goChain?: GoChain }) {
   const [chain, setChain] = useState<ChainChoice>(chainAvailable(initialChain) ? initialChain : "sei");
   const seg = <ChainSeg value={chain} onChange={setChain} label="Withdraw from" chains={["sei", "base", "stellar", "elysium", "bnb", "celo"]} />;
-  if (chain === "base" || chain === "elysium" || chain === "bnb" || chain === "celo") return <WithdrawEvm key={chain} chain={chain} back={back} seg={seg} />;
-  if (chain === "stellar") return <StellarSendForm back={back} withdraw header={seg} />;
-  return <WithdrawSei back={back} seg={seg} />;
-}
-
-function WithdrawSei({ back, seg }: { back: () => void; seg?: React.ReactNode }) {
-  const w = useWallet();
-  const op = useOp();
-  const [toast, say] = useToast();
-  const [asset, setAsset] = useState<AssetId>(2);
-  const [amount, setAmount] = useState("");
-  const [to, setTo] = useState("");
-  const [err, setErr] = useState<string | null>(null);
-  const [review, setReview] = useState<bigint | null>(null);
-  const [result, setResult] = useState<{ hash: string; amount: bigint; to: string } | null>(null);
-  const fee = ASSETS[asset].minUnshieldFee;
-  const bal = hiddenBalance(w.state ?? undefined, asset);
-  const max = maxSpendable(w.state ?? undefined, asset);
-  const maxOut = max > fee ? max - fee : 0n;
-  let typed: bigint | null = null;
-  try { typed = amount.trim() ? parseAmount(amount, asset) : null; } catch { typed = null; }
-  const notes = noteCount(w.state ?? undefined, asset);
-  const check = typed !== null && w.state
-    ? checkWithdrawAmount({ amount: typed, fee, balance: bal, maxSpendable: max, notes, symbol: ASSETS[asset].symbol, chainName: "Sei", fmt: (v) => fmt(v, asset) })
-    : null;
-  const blocked = !!(check && !check.ok && check.kind === "split");
-  const addrProblem = to.trim() ? evmAddressProblem(to, "sei") : null;
-  const isFunding = !!w.entry && to.trim().toLowerCase() === w.entry.address.toLowerCase();
-
-  const doCombine = async () => {
-    setErr(null);
-    let relayer: Hex;
-    try { relayer = (w.relayer ?? (await w.getRelayer())).relayer; } catch (e) { return setErr(explain(e).message); }
-    const r = await op.run(
-      [{ id: "sync", label: "Read the pool" }, { id: "prove", label: "Combine two notes on this device" }, { id: "submit", label: "Submit through the testnet sponsor" }, { id: "final", label: "Update your balance" }],
-      (rep) => combine(w.wallet!, relayer, asset, rep),
-    );
-    if (r) { await w.log({ kind: "combine", asset, hash: r.hash, chain: "sei" }); w.refresh(); op.reset(); say("Notes combined. You can withdraw the larger amount now."); }
-  };
-
-  const toReview = () => {
-    setErr(null);
-    const problem = evmAddressProblem(to, "sei");
-    if (problem) return setErr(problem);
-    let v: bigint;
-    try { v = parseAmount(amount, asset); } catch (e) { return setErr(explain(e).message); }
-    if (!w.state) return setErr("Still reading your private Sei balance. Wait for it to sync, then try again.");
-    const c = checkWithdrawAmount({ amount: v, fee, balance: bal, maxSpendable: max, notes, symbol: ASSETS[asset].symbol, chainName: "Sei", fmt: (x) => fmt(x, asset) });
-    if (!c.ok) return setErr(c.message);
-    setReview(v);
-  };
-
-  const confirm = async () => {
-    if (review === null) return;
-    setErr(null);
-    const v = review;
-    const dest = to.trim();
-    let relayer: Hex;
-    try { relayer = (w.relayer ?? (await w.getRelayer())).relayer; } catch (e) { return setErr(explain(e).message); }
-    const r = await op.run(
-      [{ id: "sync", label: "Read the pool" }, { id: "prove", label: "Prove the withdrawal on this device" }, { id: "submit", label: "Submit through the testnet relayer" }, { id: "final", label: "Update your balance" }],
-      (rep) => withdraw(w.wallet!, relayer, asset, v, dest as Hex, rep),
-    );
-    if (r) { await w.log({ kind: "withdraw", asset, amount: v.toString(), hash: r.hash, to: short(dest, 4), chain: "sei" }); w.refresh(); setResult({ hash: r.hash, amount: v, to: dest }); setReview(null); }
-  };
-
-  if (op.steps) return (
-    <>
-      <Top title="Withdraw" onBack={op.running ? undefined : () => { op.reset(); setResult(null); }} />
-      <div className="app-col"><div className="screen">
-        <h2>{result ? "Withdrawn" : op.error ? "Withdrawal stopped" : "Withdrawing from Sei"}</h2>
-        {op.view}
-        {result ? (
-          <div className="result">
-            <Success />
-            <p className="big">{fmt(result.amount, asset)} {ASSETS[asset].symbol} sent to {short(result.to)}.</p>
-            <p className="muted">This withdrawal is public: recipient, asset and amount. Which notes paid for it isn&apos;t. <a href={txUrl(result.hash)} target="_blank" rel="noreferrer">View it on Seiscan</a>.</p>
-            <button className="btn block" onClick={back}>Done</button>
-            <button className="btn ghost block" onClick={() => { op.reset(); setResult(null); setAmount(""); }}>Withdraw more</button>
-          </div>
-        ) : op.error && !op.running ? (
-          <>
-            <p className="help">Nothing was taken from your private Sei balance unless the transaction landed — check Activity before retrying the same amount.</p>
-            {blocked ? <button className="btn block" onClick={doCombine}>Combine notes</button> : null}
-            <button className="btn ghost block" onClick={() => op.reset()}>Back to the form</button>
-          </>
-        ) : null}
-      </div></div>
-      {toast}
-    </>
-  );
-
-  if (review !== null) return (
-    <>
-      <Top title="Withdraw" onBack={() => setReview(null)} />
-      <div className="app-col"><div className="screen">
-        {seg}
-        <h2>Check before you withdraw</h2>
-        <Summary rows={[
-          ["From your private Sei balance", `${fmt(review + fee, asset)} ${ASSETS[asset].symbol}`],
-          ["Relayer fee", `${fmt(fee, asset)} ${ASSETS[asset].symbol}`],
-          ["Lands at", <span className="mono" key="to">{short(to.trim(), 8)}</span>],
-          ["They receive", `${fmt(review, asset)} ${ASSETS[asset].symbol}`],
-          ["Network", "Sei Atlantic-2 (testnet)"],
-          ["What the world sees", "Recipient, asset and amount. Not which notes paid, not your balance."],
-        ]} />
-        <p className="help">A withdrawal to the wrong address or network cannot be pulled back. Check the address against the wallet or exchange account that should receive it. The fee is only for leaving the pool — private payments have none.</p>
-        {isFunding ? <p className="help" style={{ color: "var(--amber)" }}>This is your funding account — it made your deposits, so withdrawing to it links them publicly. A fresh address keeps them apart.</p> : null}
-        {err ? <p className="field err" role="alert">{err}</p> : null}
-        <button className="btn block" onClick={confirm}>Confirm withdrawal</button>
-        <button className="btn ghost block" onClick={() => setReview(null)}>Back</button>
-      </div></div>
-      {toast}
-    </>
-  );
-
-  return (
-    <>
-      <Top title="Withdraw" onBack={back} />
-      <div className="app-col"><div className="screen">
-        {seg}<p className="intro">Move money out of the pool to any Sei address. The withdrawal is public: recipient, asset and amount. Use a fresh address and a round amount, and leave time after your deposit.</p>
-        <AssetSeg value={asset} onChange={(a) => { setAsset(a); setAmount(""); setErr(null); }} />
-        <BalanceStrip chain="sei" label="Private Sei balance"
-          amount={w.conceal ? "•••" : w.state ? fmt(bal, asset) : "…"} sym={ASSETS[asset].symbol}
-          note={w.syncError ? "Couldn't sync — money is safe" : w.state ? (notes > 1 ? `${notes} notes · up to ${fmt(maxOut, asset)} at once after the fee` : "Sei Atlantic-2") : "Reading the Sei pool…"} />
-        {w.syncError ? <p className="field err" role="alert">Couldn&apos;t read the Sei pool just now. Your money is safe. <button className="textbtn" type="button" onClick={() => w.sync()}>Sync again</button></p> : null}
-        <AmountField asset={asset} value={amount} onChange={(v) => { setAmount(v); setErr(null); }} max={maxOut}
-          help={<>Relayer fee: {fmt(fee, asset)} {ASSETS[asset].symbol}, taken from your private Sei balance on top of the amount. A private payment has no fee. This one is only for leaving the pool.</>} />
-        <AddressField id="wto" label="To (Sei EVM address)" value={to} placeholder="0x…"
-          onChange={(v) => { setTo(v); setErr(null); }} say={say}
-          help={addrProblem ? undefined : "A public Sei EVM address (0x…). Not a sei1… Cosmos address, and not another network's deposit address."} />
-        {w.entry ? <div className="chips"><button className="chip" type="button" onClick={() => setTo(w.entry!.address)}>My funding account</button></div> : null}
-        {addrProblem ? <p className="field err" role="alert">{addrProblem}</p> : null}
-        {isFunding && !addrProblem ? <p className="help" style={{ color: "var(--amber)" }}>Your funding account made your deposits, so withdrawing to it links them publicly.</p> : null}
-        {blocked ? <p className="field err" role="alert">{check && !check.ok ? check.message : null}</p>
-          : err ? <p className="field err" role="alert">{err}</p>
-          : check && !check.ok && typed !== null ? <p className="field err" role="alert">{check.message}</p> : null}
-        {blocked
-          ? <button className="btn block" onClick={doCombine}>Combine notes first</button>
-          : <button className="btn block" onClick={toReview} disabled={!w.state || !amount.trim() || !to.trim()}>Review withdrawal</button>}
-      </div></div>
-      {toast}
-    </>
-  );
+  return <WithdrawFlow key={chain} chain={chain} back={back} seg={seg} />;
 }
 
 // ------------------------------------------------------------------ activity
