@@ -89,6 +89,7 @@ export class ShieldAddresses {
   #pendingFile: string;
   #pending: { chain: string; id: string; commitments: string[] }[] = [];
   #busy = false;
+  #stellarReady = new Set<string>();
   #receiptsFile: string;
   #receipts: {receiver:string;chain:string;amount:string;tx:string;depositId:string|null;at:string}[] = [];
 
@@ -250,6 +251,7 @@ export class ShieldAddresses {
 
   /** Friendbot-create the operator account and add the USDC trustline. */
   async #ensureStellarAccount(key: string): Promise<void> {
+    if (this.#stellarReady.has(key)) return;
     const kp = this.#stellarKeypair(key);
     const horizon = new StellarSdk.Horizon.Server(STELLAR_HORIZON);
     let acct: any;
@@ -261,7 +263,7 @@ export class ShieldAddresses {
     }
     const hasTrust = (acct.balances ?? []).some(
       (b: any) => b.asset_code === "USDC" && b.asset_issuer === STELLAR_USDC_ISSUER);
-    if (hasTrust) return;
+    if (hasTrust) { this.#stellarReady.add(key); return; }
     const tx = new StellarSdk.TransactionBuilder(acct, {
       fee: StellarSdk.BASE_FEE, networkPassphrase: StellarSdk.Networks.TESTNET,
     }).addOperation(StellarSdk.Operation.changeTrust({
@@ -269,6 +271,7 @@ export class ShieldAddresses {
     })).setTimeout(120).build();
     tx.sign(kp as never);
     await horizon.submitTransaction(tx);
+    this.#stellarReady.add(key);
     console.log(`shield-address stellar account ready ${kp.publicKey()}`);
   }
 
@@ -321,6 +324,7 @@ export class ShieldAddresses {
   async sweepAll(): Promise<void> {
     if (this.#busy) return;
     this.#busy = true;
+    const cycleStart = Date.now();
     try {
       for (const p of [...this.#pending]) {
         try {
@@ -331,6 +335,12 @@ export class ShieldAddresses {
         } catch (e) { console.error(`shield-address pending approval ${p.chain} ${p.id}:`, (e as Error).message); }
       }
       await this.#backfillCeloVaults();
+      // Speed: checking every vault on every chain sequentially made one
+      // cycle take minutes, so a funded shield address waited behind dozens
+      // of empty balance reads. Check all balances in parallel first, then
+      // sweep only the funded ones (sequential: one solver wallet, nonces).
+      type Job = { name: string; addr: string; run: () => Promise<void> };
+      const checks: (() => Promise<Job | null>)[] = [];
       for (const entry of this.#entries.values()) {
         // Standing + every slot (expired/rotated keep forwarding).
         const targets: { key: string; vaults: Record<string, string> }[] = [
@@ -343,16 +353,59 @@ export class ShieldAddresses {
         ];
         for (const t of targets) {
           for (const [name, addr] of Object.entries(t.vaults)) {
-            try {
-              const sweep = name === "sei" ? this.#sweepSei(entry.receiver, t.key)
-                : name === "stellar" ? this.#sweepStellar(entry.receiver, t.key)
-                : this.#sweepOne(name, entry.receiver, addr as Hex, t.key);
-              await Promise.race([sweep, new Promise((_, rej) =>
-                setTimeout(() => rej(new Error("sweep timeout 90s")), 90_000))]);
-            } catch (e) { console.error(`shield-address sweep ${name} ${addr}:`, (e as Error).message); }
+            const run = () => name === "sei" ? this.#sweepSei(entry.receiver, t.key)
+              : name === "stellar" ? this.#sweepStellar(entry.receiver, t.key)
+              : this.#sweepOne(name, entry.receiver, addr as Hex, t.key);
+            checks.push(async (): Promise<Job | null> => {
+              try {
+                if (name === "stellar") {
+                  if (!this.#stellarAsp) return null;
+                  await this.#ensureStellarAccount(t.key);
+                  const horizon = new StellarSdk.Horizon.Server(STELLAR_HORIZON);
+                  const acct: any = await horizon.loadAccount(this.#stellarKeypair(t.key).publicKey());
+                  const line = (acct.balances ?? []).find(
+                    (b: any) => b.asset_code === "USDC" && b.asset_issuer === STELLAR_USDC_ISSUER);
+                  const bal = line ? BigInt(Math.round(Number(line.balance) * 1e7)) : 0n;
+                  return bal >= MIN_STELLAR ? { name, addr, run } : null;
+                }
+                const { cfg, chain } = this.#clients(name);
+                // Short timeout, no retries: a slow RPC must not hold the
+                // whole cycle (and a funded address on a fast chain) hostage.
+                const pub = createPublicClient({ chain, transport: http(cfg.rpc, { timeout: 4_000, retryCount: 0 }) });
+                const bal = await pub.readContract({
+                  address: cfg.usdc, abi: ERC20, functionName: "balanceOf", args: [addr as Hex],
+                }) as bigint;
+                return bal >= MIN ? { name, addr, run } : null;
+              } catch (e) {
+                console.error(`shield-address check ${name} ${addr}:`, (e as Error).message);
+                return null;
+              }
+            });
           }
         }
       }
+      // Bounded concurrency (RPCs rate-limit bursts) and a hard deadline:
+      // sweep whatever funded addresses were found within 12s; slow chains
+      // simply get rechecked next cycle (10s later).
+      const jobs: Job[] = [];
+      let nextCheck = 0;
+      const workers = Array.from({ length: 8 }, async () => {
+        while (nextCheck < checks.length) {
+          const job = await checks[nextCheck++]();
+          if (job) jobs.push(job);
+        }
+      });
+      await Promise.race([
+        Promise.all(workers),
+        new Promise((r) => setTimeout(r, 12_000)),
+      ]);
+      for (const job of jobs) {
+        try {
+          await Promise.race([job.run(), new Promise((_, rej) =>
+            setTimeout(() => rej(new Error("sweep timeout 90s")), 90_000))]);
+        } catch (e) { console.error(`shield-address sweep ${job.name} ${job.addr}:`, (e as Error).message); }
+      }
+      console.log(`shield-address cycle ${Date.now() - cycleStart}ms at ${new Date().toISOString()}`);
     } finally { this.#busy = false; }
   }
 
@@ -447,7 +500,7 @@ export class ShieldAddresses {
     return null;
   }
 
-  start(intervalMs = 30_000) {
+  start(intervalMs = 10_000) {
     const t = setInterval(() => void this.sweepAll(), intervalMs);
     t.unref?.();
     void this.sweepAll();
