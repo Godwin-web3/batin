@@ -2,7 +2,7 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
-## Unreleased — Phone number hijack fix (not deployed)
+## 2026-12-18 — Phone number hijack fix (live on batin.online)
 
 - Anyone could point a phone number at their own address: `start` saved it
   before verification, lookup returned it, and the code came back to the caller.

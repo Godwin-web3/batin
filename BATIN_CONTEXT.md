@@ -586,4 +586,4 @@ web adapter+archive 6/6, typecheck clean, web build flag on/off. Live e2e:
   in-app views in wallet shell (sidebar+tabbar), Receive opens in-app,
   back+breadcrumb to Receive, deep links open shell at view. Request/claim
   standalone guest entry audited, exits present.
-- 2026-12-18 phone number hijack fixed on branch fix/phone-number-hijack (merged to main via PR #4, not yet deployed; batin.online stays affected until it is). Registration off until SMS; directory now v2, old entries ignored.
+- 2026-12-18 phone number hijack fixed on branch fix/phone-number-hijack (merged to main via PR #4 as a83e7a2 and live on batin.online). Registration off until SMS; directory now v2, old entries ignored.
