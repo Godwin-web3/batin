@@ -71,7 +71,11 @@ export const SOLVER_URL: string | null = solverConfigured ? "/api/solver" : null
 export const BASE_NETWORK = {
   name: "Base Sepolia",
   chainId: 84532,
-  rpc: "https://sepolia.base.org",
+  // PublicNode, not sepolia.base.org: the official RPC caps eth_getLogs at
+  // 200 blocks, so a phone a few days behind needed ~1,500 ranges and Base
+  // sync appeared to stop. PublicNode allows 10,000-block ranges (verified
+  // 2026-12-18, CORS open); archive leaves are still root-verified on-device.
+  rpc: "https://base-sepolia-rpc.publicnode.com",
   explorer: "https://sepolia.basescan.org",
 } as const;
 export const BASE_CONTRACTS = {

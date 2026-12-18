@@ -2,6 +2,15 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-18 — Base sync stall fix
+
+- Base balance sync appeared to stop: the Base event archive was ~295k
+  blocks behind because extending it through the official Base Sepolia RPC
+  (200-block `eth_getLogs` cap) timed out before writing, leaving phones
+  ~1,500 tiny ranges to fetch. Base now reads via PublicNode
+  (10,000-block ranges, verified live) for client sync and archive extend;
+  archive leaves remain root-verified on-device before adoption.
+
 ## 2026-12-18 — Celo Sepolia pool + agent payments (smoke-proven)
 
 - Sixth testnet pool deployed: Celo Sepolia (11142220) at block 44304227,

@@ -18,9 +18,10 @@ export interface Archive { v: 1; pool: string; to: number; logs: RawLog[] }
 export type ArchivePool = "sei" | "base" | "elysium" | "bnb" | "celo";
 export const ARCHIVE_POOLS: Record<ArchivePool, { pool: Hex; deployBlock: number; rpc: string; chain: any; chunk: bigint }> = {
   sei: { pool: CONTRACTS.pool as Hex, deployBlock: CONTRACTS.deployBlock, rpc: NETWORK.rpc, chain: ATLANTIC_2, chunk: 2000n },
-  // Base Sepolia's public RPC caps eth_getLogs at 200 blocks: a fresh phone
-  // would need ~330 ranges. The archive turns that into one fetch.
-  base: { pool: BASE_CONTRACTS.pool as Hex, deployBlock: BASE_CONTRACTS.deployBlock, rpc: BASE_NETWORK.rpc, chain: BASE_SEPOLIA, chunk: 200n },
+  // Base archive extends via PublicNode (10,000-block log ranges). With the
+  // official 200-block cap the archive fell ~295k blocks behind and extend
+  // timed out before writing, so phones faced ~1,500 ranges and sync stalled.
+  base: { pool: BASE_CONTRACTS.pool as Hex, deployBlock: BASE_CONTRACTS.deployBlock, rpc: BASE_NETWORK.rpc, chain: BASE_SEPOLIA, chunk: 10_000n },
   elysium: { pool: ELYSIUM_CONTRACTS.pool as Hex, deployBlock: ELYSIUM_CONTRACTS.deployBlock, rpc: ELYSIUM_NETWORK.rpc, chain: ELYSIUM_TESTNET, chunk: 2000n },
   // BNB testnet RPC caps eth_getLogs at 10,000 blocks; pool address equals Elysium's (same deployer/nonce, different chain).
   bnb: { pool: BNB_CONTRACTS.pool as Hex, deployBlock: BNB_CONTRACTS.deployBlock, rpc: BNB_NETWORK.rpc, chain: BNB_TESTNET, chunk: 9000n },
@@ -166,7 +167,7 @@ export function extendFromRpc(maxRanges = 2000, k: ArchivePool = "sei"): Promise
     if (a < BigInt(cfg.deployBlock)) a = BigInt(cfg.deployBlock);
     const starts: bigint[] = [];
     for (let x = a; x <= head && starts.length < maxRanges; x += cfg.chunk) starts.push(x);
-    const width = k === "base" ? 4 : 8;
+    const width = 8;
     for (let i = 0; i < starts.length; i += width) {
       const batch = starts.slice(i, i + width);
       const results = await Promise.all(batch.map(async (from) => {

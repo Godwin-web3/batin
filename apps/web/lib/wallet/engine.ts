@@ -104,7 +104,7 @@ export function openWallet(seed: Uint8Array, client: PublicClient, onProve?: (p:
 /**
  * The same keys on the Base Sepolia pool: one seed/passkey, two private
  * balances (Sei + Base), separate anonymity sets. Sync reads Base logs in
- * 200-block chunks (public RPC cap) with no archive.
+ * 10,000-block chunks via PublicNode (official RPC caps at 200) + archive.
  */
 export function openBaseWallet(keys: AccountKeys, onProve?: (p: ProveProgress) => void): AppWallet {
   const client = createPublicClient({
@@ -114,9 +114,9 @@ export function openBaseWallet(keys: AccountKeys, onProve?: (p: ProveProgress) =
   const w = new AppWallet(keys, {
     client, prover: workerProver(onProve),
     pool: BASE_CONTRACTS.pool as Hex, chainId: BigInt(BASE_NETWORK.chainId),
-    fromBlock: BigInt(BASE_CONTRACTS.deployBlock), allowOtherPool: true, useArchive: false, logChunk: 200n,
+    fromBlock: BigInt(BASE_CONTRACTS.deployBlock), allowOtherPool: true, useArchive: false, logChunk: 10_000n,
   });
-  w.syncOpts = { chunk: 200n, archive: true };
+  w.syncOpts = { chunk: 10_000n, archive: true };
   return w;
 }
 

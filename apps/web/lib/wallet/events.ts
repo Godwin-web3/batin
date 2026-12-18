@@ -134,8 +134,8 @@ export async function syncPoolEvents(
   client: PublicClient, address: Hex, deployBlock: bigint, minBlock = 0n, onProgress?: (done: number, total: number) => void,
   opts: { chunk?: bigint; archive?: boolean } = {},
 ): Promise<{ events: PoolEvents; info: SyncInfo }> {
-  // Base Sepolia's public RPC caps eth_getLogs at ~200 blocks and has no Batin
-  // archive; the Sei pool keeps the 2000-block chunks + archive path.
+  // Base sync uses 10,000-block chunks (PublicNode) + the verified archive;
+  // the official Base RPC's 200-block cap stalled sync when days behind.
   const chunk = opts.chunk ?? CHUNK;
   const useArchive = opts.archive ?? true;
   const t0 = performance.now();
