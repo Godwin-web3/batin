@@ -1,5 +1,5 @@
 import { type Asset } from "./policy.ts";
-import type { Deps } from "./service.ts";
+import { type Deps } from "./service.ts";
 export interface PayRow {
     line: number;
     name: string;

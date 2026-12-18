@@ -1,31 +1,37 @@
-# Capability matrix (testnet, 2026-12-16)
+# Capability matrix (testnet, 2026-12-18)
 
 What each chain can actually do in the app today. "—" means not wired;
 the UI must say so plainly, never silently fall back to another chain.
 Elysium and BNB hold MockUSDC (test money, no value) and are never summed
-into the unified USDC total.
+into the unified USDC total. Celo Sepolia holds real testnet USDC
+(`0x01C5C0122039549AD1493B8220cABEdD739BC44E`, 6dp) and counts in the total
+like Base; pool deployed 2026-12-18 at block 44304227 and smoke-proven
+(shield 1 -> ASP approve -> unshield 0.4, `deployments/celo-sepolia.json`).
+Solver Celo inventory comes from the Circle faucet; no CCTP route to Celo
+has been verified, so private claiming into Celo is solver-carried.
 
-| Capability | Sei Atlantic-2 | Base Sepolia | Stellar testnet | Elysium testnet | BNB testnet |
-|---|---|---|---|---|---|
-| Asset | USDC (+SEI) | USDC | USDC (+XLM) | MockUSDC | MockUSDC |
-| Private balance in unified total | yes | yes | yes | no (test) | no (test) |
-| Add: shield address (public in, private out, receiver offline) | yes | yes | yes (auto account+trustline) | yes | yes |
-| Add: optional rotating/fresh shield addresses (old keep forwarding) | yes | yes | yes | yes | yes |
-| Add: fallback deposit address + auto-shield (app open) | yes | yes | yes | yes | yes |
-| Address validation (format/checksum/cross-format block) | yes | yes | yes | yes | yes |
-| Send private to batin1/@name | yes | yes | yes (within Stellar) | yes | yes |
-| Send claim link | yes | yes | yes (s1 link) | yes | yes |
-| Pay a payment request QR privately | yes | yes | — (use Send within Stellar) | yes | yes |
-| Pay a request from a public wallet (connect, shields to receiver) | yes | yes | manual shield-address send | yes | yes |
-| QR cash give | yes | yes | yes | yes | yes |
-| QR cash receive (scan/paste) | yes — receiver picks landing chain | yes | yes | yes | yes |
-| Withdraw to external wallet | yes (relayer fee) | yes (sponsored) | yes (sponsored, G… address) | yes (sponsored) | yes (sponsored) |
-| Claim a link privately here | yes | yes (CCTP) | yes (CCTP) | yes (solver relay) | yes (solver relay) |
-| Claim a link to public address here | yes | yes (solver inventory) | — | — | — |
-| Cross-chain send out | via claim choice | via claim choice | — not a solver service yet | via claim choice | via claim choice |
-| Activity / take-back | yes | yes | yes | yes | yes |
-| Payroll + payslips (chain logos in selector/review) | yes | yes | yes | yes (MockUSDC) | yes (MockUSDC) |
-| Records | yes | — Sei-only, labelled | — | — | — |
+| Capability | Sei Atlantic-2 | Base Sepolia | Stellar testnet | Elysium testnet | BNB testnet | Celo Sepolia |
+|---|---|---|---|---|---|---|
+| Asset | USDC (+SEI) | USDC | USDC (+XLM) | MockUSDC | MockUSDC | USDC (real testnet) |
+| Private balance in unified total | yes | yes | yes | no (test) | no (test) | yes |
+| Add: shield address (public in, private out, receiver offline) | yes | yes | yes (auto account+trustline) | yes | yes | yes |
+| Add: optional rotating/fresh shield addresses (old keep forwarding) | yes | yes | yes | yes | yes | yes |
+| Add: fallback deposit address + auto-shield (app open) | yes | yes | yes | yes | yes | yes |
+| Address validation (format/checksum/cross-format block) | yes | yes | yes | yes | yes | yes |
+| Send private to batin1/@name | yes | yes | yes (within Stellar) | yes | yes | yes |
+| Send claim link | yes | yes | yes (s1 link) | yes | yes | yes |
+| Pay a payment request QR privately | yes | yes | — (use Send within Stellar) | yes | yes | yes |
+| Pay a request from a public wallet (connect, shields to receiver) | yes | yes | manual shield-address send | yes | yes | yes |
+| QR cash give | yes | yes | yes | yes | yes | yes |
+| QR cash receive (scan/paste) | yes — receiver picks landing chain | yes | yes | yes | yes | yes |
+| Withdraw to external wallet | yes (relayer fee) | yes (sponsored) | yes (sponsored, G… address) | yes (sponsored) | yes (sponsored) | yes (sponsored) |
+| Claim a link privately here | yes | yes (CCTP) | yes (CCTP) | yes (solver relay) | yes (solver relay) | yes (solver inventory, no CCTP) |
+| Claim a link to public address here | yes | yes (solver inventory) | — | — | — | — |
+| Cross-chain send out | via claim choice | via claim choice | — not a solver service yet | via claim choice | via claim choice | — no CCTP route verified |
+| Activity / take-back | yes | yes | yes | yes | yes | yes |
+| Payroll + payslips (chain logos in selector/review) | yes | yes | yes | yes (MockUSDC) | yes (MockUSDC) | yes |
+| Records | yes | — Sei-only, labelled | — | — | — | — Sei-only, labelled |
+| Agent payments (MCP, per-agent limits/escrow) | yes (SEI+USDC) | — | — | — | — | yes (USDC only, `BATIN_CHAIN=celo-sepolia`) |
 
 Trust notes that stay in the UI copy: cross-chain legs are solver-carried
 (not trustless); shield-address sweep is operator-carried on testnet;

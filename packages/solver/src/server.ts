@@ -10,6 +10,8 @@
 //   POST /base-relay/approve        ASP-approve a pending Base deposit {id, commitments}
 //   GET|POST /elysium-relay/...     same three routes for Elysium testnet,
 //                                   only when ELYSIUM_RELAY=1 (else 503)
+//   GET|POST /celo-relay/...        same routes for Celo Sepolia testnet,
+//                                   only when CELO_RELAY=1 (else 503)
 // Private-Stellar claiming is mode "private-stellar" on POST /quotes
 // (PRIVATE_STELLAR=1, off by default); claim intake is the Sei watcher,
 // never an open HTTP endpoint. Idempotency-Key header supported on quotes.
@@ -35,7 +37,7 @@ import {
 import { Ledger } from "./ledger.ts";
 import { SolverError } from "./errors.ts";
 import type {
-  PayoutAdapter, PrivateBaseAdapter, PrivateStellarAdapter, PrivateElysiumAdapter, PrivateBnbAdapter, QuoteMode, SeiWatcher,
+  PayoutAdapter, PrivateBaseAdapter, PrivateStellarAdapter, PrivateElysiumAdapter, PrivateBnbAdapter, PrivateCeloAdapter, QuoteMode, SeiWatcher,
 } from "./types.ts";
 import { CctpPrivateBaseExecutor, MockPrivateBaseAdapter, createSnarkjsProver } from "./cctp.ts";
 import {
@@ -43,10 +45,11 @@ import {
   loadStellarKeypair, makeStellarRouteAdapters,
 } from "./privateStellar.ts";
 import { STELLAR_ROUTE_DEFAULTS } from "./stellarRoute.ts";
-import { BaseRelay, ELYSIUM_POOL, elysiumChain, BNB_POOL, bnbChain } from "./baseRelay.ts";
+import { BaseRelay, ELYSIUM_POOL, elysiumChain, BNB_POOL, bnbChain, CELO_POOL, celoChain } from "./baseRelay.ts";
 import { StellarRelay } from "./stellarRelay.ts";
 import { MockPrivateElysiumAdapter, PrivateElysiumExecutor } from "./privateElysium.ts";
 import { MockPrivateBnbAdapter, PrivateBnbExecutor } from "./privateBnb.ts";
+import { MockPrivateCeloAdapter, PrivateCeloExecutor } from "./privateCelo.ts";
 import { ShieldRequester } from "./shieldRequest.ts";
 import { ShieldAddresses } from "./shieldAddress.ts";
 import path from "node:path";
@@ -97,6 +100,7 @@ export function createSolverServer(opts: {
   /** Elysium testnet relay, same shape; null/absent = /elysium-relay/* 503. */
   elysiumRelay?: BaseRelay | null;
   bnbRelay?: BaseRelay | null;
+  celoRelay?: BaseRelay | null;
   /** Stellar relay sponsor + ASP approver; null/absent = /stellar-relay/* 503. */
   stellarRelay?: StellarRelay | null;
   shieldRequester?: ShieldRequester | null;
@@ -106,6 +110,7 @@ export function createSolverServer(opts: {
   const baseRelay = opts.baseRelay ?? null;
   const elysiumRelay = opts.elysiumRelay ?? null;
   const bnbRelay = opts.bnbRelay ?? null;
+  const celoRelay = opts.celoRelay ?? null;
   const stellarRelay = opts.stellarRelay ?? null;
   const shieldRequester = opts.shieldRequester ?? null;
   const shieldAddresses = opts.shieldAddresses ?? null;
@@ -193,6 +198,8 @@ export function createSolverServer(opts: {
           elysium: solver.privateElysiumAdapter?.info?.() ?? null,
           privateBnbAvailable: Boolean(solver.privateBnbAdapter),
           bnb: solver.privateBnbAdapter?.info?.() ?? null,
+          privateCeloAvailable: Boolean(solver.privateCeloAdapter),
+          celo: solver.privateCeloAdapter?.info?.() ?? null,
           stellar: solver.privateStellarAdapter?.info?.() ?? null,
           baseRelayAvailable: Boolean(baseRelay),
           // Base is a full origin: private sends from Base are sponsored and
@@ -202,6 +209,8 @@ export function createSolverServer(opts: {
           elysiumSendAvailable: Boolean(elysiumRelay),
           bnbRelayAvailable: Boolean(bnbRelay),
           bnbSendAvailable: Boolean(bnbRelay),
+          celoRelayAvailable: Boolean(celoRelay),
+          celoSendAvailable: Boolean(celoRelay),
           stellarRelayAvailable: Boolean(stellarRelay),
           stellarSendAvailable: Boolean(stellarRelay),
           time: new Date().toISOString(),
@@ -214,6 +223,7 @@ export function createSolverServer(opts: {
           stellar: solver.privateStellarAdapter?.info?.() ?? null,
           elysium: solver.privateElysiumAdapter?.info?.() ?? null,
           bnb: solver.privateBnbAdapter?.info?.() ?? null,
+          celo: solver.privateCeloAdapter?.info?.() ?? null,
         });
       }
 
@@ -276,6 +286,12 @@ export function createSolverServer(opts: {
         req, res, route, "/bnb-relay", bnbRelay,
         "BNB_RELAY_DISABLED",
         "BNB relay is not enabled on this solver (BNB_RELAY=1).",
+      )) return;
+
+      if (await handleRelayRoute(
+        req, res, route, "/celo-relay", celoRelay,
+        "CELO_RELAY_DISABLED",
+        "Celo relay is not enabled on this solver (CELO_RELAY=1).",
       )) return;
 
       if (route.startsWith("/stellar-relay/")) {
@@ -498,8 +514,26 @@ export async function buildSolver(config: SolverConfig): Promise<Solver> {
     }
   }
 
+  let privateCeloAdapter: PrivateCeloAdapter | null = null;
+  if (config.privateCeloEnabled) {
+    if (config.demoMode) {
+      privateCeloAdapter = new MockPrivateCeloAdapter();
+    } else {
+      if (config.watcherMode !== "sdk" || config.payoutMode !== "evm") {
+        throw new Error("PRIVATE_CELO=1 needs SEI_WATCHER=sdk and PAYOUT_MODE=evm (real seed + solver EVM key).");
+      }
+      privateCeloAdapter = new PrivateCeloExecutor({
+        seed: loadSolverSeed(config),
+        evmPrivateKey: loadEvmPrivateKey(config),
+        rpcUrl: config.celoRpcUrl,
+        prover: createSnarkjsProver({ wasmPath: config.circuitWasmPath, zkeyPath: config.circuitZkeyPath }),
+      });
+      console.log("private-Celo enabled: solver-inventory USDC shield on Celo Sepolia");
+    }
+  }
+
   const solver = new Solver({
-    config, payoutAdapter, seiWatcher, privateBaseAdapter, privateStellarAdapter, privateElysiumAdapter, privateBnbAdapter, ledger,
+    config, payoutAdapter, seiWatcher, privateBaseAdapter, privateStellarAdapter, privateElysiumAdapter, privateBnbAdapter, privateCeloAdapter, ledger,
   });
   await solver.recover();
   return solver;
@@ -545,6 +579,17 @@ export function buildBnbRelay(config: SolverConfig): BaseRelay | null {
   });
 }
 
+export function buildCeloRelay(config: SolverConfig): BaseRelay | null {
+  if (!config.celoRelayEnabled || config.demoMode) return null;
+  return new BaseRelay({
+    evmPrivateKey: loadEvmPrivateKey(config),
+    chain: celoChain,
+    pool: CELO_POOL,
+    rpcUrl: config.celoRpcUrl,
+    label: "Celo Sepolia testnet",
+  });
+}
+
 /** Stellar relay sponsor + ASP approver, when private-Stellar is on with
  *  separate relayer/ASP keys (same keys the executor uses). */
 export function buildStellarRelay(config: SolverConfig): StellarRelay | null {
@@ -568,14 +613,14 @@ export function buildShieldRequester(config: SolverConfig): ShieldRequester | nu
   return new ShieldRequester({
     seed: loadSolverSeed(config),
     prover: createSnarkjsProver({ wasmPath: config.circuitWasmPath, zkeyPath: config.circuitZkeyPath }),
-    rpcs: { sei: config.seiRpcUrl, base: config.rpcUrls[84532], elysium: config.elysiumRpcUrl, bnb: config.bnbRpcUrl },
+    rpcs: { sei: config.seiRpcUrl, base: config.rpcUrls[84532], elysium: config.elysiumRpcUrl, bnb: config.bnbRpcUrl, celo: config.celoRpcUrl },
   });
 }
 
 /** Shield-address registry + sweep watcher. */
 export function buildShieldAddresses(
   config: SolverConfig,
-  relays: { base: BaseRelay | null; elysium: BaseRelay | null; bnb: BaseRelay | null },
+  relays: { base: BaseRelay | null; elysium: BaseRelay | null; bnb: BaseRelay | null; celo?: BaseRelay | null },
 ): ShieldAddresses | null {
   const prover = buildShieldRequester(config);
   if (!prover) return null;

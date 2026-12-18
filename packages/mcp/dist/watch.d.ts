@@ -8,7 +8,8 @@ export interface Invoice {
     createdAt: string;
     address: string;
     paidAt?: string;
-    notified?: boolean;
+    notified?: boolean; /** Chain the invoice asks to be paid on. Missing in old files = Sei (1328). */
+    chainId?: number;
 }
 interface WatchState {
     seen: string[];

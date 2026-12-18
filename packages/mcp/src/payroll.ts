@@ -4,7 +4,7 @@
 import { readFileSync, existsSync, writeFileSync } from "node:fs";
 import { decodeAddress } from "batin-sdk";
 import { parseAmount, formatAmount, ASSETS, type Asset } from "./policy.ts";
-import type { Deps } from "./service.ts";
+import { assertAssetAllowed, type Deps } from "./service.ts";
 
 export interface PayRow { line: number; name: string; address: string; amount: bigint }
 
@@ -25,6 +25,7 @@ export function parseCsv(text: string, asset: Asset): { rows: PayRow[]; errors: 
 }
 
 export async function runPayroll(deps: Deps, o: { csv: string; asset: Asset; out: string; dryRun?: boolean; log?: (s: string) => void }) {
+  assertAssetAllowed(deps.chain, o.asset); // SEI payroll cannot run on Celo Sepolia
   const log = o.log ?? ((s) => process.stderr.write(s + "\n"));
   const { rows, errors } = parseCsv(readFileSync(o.csv, "utf8"), o.asset);
   if (errors.length) throw new Error(errors.join("\n"));

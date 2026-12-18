@@ -24,7 +24,7 @@ export interface SeiClaim {
  *  cctp_shield + ASP approve into the Stellar pool for a batin1 address
  *  (chainId 0, chainName "Stellar Testnet"; fee/payoutAmount 6-dec USDC,
  *  stellar.payoutAmount7 is the 7-decimal pool amount). */
-export type QuoteMode = "public" | "private-base" | "private-stellar" | "private-elysium" | "private-bnb";
+export type QuoteMode = "public" | "private-base" | "private-stellar" | "private-elysium" | "private-bnb" | "private-celo";
 
 /** Persisted CCTP leg state for private-stellar quotes (stage-by-stage, for
  *  restart recovery). Note blindings are NOT stored: they derive
@@ -109,6 +109,8 @@ export interface Quote {
   elysium?: ElysiumState | null;
   /** Private-bnb leg state (same solver-inventory shape). Null/absent otherwise. */
   bnb?: ElysiumState | null;
+  /** Private-celo leg state (same solver-inventory shape). Null/absent otherwise. */
+  celo?: ElysiumState | null;
   /** Private-stellar trust disclosure, shipped in every such quote. */
   trustDisclosure?: string | null;
   /** Internal idempotency handle. Never exposed by the API (see publicQuote). */
@@ -241,6 +243,8 @@ export interface ChainInfo {
   privateElysiumAvailable: boolean;
   /** Private claiming into the BNB testnet pool via solver inventory (MockUSDC). */
   privateBnbAvailable: boolean;
+  /** Private claiming into the Celo Sepolia pool via solver inventory (real testnet USDC). */
+  privateCeloAvailable: boolean;
 }
 
 /** Private-base (CCTP) leg contract. Implemented by CctpPrivateBaseExecutor (src/cctp.ts)
@@ -315,3 +319,7 @@ export interface PrivateElysiumAdapter {
 /** Private-bnb leg: same contract as private-elysium (solver-inventory MockUSDC shield, no CCTP on BNB). */
 export type PrivateBnbAdapter = PrivateElysiumAdapter;
 export type BnbState = ElysiumState;
+
+/** Private-celo leg: same contract shape as private-elysium, but the inventory is real Celo Sepolia testnet USDC (no mint top-up). */
+export type PrivateCeloAdapter = PrivateElysiumAdapter;
+export type CeloState = ElysiumState;

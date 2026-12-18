@@ -34,7 +34,8 @@ function solverOrigin(): string | null {
 // sponsor (GET /base-relay/info, POST /base-relay/transact with a proved
 // fee-0 transaction, POST /base-relay/approve to admit a pending Base
 // deposit the user shielded themselves) and the Stellar sponsor
-// (/stellar-relay/info|transact|approve and /elysium-relay/info|transact|approve,
+// (/stellar-relay/info|transact|approve and /elysium-relay, /bnb-relay and
+// /celo-relay info|transact|approve|gas,
 // same shapes) — nothing else.
 function allowed(method: string, parts: string[]): boolean {
   if (parts.length === 1 && (parts[0] === "chains" || parts[0] === "health")) return method === "GET";
@@ -44,13 +45,13 @@ function allowed(method: string, parts: string[]): boolean {
   if (parts.length === 2 && parts[0] === "base-relay" && parts[1] === "transact") return method === "POST";
   if (parts.length === 2 && parts[0] === "base-relay" && parts[1] === "approve") return method === "POST";
   if (parts.length === 2 && parts[0] === "base-relay" && parts[1] === "gas") return method === "POST";
-  if (parts.length === 2 && (parts[0] === "elysium-relay" || parts[0] === "bnb-relay") && parts[1] === "gas") return method === "POST";
+  if (parts.length === 2 && (parts[0] === "elysium-relay" || parts[0] === "bnb-relay" || parts[0] === "celo-relay") && parts[1] === "gas") return method === "POST";
   if (parts.length === 2 && parts[0] === "stellar-relay" && parts[1] === "info") return method === "GET";
   if (parts.length === 2 && parts[0] === "stellar-relay" && parts[1] === "transact") return method === "POST";
   if (parts.length === 2 && parts[0] === "stellar-relay" && parts[1] === "approve") return method === "POST";
-  if (parts.length === 2 && (parts[0] === "elysium-relay" || parts[0] === "bnb-relay") && parts[1] === "info") return method === "GET";
-  if (parts.length === 2 && (parts[0] === "elysium-relay" || parts[0] === "bnb-relay") && parts[1] === "transact") return method === "POST";
-  if (parts.length === 2 && (parts[0] === "elysium-relay" || parts[0] === "bnb-relay") && parts[1] === "approve") return method === "POST";
+  if (parts.length === 2 && (parts[0] === "elysium-relay" || parts[0] === "bnb-relay" || parts[0] === "celo-relay") && parts[1] === "info") return method === "GET";
+  if (parts.length === 2 && (parts[0] === "elysium-relay" || parts[0] === "bnb-relay" || parts[0] === "celo-relay") && parts[1] === "transact") return method === "POST";
+  if (parts.length === 2 && (parts[0] === "elysium-relay" || parts[0] === "bnb-relay" || parts[0] === "celo-relay") && parts[1] === "approve") return method === "POST";
   // Shield address registration (Add card) + direct shield proving for
   // request pay (receiver offline). Both POST, rate-limited solver-side.
   if (parts.length === 1 && parts[0] === "shield-address") return method === "POST";
@@ -71,7 +72,7 @@ async function proxy(req: Request, ctx: { params: Promise<{ path: string[] }> })
   let body: string | undefined;
   if (req.method === "POST") {
     body = await req.text();
-    if (body.length > (path[0] === "base-relay" || path[0] === "stellar-relay" || path[0] === "elysium-relay" || path[0] === "bnb-relay" ? 16384 : 4096)) {
+    if (body.length > (path[0] === "base-relay" || path[0] === "stellar-relay" || path[0] === "elysium-relay" || path[0] === "bnb-relay" || path[0] === "celo-relay" ? 16384 : 4096)) {
       return NextResponse.json({ error: "Request too large." }, { status: 413, headers: { "cache-control": "no-store" } });
     }
   }
@@ -87,7 +88,7 @@ async function proxy(req: Request, ctx: { params: Promise<{ path: string[] }> })
       // it gets longer than a plain relay submit too.
       signal: AbortSignal.timeout(
         req.method === "POST" && path[0] === "quotes" ? 90_000
-        : req.method === "POST" && (path[0] === "base-relay" || path[0] === "stellar-relay" || path[0] === "elysium-relay" || path[0] === "bnb-relay" || path[0] === "shield-request" || path[0] === "shield-address") ? 60_000
+        : req.method === "POST" && (path[0] === "base-relay" || path[0] === "stellar-relay" || path[0] === "elysium-relay" || path[0] === "bnb-relay" || path[0] === "celo-relay" || path[0] === "shield-request" || path[0] === "shield-address") ? 60_000
         : 15_000,
       ),
     });

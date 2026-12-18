@@ -44,7 +44,7 @@ export function SiteFooter() {
         <div className="cols">
           <div className="foot-brand">
             <Wordmark className="foot-mark" />
-            <p>Private money across Sei, Base, Stellar, Elysium and BNB. Anyone pays your shield address, it lands private. Send a link, they choose where it lands — take it back until claimed. Testnet only, unaudited.</p>
+            <p>Private money across Sei, Base, Stellar, Elysium, BNB and Celo. Anyone pays your shield address, it lands private. Send a link, they choose where it lands — take it back until claimed. Testnet only, unaudited.</p>
             <p className="foot-warn"><span className="nq r" aria-hidden="true" />&nbsp; Testnet only ({NETWORK.name}, chain {NETWORK.chainId}). Not audited. Use test funds only.</p>
           </div>
           <div>

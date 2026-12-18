@@ -8,7 +8,7 @@
 import { createPublicClient, defineChain, encodeFunctionData, http, type Hex } from "viem";
 import {
   BatinWallet, deriveKeys, decodeAddress, BATIN_POOL_ABI, callArgs,
-  DEPLOYMENT, BASE_SEPOLIA_DEPLOYMENT, ELYSIUM_TESTNET_DEPLOYMENT, BNB_TESTNET_DEPLOYMENT,
+  DEPLOYMENT, BASE_SEPOLIA_DEPLOYMENT, ELYSIUM_TESTNET_DEPLOYMENT, BNB_TESTNET_DEPLOYMENT, CELO_SEPOLIA_DEPLOYMENT,
   type Prover,
 } from "../../sdk/src/index.ts";
 import { SolverError } from "./errors.ts";
@@ -18,6 +18,8 @@ const CHAINS: Record<string, { chainId: bigint; pool: Hex; usdc: Hex; deployBloc
   base: { ...BASE_SEPOLIA_DEPLOYMENT, rpc: "https://sepolia.base.org" },
   elysium: { ...ELYSIUM_TESTNET_DEPLOYMENT, rpc: "https://testnet-rpc.elysium.kinetiq.xyz" },
   bnb: { ...BNB_TESTNET_DEPLOYMENT, rpc: "https://bsc-testnet-rpc.publicnode.com" },
+  // Pool deployed 2026-12-18 at block 44304227 (SDK deployBlock set).
+  celo: { ...CELO_SEPOLIA_DEPLOYMENT, rpc: "https://forno.celo-sepolia.celo-testnet.org" },
 };
 const MIN = 500_000n; // 0.5 USDC, matches auto-shield floor
 const MAX = 500_000_000n; // 500 USDC pool deposit cap
@@ -35,7 +37,7 @@ export class ShieldRequester {
   async prove(body: any) {
     const chainName = String(body?.chain ?? "");
     const cfg = CHAINS[chainName];
-    if (!cfg) throw new SolverError("BAD_CHAIN", "chain must be sei, base, elysium or bnb.", 400);
+    if (!cfg) throw new SolverError("BAD_CHAIN", "chain must be sei, base, elysium, bnb or celo.", 400);
     let amount: bigint;
     try { amount = BigInt(String(body?.amount ?? "")); } catch { throw new SolverError("BAD_AMOUNT", "amount must be an integer of USDC base units.", 400); }
     if (amount < MIN || amount > MAX) throw new SolverError("BAD_AMOUNT", "amount must be between 0.5 and 500 USDC.", 400);

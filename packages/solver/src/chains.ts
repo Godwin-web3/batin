@@ -83,6 +83,18 @@ export const CHAINS: ChainConfig[] = [
     explorerUrl: "https://testnet.bscscan.com",
     enabledByDefault: false,
   },
+  {
+    // Private-celo quotes only (solver inventory of real Celo Sepolia
+    // testnet USDC, counted like Base). Public payout stays disabled
+    // unless inventory is configured for the chain.
+    chainId: 11142220,
+    name: "Celo Sepolia Testnet",
+    asset: "USDC",
+    usdcAddress: "0x01C5C0122039549AD1493B8220cABEdD739BC44E",
+    defaultRpcUrl: "https://forno.celo-sepolia.celo-testnet.org",
+    explorerUrl: "https://celo-sepolia.blockscout.com",
+    enabledByDefault: false,
+  },
 ];
 
 export function chainById(chainId: number | string): ChainConfig | null {

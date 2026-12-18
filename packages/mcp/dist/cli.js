@@ -1,19 +1,28 @@
 #!/usr/bin/env node
-// batin-mcp: MCP server and admin commands. Testnet only (Sei Atlantic-2). Not audited.
+// batin-mcp: MCP server and admin commands. Testnet only (Sei Atlantic-2 by
+// default, Celo Sepolia with BATIN_CHAIN=celo-sepolia). Not audited.
 import { parseArgs } from "node:util";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { BatinWallet, generateSeed, makeBackup, deriveKeys, invoiceKeys, batinSubmitter } from "batin-sdk";
+import { BatinWallet, generateSeed, makeBackup, deriveKeys, invoiceKeys } from "batin-sdk";
 import { writeFileSync } from "node:fs";
 import { buildServer, VERSION } from "./server.js";
 import { serveHttp } from "./http.js";
-import { makeDeps, addressOf, invoice, loadSeed } from "./service.js";
+import { makeDeps, addressOf, invoice, loadSeed, resolveChain, poolForChain } from "./service.js";
 import { newAgent, revokeAgent, parseAmount, formatAmount, ASSETS } from "./policy.js";
 import { loadPolicy, savePolicy, home } from "./store.js";
 import { watch, loadInvoices, saveInvoices } from "./watch.js";
 import { runPayroll } from "./payroll.js";
 const out = (s) => process.stdout.write(s + "\n");
 const err = (s) => process.stderr.write(s + "\n");
-const HELP = `batin-mcp ${VERSION}: private payments for AI agents on Sei Atlantic-2 (testnet only, not audited)
+const HELP = `batin-mcp ${VERSION}: private payments for AI agents (testnet only, not audited)
+
+Chain (one per server instance; escrows and daily limits stay bound to their chain)
+  BATIN_CHAIN=sei            Sei Atlantic-2 (1328), SEI + USDC. Default.
+  BATIN_CHAIN=celo-sepolia   Celo Sepolia (11142220), USDC only (SEI is refused).
+                             Also needs BATIN_RELAY_URL, the solver celo-relay that
+                             sponsors submission, e.g.
+                             BATIN_RELAY_URL=https://batin.online/api/solver/celo-relay
+  BATIN_RPC=<url>            optional RPC override for the chosen chain.
 
 Run the server
   batin-mcp                     MCP over stdio. Needs BATIN_AGENT_KEY and the wallet seed.
@@ -27,6 +36,7 @@ Wallet seed (one of)
 Agents (keys are shown once; only a hash is stored in ${"$"}BATIN_MCP_HOME/agents.json)
   batin-mcp agent add --name <n> [--usdc-per 1 --usdc-daily 5] [--sei-per .. --sei-daily ..]
                       [--to batin1...]... [--host api.example.com]... [--links] [--days 30]
+                      (--sei-* limits only apply when BATIN_CHAIN=sei; Celo is USDC only)
   batin-mcp agent list
   batin-mcp agent revoke <id or name>
 
@@ -74,6 +84,8 @@ async function main() {
                 rules.perPayment[a] = parseAmount(per, a).toString();
                 rules.daily[a] = parseAmount(daily, a).toString();
             }
+            if (resolveChain().chain === "celo-sepolia" && (v["sei-per"] || v["sei-daily"]))
+                err("Note: BATIN_CHAIN=celo-sepolia is USDC only; the SEI limits are stored but only apply when the server runs with BATIN_CHAIN=sei.");
             const { agent, key } = newAgent(p, { name: v.name ?? "", rules, days: v.days ? Number(v.days) : undefined });
             savePolicy(p);
             out(`Agent ${agent.name} (${agent.id}) added.`);
@@ -97,7 +109,7 @@ async function main() {
     if (cmd === "invoice") {
         if (sub === "list") {
             for (const i of loadInvoices())
-                out(`${i.ref.padEnd(14)} ${i.amount} ${i.asset}  ${i.paidAt ? "paid " + i.paidAt.slice(0, 10) : "open"}${i.due ? "  due " + i.due : ""}`);
+                out(`${i.ref.padEnd(14)} ${i.amount} ${i.asset}  chain ${i.chainId ?? 1328}  ${i.paidAt ? "paid " + i.paidAt.slice(0, 10) : "open"}${i.due ? "  due " + i.due : ""}`);
             return;
         }
         const seed = await loadSeed();
@@ -109,22 +121,27 @@ async function main() {
             const list = loadInvoices();
             if (list.some((i) => i.ref === v.ref))
                 throw new Error(`invoice ${v.ref} already exists`);
-            const r = invoice({ seed, wallet: new BatinWallet(deriveKeys(seed), { client: null, prover: null }) }, { ref: v.ref ?? "", asset, amount: v.amount ?? "", due: v.due, own: true });
-            list.push({ ref: v.ref, asset, amount: v.amount, due: v.due, createdAt: new Date().toISOString(), address: r.address });
+            const cfg = resolveChain();
+            const r = invoice({ seed, wallet: new BatinWallet(deriveKeys(seed), { client: null, prover: null }), chain: cfg.chain, chainId: cfg.chainId, pool: poolForChain(cfg), label: cfg.label }, { ref: v.ref ?? "", asset, amount: v.amount ?? "", due: v.due, own: true });
+            list.push({ ref: v.ref, asset, amount: v.amount, due: v.due, createdAt: new Date().toISOString(), address: r.address, chainId: Number(cfg.chainId) });
             saveInvoices(list);
             return out(r.url);
         }
         if (sub === "sweep") {
             const deps = await makeDeps();
             await deps.wallet.sync();
-            for (const inv of loadInvoices().filter((i) => i.paidAt)) {
-                const w = new BatinWallet(invoiceKeys(seed, inv.ref), { client: deps.wallet.client, prover: deps.wallet.prover, cache: deps.wallet.cache });
+            const paid = loadInvoices().filter((i) => i.paidAt);
+            const otherChain = paid.filter((i) => (i.chainId ?? 1328) !== Number(deps.chainId));
+            if (otherChain.length)
+                err(`Skipping ${otherChain.length} paid invoice(s) from another chain; sweep them with BATIN_CHAIN set to that chain.`);
+            for (const inv of paid.filter((i) => (i.chainId ?? 1328) === Number(deps.chainId))) {
+                const w = new BatinWallet(invoiceKeys(seed, inv.ref), { client: deps.wallet.client, prover: deps.wallet.prover, cache: deps.wallet.cache, pool: deps.pool, chainId: deps.chainId, fromBlock: deps.wallet.fromBlock, allowOtherPool: deps.chain !== "sei", useArchive: false });
                 await w.sync();
                 const bal = w.balance(ASSETS[inv.asset].tokenId);
                 if (bal === 0n)
                     continue;
                 const tx = await w.payAddress(ASSETS[inv.asset].tokenId, bal, deps.wallet.address);
-                const { hash } = await batinSubmitter()(tx);
+                const { hash } = await deps.submit(tx);
                 await deps.wallet.client.waitForTransactionReceipt({ hash });
                 out(`${inv.ref}: moved ${formatAmount(bal, inv.asset)} ${inv.asset} (${hash})`);
             }
@@ -150,8 +167,9 @@ async function main() {
     if (cmd === "http") {
         const { values: v } = parseArgs({ args: [sub, ...rest].filter(Boolean), options: { port: { type: "string" } } });
         const port = Number(v.port ?? 8787);
-        serveHttp(await makeDeps(), port);
-        return err(`batin-mcp ${VERSION} on http://127.0.0.1:${port}/mcp (data in ${home()})`);
+        const deps = await makeDeps();
+        serveHttp(deps, port);
+        return err(`batin-mcp ${VERSION} on http://127.0.0.1:${port}/mcp, paying on ${deps.label} (data in ${home()})`);
     }
     if (cmd === "stdio") {
         const deps = await makeDeps();

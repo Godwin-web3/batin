@@ -40,7 +40,7 @@ const security = [
     "font-src 'self'",
     // The cross-chain solver is reached same-origin via /api/solver, so no
     // solver hostname is ever baked into connect-src.
-    "connect-src 'self' https://evm-rpc-testnet.sei-apis.com https://sepolia.base.org https://testnet-rpc.elysium.kinetiq.xyz https://bsc-testnet-rpc.publicnode.com https://soroban-testnet.stellar.org https://horizon-testnet.stellar.org https://friendbot.stellar.org",
+    "connect-src 'self' https://evm-rpc-testnet.sei-apis.com https://sepolia.base.org https://testnet-rpc.elysium.kinetiq.xyz https://bsc-testnet-rpc.publicnode.com https://forno.celo-sepolia.celo-testnet.org https://soroban-testnet.stellar.org https://horizon-testnet.stellar.org https://friendbot.stellar.org",
     "worker-src 'self' blob:",
     "manifest-src 'self'",
     "base-uri 'self'",

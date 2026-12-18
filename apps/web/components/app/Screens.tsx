@@ -20,17 +20,19 @@ import { MerchantRequestCard, RequestList, RequestQr } from "./Merchant";
 import { AddPasskeyNotice, AddPasskeyButton } from "./Onboarding";
 import {
   fmt, parseAmount, maxSpendable, noteCount, splitBlocks, hiddenBalance, deposit, payAddress, createLink, withdraw, refund, combine, claimLink, requestApproval,
-  linkUrlFor, linkUrlForChain, requestBaseApproval, requestElysiumApproval, requestBnbApproval, connectInjected, publicBalances, explain, OpError, withdrawBase, sendBase, createLinkBase, claimBaseLink, combineBase,
+  linkUrlFor, linkUrlForChain, requestBaseApproval, requestElysiumApproval, requestBnbApproval, requestCeloApproval, connectInjected, publicBalances, explain, OpError, withdrawBase, sendBase, createLinkBase, claimBaseLink, combineBase,
   depositBase, connectInjectedBase, publicBaseBalances, type Funder,
   withdrawElysium, sendElysium, createLinkElysium, claimElysiumLink, combineElysium, withdrawBnb, sendBnb, createLinkBnb, claimBnbLink, combineBnb,
+  withdrawCelo, sendCelo, createLinkCelo, claimCeloLink, combineCelo,
 } from "@/lib/wallet/engine";
 import { txIndex, depositCommitments } from "@/lib/wallet/events";
-import { ASSETS, NETWORK, CONTRACTS, LEGACY_POOL, txUrl, addr, baseTxUrl, stellarTxUrl, elysiumTxUrl, bnbTxUrl, SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, BASE_CONTRACTS, ELYSIUM_CONTRACTS, BNB_CONTRACTS, type AssetId } from "@/lib/config";
+import { ASSETS, NETWORK, CONTRACTS, LEGACY_POOL, txUrl, addr, baseTxUrl, stellarTxUrl, elysiumTxUrl, bnbTxUrl, celoTxUrl, SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, BASE_CONTRACTS, ELYSIUM_CONTRACTS, BNB_CONTRACTS, CELO_CONTRACTS, type AssetId } from "@/lib/config";
 import { StellarBalanceCard, StellarSendForm, StellarAddForm } from "./Stellar";
 import { getStellarAdapter } from "@/lib/wallet/stellar-adapter";
 import { fmtStellar, stellar7ToUsdc6 } from "@/lib/wallet/stellar-adapter";
 import { ElysiumBalanceCard, ElysiumAddForm } from "./Elysium";
 import { BNBBalanceCard, BNBAddForm } from "./Bnb";
+import { CeloBalanceCard, CeloAddForm } from "./Celo";
 import type { Activity } from "@/lib/wallet/activity";
 import { parseLink, linkCommitment, formatRequest, requestFor, formatTag, merchantRequestFor, formatMerchantRequest, phoneLookupId } from "@batin/sdk";
 import { findTag, myListedName, myTagName, rememberListed } from "@/lib/wallet/tags";
@@ -39,13 +41,13 @@ import { ownName, readName, resolvePayee } from "@/lib/names";
 export type View = "home" | "pay" | "more" | "chain" | "receive" | "add" | "send" | "withdraw" | "activity" | "settings" | "payroll" | "cash" | "pos" | "checkout" | "phone" | "handle" | "merchant";
 type Go = (v: View) => void;
 /** Which pool a Send/Add screen works on. Base only when a solver is configured; Stellar only when its preview flag is on. */
-export type ChainChoice = "sei" | "base" | "stellar" | "elysium" | "bnb";
+export type ChainChoice = "sei" | "base" | "stellar" | "elysium" | "bnb" | "celo";
 export type GoChain = (v: View, c: ChainChoice) => void;
 
 function ChainSeg({ value, onChange, label, chains = ["sei", "base"] }: { value: ChainChoice; onChange: (c: ChainChoice) => void; label: string; chains?: ChainChoice[] }) {
-  const shown = chains.filter((c) => c === "sei" || (c === "base" && !!SOLVER_URL) || (c === "stellar" && STELLAR_ENABLED) || (c === "elysium" && ELYSIUM_ENABLED) || (c === "bnb" && BNB_ENABLED));
+  const shown = chains.filter((c) => c === "sei" || (c === "base" && !!SOLVER_URL) || (c === "stellar" && STELLAR_ENABLED) || (c === "elysium" && ELYSIUM_ENABLED) || (c === "bnb" && BNB_ENABLED) || (c === "celo" && CELO_ENABLED));
   if (shown.length < 2) return null;
-  const name: Record<ChainChoice, string> = { sei: "Sei", base: "Base", stellar: "Stellar", elysium: "Elysium", bnb: "BNB" };
+  const name: Record<ChainChoice, string> = { sei: "Sei", base: "Base", stellar: "Stellar", elysium: "Elysium", bnb: "BNB", celo: "Celo" };
   return (
     <div className="seg" role="group" aria-label={label}>
       {shown.map((c) => (
@@ -70,8 +72,8 @@ function friendlySync(e: string) {
   return e;
 }
 
-const CHAIN_NAME: Record<ChainChoice, string> = { sei: "Sei", base: "Base", stellar: "Stellar", elysium: "Elysium", bnb: "BNB" };
-const chainAvailable = (c: ChainChoice) => c === "sei" || (c === "base" && !!SOLVER_URL) || (c === "stellar" && STELLAR_ENABLED) || (c === "elysium" && ELYSIUM_ENABLED) || (c === "bnb" && BNB_ENABLED);
+const CHAIN_NAME: Record<ChainChoice, string> = { sei: "Sei", base: "Base", stellar: "Stellar", elysium: "Elysium", bnb: "BNB", celo: "Celo" };
+const chainAvailable = (c: ChainChoice) => c === "sei" || (c === "base" && !!SOLVER_URL) || (c === "stellar" && STELLAR_ENABLED) || (c === "elysium" && ELYSIUM_ENABLED) || (c === "bnb" && BNB_ENABLED) || (c === "celo" && CELO_ENABLED);
 
 /** One global sync across every pool, Elysium included. A chain that fails is named, never silently dropped. */
 function SyncLine() {
@@ -82,6 +84,7 @@ function SyncLine() {
     ...(STELLAR_ENABLED ? [{ c: "stellar" as ChainChoice, busy: w.stellarSyncing, err: w.stellarSyncError, done: !!w.stellarBalance }] : []),
     ...(ELYSIUM_ENABLED ? [{ c: "elysium" as ChainChoice, busy: w.elysiumSyncing, err: w.elysiumSyncError, done: !!w.elysiumState }] : []),
     ...(BNB_ENABLED ? [{ c: "bnb" as ChainChoice, busy: w.bnbSyncing, err: w.bnbSyncError, done: !!w.bnbState }] : []),
+    ...(CELO_ENABLED ? [{ c: "celo" as ChainChoice, busy: w.celoSyncing, err: w.celoSyncError, done: !!w.celoState }] : []),
   ];
   const busy = pools.some((p) => p.busy);
   const failed = pools.filter((p) => p.err && !p.busy);
@@ -120,21 +123,24 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
   const stellarUsdc = STELLAR_ENABLED ? (w.stellarBalance ? stellar7ToUsdc6(w.stellarBalance.usdc) : null) : null;
   const elysiumMock = ELYSIUM_ENABLED ? (w.elysiumState ? w.elysiumState.balances["2"] ?? 0n : null) : null;
   const bnbMock = BNB_ENABLED ? (w.bnbState ? w.bnbState.balances["2"] ?? 0n : null) : null;
-  // Unified total: real testnet USDC only. Elysium MockUSDC has no value and is never summed in.
-  const parts = [seiUsdc, ...(SOLVER_URL ? [baseUsdc] : []), ...(STELLAR_ENABLED ? [stellarUsdc] : [])];
+  const celoUsdc = CELO_ENABLED ? (w.celoState ? w.celoState.balances["2"] ?? 0n : null) : null;
+  // Unified total: real testnet USDC only (Sei/Base/Stellar/Celo). MockUSDC
+  // (Elysium/BNB) has no value and is never summed in. With the Celo flag on,
+  // the total stays hidden until Celo syncs — no partial sums, like Base.
+  const parts = [seiUsdc, ...(SOLVER_URL ? [baseUsdc] : []), ...(STELLAR_ENABLED ? [stellarUsdc] : []), ...(CELO_ENABLED ? [celoUsdc] : [])];
   const totalKnown = parts.every((p) => p !== null);
   const total = parts.reduce<bigint>((s, p) => s + (p ?? 0n), 0n);
-  const anyMoney = total > 0n || bal(1) > 0n || (w.stellarBalance?.xlm ?? 0n) > 0n || (elysiumMock ?? 0n) > 0n || (bnbMock ?? 0n) > 0n;
+  const anyMoney = total > 0n || bal(1) > 0n || (w.stellarBalance?.xlm ?? 0n) > 0n || (elysiumMock ?? 0n) > 0n || (bnbMock ?? 0n) > 0n || (celoUsdc ?? 0n) > 0n;
   const empty = totalKnown && !anyMoney && pending.length === 0;
   const showFund = empty || !["watching", "off"].includes(auto.auto.s);
   const act = (v: View) => () => { haptic(); go(v); };
   // Send/Withdraw open on the chain holding the most USDC, never silently Sei.
-  const richest: ChainChoice = ([["sei", seiUsdc], ["base", baseUsdc], ["stellar", stellarUsdc]] as [ChainChoice, bigint | null][])
+  const richest: ChainChoice = ([["sei", seiUsdc], ["base", baseUsdc], ["stellar", stellarUsdc], ["celo", celoUsdc]] as [ChainChoice, bigint | null][])
     .filter(([c, v]) => chainAvailable(c) && v !== null)
     .sort((a, b) => (b[1]! > a[1]! ? 1 : -1))[0]?.[0] ?? "sei";
   const payday = w.payroll.schedule && w.payroll.draft?.trim() ? duePayday(w.payroll.schedule) : null;
 
-  const pubBadge = (c: "base" | "elysium" | "stellar" | "bnb") => {
+  const pubBadge = (c: "base" | "elysium" | "stellar" | "bnb" | "celo") => {
     const d = auto.chains[c];
     if (d.publicUsdc === null || d.publicUsdc === 0n) return undefined;
     const sym = c === "elysium" || c === "bnb" ? "MockUSDC" : "USDC";
@@ -156,6 +162,9 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
     BNB_ENABLED
       ? { key: "bnb", chain: "bnb" as ChainChoice, title: "MockUSDC · BNB", sub: w.bnbSyncError ? "Couldn't sync — tap to retry" : "Test money, no value · not in your total", amount: bnbMock === null ? null : fmt(bnbMock, 2), sym: "MockUSDC", zero: bnbMock === 0n && !pubBadge("bnb"), badge: pubBadge("bnb") }
       : { key: "bnb", chain: "bnb" as ChainChoice, title: "MockUSDC · BNB", sub: "Unavailable in this build — any balance there is not shown, not gone", amount: null, sym: "MockUSDC", zero: false, unavailable: true },
+    CELO_ENABLED
+      ? { key: "celo", chain: "celo" as ChainChoice, title: "USDC · Celo", sub: w.celoSyncError ? "Couldn't sync — tap to retry" : "Private balance · Celo Sepolia", amount: celoUsdc === null ? null : fmt(celoUsdc, 2), sym: "USDC", zero: celoUsdc === 0n && !pubBadge("celo"), badge: pubBadge("celo") }
+      : { key: "celo", chain: "celo" as ChainChoice, title: "USDC · Celo", sub: "Unavailable in this build — any balance there is not shown, not gone", amount: null, sym: "USDC", zero: false, unavailable: true },
   ];
   const visibleRows = rows.filter((r) => showEmpty || empty || !r.zero || r.unavailable);
   const hiddenCount = rows.length - visibleRows.length;
@@ -185,7 +194,7 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
             <span className="sym">USDC</span>
           </div>
           <p className="tiny" style={{ color: "var(--vault-muted)", margin: 0 }}>
-            {totalKnown ? "Across Sei, Base and Stellar. Elysium and BNB MockUSDC is test money and stays out of this total." : "Reading every pool before showing a total — no partial sums."}
+            {totalKnown ? `Across Sei, Base${STELLAR_ENABLED ? ", Stellar" : ""}${CELO_ENABLED ? " and Celo" : ""}. Elysium and BNB MockUSDC is test money and stays out of this total.` : "Reading every pool before showing a total — no partial sums."}
             {arrivingUsdc > 0n && !w.conceal ? <> <strong>{fmt(arrivingUsdc, 2, 2)} USDC arriving</strong> — deposited, waiting for approval, not in this total yet.</> : null}
           </p>
           <SyncLine />
@@ -386,6 +395,7 @@ export function ChainDetail({ chain, back, go, goChain }: { chain: ChainChoice; 
         {chain === "base" ? <BaseBalanceCard goChain={goChain} /> : null}
         {chain === "elysium" ? <ElysiumBalanceCard goChain={goChain} /> : null}
         {chain === "bnb" ? <BNBBalanceCard goChain={goChain} /> : null}
+        {chain === "celo" ? <CeloBalanceCard goChain={goChain} /> : null}
         {chain === "stellar" ? <StellarBalanceCard onSend={() => goChain("send", "stellar")} onAdd={() => goChain("add", "stellar")} /> : null}
         {chain === "sei" ? (
           <section className="balance" aria-label="Private Sei balance" style={{ display: "grid", gap: 8 }}>
@@ -438,7 +448,7 @@ function ActivityList({ items }: { items: Activity[] }) {
     <div className="empty-art">
       <img src="/art/empty.webp" width={240} height={240} alt="" loading="lazy" decoding="async" />
       <p><b>No activity yet</b>Add USDC, or open a payment link someone sent you. Everything you do shows up here. Your activity syncs encrypted between your devices — Batin stores only ciphertext it can’t read.</p>
-      <span className="empty-chains" aria-hidden="true">{(["sei", "base", "stellar", "elysium", "bnb"] as const).map((c) => <ChainMark key={c} chain={c} size={26} />)}</span>
+      <span className="empty-chains" aria-hidden="true">{(["sei", "base", "stellar", "elysium", "bnb", "celo"] as const).map((c) => <ChainMark key={c} chain={c} size={26} />)}</span>
     </div>
   );
   return (
@@ -452,13 +462,15 @@ function ActivityList({ items }: { items: Activity[] }) {
             <span className={`fi ${dir}`} aria-hidden="true"><AssetMark chain={a.chain ?? "sei"} sym={a.asset ? ASSETS[a.asset].symbol : "USDC"} size={38} /><span className="fi-dir"><Icon /></span></span>
             <span className="ft">
               <b>{KIND_LABEL[a.kind]}</b>
-              {a.note || a.to ? <small className="fsub">{a.note ? a.note.replace(/^payroll: /, "Team · ").replace(/^deposit:(sei|base|elysium|bnb|stellar):(\d+)$/, (_m, c, id) => `Deposit #${id} · ${CHAIN_NAME[c as ChainChoice]}`) : `${dir === "in" ? "From" : "To"} ${a.to}`}</small> : null}
+              {a.note || a.to ? <small className="fsub">{a.note ? a.note.replace(/^payroll: /, "Team · ").replace(/^deposit:(sei|base|elysium|bnb|celo|stellar):(\d+)$/, (_m, c, id) => `Deposit #${id} · ${CHAIN_NAME[c as ChainChoice]}`) : `${dir === "in" ? "From" : "To"} ${a.to}`}</small> : null}
               <small>{when(a.at)}{a.hash ? (a.chain === "stellar"
                 ? <> · <a href={stellarTxUrl(a.hash)} rel="noreferrer">Stellar explorer</a></>
                 : a.chain === "elysium"
                 ? <> · <a href={elysiumTxUrl(a.hash)} rel="noreferrer">Elysium explorer</a></>
                 : a.chain === "bnb"
                 ? <> · <a href={bnbTxUrl(a.hash)} rel="noreferrer">BNB explorer</a></>
+                : a.chain === "celo"
+                ? <> · <a href={celoTxUrl(a.hash)} rel="noreferrer">Celo explorer</a></>
                 : a.chain === "base" || /Base/.test(a.note ?? "")
                 ? <> · <a href={baseTxUrl(a.hash)} rel="noreferrer">Basescan</a></>
                 : <> · <a href={txUrl(a.hash)} rel="noreferrer">Seiscan</a></>) : null}</small>
@@ -666,12 +678,13 @@ export function Receive({ back, go }: { back: () => void; go?: Go }) {
         </div>
         {tab === "deposit" ? (
           <>
-            <p className="intro"><strong>Your shield address.</strong> Send normal USDC from any exchange or public wallet to your shield address on Sei, Base, Stellar, Elysium or BNB — it shields itself into your private balance, Batin closed, sender needs no account. Arrival is public, after shielding it is private. Check the network before sending.</p>
+            <p className="intro"><strong>Your shield address.</strong> Send normal USDC from any exchange or public wallet to your shield address on Sei, Base, Stellar, Elysium, BNB or Celo — it shields itself into your private balance, Batin closed, sender needs no account. Arrival is public, after shielding it is private. Check the network before sending.</p>
             <FundingCard compact say={say} />
             {SOLVER_URL ? <DepositCard chain="base" say={say} compact /> : null}
             {STELLAR_ENABLED ? <DepositCard chain="stellar" say={say} compact /> : null}
             {ELYSIUM_ENABLED ? <DepositCard chain="elysium" say={say} compact /> : null}
             {BNB_ENABLED ? <DepositCard chain="bnb" say={say} compact /> : null}
+            {CELO_ENABLED ? <DepositCard chain="celo" say={say} compact /> : null}
           </>
         ) : (<>
         <h2>Anyone can pay you. Only you can see it.</h2>
@@ -891,7 +904,7 @@ export function Add({ back, initialChain = "sei", goReceive }: { back: () => voi
   const op = useOp();
   const [toast, say] = useToast();
   const [chain, setChain] = useState<ChainChoice>(
-    (initialChain === "base" && !SOLVER_URL) || (initialChain === "stellar" && !STELLAR_ENABLED) || (initialChain === "elysium" && !ELYSIUM_ENABLED) || (initialChain === "bnb" && !BNB_ENABLED) ? "sei" : initialChain,
+    (initialChain === "base" && !SOLVER_URL) || (initialChain === "stellar" && !STELLAR_ENABLED) || (initialChain === "elysium" && !ELYSIUM_ENABLED) || (initialChain === "bnb" && !BNB_ENABLED) || (initialChain === "celo" && !CELO_ENABLED) ? "sei" : initialChain,
   );
   const [asset, setAsset] = useState<AssetId>(1);
   const [amount, setAmount] = useState("");
@@ -935,27 +948,34 @@ export function Add({ back, initialChain = "sei", goReceive }: { back: () => voi
 
   if (chain === "base") return (
     <>
-      <BaseAddForm back={back} header={<ChainSeg value={chain} onChange={setChain} label="Add to" chains={["sei", "base", "stellar", "elysium", "bnb"]} />} />
+      <BaseAddForm back={back} header={<ChainSeg value={chain} onChange={setChain} label="Add to" chains={["sei", "base", "stellar", "elysium", "bnb", "celo"]} />} />
       {toast}
     </>
   );
 
   if (chain === "elysium") return (
     <>
-      <ElysiumAddForm back={back} header={<ChainSeg value={chain} onChange={setChain} label="Add to" chains={["sei", "base", "stellar", "elysium", "bnb"]} />} />
+      <ElysiumAddForm back={back} header={<ChainSeg value={chain} onChange={setChain} label="Add to" chains={["sei", "base", "stellar", "elysium", "bnb", "celo"]} />} />
       {toast}
     </>
   );
   if (chain === "bnb") return (
     <>
-      <BNBAddForm back={back} header={<ChainSeg value={chain} onChange={setChain} label="Add to" chains={["sei", "base", "stellar", "bnb", "bnb"]} />} />
+      <BNBAddForm back={back} header={<ChainSeg value={chain} onChange={setChain} label="Add to" chains={["sei", "base", "stellar", "elysium", "bnb", "celo"]} />} />
+      {toast}
+    </>
+  );
+
+  if (chain === "celo") return (
+    <>
+      <CeloAddForm back={back} header={<ChainSeg value={chain} onChange={setChain} label="Add to" chains={["sei", "base", "stellar", "elysium", "bnb", "celo"]} />} />
       {toast}
     </>
   );
 
   if (chain === "stellar") return (
     <>
-      <StellarAddForm back={back} header={<ChainSeg value={chain} onChange={setChain} label="Add to" chains={["sei", "base", "stellar", "elysium", "bnb"]} />} />
+      <StellarAddForm back={back} header={<ChainSeg value={chain} onChange={setChain} label="Add to" chains={["sei", "base", "stellar", "elysium", "bnb", "celo"]} />} />
       {toast}
     </>
   );
@@ -982,7 +1002,7 @@ export function Add({ back, initialChain = "sei", goReceive }: { back: () => voi
     <>
       <Top title="Add funds" onBack={back} />
       <div className="app-col"><div className="screen">
-        <ChainSeg value={chain} onChange={setChain} label="Add to" chains={["sei", "base", "stellar", "elysium", "bnb"]} />
+        <ChainSeg value={chain} onChange={setChain} label="Add to" chains={["sei", "base", "stellar", "elysium", "bnb", "celo"]} />
         <p className="intro">Money comes in from an ordinary Sei account into your private Sei balance. Pick another chain above to add there instead. The deposit itself is public. Everything you do with it afterwards is private.</p>
         <div className="field">
           <span className="lab">From</span>
@@ -1033,7 +1053,7 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode }
   const op = useOp();
   const [toast, say] = useToast();
   const [chain, setChain] = useState<ChainChoice>(
-    (initialChain === "base" && !SOLVER_URL) || (initialChain === "stellar" && !STELLAR_ENABLED) || (initialChain === "elysium" && !ELYSIUM_ENABLED) || (initialChain === "bnb" && !BNB_ENABLED) ? "sei" : initialChain,
+    (initialChain === "base" && !SOLVER_URL) || (initialChain === "stellar" && !STELLAR_ENABLED) || (initialChain === "elysium" && !ELYSIUM_ENABLED) || (initialChain === "bnb" && !BNB_ENABLED) || (initialChain === "celo" && !CELO_ENABLED) ? "sei" : initialChain,
   );
   const [mode, setMode] = useState<"address" | "link">(initialMode ?? (initialTo ? "address" : "link"));
   const [asset, setAsset] = useState<AssetId>(2);
@@ -1042,13 +1062,13 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode }
   const [err, setErr] = useState<string | null>(null);
   const [result, setResult] = useState<{ url?: string; hash: string; chain: ChainChoice } | null>(null);
   // Base/Elysium are asset-2 only, from their private balances; Sei keeps its asset choice.
-  const evm = chain === "base" || chain === "elysium" || chain === "bnb";
+  const evm = chain === "base" || chain === "elysium" || chain === "bnb" || chain === "celo";
   const base = evm; // legacy name below: "the sponsored EVM pool screen"
-  const evmName = chain === "elysium" ? "Elysium" : chain === "bnb" ? "BNB" : "Base";
+  const evmName = chain === "elysium" ? "Elysium" : chain === "bnb" ? "BNB" : chain === "celo" ? "Celo" : "Base";
   const evmSymbol = chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC";
-  const evmWallet = chain === "elysium" ? w.elysiumWallet : chain === "bnb" ? w.bnbWallet : w.baseWallet;
-  const evmState = chain === "elysium" ? w.elysiumState : chain === "bnb" ? w.bnbState : w.baseState;
-  const evmSyncError = chain === "elysium" ? w.elysiumSyncError : chain === "bnb" ? w.bnbSyncError : w.baseSyncError;
+  const evmWallet = chain === "elysium" ? w.elysiumWallet : chain === "bnb" ? w.bnbWallet : chain === "celo" ? w.celoWallet : w.baseWallet;
+  const evmState = chain === "elysium" ? w.elysiumState : chain === "bnb" ? w.bnbState : chain === "celo" ? w.celoState : w.baseState;
+  const evmSyncError = chain === "elysium" ? w.elysiumSyncError : chain === "bnb" ? w.bnbSyncError : chain === "celo" ? w.celoSyncError : w.baseSyncError;
   const effAsset: AssetId = evm ? 2 : asset;
   const st = evm ? evmState : w.state;
   const max = maxSpendable(st ?? undefined, effAsset);
@@ -1060,6 +1080,7 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode }
     base: SOLVER_URL ? maxSpendable(w.baseState ?? undefined, 2) : 0n,
     stellar: STELLAR_ENABLED && w.stellarBalance ? (w.stellarBalance.maxSpendable.USDC / 10n) : 0n,
     elysium: 0n, bnb: 0n, // MockUSDC is test money; never suggest it for a real payment
+    celo: CELO_ENABLED ? maxSpendable(w.celoState ?? undefined, 2) : 0n,
   };
   const suggested: ChainChoice | null = typed !== null && typed > max
     ? (Object.keys(chainMax) as ChainChoice[]).find((c) => c !== chain && chainMax[c] >= typed) ?? null
@@ -1072,9 +1093,9 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode }
       if (!evmWallet) return setErr("Wallet is locked.");
       const r = await op.run(
         [{ id: "sync", label: `Read the ${evmName} pool` }, { id: "prove", label: "Combine two notes on this device" }, { id: "submit", label: `Submit (Batin pays the ${evmName} gas, testnet)` }, { id: "final", label: `Update your ${evmName} balance` }],
-        (rep) => (chain === "elysium" ? combineElysium(evmWallet!, rep) : chain === "bnb" ? combineBnb(evmWallet!, rep) : combineBase(evmWallet!, rep)),
+        (rep) => (chain === "elysium" ? combineElysium(evmWallet!, rep) : chain === "bnb" ? combineBnb(evmWallet!, rep) : chain === "celo" ? combineCelo(evmWallet!, rep) : combineBase(evmWallet!, rep)),
       );
-      if (r) { await w.log({ kind: "combine", asset: 2, hash: r.hash, note: `private ${evmName} balance`, chain: chain === "elysium" ? "elysium" : chain === "bnb" ? "bnb" : "base" }); if (chain === "elysium") w.refreshElysium(); else if (chain === "bnb") w.refreshBnb(); else w.refreshBase(); op.reset(); say("Combined two notes."); }
+      if (r) { await w.log({ kind: "combine", asset: 2, hash: r.hash, note: `private ${evmName} balance`, chain: chain === "elysium" ? "elysium" : chain === "bnb" ? "bnb" : chain === "celo" ? "celo" : "base" }); if (chain === "elysium") w.refreshElysium(); else if (chain === "bnb") w.refreshBnb(); else if (chain === "celo") w.refreshCelo(); else w.refreshBase(); op.reset(); say("Combined two notes."); }
       return;
     }
     let relayer: Hex;
@@ -1102,13 +1123,13 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode }
         return setErr(`@names aren't resolved on ${evmName} yet. Ask them for their batin1 address and paste that instead.`);
       }
       const defs = [{ id: "sync", label: `Read the ${evmName} pool` }, { id: "prove", label: "Prove the payment on this device" }, { id: "submit", label: `Submit (Batin pays the ${evmName} gas, testnet)` }, { id: "final", label: `Update your ${evmName} balance` }];
-      const logChain = chain === "elysium" ? "elysium" as const : chain === "bnb" ? "bnb" as const : "base" as const;
-      const refresh = () => { if (chain === "elysium") w.refreshElysium(); else if (chain === "bnb") w.refreshBnb(); else w.refreshBase(); };
+      const logChain = chain === "elysium" ? "elysium" as const : chain === "bnb" ? "bnb" as const : chain === "celo" ? "celo" as const : "base" as const;
+      const refresh = () => { if (chain === "elysium") w.refreshElysium(); else if (chain === "bnb") w.refreshBnb(); else if (chain === "celo") w.refreshCelo(); else w.refreshBase(); };
       if (mode === "address") {
-        const r = await op.run(defs, (rep) => (chain === "elysium" ? sendElysium(evmWallet!, v, to, rep) : chain === "bnb" ? sendBnb(evmWallet!, v, to, rep) : sendBase(evmWallet!, v, to, rep)));
+        const r = await op.run(defs, (rep) => (chain === "elysium" ? sendElysium(evmWallet!, v, to, rep) : chain === "bnb" ? sendBnb(evmWallet!, v, to, rep) : chain === "celo" ? sendCelo(evmWallet!, v, to, rep) : sendBase(evmWallet!, v, to, rep)));
         if (r) { await w.log({ kind: "payment", asset: 2, amount: v.toString(), hash: r.hash, to: short(to.trim(), 5), note: `private ${evmName} balance`, chain: logChain }); refresh(); setResult({ hash: r.hash, chain }); }
       } else {
-        const r = await op.run(defs, (rep) => (chain === "elysium" ? createLinkElysium(evmWallet!, v, rep) : chain === "bnb" ? createLinkBnb(evmWallet!, v, rep) : createLinkBase(evmWallet!, v, rep)));
+        const r = await op.run(defs, (rep) => (chain === "elysium" ? createLinkElysium(evmWallet!, v, rep) : chain === "bnb" ? createLinkBnb(evmWallet!, v, rep) : chain === "celo" ? createLinkCelo(evmWallet!, v, rep) : createLinkBase(evmWallet!, v, rep)));
         if (r) { await w.log({ kind: "link", asset: 2, amount: v.toString(), hash: r.hash, note: `private ${evmName} balance`, chain: logChain }); refresh(); setResult({ hash: r.hash, url: r.url, chain }); }
       }
       return;
@@ -1128,7 +1149,7 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode }
   };
 
   if (chain === "stellar") return (
-    <StellarSendForm back={back} header={<ChainSeg value={chain} onChange={(c) => { setChain(c); setErr(null); }} label="Send from" chains={["sei", "base", "stellar", "elysium", "bnb"]} />} />
+    <StellarSendForm back={back} header={<ChainSeg value={chain} onChange={(c) => { setChain(c); setErr(null); }} label="Send from" chains={["sei", "base", "stellar", "elysium", "bnb", "celo"]} />} />
   );
 
   if (op.steps) return (
@@ -1149,17 +1170,17 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode }
                 <ul className="ticks" style={{ fontSize: "0.9375rem" }}>
                   <li>A link is cash. Anyone who reads it can claim it, until it&apos;s claimed.</li>
                   <li>Chats keep links in backups. Ask the recipient to open it soon.</li>
-                  {result.chain === "base" || result.chain === "elysium" || result.chain === "bnb" ? (
+                  {result.chain === "base" || result.chain === "elysium" || result.chain === "bnb" || result.chain === "celo" ? (
                     <>
-                      <li>This is a {result.chain === "elysium" ? "Elysium" : result.chain === "bnb" ? "BNB" : "Base"} link: they can claim it into a private {result.chain === "elysium" ? "Elysium" : result.chain === "bnb" ? "BNB" : "Base"} balance, or out to a public {result.chain === "elysium" ? "Elysium" : result.chain === "bnb" ? "BNB" : "Base"} address. It can&apos;t land on Sei yet.{result.chain === "elysium" ? " MockUSDC has no value." : ""}</li>
-                      <li>Changed your mind? Open the link yourself and claim it back into your private {result.chain === "elysium" ? "Elysium" : result.chain === "bnb" ? "BNB" : "Base"} balance while it&apos;s unclaimed.</li>
+                      <li>This is a {result.chain === "elysium" ? "Elysium" : result.chain === "bnb" ? "BNB" : result.chain === "celo" ? "Celo" : "Base"} link: they can claim it into a private {result.chain === "elysium" ? "Elysium" : result.chain === "bnb" ? "BNB" : result.chain === "celo" ? "Celo" : "Base"} balance, or out to a public {result.chain === "elysium" ? "Elysium" : result.chain === "bnb" ? "BNB" : result.chain === "celo" ? "Celo" : "Base"} address. It can&apos;t land on Sei yet.{result.chain === "elysium" || result.chain === "bnb" ? " MockUSDC has no value." : ""}</li>
+                      <li>Changed your mind? Open the link yourself and claim it back into your private {result.chain === "elysium" ? "Elysium" : result.chain === "bnb" ? "BNB" : result.chain === "celo" ? "Celo" : "Base"} balance while it&apos;s unclaimed.</li>
                     </>
                   ) : <li>Changed your mind? Take it back from Activity while it&apos;s unclaimed.</li>}
                 </ul>
               </>
-            ) : <p className="big">{amount} {result.chain === "elysium" || result.chain === "bnb" ? "MockUSDC" : ASSETS[effAsset].symbol} paid{result.chain === "base" || result.chain === "elysium" || result.chain === "bnb" ? ` into their private ${result.chain === "elysium" ? "Elysium" : result.chain === "bnb" ? "BNB" : "Base"} balance` : ""}. On-chain it reads as two tags and two hashes.</p>}
-            <p className="tiny">{result.chain === "base" || result.chain === "elysium" || result.chain === "bnb"
-              ? <><a href={result.chain === "elysium" ? elysiumTxUrl(result.hash) : result.chain === "bnb" ? bnbTxUrl(result.hash) : baseTxUrl(result.hash)}>View the {result.chain === "elysium" ? "Elysium" : result.chain === "bnb" ? "BNB" : "Base"} transaction</a>: you&apos;ll see no amount and no recipient. The pool is small for now, so this hides you among few people.</>
+            ) : <p className="big">{amount} {result.chain === "elysium" || result.chain === "bnb" ? "MockUSDC" : ASSETS[effAsset].symbol} paid{result.chain === "base" || result.chain === "elysium" || result.chain === "bnb" || result.chain === "celo" ? ` into their private ${result.chain === "elysium" ? "Elysium" : result.chain === "bnb" ? "BNB" : result.chain === "celo" ? "Celo" : "Base"} balance` : ""}. On-chain it reads as two tags and two hashes.</p>}
+            <p className="tiny">{result.chain === "base" || result.chain === "elysium" || result.chain === "bnb" || result.chain === "celo"
+              ? <><a href={result.chain === "elysium" ? elysiumTxUrl(result.hash) : result.chain === "bnb" ? bnbTxUrl(result.hash) : result.chain === "celo" ? celoTxUrl(result.hash) : baseTxUrl(result.hash)}>View the {result.chain === "elysium" ? "Elysium" : result.chain === "bnb" ? "BNB" : result.chain === "celo" ? "Celo" : "Base"} transaction</a>: you&apos;ll see no amount and no recipient. The pool is small for now, so this hides you among few people.</>
               : <><a href={txUrl(result.hash)}>View the transaction</a>: you&apos;ll see no amount and no asset.</>}</p>
             <button className="btn ghost block" onClick={back}>Done</button>
           </div>
@@ -1178,7 +1199,7 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode }
     <>
       <Top title="Pay" onBack={back} />
       <div className="app-col"><div className="screen">
-        <ChainSeg value={chain} onChange={(c) => { setChain(c); setErr(null); }} label="Send from" chains={["sei", "base", "stellar", "elysium", "bnb"]} />
+        <ChainSeg value={chain} onChange={(c) => { setChain(c); setErr(null); }} label="Send from" chains={["sei", "base", "stellar", "elysium", "bnb", "celo"]} />
         <div className="seg" role="group" aria-label="Send to">
           <button type="button" aria-pressed={mode === "link"} onClick={() => setMode("link")}>As a link</button>
           <button type="button" aria-pressed={mode === "address"} onClick={() => setMode("address")}>To an address</button>
@@ -1192,7 +1213,7 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode }
         <AmountField asset={effAsset} value={amount} onChange={setAmount} max={notes > 2 ? hiddenBalance(st ?? undefined, effAsset) : max} help={evm
           ? <>In your private {evmName} balance: {evmState ? `${fmt(evmState.balances["2"] ?? 0n, 2)} ${evmSymbol}` : `reading the ${evmName} pool…`}. {evmSymbol} only on {evmName}. No fee: Batin sponsors the {evmName} gas on testnet.</>
           : <>In your private Sei balance: {fmt(w.state?.balances[String(asset)] ?? 0n, asset)} {ASSETS[asset].symbol}. Gas is paid by the testnet sponsor.</>} />
-        {evm && evmSyncError ? <p className="field err" role="alert">Couldn&apos;t read the {evmName} pool just now. Your money is safe. <button className="textbtn" type="button" onClick={() => { if (chain === "elysium") w.syncElysium(); else if (chain === "bnb") w.syncBnb(); else w.syncBase(); }}>Sync again</button></p> : null}
+        {evm && evmSyncError ? <p className="field err" role="alert">Couldn&apos;t read the {evmName} pool just now. Your money is safe. <button className="textbtn" type="button" onClick={() => { if (chain === "elysium") w.syncElysium(); else if (chain === "bnb") w.syncBnb(); else if (chain === "celo") w.syncCelo(); else w.syncBase(); }}>Sync again</button></p> : null}
         {mode === "address" ? (
           <div className="field">
             <label htmlFor="to">Recipient</label>
@@ -1244,10 +1265,11 @@ function PayeeLine({ input, client }: { input: string; client: ReturnType<typeof
 // ------------------------------------------------------------------ withdraw
 export function Withdraw({ back, initialChain = "sei", goChain }: { back: () => void; initialChain?: ChainChoice; goChain?: GoChain }) {
   const [chain, setChain] = useState<ChainChoice>(chainAvailable(initialChain) ? initialChain : "sei");
-  const seg = <ChainSeg value={chain} onChange={setChain} label="Withdraw from" chains={["sei", "base", "stellar", "elysium", "bnb"]} />;
+  const seg = <ChainSeg value={chain} onChange={setChain} label="Withdraw from" chains={["sei", "base", "stellar", "elysium", "bnb", "celo"]} />;
   if (chain === "base") return (<><Top title="Withdraw" onBack={back} /><div className="app-col"><div className="screen">{seg}<p className="intro">Move USDC out of your private Base balance to any Base address. The withdrawal is public: recipient and amount.</p><BaseBalanceCard goChain={goChain ?? (() => {})} /></div></div></>);
   if (chain === "elysium") return (<><Top title="Withdraw" onBack={back} /><div className="app-col"><div className="screen">{seg}<p className="intro">Move MockUSDC out of your private Elysium balance to any Elysium address. Test money, no value. The withdrawal is public.</p><ElysiumBalanceCard goChain={goChain ?? (() => {})} /></div></div></>);
   if (chain === "bnb") return (<><Top title="Withdraw" onBack={back} /><div className="app-col"><div className="screen">{seg}<p className="intro">Move MockUSDC out of your private BNB balance to any BNB address. Test money, no value. The withdrawal is public.</p><BNBBalanceCard goChain={goChain ?? (() => {})} /></div></div></>);
+  if (chain === "celo") return (<><Top title="Withdraw" onBack={back} /><div className="app-col"><div className="screen">{seg}<p className="intro">Move USDC out of your private Celo balance to any Celo address. The withdrawal is public: recipient and amount.</p><CeloBalanceCard goChain={goChain ?? (() => {})} /></div></div></>);
   if (chain === "stellar") return <StellarSendForm back={back} header={<>{seg}<p className="intro">Withdraw from Stellar: choose a public Stellar address as the destination below. The withdrawal is public: recipient and amount.</p></>} />;
   return <WithdrawSei back={back} seg={seg} />;
 }
@@ -1356,8 +1378,8 @@ export function ActivityScreen({ back }: { back: () => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const txs = useMemo(() => (w.state ? txIndex(CONTRACTS.pool) : new Map()), [w.state]);
 
-  type EvmChain = "sei" | "base" | "elysium" | "bnb";
-  const states: Record<EvmChain, typeof w.state> = { sei: w.state, base: w.baseState, elysium: w.elysiumState, bnb: w.bnbState };
+  type EvmChain = "sei" | "base" | "elysium" | "bnb" | "celo";
+  const states: Record<EvmChain, typeof w.state> = { sei: w.state, base: w.baseState, elysium: w.elysiumState, bnb: w.bnbState, celo: w.celoState };
   const deposits = (Object.keys(states) as EvmChain[])
     .flatMap((chain) => (states[chain]?.deposits.filter((d) => d.mine) ?? []).map((d) => ({ chain, d })))
     .filter((x) => filter === "all" || filter === x.chain);
@@ -1384,13 +1406,14 @@ export function ActivityScreen({ back }: { back: () => void }) {
   const doApprove = async (chain: EvmChain, id: bigint) => {
     setBusy("a" + chain + id);
     try {
-      const pool = chain === "base" ? BASE_CONTRACTS.pool : chain === "elysium" ? ELYSIUM_CONTRACTS.pool : chain === "bnb" ? BNB_CONTRACTS.pool : CONTRACTS.pool;
+      const pool = chain === "base" ? BASE_CONTRACTS.pool : chain === "elysium" ? ELYSIUM_CONTRACTS.pool : chain === "bnb" ? BNB_CONTRACTS.pool : chain === "celo" ? CELO_CONTRACTS.pool : CONTRACTS.pool;
       const cs = depositCommitments(pool, id);
       if (!cs) throw new OpError("Couldn't find this deposit's record. Sync and try again.");
       say("Asking for approval…");
       if (chain === "base") await requestBaseApproval(id, cs);
       else if (chain === "elysium") await requestElysiumApproval(id, cs);
       else if (chain === "bnb") await requestBnbApproval(id, cs);
+      else if (chain === "celo") await requestCeloApproval(id, cs);
       else await requestApproval(id, cs);
       await w.sync();
       say("Approved");
@@ -1406,12 +1429,13 @@ export function ActivityScreen({ back }: { back: () => void }) {
     if (chain === "base" && w.baseWallet) r = (await op.run(defs, (rep) => claimBaseLink(w.baseWallet!, parseLink(url), rep))) ?? null;
     else if (chain === "elysium" && w.elysiumWallet) r = (await op.run(defs, (rep) => claimElysiumLink(w.elysiumWallet!, parseLink(url), rep))) ?? null;
     else if (chain === "bnb" && w.bnbWallet) r = (await op.run(defs, (rep) => claimBnbLink(w.bnbWallet!, parseLink(url), rep))) ?? null;
+    else if (chain === "celo" && w.celoWallet) r = (await op.run(defs, (rep) => claimCeloLink(w.celoWallet!, parseLink(url), rep))) ?? null;
     else if (chain === "sei") {
       let relayer: Hex;
       try { relayer = (w.relayer ?? (await w.getRelayer())).relayer; } catch (e) { setBusy(null); return say(explain(e).message); }
       r = (await op.run(defs, (rep) => claimLink(w.wallet!, relayer, parseLink(url), rep))) ?? null;
     }
-    if (r?.status === "claimed") { await w.log({ kind: "reclaim", asset: Number(n.note.tokenId) as AssetId, amount: n.note.amount.toString(), hash: r.hash, chain }); w.refresh(); if (chain === "base") w.refreshBase(); if (chain === "elysium") w.refreshElysium(); if (chain === "bnb") w.refreshBnb(); say(`Back in your private ${CHAIN_NAME[chain]} balance`); op.reset(); }
+    if (r?.status === "claimed") { await w.log({ kind: "reclaim", asset: Number(n.note.tokenId) as AssetId, amount: n.note.amount.toString(), hash: r.hash, chain }); w.refresh(); if (chain === "base") w.refreshBase(); if (chain === "elysium") w.refreshElysium(); if (chain === "bnb") w.refreshBnb(); if (chain === "celo") w.refreshCelo(); say(`Back in your private ${CHAIN_NAME[chain]} balance`); op.reset(); }
     else if (r?.status === "already-claimed") { say("Too late: the link was claimed."); await w.sync(); op.reset(); }
     setBusy(null);
   };
@@ -1434,7 +1458,7 @@ export function ActivityScreen({ back }: { back: () => void }) {
       <div className="app-col"><div className="screen">
         {op.steps && op.running ? op.view : op.error ? op.view : null}
         <div className="seg" role="group" aria-label="Filter by chain">
-          {(["all", "sei", "base", "stellar", "elysium", "bnb"] as const).map((c) => (
+          {(["all", "sei", "base", "stellar", "elysium", "bnb", "celo"] as const).map((c) => (
             <button key={c} type="button" aria-pressed={filter === c} onClick={() => setFilter(c)}>{c === "all" ? "All" : <><ChainMark chain={c} size={18} /> {CHAIN_NAME[c]}</>}</button>
           ))}
         </div>
@@ -1563,13 +1587,14 @@ export function Settings({ back }: { back: () => void }) {
         </section>
         <section className="field">
           <div className="h-sec"><h3>Deposit addresses</h3></div>
-          <p className="help"><strong>Your shield address.</strong> On Sei, Base, Stellar, Elysium and BNB, send normal USDC from any exchange or wallet to the shield address and it lands private automatically, Batin closed. Money is public until it shields; public balances are never counted as private.</p>
+          <p className="help"><strong>Your shield address.</strong> On Sei, Base, Stellar, Elysium, BNB and Celo, send normal USDC from any exchange or wallet to the shield address and it lands private automatically, Batin closed. Money is public until it shields; public balances are never counted as private.</p>
           <label className="check"><input type="checkbox" checked={auto.enabled} onChange={(e) => auto.setEnabled(e.target.checked)} /> Move money that arrives on any chain into my private balance automatically</label>
           <FundingCard compact say={say} />
           {SOLVER_URL ? <DepositCard chain="base" say={say} compact /> : null}
           {STELLAR_ENABLED ? <DepositCard chain="stellar" say={say} compact /> : null}
           {ELYSIUM_ENABLED ? <DepositCard chain="elysium" say={say} compact /> : null}
             {BNB_ENABLED ? <DepositCard chain="bnb" say={say} compact /> : null}
+            {CELO_ENABLED ? <DepositCard chain="celo" say={say} compact /> : null}
         </section>
         {([1, 2] as AssetId[]).some((a) => noteCount(w.state ?? undefined, a) > 2) ? (
           <section className="field">
@@ -1813,6 +1838,69 @@ export function useBnbClaim(link: ReturnType<typeof parseLink> | null) {
         const out = await withdrawBnb(w.bnbWallet!, link.amount, to, (id, state, detail) => rep(map[id as keyof typeof map] ?? id, state, detail));
         await w.log({ kind: "withdraw", asset: 2, amount: link.amount.toString(), hash: out.hash, to: short(to, 4), note: "private BNB balance", chain: "bnb" });
         w.refreshBnb();
+        return { status: "withdrawn", hash: out.hash as string };
+      },
+    );
+    if (r) setRes({ status: r.status, hash: "hash" in r ? r.hash : undefined, claimHash });
+    else if (claimHash) setRes({ status: "claimed-not-withdrawn", claimHash });
+  };
+  return { op, res, startPrivate, startPublic, reset: () => { op.reset(); setRes(null); } };
+}
+
+
+/**
+ * Claiming a Celo link (used by /c). Never auto-started. Private lands
+ * in the private Celo balance; public is claim-then-withdraw, so a failed
+ * withdrawal leaves the money safe privately. MockUSDC has no value.
+ */
+export function useCeloClaim(link: ReturnType<typeof parseLink> | null) {
+  const w = useWallet();
+  const op = useOp();
+  const [res, setRes] = useState<{ status: string; hash?: string; claimHash?: string; message?: string } | null>(null);
+  const claimDefs = [
+    { id: "find", label: "Find the payment in the Celo pool" },
+    { id: "prove", label: "Prove the claim on this device" },
+    { id: "submit", label: "Submit (Batin pays the Celo gas, testnet)" },
+    { id: "final", label: "Add it to your private Celo balance" },
+  ];
+  const startPrivate = async () => {
+    if (!link || !w.celoWallet) return;
+    setRes(null);
+    const r = await op.run(claimDefs, (rep) => claimCeloLink(w.celoWallet!, link, rep));
+    if (r) {
+      setRes({ status: r.status, hash: r.status === "claimed" ? r.hash : undefined });
+      if (r.status === "claimed") {
+        await w.log({ kind: "claim", asset: 2, amount: link.amount.toString(), hash: r.hash, note: "private Celo balance", chain: "celo" });
+        w.refreshCelo();
+      }
+    }
+  };
+  const startPublic = async (recipient: string) => {
+    if (!link || !w.celoWallet) return;
+    const to = recipient.trim() as Hex;
+    const problem = evmAddressProblem(to, "celo");
+    if (problem) {
+      setRes({ status: "bad-address", message: problem });
+      return;
+    }
+    setRes(null);
+    let claimHash: string | undefined;
+    const r = await op.run(
+      [...claimDefs,
+        { id: "wsync", label: "Read the Celo pool again" },
+        { id: "wprove", label: "Prove the withdrawal on this device" },
+        { id: "wsubmit", label: "Submit the withdrawal (sponsored)" },
+        { id: "wfinal", label: "Update your Celo balance" }],
+      async (rep) => {
+        const c = await claimCeloLink(w.celoWallet!, link, rep);
+        if (c.status !== "claimed") return { status: c.status as string };
+        claimHash = c.hash;
+        await w.log({ kind: "claim", asset: 2, amount: link.amount.toString(), hash: c.hash, note: "private Celo balance", chain: "celo" });
+        w.refreshCelo();
+        const map = { sync: "wsync", prove: "wprove", submit: "wsubmit", final: "wfinal" } as const;
+        const out = await withdrawCelo(w.celoWallet!, link.amount, to, (id, state, detail) => rep(map[id as keyof typeof map] ?? id, state, detail));
+        await w.log({ kind: "withdraw", asset: 2, amount: link.amount.toString(), hash: out.hash, to: short(to, 4), note: "private Celo balance", chain: "celo" });
+        w.refreshCelo();
         return { status: "withdrawn", hash: out.hash as string };
       },
     );

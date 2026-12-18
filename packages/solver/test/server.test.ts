@@ -4,10 +4,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
-import { createSolverServer, buildSolver, buildElysiumRelay } from "../src/server.ts";
+import { createSolverServer, buildSolver, buildElysiumRelay, buildCeloRelay } from "../src/server.ts";
 import { loadConfig } from "../src/config.ts";
 import { loadEvmPrivateKey, createViemSigner } from "../src/evmSigner.ts";
-import { BaseRelay, ELYSIUM_POOL, elysiumChain } from "../src/baseRelay.ts";
+import { BaseRelay, ELYSIUM_POOL, elysiumChain, CELO_POOL, celoChain } from "../src/baseRelay.ts";
 import type { ApproveOptions } from "../src/aspApprove.ts";
 import type { Hex } from "viem";
 import { DEST } from "./helpers.ts";
@@ -20,7 +20,7 @@ const C1 = "0x" + "22".repeat(32);
 
 async function startTestServer(
   envOverrides: Record<string, string> = {},
-  relays: { baseRelay?: BaseRelay | null; elysiumRelay?: BaseRelay | null } = {},
+  relays: { baseRelay?: BaseRelay | null; elysiumRelay?: BaseRelay | null; celoRelay?: BaseRelay | null } = {},
 ) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "batin-solver-http-"));
   const config = loadConfig({
@@ -260,6 +260,10 @@ test("relay routes answer 503 and health flags are false without relays", async 
   assert.equal(health.body.baseSendAvailable, false);
   assert.equal(health.body.elysiumRelayAvailable, false);
   assert.equal(health.body.elysiumSendAvailable, false);
+  assert.equal(health.body.celoRelayAvailable, false);
+  assert.equal(health.body.celoSendAvailable, false);
+  assert.equal(health.body.privateCeloAvailable, false);
+  assert.equal(health.body.celo, null);
 
   for (const [route, init, code] of [
     ["/base-relay/info", undefined, "BASE_RELAY_DISABLED"],
@@ -268,6 +272,10 @@ test("relay routes answer 503 and health flags are false without relays", async 
     ["/elysium-relay/info", undefined, "ELYSIUM_RELAY_DISABLED"],
     ["/elysium-relay/transact", postJson({}), "ELYSIUM_RELAY_DISABLED"],
     ["/elysium-relay/approve", postJson({ id: "7", commitments: [C0, C1] }), "ELYSIUM_RELAY_DISABLED"],
+    ["/celo-relay/info", undefined, "CELO_RELAY_DISABLED"],
+    ["/celo-relay/transact", postJson({}), "CELO_RELAY_DISABLED"],
+    ["/celo-relay/approve", postJson({ id: "7", commitments: [C0, C1] }), "CELO_RELAY_DISABLED"],
+    ["/celo-relay/gas", postJson({ address: DEST }), "CELO_RELAY_DISABLED"],
   ] as const) {
     const r = await jsonFetch(base, route, init);
     assert.equal(r.status, 503, route);
@@ -399,4 +407,60 @@ test("elysium relay enablement: ELYSIUM_RELAY=1 only, never in demo mode", () =>
 
   const noKey = loadConfig({ ELYSIUM_RELAY: "1" });
   assert.throws(() => buildElysiumRelay(noKey), /SOLVER_EVM_PRIVATE_KEY or SOLVER_EVM_KEY_FILE/);
+});
+
+test("celo relay HTTP: info + approve pinned to Celo Sepolia; health/chains flags", async (t) => {
+  const { base, server } = await startTestServer({ PRIVATE_CELO: "1" }, {
+    celoRelay: fakeRelay({ chain: celoChain, pool: CELO_POOL, label: "Celo Sepolia testnet" }),
+  });
+  t.after(() => server.close());
+
+  const health = await jsonFetch(base, "/health");
+  assert.equal(health.body.celoRelayAvailable, true);
+  assert.equal(health.body.celoSendAvailable, true);
+  assert.equal(health.body.privateCeloAvailable, true);
+  assert.equal(health.body.celo.network, "celo-sepolia");
+
+  const chains = await jsonFetch(base, "/chains");
+  const celo = chains.body.chains.find((c: any) => c.chainId === 11142220);
+  assert.equal(celo.name, "Celo Sepolia Testnet");
+  assert.equal(celo.asset, "USDC");
+  assert.equal(celo.enabled, false, "public Celo payout stays disabled");
+  assert.equal(celo.privateCeloAvailable, true);
+  assert.equal(chains.body.celo.network, "celo-sepolia");
+
+  const info = await jsonFetch(base, "/celo-relay/info");
+  assert.equal(info.status, 200);
+  assert.equal(info.body.chainId, 11142220);
+  assert.equal(info.body.pool, "0x4451f9364AC7CF3f4a1791b6C613F471A969AB45");
+  assert.equal(info.body.label, "Celo Sepolia testnet");
+  assert.equal(info.body.capabilities.privateSend, true);
+  assert.equal(info.body.capabilities.shield, false);
+
+  const approved = await jsonFetch(base, "/celo-relay/approve", postJson({ id: "7", commitments: [C0, C1] }));
+  assert.equal(approved.status, 200);
+  assert.equal(approved.body.alreadyApproved, false);
+});
+
+test("celo relay enablement: CELO_RELAY=1 only, never in demo mode", () => {
+  const off = loadConfig({ SOLVER_HMAC_SECRET: "x" });
+  assert.equal(off.celoRelayEnabled, false);
+  assert.equal(off.privateCeloEnabled, false);
+  assert.equal(off.celoRpcUrl, "https://forno.celo-sepolia.celo-testnet.org");
+  assert.equal(buildCeloRelay(off), null);
+
+  const demo = loadConfig({ DEMO_MODE: "1", CELO_RELAY: "1", SOLVER_EVM_PRIVATE_KEY: TEST_KEY });
+  assert.equal(demo.celoRelayEnabled, true);
+  assert.equal(buildCeloRelay(demo), null);
+
+  const on = loadConfig({ CELO_RELAY: "1", PRIVATE_CELO: "1", SOLVER_EVM_PRIVATE_KEY: TEST_KEY });
+  assert.equal(on.privateCeloEnabled, true);
+  const relay = buildCeloRelay(on);
+  assert.ok(relay);
+  assert.equal(relay.info().chainId, 11142220);
+  assert.equal(relay.info().pool, "0x4451f9364AC7CF3f4a1791b6C613F471A969AB45");
+  assert.equal(relay.info().relayer, TEST_ADDR);
+
+  const noKey = loadConfig({ CELO_RELAY: "1" });
+  assert.throws(() => buildCeloRelay(noKey), /SOLVER_EVM_PRIVATE_KEY or SOLVER_EVM_KEY_FILE/);
 });

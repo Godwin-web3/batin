@@ -76,6 +76,7 @@ const ARCHIVE_POOL_BY_CHAIN: Record<string, string> = {
   "84532:0x8c60c3469bbe0ef30f8cd4be892b41fd4aeecb27": "base",
   "99801:0x301e4ed96fa1a6c40e1d2e750c9687b0bfcf34ca": "elysium",
   "97:0x301e4ed96fa1a6c40e1d2e750c9687b0bfcf34ca": "bnb",
+  "11142220:0x4451f9364ac7cf3f4a1791b6c613f471a969ab45": "celo",
 };
 const archiveUrl = (pool: string, chainId?: number) => `${ARCHIVE}?pool=${ARCHIVE_POOL_BY_CHAIN[`${chainId}:${pool.toLowerCase()}`] ?? "sei"}`;
 /** Behind by more than this: one archive fetch beats hundreds of log ranges. */
@@ -110,8 +111,9 @@ async function adoptArchive(client: PublicClient, address: Hex, cache: Cache): P
 
 /** Shares this phone's copy when it holds more of the history than the server (public data only). */
 function maybeContribute(cache: Cache, leaves: number) {
-  if (contributed.has(cache.pool) || typeof fetch === "undefined") return;
-  contributed.add(cache.pool);
+  const contributedKey = `${cache.chainId ?? 0}:${cache.pool}`;
+  if (contributed.has(contributedKey) || typeof fetch === "undefined") return;
+  contributed.add(contributedKey);
   const url = archiveUrl(cache.pool, cache.chainId);
   fetch(url + "&meta=1", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((m) => {
     if (!m || (m.leaves >= leaves && (m.to ?? 0) >= cache.to - 100_000)) return;

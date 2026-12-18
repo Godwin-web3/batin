@@ -7,9 +7,9 @@
 // cross-format rejection (EVM address on Stellar and vice versa).
 import { isAddress } from "viem";
 
-export type DestChain = "sei" | "base" | "elysium" | "bnb" | "stellar";
+export type DestChain = "sei" | "base" | "elysium" | "bnb" | "celo" | "stellar";
 const NAME: Record<DestChain, string> = {
-  sei: "Sei", base: "Base", elysium: "Elysium", bnb: "BNB", stellar: "Stellar",
+  sei: "Sei", base: "Base", elysium: "Elysium", bnb: "BNB", celo: "Celo", stellar: "Stellar",
 };
 
 const looksStellar = (a: string) => /^[GCM][A-Z2-7]{20,}$/.test(a);
@@ -73,7 +73,7 @@ export const isValidStellarAddress = (a: string): boolean => stellarAddressProbl
  */
 export function parseDestination(raw: string, chain: DestChain): { address: string } | { problem: string } {
   let a = raw.trim();
-  const uri = /^(?:ethereum|sei|base|bnb|stellar):([^?@\s]+)(?:@\d+)?(?:\?.*)?$/i.exec(a);
+  const uri = /^(?:ethereum|sei|base|bnb|celo|stellar):([^?@\s]+)(?:@\d+)?(?:\?.*)?$/i.exec(a);
   if (uri) a = uri[1].trim();
   if (/\s/.test(a)) return { problem: "That paste has spaces in it — it looks like more than one thing. Paste only the address." };
   const problem = destinationProblem(a, chain);

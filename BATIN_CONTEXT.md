@@ -85,7 +85,7 @@ Never present Batin as mainnet-ready or trustless (see §7).
   fees, cheap-Android speed. Testnet/unaudited until ceremony + audit;
   mainnet security precedes real-money adoption.
 
-## 3. Chains and pools (all testnet, live; BNB added 2026-12-16)
+## 3. Chains and pools (all testnet; six live)
 
 Each pool is a **separate anonymity set**; notes don't move between pools,
 value does. Full records: `deployments/*.json`.
@@ -97,6 +97,7 @@ value does. Full records: `deployments/*.json`.
 | Elysium testnet (99801) | `0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca` | HYPE, MockUSDC `0x6A57A748771f2d499E4B499B51075feB382218A2` | yes (relay-sponsored) | private | no CCTP; Relay/HyperEVM routes later |
 | Stellar testnet | `CBS5ID4Y7X4GMMDOBPVRWV7AYHMALE5ZJ7ZIP75S4WQUO5BZYD4CP6K5` | XLM, USDC (7dp) | yes | private | CCTP in from Sei; out to Base private |
 | BNB Chain testnet (97) | `0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca` | tBNB, MockUSDC `0x6A57A748771f2d499E4B499B51075feB382218A2` | yes (relay-sponsored) | private/public | no CCTP; solver-inventory private landing, honest trust |
+| Celo Sepolia (11142220) | `0x4451f9364AC7CF3f4a1791b6C613F471A969AB45` (factory `0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca`, block 44304227) | CELO, **real testnet USDC** `0x01C5C0122039549AD1493B8220cABEdD739BC44E` (6dp, counted in unified total) | yes (relay-sponsored; MCP agent payments USDC-only) | private (solver inventory) | no CCTP route verified; solver inventory from Circle faucet; smoke-proven shield/ASP/unshield, record `deployments/celo-sepolia.json` |
 
 Key contracts: Base `CctpShieldWrapper` **v2**
 `0x0a69AAEe3E0eB235188A549D8bd73AF793433879` (source-domain allowlist
@@ -323,6 +324,10 @@ Nothing is registered/submitted in Godwin's name until he approves exact text.
   CoreWriter; agent can trade, never withdraw) but **not yet activated** on
   testnet at expected addresses; probe contract deployed to catch activation.
   Report: `~/workspace/proactivity/elysium-hackathon-2026-12-15.md`.
+- **Prezenti Frontier** (deadline **29 Dec 2026**): requires a Celo
+  **mainnet** deployment plus ERC-8004 and Self Agent ID. The Celo Sepolia
+  testnet pool/agent-payments wiring (2026-12-18) is preparation only and
+  is **not eligible yet**; nothing registered or submitted.
 - **Codegeist 2026** (Atlassian Forge, due 22 Dec 2026 21:00 WAT): top pick
   **Disclosure Desk** (bug-bounty inbox in Jira; stacks Rovo/MCP/Teamwork
   Graph/Marketplace bonuses; zero LLM cost) awaiting Godwin's choice.
@@ -343,6 +348,9 @@ Nothing is registered/submitted in Godwin's name until he approves exact text.
   suspension; Godwin believes he fixed it with Claude Code (2026-12-15) —
   site live, but registrar status not externally verifiable; confirmation
   email is the proof.
+- Prezenti Frontier decision (due 29 Dec 2026; needs Celo mainnet +
+  ERC-8004 + Self Agent ID — testnet prep only so far, no submission);
+  Celo Sepolia deploy/smoke proof + real deployBlock (SDK placeholder 0).
 - Codegeist decision/build (due 22 Dec); Elysium registration/deadline confirm;
   BNB tBNB claim + registration; `VERCEL_TOKEN` Actions secret (Godwin);
   solver inventory top-up/reconcile; stable solver host; passkey phone→laptop
@@ -429,6 +437,23 @@ web adapter+archive 6/6, typecheck clean, web build flag on/off. Live e2e:
 `packages/e2e/scripts/` (smoke, private-base-claim, stellar-wiring, qr-cash).
 
 ## 15. Session update log (append, newest first)
+
+- **2026-12-18 (Celo Sepolia pool + agent payments, deployed)**: Godwin
+  approved processing repo code, claimed 20 USDC from the Circle faucet
+  and 1 CELO from Google's faucet to the solver wallet. Pool
+  `0x4451…B45` + ShieldVaultFactory `0x301e…34Ca` deployed at block
+  44304227 (real testnet USDC `0x01C5…44E`, 6dp, counted in total, no
+  MockUSDC; SDK/web deployBlock set). Smoke PASS
+  (`packages/e2e/scripts/celo-smoke.ts`): shield 1 USDC tx `0x9ca2a934…`,
+  ASP approve deposit 0 tx `0x05d63908…`, private balance 1, unshield 0.4
+  tx `0x039d97ad…`, private left 0.6. Web six-chain wiring behind
+  `NEXT_PUBLIC_CELO_ENABLED=1`; solver `CELO_RELAY=1` + `PRIVATE_CELO=1`
+  (solver-inventory landing, no CCTP route to Celo verified, trust
+  disclosed). MCP chain-selectable: `BATIN_CHAIN=sei` default or
+  `celo-sepolia` (USDC only, SEI refused) with `BATIN_RELAY_URL` to the
+  solver celo-relay; escrows/limits/invoices/ledger chain-bound.
+  Prezenti Frontier due 29 Dec 2026 needs Celo mainnet + ERC-8004 + Self
+  Agent ID; testnet is prep, not eligible, no submission.
 
 - **2026-12-18 (rotating shield addresses)**: Godwin approved optional
   rotation first + shared-anonymity design. Standing shield address stays

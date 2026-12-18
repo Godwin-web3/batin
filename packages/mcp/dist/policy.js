@@ -61,9 +61,11 @@ export function agentForKey(p, key, now = new Date()) {
     return { agent: a };
 }
 const day = (d) => d.toISOString().slice(0, 10);
-export function spentToday(p, agentId, asset, now = new Date()) {
+/** Daily totals are per chain: a Sei spend must not eat a Celo daily limit, or the reverse.
+ *  Ledger rows written before chainId existed were Sei (1328). No chainId = count every chain. */
+export function spentToday(p, agentId, asset, now = new Date(), chainId) {
     const today = day(now);
-    return p.ledger.filter((s) => s.agentId === agentId && s.asset === asset && s.at.slice(0, 10) === today).reduce((t, s) => t + BigInt(s.amount), 0n);
+    return p.ledger.filter((s) => s.agentId === agentId && s.asset === asset && s.at.slice(0, 10) === today && (chainId === undefined || (s.chainId ?? 1328) === chainId)).reduce((t, s) => t + BigInt(s.amount), 0n);
 }
 /** Null if allowed; otherwise a plain reason the agent can show. */
 export function check(p, agent, r, now = new Date()) {
@@ -78,7 +80,7 @@ export function check(p, agent, r, now = new Date()) {
         return `this agent may not spend ${r.asset}`;
     if (r.amount > BigInt(per))
         return `above this agent's limit of ${formatAmount(BigInt(per), r.asset)} ${r.asset} per payment`;
-    const used = spentToday(p, agent.id, r.asset, now);
+    const used = spentToday(p, agent.id, r.asset, now, r.chainId);
     if (used + r.amount > BigInt(daily))
         return `above this agent's daily limit: ${formatAmount(used, r.asset)} of ${formatAmount(BigInt(daily), r.asset)} ${r.asset} used today`;
     if (r.kind === "pay" && !agent.rules.recipients.includes(r.to ?? ""))
@@ -90,5 +92,5 @@ export function check(p, agent, r, now = new Date()) {
     return null;
 }
 export function record(p, agent, r, tx, now = new Date()) {
-    p.ledger.push({ agentId: agent.id, at: now.toISOString(), asset: r.asset, amount: r.amount.toString(), kind: r.kind, to: r.kind === "x402" ? r.host ?? "" : r.kind === "link" ? "link" : r.to ?? "", tx });
+    p.ledger.push({ agentId: agent.id, at: now.toISOString(), asset: r.asset, amount: r.amount.toString(), kind: r.kind, to: r.kind === "x402" ? r.host ?? "" : r.kind === "link" ? "link" : r.to ?? "", tx, ...(r.chainId === undefined ? {} : { chainId: r.chainId }) });
 }

@@ -9,7 +9,7 @@ A payment request is the opposite of a [payment link](/docs/payment-links). The 
 
 ## Two ways to pay
 
-1. **Privately from Batin.** The payer pays from their private balance on Sei, Base, Elysium or BNB. It lands in the receiver's private balance on that chain.
+1. **Privately from Batin.** The payer pays from their private balance on Sei, Base, Elysium, BNB or Celo. It lands in the receiver's private balance on that chain.
 2. **From any wallet.** A non-user opens the request, connects their normal browser wallet, and pays public USDC. Batin proves the receiver's private note, the payer's wallet approves and submits, and the money shields straight into the receiver's private balance. The receiver does not need to be online, and the payer needs no Batin account. Manual copy of the shield address remains as a fallback: a plain transfer shields automatically too.
 
 WalletConnect is not built yet; it is deferred to late in the roadmap. Injected browser wallets work today.

@@ -6,7 +6,7 @@ const base = process.env.NEXT_PUBLIC_SITE_URL ?? "https://batin.online";
 export const metadata: Metadata = {
   metadataBase: new URL(base),
   title: { default: "Batin: private payments (testnet)", template: "%s · Batin" },
-  description: "Batin is a private payment network. Hold USDC privately across Sei, Base, Stellar, Elysium and BNB, pay anyone with a link or QR, receiver chooses where it lands. Testnet only, unaudited.",
+  description: "Batin is a private payment network. Hold USDC privately across Sei, Base, Stellar, Elysium, BNB and Celo, pay anyone with a link or QR, receiver chooses where it lands. Testnet only, unaudited.",
   applicationName: "Batin",
   manifest: "/manifest.webmanifest",
   icons: {

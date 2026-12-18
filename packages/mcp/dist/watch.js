@@ -3,7 +3,7 @@
 // do this for you: only the holder of the view key can see what arrived.
 //   batin-signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, `${t}.${body}`)>
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
-import { scanEvents, invoiceKeys, DEPLOYMENT } from "batin-sdk";
+import { scanEvents, invoiceKeys } from "batin-sdk";
 import { readJson, writeJson } from "./store.js";
 import { ASSETS, formatAmount, parseAmount } from "./policy.js";
 import { addressOf } from "./service.js";
@@ -45,23 +45,29 @@ export function detect(deps, invoices, state, now = new Date()) {
         return [];
     const out = [];
     const seen = new Set(state.seen);
+    // The wallet knows its chain/pool (Sei by default, Celo Sepolia with
+    // BATIN_CHAIN=celo-sepolia). Asset id 1 is SEI on Sei, CELO on Celo.
+    const chainId = deps.wallet.chainId ?? 1328n;
     for (const n of st.notes) {
         const k = n.commitment.toString();
         if (n.kind !== "note" || seen.has(k))
             continue;
         seen.add(k);
         const asset = n.note.tokenId === 1n ? "SEI" : "USDC";
-        out.push({ id: randomUUID(), type: "payment.received", createdAt: now.toISOString(), data: { address: addressOf(deps.wallet.keys), asset, amount: formatAmount(n.note.amount, asset), leafIndex: n.leafIndex } });
+        const label = n.note.tokenId === 1n && chainId === 11142220n ? "CELO" : asset;
+        out.push({ id: randomUUID(), type: "payment.received", createdAt: now.toISOString(), data: { address: addressOf(deps.wallet.keys), asset: label, amount: formatAmount(n.note.amount, asset), leafIndex: n.leafIndex, chainId: Number(chainId) } });
     }
     for (const inv of invoices) {
         if (inv.paidAt)
             continue;
+        if ((inv.chainId ?? 1328) !== Number(chainId))
+            continue; // paid on another chain is not paid here
         const keys = invoiceKeys(deps.seed, inv.ref);
-        const r = scanEvents(ev, keys, DEPLOYMENT.chainId, DEPLOYMENT.pool);
+        const r = scanEvents(ev, keys, chainId, deps.wallet.pool);
         const got = r.notes.filter((n) => n.kind === "note" && n.note.tokenId === ASSETS[inv.asset].tokenId).reduce((t, n) => t + n.note.amount, 0n);
         if (got >= parseAmount(inv.amount, inv.asset)) {
             inv.paidAt = now.toISOString();
-            out.push({ id: randomUUID(), type: "invoice.paid", createdAt: now.toISOString(), data: { ref: inv.ref, asset: inv.asset, amount: inv.amount, received: formatAmount(got, inv.asset), due: inv.due ?? null, address: inv.address } });
+            out.push({ id: randomUUID(), type: "invoice.paid", createdAt: now.toISOString(), data: { ref: inv.ref, asset: inv.asset, amount: inv.amount, received: formatAmount(got, inv.asset), due: inv.due ?? null, address: inv.address, chainId: Number(chainId) } });
         }
     }
     state.seen = [...seen];

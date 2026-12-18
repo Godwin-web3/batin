@@ -7,8 +7,8 @@ description: What is built, what has been tested, and what has not started.
 
 | Part | State |
 |---|---|
-| Chains | Five testnets live: Sei Atlantic-2, Base Sepolia, Stellar testnet, Elysium testnet (MockUSDC), BNB testnet (MockUSDC). Each pool is a separate anonymity set. |
-| Shield address | Live on all five chains. Plain USDC from an exchange or public wallet shields into the private balance automatically, receiver offline. Testnet operator sweep; a bonded sweeper is the mainnet shape. |
+| Chains | Six testnets live: Sei Atlantic-2, Base Sepolia, Stellar testnet, Elysium testnet (MockUSDC), BNB testnet (MockUSDC), Celo Sepolia (USDC). Each pool is a separate anonymity set. |
+| Shield address | Live on all six chains. Plain USDC from an exchange or public wallet shields into the private balance automatically, receiver offline. Testnet operator sweep; a bonded sweeper is the mainnet shape. |
 | Payment requests | Live. Private Batin payment, or non-user connect-wallet public payment that shields to the receiver. Guest requests at `/request` need no wallet first. |
 | Claim links / QR cash | Live, with sender take-back until claimed. Receiver chooses landing chain. |
 | Passkey backup | Live. Encrypted blob only, cross-device restore proven; backup file kept as fallback. |

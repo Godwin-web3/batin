@@ -6,14 +6,14 @@ import { deriveKeys, signName, signTag } from "@batin/sdk";
 import { loadVault, saveVault, createVault, unlockWithPasskey, unlockWithPassphrase, importBackup, importCloudBackup, entryAccount, localKey, forgetDevice, setPassphrase as sealWithPassphrase, addPasskey as sealWithPasskey, type StoredVault, type NewWallet } from "@/lib/wallet/vault";
 import { uploadCloudBackup, downloadCloudBackup } from "@/lib/wallet/cloud-backup";
 import { rememberMine } from "@/lib/wallet/tags";
-import { makeClient, openWallet, openBaseWallet, openElysiumWallet, openBnbWallet, relayerInfo, explain, type AppWallet, type RelayerInfo } from "@/lib/wallet/engine";
+import { makeClient, openWallet, openBaseWallet, openElysiumWallet, openBnbWallet, openCeloWallet, relayerInfo, explain, type AppWallet, type RelayerInfo } from "@/lib/wallet/engine";
 import { readActivity, appendActivity, writeActivity, backfillDepositEntries, type Activity } from "@/lib/wallet/activity";
 import { syncActivity } from "@/lib/wallet/activity-sync";
 import { readAsks, writeAsks, applyMatch, ownNotes, leafHigh, type PaymentAsk, type AmbiguousPayment } from "@/lib/wallet/asks";
 import { readPayroll, writePayroll, EMPTY_PAYROLL } from "@/lib/wallet/payroll-store";
 import type { PayrollBook } from "@/lib/wallet/payroll";
 import { txIndex } from "@/lib/wallet/events";
-import { CONTRACTS, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED } from "@/lib/config";
+import { CONTRACTS, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED } from "@/lib/config";
 import { getStellarAdapter, isStellarNotWired, registerStellarWallet, type StellarBalance } from "@/lib/wallet/stellar-adapter";
 import { workerProver, warmProver } from "@/lib/wallet/prover";
 import type { ProveProgress } from "@/lib/wallet/prover";
@@ -66,16 +66,23 @@ interface Ctx {
   /** Private Bnb balance: same seed, fourth pool (Bnb testnet, MockUSDC), behind NEXT_PUBLIC_BNB_ENABLED. Null until unlocked. */
   elysiumWallet: AppWallet | null;
   bnbWallet: AppWallet | null;
+  /** Private Celo balance: same seed, sixth pool (Celo Sepolia, USDC), behind NEXT_PUBLIC_CELO_ENABLED. Null until unlocked. */
+  celoWallet: AppWallet | null;
   elysiumState: ScanResult | null;
   bnbState: ScanResult | null;
+  celoState: ScanResult | null;
   elysiumSyncing: boolean;
   bnbSyncing: boolean;
+  celoSyncing: boolean;
   elysiumSyncError: string | null;
   bnbSyncError: string | null;
+  celoSyncError: string | null;
   syncElysium: () => Promise<void>;
   syncBnb: () => Promise<void>;
+  syncCelo: () => Promise<void>;
   refreshElysium: () => void;
   refreshBnb: () => void;
+  refreshCelo: () => void;
   /** Private Stellar balance: same seed, third pool (Stellar testnet), behind NEXT_PUBLIC_STELLAR_ENABLED. Null until synced — never a fake zero. */
   stellarBalance: StellarBalance | null;
   stellarSyncing: boolean;
@@ -121,14 +128,19 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const baseWalletRef = useRef<AppWallet | null>(null);
   const [elysiumWallet, setElysiumWallet] = useState<AppWallet | null>(null);
   const [bnbWallet, setBnbWallet] = useState<AppWallet | null>(null);
+  const [celoWallet, setCeloWallet] = useState<AppWallet | null>(null);
   const [elysiumState, setElysiumState] = useState<ScanResult | null>(null);
   const [bnbState, setBnbState] = useState<ScanResult | null>(null);
+  const [celoState, setCeloState] = useState<ScanResult | null>(null);
   const [elysiumSyncing, setElysiumSyncing] = useState(false);
   const [bnbSyncing, setBnbSyncing] = useState(false);
+  const [celoSyncing, setCeloSyncing] = useState(false);
   const [elysiumSyncError, setElysiumSyncError] = useState<string | null>(null);
   const [bnbSyncError, setBnbSyncError] = useState<string | null>(null);
+  const [celoSyncError, setCeloSyncError] = useState<string | null>(null);
   const elysiumWalletRef = useRef<AppWallet | null>(null);
   const bnbWalletRef = useRef<AppWallet | null>(null);
+  const celoWalletRef = useRef<AppWallet | null>(null);
   const [stellarBalance, setStellarBalance] = useState<StellarBalance | null>(null);
   const [stellarSyncing, setStellarSyncing] = useState(false);
   const [stellarSyncError, setStellarSyncError] = useState<string | null>(null);
@@ -229,7 +241,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   /** Record chain deposits the feed missed (auto-shield/shield-address
    *  credited while away). Serialized on askQ with other log writes;
    *  encrypted sync carries the backfill to other devices. */
-  function backfillDeposits(chain: "sei" | "base" | "elysium" | "bnb", w: AppWallet): Promise<void> {
+  function backfillDeposits(chain: "sei" | "base" | "elysium" | "bnb" | "celo", w: AppWallet): Promise<void> {
     const run = askQ.current.then(async () => {
       const key = lk.current;
       if (!key || !w.state) return;
@@ -280,6 +292,18 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     } finally { setBnbSyncing(false); }
   }, []);
 
+  const doSyncCelo = useCallback(async (cw: AppWallet) => {
+    if (!CELO_ENABLED) return;
+    setCeloSyncing(true); setCeloSyncError(null);
+    try {
+      await cw.sync();
+      setCeloState(cw.state ?? null);
+      await backfillDeposits("celo", cw);
+    } catch (e) {
+      setCeloSyncError(explain(e).message);
+    } finally { setCeloSyncing(false); }
+  }, []);
+
   const doSyncStellar = useCallback(async (batinAddress: string) => {
     if (!STELLAR_ENABLED) return;
     setStellarSyncing(true); setStellarSyncError(null);
@@ -303,6 +327,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     elysiumWalletRef.current = ew; setElysiumWallet(ew); setElysiumState(null);
     const nw = openBnbWallet(w.keys, onProve);
     bnbWalletRef.current = nw; setBnbWallet(nw); setBnbState(null);
+    const cw = openCeloWallet(w.keys, onProve);
+    celoWalletRef.current = cw; setCeloWallet(cw); setCeloState(null);
     lk.current = localKey(seed); seedRef.current = seed;
     registerStellarWallet({ keys: w.keys, seed, prover: workerProver(onProve) as never });
     walletRef.current = w;
@@ -323,14 +349,16 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     doSyncBase(bw);
     doSyncElysium(ew);
     doSyncBnb(nw);
+    doSyncCelo(cw);
     doSyncStellar(a);
-  }, [client, onProve, doSync, doSyncBase, doSyncElysium, doSyncBnb, doSyncStellar, getRelayer, syncLog]);
+  }, [client, onProve, doSync, doSyncBase, doSyncElysium, doSyncBnb, doSyncCelo, doSyncStellar, getRelayer, syncLog]);
 
   const lock = useCallback(() => {
     setWallet(null); setAddress(null); setEntry(null); setState(null); setActivity([]); setAsks([]); setPayroll(EMPTY_PAYROLL); setAmbiguous([]);
     setBaseWallet(null); setBaseState(null); setBaseSyncError(null); baseWalletRef.current = null;
     setElysiumWallet(null); setElysiumState(null); setElysiumSyncError(null); elysiumWalletRef.current = null;
     setBnbWallet(null); setBnbState(null); setBnbSyncError(null); bnbWalletRef.current = null;
+    setCeloWallet(null); setCeloState(null); setCeloSyncError(null); celoWalletRef.current = null;
     setStellarBalance(null); setStellarSyncError(null); setStellarNotWired(false);
     registerStellarWallet(null);
     walletRef.current = null; lk.current = null; seedRef.current?.fill(0); seedRef.current = null;
@@ -407,17 +435,20 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     unlockPasskey: async () => { const v = loadVault(); if (!v) throw new Error("No wallet on this device."); await open(await unlockWithPasskey(v), v); },
     unlockPassphrase: async (p) => { const v = loadVault(); if (!v) throw new Error("No wallet on this device."); await open(await unlockWithPassphrase(v, p), v); },
     lock,
-    sync: async () => { await Promise.all([wallet ? doSync(wallet) : null, baseWalletRef.current ? doSyncBase(baseWalletRef.current) : null, elysiumWalletRef.current ? doSyncElysium(elysiumWalletRef.current) : null, bnbWalletRef.current ? doSyncBnb(bnbWalletRef.current) : null, address ? doSyncStellar(address) : null]); },
+    sync: async () => { await Promise.all([wallet ? doSync(wallet) : null, baseWalletRef.current ? doSyncBase(baseWalletRef.current) : null, elysiumWalletRef.current ? doSyncElysium(elysiumWalletRef.current) : null, bnbWalletRef.current ? doSyncBnb(bnbWalletRef.current) : null, celoWalletRef.current ? doSyncCelo(celoWalletRef.current) : null, address ? doSyncStellar(address) : null]); },
     refresh: () => { if (wallet) { setState(wallet.state ?? null); setInfo(wallet.info ?? null); } setTick((t) => t + 1); },
     baseWallet, baseState, baseSyncing, baseSyncError,
     elysiumWallet, elysiumState, elysiumSyncing, elysiumSyncError,
     bnbWallet, bnbState, bnbSyncing, bnbSyncError,
+    celoWallet, celoState, celoSyncing, celoSyncError,
     syncBase: async () => { if (baseWalletRef.current) await doSyncBase(baseWalletRef.current); },
     refreshBase: () => { if (baseWalletRef.current) setBaseState(baseWalletRef.current.state ?? null); setTick((t) => t + 1); },
     syncElysium: async () => { if (elysiumWalletRef.current) await doSyncElysium(elysiumWalletRef.current); },
     syncBnb: async () => { if (bnbWalletRef.current) await doSyncBnb(bnbWalletRef.current); },
     refreshElysium: () => { if (elysiumWalletRef.current) setElysiumState(elysiumWalletRef.current.state ?? null); setTick((t) => t + 1); },
     refreshBnb: () => { if (bnbWalletRef.current) setBnbState(bnbWalletRef.current.state ?? null); setTick((t) => t + 1); },
+    syncCelo: async () => { if (celoWalletRef.current) await doSyncCelo(celoWalletRef.current); },
+    refreshCelo: () => { if (celoWalletRef.current) setCeloState(celoWalletRef.current.state ?? null); setTick((t) => t + 1); },
     stellarBalance, stellarSyncing, stellarSyncError, stellarNotWired,
     syncStellar: async () => { if (address) await doSyncStellar(address); },
     refreshStellar: () => { if (address) void doSyncStellar(address); setTick((t) => t + 1); },

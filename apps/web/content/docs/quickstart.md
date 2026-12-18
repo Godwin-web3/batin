@@ -5,7 +5,7 @@ order: 2
 description: Make a wallet with a passkey, receive USDC privately through your shield address, pay by link or request, withdraw.
 ---
 
-Everything below works in a phone browser. On Android use Chrome; on iPhone use Safari (iOS 18 or later for passkey unlock). Batin runs on five testnets: Sei, Base, Stellar, Elysium and BNB. Testnet funds have no value, and Elysium/BNB hold MockUSDC.
+Everything below works in a phone browser. On Android use Chrome; on iPhone use Safari (iOS 18 or later for passkey unlock). Batin runs on six testnets: Sei, Base, Stellar, Elysium, BNB and Celo. Testnet funds have no value, and Elysium/BNB hold MockUSDC.
 
 ## 1. Make a wallet
 

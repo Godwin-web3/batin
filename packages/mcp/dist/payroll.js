@@ -4,6 +4,7 @@
 import { readFileSync, existsSync, writeFileSync } from "node:fs";
 import { decodeAddress } from "batin-sdk";
 import { parseAmount, formatAmount, ASSETS } from "./policy.js";
+import { assertAssetAllowed } from "./service.js";
 export function parseCsv(text, asset) {
     const rows = [], errors = [];
     const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/);
@@ -34,6 +35,7 @@ export function parseCsv(text, asset) {
     return { rows, errors };
 }
 export async function runPayroll(deps, o) {
+    assertAssetAllowed(deps.chain, o.asset); // SEI payroll cannot run on Celo Sepolia
     const log = o.log ?? ((s) => process.stderr.write(s + "\n"));
     const { rows, errors } = parseCsv(readFileSync(o.csv, "utf8"), o.asset);
     if (errors.length)

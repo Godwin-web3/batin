@@ -83,6 +83,26 @@ export const BNB_TESTNET_DEPLOYMENT = {
   usdc: "0x6A57A748771f2d499E4B499B51075feB382218A2" as Hex,
 } as const;
 
+/** Celo Sepolia testnet (11142220). Asset id 1 is native CELO; asset id 2 is
+ *  USDC (real Celo Sepolia testnet USDC, 6 decimals — counted like Base). */
+export const CELO_SEPOLIA: Chain = defineChain({
+  id: 11142220, name: "Celo Sepolia testnet", nativeCurrency: { name: "CELO", symbol: "CELO", decimals: 18 },
+  rpcUrls: { default: { http: ["https://forno.celo-sepolia.celo-testnet.org"] } },
+  blockExplorers: { default: { name: "Celo Sepolia Blockscout", url: "https://celo-sepolia.blockscout.com" } },
+  testnet: true,
+});
+
+/** Celo Sepolia deployment (NOT FOR PRODUCTION). Separate anonymity set:
+ *  pass pool/chainId/fromBlock and allowOtherPool to use it. ASP poster is
+ *  the solver wallet. Deployed 2026-12-18 at block 44304227; record:
+ *  deployments/celo-sepolia.json. */
+export const CELO_SEPOLIA_DEPLOYMENT = {
+  chainId: 11142220n,
+  pool: "0x4451f9364AC7CF3f4a1791b6C613F471A969AB45" as Hex,
+  deployBlock: 44304227n,
+  usdc: "0x01C5C0122039549AD1493B8220cABEdD739BC44E" as Hex,
+} as const;
+
 export function publicClient(rpc?: string, chain: Chain = ATLANTIC_2): PublicClient {
   return createPublicClient({ chain, transport: http(rpc ?? chain.rpcUrls.default.http[0]) }) as PublicClient;
 }

@@ -9,10 +9,10 @@ import { fmtStellar } from "@/lib/wallet/stellar-adapter";
 import { getStellarAdapter } from "@/lib/wallet/stellar-adapter";
 import { RestoreFlow, Unlock } from "./Onboarding";
 import { StartFlow } from "./Start";
-import { useClaim, useBaseClaim, useElysiumClaim, useBnbClaim } from "./Screens";
+import { useClaim, useBaseClaim, useElysiumClaim, useBnbClaim, useCeloClaim } from "./Screens";
 import { Top, Success, Skeleton } from "./ui";
-import { fmt, isBaseLink, isElysiumLink, isBnbLink } from "@/lib/wallet/engine";
-import { ASSETS, NETWORK, CONTRACTS, BASE_NETWORK, ELYSIUM_NETWORK, BNB_NETWORK, SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, txUrl, baseTxUrl, elysiumTxUrl, bnbTxUrl, type AssetId } from "@/lib/config";
+import { fmt, isBaseLink, isElysiumLink, isBnbLink, isCeloLink } from "@/lib/wallet/engine";
+import { ASSETS, NETWORK, CONTRACTS, BASE_NETWORK, ELYSIUM_NETWORK, BNB_NETWORK, CELO_NETWORK, SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, txUrl, baseTxUrl, elysiumTxUrl, bnbTxUrl, celoTxUrl, type AssetId } from "@/lib/config";
 import { IconWarn } from "./icons";
 
 export function ClaimShell() {
@@ -33,6 +33,9 @@ export function ClaimShell() {
   const bnbClaim = useBnbClaim(link);
   const [bnbDest, setBnbDest] = useState<"undecided" | "public">("undecided");
   const [bnbTo, setBnbTo] = useState("");
+  const celoClaim = useCeloClaim(link);
+  const [celoDest, setCeloDest] = useState<"undecided" | "public">("undecided");
+  const [celoTo, setCeloTo] = useState("");
   const started = useRef(false);
   // A Base link (Base Sepolia pool, USDC) claims on Base, never onto Sei,
   // and never automatically: the receiver picks where it lands first.
@@ -41,19 +44,22 @@ export function ClaimShell() {
   // never onto Sei, never automatically. MockUSDC has no value.
   const elysiumLink = !!link && !bad && isElysiumLink(link);
   const bnbLink = !!link && !bad && isBnbLink(link);
+  // A Celo link (Celo Sepolia pool, real USDC) claims on Celo only, never
+  // onto Sei, never automatically.
+  const celoLink = !!link && !bad && isCeloLink(link);
   // Cross-chain solver (testnet prototype): only for USDC links, and only
   // when a solver URL is configured. SEI links and unconfigured builds keep
   // the existing claim flow exactly as it was.
-  const solverPossible = !!SOLVER_URL && !!link && !bad && !baseLink && !elysiumLink && !bnbLink && link.chainId === BigInt(NETWORK.chainId) && link.tokenId === ASSET_USDC;
+  const solverPossible = !!SOLVER_URL && !!link && !bad && !baseLink && !elysiumLink && !bnbLink && !celoLink && link.chainId === BigInt(NETWORK.chainId) && link.tokenId === ASSET_USDC;
   // Private Stellar claiming (preview flag): same USDC Sei links. Offered
   // whether or not a solver is configured, and — like the solver choices —
   // its mere presence stops the auto-claim: the receiver picks, always.
-  const stellarPossible = STELLAR_ENABLED && !!link && !bad && !baseLink && !elysiumLink && !bnbLink && link.chainId === BigInt(NETWORK.chainId) && link.tokenId === ASSET_USDC;
+  const stellarPossible = STELLAR_ENABLED && !!link && !bad && !baseLink && !elysiumLink && !bnbLink && !celoLink && link.chainId === BigInt(NETWORK.chainId) && link.tokenId === ASSET_USDC;
   const stellarNotWired = !getStellarAdapter().wired;
   const { chains: solverChains, settled: solverSettled, unavailable: solverUnavailable, checking: solverChecking, reason: solverReason, retry: retrySolver } = useSolverChains(solverPossible);
   const [dest, setDest] = useState<"undecided" | "sei" | "solver" | "stellar">("undecided");
   const [solverChain, setSolverChain] = useState<SolverChain | null>(null);
-  const [solverMode, setSolverMode] = useState<"public" | "private-base" | "private-elysium" | "private-bnb">("public");
+  const [solverMode, setSolverMode] = useState<"public" | "private-base" | "private-elysium" | "private-bnb" | "private-celo">("public");
 
   useEffect(() => {
     if (read.current) return;
@@ -81,6 +87,10 @@ export function ClaimShell() {
       else if (isBnbLink(l)) {
         if (!BNB_ENABLED) setBad("This is a BNB link. BNB claiming isn't enabled in this build, so it can't be claimed here — and it will not be claimed into Sei instead.");
       }
+      else if (isCeloLink(l)) {
+        if (!CELO_ENABLED) setBad("This is a Celo link. Celo claiming isn't enabled in this build, so it can't be claimed here — and it will not be claimed into Sei instead.");
+      }
+      else if (l.chainId === BigInt(CELO_NETWORK.chainId)) setBad("This Celo link names an asset or pool Batin doesn't handle yet. On Celo, only USDC links into the Batin pool can be claimed here.");
       else if (l.chainId === BigInt(BNB_NETWORK.chainId)) setBad("This BNB link names an asset or pool Batin doesn't handle yet. On BNB, only MockUSDC links into the Batin pool can be claimed here.");
       else if (l.chainId === BigInt(ELYSIUM_NETWORK.chainId)) setBad("This Elysium link names an asset or pool Batin doesn't handle yet. On Elysium, only MockUSDC links into the Batin pool can be claimed here.");
       else if (l.chainId === BigInt(BASE_NETWORK.chainId)) setBad("This Base link names an asset or pool Batin doesn't handle yet. On Base, only USDC links into the Batin pool can be claimed here.");
@@ -101,9 +111,9 @@ export function ClaimShell() {
     if ((solverPossible || stellarPossible) && dest !== "sei") return;
     // Base links are never auto-claimed: private Base balance or a public
     // Base address is the receiver's explicit choice.
-    if (baseLink || elysiumLink || bnbLink) return;
+    if (baseLink || elysiumLink || bnbLink || celoLink) return;
     started.current = true; start();
-  }, [w.phase, link, bad, start, solverPossible, stellarPossible, dest, baseLink, elysiumLink, bnbLink]);
+  }, [w.phase, link, bad, start, solverPossible, stellarPossible, dest, baseLink, elysiumLink, bnbLink, celoLink]);
 
   const a = link ? (Number(link.tokenId) as AssetId) : 1;
   const amount = stellarLink
@@ -129,6 +139,7 @@ export function ClaimShell() {
           {baseLink ? <p className="intro">This link holds USDC in Batin&apos;s Base Sepolia pool. Claiming lands on Base — into a private Base balance, or out to a public Base address — not on Sei. Nothing is claimed until you choose.</p> : null}
           {elysiumLink ? <p className="intro">This link holds MockUSDC in Batin&apos;s Elysium testnet pool. MockUSDC has no value. Claiming lands on Elysium — into a private Elysium balance, or out to a public Elysium address — not on Sei. Nothing is claimed until you choose.</p> : null}
           {bnbLink ? <p className="intro">This link holds MockUSDC in Batin&apos;s BNB testnet pool. MockUSDC has no value. Claiming lands on BNB — into a private BNB balance, or out to a public BNB address — not on Sei. Nothing is claimed until you choose.</p> : null}
+          {celoLink ? <p className="intro">This link holds USDC in Batin&apos;s Celo Sepolia pool. Claiming lands on Celo — into a private Celo balance, or out to a public Celo address — not on Sei. Nothing is claimed until you choose.</p> : null}
           {stellarLink ? <p className="intro">This link holds funds in Batin&apos;s Stellar testnet pool. After you set up your wallet it claims into your private Stellar balance — never onto Sei. Nothing is claimed until you tap.</p> : null}
           {stellarPossible ? <p className="intro">After you set up your wallet you&apos;ll choose where this lands — your private Sei balance, or privately on Stellar{stellarNotWired ? " (preview: Stellar claiming isn't connected yet)" : ""}. Nothing is claimed until you choose; it never lands on Sei by itself.</p> : null}
           <StartFlow context="claim" onWallet={(how) => w.create(how)} onRestore={() => setOb("restore")} />
@@ -324,6 +335,67 @@ export function ClaimShell() {
       <p className="tiny">Testnet funds only. A link works once; the first claim wins.</p>
     </div>
   );
+  else if (celoLink && link) body = (
+    <div className="screen">
+      <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Payment link · Celo</p><h2 className="gift-amt">{amount}</h2></div></div>
+      {celoClaim.op.steps ? (
+        <>
+          {celoClaim.op.view}
+          {celoClaim.res?.status === "claimed" ? (
+            <div className="result">
+              <Success />
+              <p className="big">It&apos;s yours, privately on Celo.</p>
+              <p className="muted">It landed in your private Celo balance. The Celo pool is small for now, so it hides you among few people. {celoClaim.res.hash ? <a href={celoTxUrl(celoClaim.res.hash)}>View the Celo transaction</a> : null}</p>
+              <Link href="/app" className="btn block">Open your wallet</Link>
+            </div>
+          ) : celoClaim.res?.status === "withdrawn" ? (
+            <div className="result">
+              <Success />
+              <p className="big">Sent to your Celo address.</p>
+              <p className="muted">The claim itself stayed private; the withdrawal out is public — recipient and amount. {celoClaim.res.hash ? <a href={celoTxUrl(celoClaim.res.hash)}>View the withdrawal</a> : null}</p>
+              <Link href="/app" className="btn block">Open your wallet</Link>
+            </div>
+          ) : celoClaim.res?.status === "claimed-not-withdrawn" ? (
+            <div className="result">
+              <p className="big">Claimed — the withdrawal didn&apos;t go through.</p>
+              <p className="muted">Your {amount} is safe in your private Celo balance; nothing was lost. Withdraw it from the USDC · Celo card on the home screen whenever you like. {celoClaim.res.claimHash ? <a href={celoTxUrl(celoClaim.res.claimHash)}>View the claim</a> : null}</p>
+              <Link href="/app" className="btn block">Open your wallet</Link>
+            </div>
+          ) : celoClaim.res?.status === "already-claimed" ? (
+            <div className="result"><p className="big">Already claimed.</p><p className="muted">Someone opened this link first, or the sender took it back. Nothing was added to your balance, and nothing was spent.</p><Link href="/app" className="btn ghost block">Go to the wallet</Link></div>
+          ) : celoClaim.res?.status === "not-found" ? (
+            <div className="result"><p className="big">Not in the Celo pool yet.</p><p className="muted">The payment behind this link hasn&apos;t landed, or the pool view is behind. Wait a moment and try again.</p>
+              <button className="btn block" onClick={() => celoClaim.reset()}>Try again</button></div>
+          ) : celoClaim.op.error && !celoClaim.op.running ? (
+            <button className="btn block" onClick={() => celoClaim.reset()}>Back to the choices</button>
+          ) : null}
+        </>
+      ) : celoDest === "public" ? (
+        <>
+          <p className="intro">This claims the link into your private Celo balance first, then withdraws the full {amount} to a public Celo address — two proofs, both sponsored by Batin on testnet, so you need no CELO. The withdrawal itself is public: recipient and amount. Use a fresh address.</p>
+          <div className="field">
+            <label htmlFor="celo-to">To (Celo address)</label>
+            <input id="celo-to" className="input mono" placeholder="0x…" value={celoTo} onChange={(e) => setCeloTo(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+            <div className="chips">
+              <button className="chip" type="button" onClick={async () => { try { setCeloTo((await navigator.clipboard.readText()).trim()); } catch {} }}>Paste</button>
+            </div>
+          </div>
+          {celoClaim.res?.status === "bad-address" ? <p className="field err" role="alert">{celoClaim.res?.message ?? "That address is not valid. Nothing has been claimed yet."}</p> : null}
+          <button className="btn block" disabled={!celoTo.trim()} onClick={() => celoClaim.startPublic(celoTo)}>Claim and withdraw to this address</button>
+          <button className="btn ghost block" onClick={() => setCeloDest("undecided")}>Back</button>
+        </>
+      ) : (
+        <>
+          <p className="intro">This link holds USDC in Batin&apos;s Celo Sepolia pool. Nothing has been claimed yet — choose where it lands. Claiming onto Sei isn&apos;t available for Celo links, so your Sei balance is untouched either way.</p>
+          <button className="btn block" onClick={() => celoClaim.startPrivate()}>Claim into my private Celo balance</button>
+          <p className="help">Stays private, and you can send or withdraw from there later. Batin sponsors the Celo gas on testnet, so you need no Celo wallet or CELO. The Celo pool is small for now, so this hides you among few people.</p>
+          <button className="btn ghost block" onClick={() => setCeloDest("public")}>Claim to a public Celo address</button>
+          <p className="help">Two steps: claim privately, then withdraw the full amount out. The withdrawal is public.</p>
+        </>
+      )}
+      <p className="tiny">Testnet funds only. A link works once; the first claim wins.</p>
+    </div>
+  );
   else if (stellarPossible && dest === "stellar" && link) body = (
     <div className="screen">
       <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Payment link</p><h2 className="gift-amt">{amount}</h2></div></div>
@@ -371,6 +443,7 @@ export function ClaimShell() {
           onPrivateBase={(c) => { setSolverChain(c); setSolverMode("private-base"); setDest("solver"); }}
           onPrivateElysium={ELYSIUM_ENABLED ? (c) => { setSolverChain(c); setSolverMode("private-elysium"); setDest("solver"); } : undefined}
           onPrivateBnb={BNB_ENABLED ? (c) => { setSolverChain(c); setSolverMode("private-bnb"); setDest("solver"); } : undefined}
+          onPrivateCelo={CELO_ENABLED ? (c) => { setSolverChain(c); setSolverMode("private-celo"); setDest("solver"); } : undefined}
           onPrivateStellar={stellarPossible ? () => setDest("stellar") : undefined}
           stellarNotWired={stellarNotWired}
         />

@@ -1,6 +1,8 @@
 # batin-mcp
 
-> **Testnet only. Not audited. Do not use with real funds.** Sei Atlantic-2 (chain 1328).
+> **Testnet only. Not audited. Do not use with real funds.** Sei Atlantic-2
+> (chain 1328) by default, or Celo Sepolia (chain 11142220) with
+> `BATIN_CHAIN=celo-sepolia`.
 
 An MCP server that lets AI agents pay privately from a [Batin](https://batin.online) hidden balance. Each agent gets its own key with its own limits. Payments are private transfers in the shared Batin pool: amounts, senders and recipients stay hidden on-chain.
 
@@ -22,6 +24,22 @@ Each agent gets a random key. The server stores only a hash of it, with that age
 The server checks every rule **before** it proves or sends anything, and reserves the amount so two calls can't both squeeze under a limit.
 
 This is **server-side enforcement**, not a limit inside the zero-knowledge proof. It binds an agent that can reach the money only through this server. In HTTP mode the agents never hold the wallet seed, so that is a real boundary. In stdio mode the server runs on the agent's machine, next to the seed. There the limits keep an agent's tool calls in bounds, but they don't stop code that can read the seed from the environment.
+
+## Chains
+
+One server instance pays on one chain:
+
+| `BATIN_CHAIN` | Chain | Assets | Submission |
+|---|---|---|---|
+| `sei` (default) | Sei Atlantic-2 (1328) | SEI + USDC | shared Batin relayer |
+| `celo-sepolia` | Celo Sepolia (11142220) | USDC only (real testnet USDC; SEI is refused) | solver celo-relay named by `BATIN_RELAY_URL` (required, e.g. `https://batin.online/api/solver/celo-relay`) |
+
+`BATIN_RPC` optionally overrides the chosen chain's RPC. Escrows, daily
+limits, invoices and spend records carry their chain: a Sei escrow cannot be
+released by a Celo server (or the reverse), and a Sei spend does not eat a
+Celo daily limit. Run one instance per chain if you need both. Celo pool deployed
+2026-12-18 at block 44304227 and smoke-proven — see
+`deployments/celo-sepolia.json` in the Batin repo.
 
 ## Set up
 
@@ -61,7 +79,10 @@ claude mcp add batin --env BATIN_AGENT_KEY=bak_… --env BATIN_BACKUP_FILE=/path
 | `batin_pay` | Private payment to an allowlisted `batin1` address |
 | `batin_create_link` | Fund a one-time claim link (if the agent may) |
 | `batin_request` | A payment request or invoice link to this wallet. Moves no money |
-| `batin_paid_fetch` | Fetch a URL; if it answers 402 with a Batin payment requirement, pay within the rules and fetch again |
+| `batin_paid_fetch` | Fetch a URL; if it answers 402 with a Batin payment requirement for this chain, pay within the rules and fetch again (another chain's requirement is refused) |
+| `batin_escrow_create` | Reserve a payment under the agent's limits, bound to this chain, released only on the agreed proof hash |
+| `batin_escrow_release` | Release an escrow by presenting the deliverable; pays only if its sha256 matches and the escrow is from this chain |
+| `batin_escrow_list` | The agent's escrows and status, each tagged with its chain |
 
 ## Pay per call (x402 style)
 
@@ -74,7 +95,7 @@ npx batin-mcp payroll --csv team.csv --asset USDC --dry-run
 npx batin-mcp payroll --csv team.csv --asset USDC        # e.g. from cron on the 1st
 ```
 
-`team.csv` has `name,address,amount` rows. Each person gets their own private payment. A results file records every transaction, and a rerun on the same day skips the rows that were already paid. Payroll uses the operator's wallet directly, not an agent key.
+`team.csv` has `name,address,amount` rows. Each person gets their own private payment. A results file records every transaction, and a rerun on the same day skips the rows that were already paid. Payroll uses the operator's wallet directly, not an agent key. On Celo Sepolia (`BATIN_CHAIN=celo-sepolia`) payroll is USDC only, like every other payment there.
 
 ## Invoices and webhooks
 
@@ -88,7 +109,7 @@ Each invoice gets its own receiving address, derived from your seed. A payment t
 
 ## Files
 
-`BATIN_MCP_HOME` (default `~/.batin-mcp`, mode 700): `agents.json` (key hashes, rules, spend ledger), `invoices.json`, `events.json` (public pool events), `circuit/` (proving files, checked against fixed SHA-256 hashes).
+`BATIN_MCP_HOME` (default `~/.batin-mcp`, mode 700): `agents.json` (key hashes, rules, spend ledger), `invoices.json`, `escrows.json`, `events.json` / `events-celo-sepolia.json` (public pool events, per chain), `circuit/` (proving files, checked against fixed SHA-256 hashes).
 
 ## Licence
 

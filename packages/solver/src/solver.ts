@@ -34,6 +34,7 @@ import type {
   PrivateStellarAdapter,
   PrivateElysiumAdapter,
   PrivateBnbAdapter,
+  PrivateCeloAdapter,
   ElysiumState,
   Quote,
   QuoteMode,
@@ -94,6 +95,7 @@ export interface SolverOptions {
   /** Solver-inventory private-Elysium leg. Absent = private-elysium quotes refused. */
   privateElysiumAdapter?: PrivateElysiumAdapter | null;
   privateBnbAdapter?: PrivateBnbAdapter | null;
+  privateCeloAdapter?: PrivateCeloAdapter | null;
   nowFn?: () => number;
   /** Shared ledger instance (the Sei watcher persists its cursor/seen notes in the same file). */
   ledger?: Ledger;
@@ -107,12 +109,13 @@ export class Solver {
   privateStellarAdapter: PrivateStellarAdapter | null;
   privateElysiumAdapter: PrivateElysiumAdapter | null;
   privateBnbAdapter: PrivateBnbAdapter | null;
+  privateCeloAdapter: PrivateCeloAdapter | null;
   nowFn: () => number;
   ledger: Ledger;
   processing: Set<string>;
   workerTimer: ReturnType<typeof setInterval> | null;
 
-  constructor({ config, payoutAdapter, seiWatcher, privateBaseAdapter = null, privateStellarAdapter = null, privateElysiumAdapter = null, privateBnbAdapter = null, nowFn = () => Date.now(), ledger }: SolverOptions) {
+  constructor({ config, payoutAdapter, seiWatcher, privateBaseAdapter = null, privateStellarAdapter = null, privateElysiumAdapter = null, privateBnbAdapter = null, privateCeloAdapter = null, nowFn = () => Date.now(), ledger }: SolverOptions) {
     if (!config.hmacSecret) throw new Error("Solver needs config.hmacSecret (SOLVER_HMAC_SECRET).");
     this.config = config;
     this.payoutAdapter = payoutAdapter;
@@ -121,6 +124,7 @@ export class Solver {
     this.privateStellarAdapter = privateStellarAdapter;
     this.privateElysiumAdapter = privateElysiumAdapter;
     this.privateBnbAdapter = privateBnbAdapter;
+    this.privateCeloAdapter = privateCeloAdapter;
     this.nowFn = nowFn;
     this.ledger = ledger ?? new Ledger(config.ledgerPath, config.inventory);
     this.processing = new Set(); // quote ids currently being paid
@@ -171,6 +175,7 @@ export class Solver {
         privateStellarAvailable: Boolean(this.privateStellarAdapter),
         privateElysiumAvailable: Boolean(this.privateElysiumAdapter) && chain.chainId === 99801,
         privateBnbAvailable: Boolean(this.privateBnbAdapter) && chain.chainId === 97,
+        privateCeloAvailable: Boolean(this.privateCeloAdapter) && chain.chainId === 11142220,
       };
     });
   }
@@ -191,7 +196,7 @@ export class Solver {
     this.sweepExpired();
     const { amount } = input;
     const mode: QuoteMode = input.mode ?? "public";
-    if (mode !== "public" && mode !== "private-base" && mode !== "private-stellar" && mode !== "private-elysium" && mode !== "private-bnb") {
+    if (mode !== "public" && mode !== "private-base" && mode !== "private-stellar" && mode !== "private-elysium" && mode !== "private-bnb" && mode !== "private-celo") {
       throw new SolverError("BAD_MODE", `Unknown quote mode: ${String(input.mode)}`);
     }
     // Private-stellar has no EVM chain id; chainId 0 + chainName carry it.
@@ -255,6 +260,19 @@ export class Solver {
       }
       if (typeof destinationAddress !== "string" || !destinationAddress.startsWith("batin1")) {
         throw new SolverError("BAD_ADDRESS", "Private BNB claiming needs the receiver's batin1 address.");
+      }
+      try { decodeAddress(destinationAddress); } catch {
+        throw new SolverError("BAD_ADDRESS", "Receiver batin1 address does not decode (bad checksum?).");
+      }
+    } else if (mode === "private-celo") {
+      if (chain!.chainId !== 11142220) {
+        throw new SolverError("PRIVATE_CELO_UNSUPPORTED", "Private Celo claiming is only available on Celo Sepolia testnet.");
+      }
+      if (!this.privateCeloAdapter) {
+        throw new SolverError("PRIVATE_CELO_DISABLED", "Private Celo claiming is not enabled on this solver.", 503);
+      }
+      if (typeof destinationAddress !== "string" || !destinationAddress.startsWith("batin1")) {
+        throw new SolverError("BAD_ADDRESS", "Private Celo claiming needs the receiver's batin1 address.");
       }
       try { decodeAddress(destinationAddress); } catch {
         throw new SolverError("BAD_ADDRESS", "Receiver batin1 address does not decode (bad checksum?).");
@@ -370,6 +388,19 @@ export class Solver {
         throw new SolverError("BAD_FEE_QUOTE", "Private BNB fee quote does not add up.", 503);
       }
       trustDisclosure = priced.trustDisclosure;
+    } else if (mode === "private-celo") {
+      const priced = await this.privateCeloAdapter!.quoteFee({
+        quoteId,
+        invoiceRef: receiving.ref ?? null,
+        amountIn: amountIn.toString(),
+        receiverBatinAddress: destinationAddress as string,
+      });
+      fee = BigInt(priced.fee);
+      payoutAmount = BigInt(priced.payoutAmount);
+      if (fee < 0n || payoutAmount <= 0n || fee + payoutAmount !== amountIn) {
+        throw new SolverError("BAD_FEE_QUOTE", "Private Celo fee quote does not add up.", 503);
+      }
+      trustDisclosure = priced.trustDisclosure;
     } else if (mode === "private-base") {
       const priced = await this.privateBaseAdapter!.quoteFee({
         quoteId,
@@ -419,6 +450,9 @@ export class Solver {
         ? { stage: "quoted", depositId: null, commitments: null, txs: { mint: null, shield: null, aspApprove: null }, intent: null }
         : null,
       bnb: mode === "private-bnb"
+        ? { stage: "quoted", depositId: null, commitments: null, txs: { mint: null, shield: null, aspApprove: null }, intent: null }
+        : null,
+      celo: mode === "private-celo"
         ? { stage: "quoted", depositId: null, commitments: null, txs: { mint: null, shield: null, aspApprove: null }, intent: null }
         : null,
       trustDisclosure,
@@ -625,6 +659,22 @@ export class Solver {
           this.#markPaid(quote);
           return quote;
         }
+        if ((quote.mode ?? "public") === "private-celo") {
+          if (!this.privateCeloAdapter) {
+            throw new Error("private-celo quote but no Celo adapter configured; refusing to pay");
+          }
+          const { txHash } = await this.privateCeloAdapter.execute(
+            quote, (patch: Partial<ElysiumState>) => {
+              quote.celo = { ...(quote.celo as ElysiumState), ...patch };
+              const destTx = quote.celo.txs.aspApprove ?? quote.celo.txs.shield;
+              if (destTx) quote.payoutTxHash = destTx;
+              this.ledger.save();
+            },
+          );
+          quote.payoutTxHash = txHash;
+          this.#markPaid(quote);
+          return quote;
+        }
         const { txHash } = await this.payoutAdapter.pay({
           chainId: quote.chainId,
           to: quote.destinationAddress,
@@ -693,6 +743,17 @@ export class Solver {
             quote.needsReconciliation = true;
             quote.lastError = quote.lastError ??
               "Crash after Bnb shield intent with no tx hash; manual reconciliation required.";
+          } else {
+            quote.status = "claim_seen";
+            quote.needsReconciliation = false;
+          }
+          this.ledger.save();
+        } else if ((quote.mode ?? "public") === "private-celo" && this.privateCeloAdapter) {
+          // Resumable unless shield intent has no hash (double-pay risk).
+          if (quote.celo?.intent?.stage === "shielding" && !quote.celo.txs.shield) {
+            quote.needsReconciliation = true;
+            quote.lastError = quote.lastError ??
+              "Crash after Celo shield intent with no tx hash; manual reconciliation required.";
           } else {
             quote.status = "claim_seen";
             quote.needsReconciliation = false;

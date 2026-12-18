@@ -11,11 +11,11 @@ import type { Step } from "@/lib/wallet/engine";
 import { fmt } from "@/lib/wallet/engine";
 import { fmtStellar } from "@/lib/wallet/stellar-adapter";
 
-const NAME: Record<DepositChain, string> = { base: "Base", elysium: "Elysium", stellar: "Stellar", bnb: "BNB" };
-const TOKEN: Record<DepositChain, string> = { base: "USDC", elysium: "MockUSDC (test, no value)", stellar: "USDC", bnb: "MockUSDC (test, no value)" };
+const NAME: Record<DepositChain, string> = { base: "Base", elysium: "Elysium", stellar: "Stellar", bnb: "BNB", celo: "Celo" };
+const TOKEN: Record<DepositChain, string> = { base: "USDC", elysium: "MockUSDC (test, no value)", stellar: "USDC", bnb: "MockUSDC (test, no value)", celo: "USDC" };
 
 
-/** Shield address (all five chains): plain-send USDC from any exchange or
+/** Shield address (all six chains): plain-send USDC from any exchange or
  *  public wallet, it auto-shields into the private balance with the
  *  receiver offline. Registered with the solver watcher; cached so it
  *  shows instantly and survives reloads. */

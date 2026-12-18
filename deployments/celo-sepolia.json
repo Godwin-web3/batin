@@ -1,0 +1,61 @@
+{
+    "WARNING": "TESTNET ONLY. Real Celo Sepolia testnet USDC (no mainnet value). Unaudited, single-party trusted setup, not for real funds.",
+    "caps": {
+        "perDepositCelo": "1",
+        "perDepositUsdc": "500",
+        "totalCelo": "10",
+        "totalUsdc": "25000"
+    },
+    "chainId": 11142220,
+    "contracts": {
+        "batinPool": {
+            "address": "0x4451f9364AC7CF3f4a1791b6C613F471A969AB45",
+            "note": "separate anonymity set; asset id 1 is native CELO, asset id 2 is USDC below",
+            "tx": "0x4e5d09c084611a2a06bfdb2538c53907346f5bcc07f5b304d04ac80fa49c12a0"
+        },
+        "groth16Verifier": {
+            "address": "0x6A57A748771f2d499E4B499B51075feB382218A2",
+            "tx": "0x0576e26e33ce63704164d93ce76de7cbd3d82f8458dbde7dcdd19cebcb16668c"
+        },
+        "poseidonT3": {
+            "address": "0x7E2364aF14A317EdCc107ECbC64C6BeD10A62614",
+            "tx": "0xd4ce07c3c72b1d8d255fd587a155daa9dba0c483f2814ebc4446f8a9a07d1ba9"
+        },
+        "shieldVaultFactory": {
+            "address": "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca",
+            "tx": "0x18ae7e2a8dd6b555a4bcba2ba852aac248ab3a91ac202c5ee19ce63ef218bca2"
+        },
+        "usdc": {
+            "address": "0x01C5C0122039549AD1493B8220cABEdD739BC44E",
+            "decimals": 6,
+            "note": "real Celo Sepolia testnet USDC, verified on-chain at 6 decimals; NOT MockUSDC. Counted in the unified USDC total like Base Sepolia USDC, unlike Elysium/BNB MockUSDC.",
+            "tx": "n/a (existing token)"
+        }
+    },
+    "deployBlock": 44304227,
+    "deployedAt": "2026-12-18",
+    "deployerAndAspPoster": "0xd53802c416195560bdba2b63FfB91F657cDEC6ff",
+    "explorer": "https://celo-sepolia.blockscout.com",
+    "hackathon": "Prezenti Frontier, deadline 29 Dec 2026: requires a Celo MAINNET deployment plus ERC-8004 and Self Agent ID. This testnet pool is preparation only and is NOT eligible yet; nothing has been submitted.",
+    "network": "Celo Sepolia testnet",
+    "rpc": "https://forno.celo-sepolia.celo-testnet.org",
+    "smoke": {
+        "aspApproveBlock": 44304300,
+        "aspApproveTx": "0x05d63908a48e301217d54041011e78961885d50ca41747b5898a29a2dc82e313",
+        "depositId": 0,
+        "freshReceivedUsdc": "0.4",
+        "freshRecipient": "0xcb76343f43E8DB0a81358A78da81F0226Da92fac",
+        "fundEntryGasTx": "0xf0a4a27eea5b80562c06e344d29a53ab63816c73a4ce0f48c6885b37a11ccba6",
+        "fundEntryUsdcTx": "0x259572104182399ce1ecdd12385d93fee727f06db2b2b7e4f5a6c10156464935",
+        "privateLeftUsdc": "0.6",
+        "result": "PASS shield 1 USDC -> ASP approve deposit 0 -> private balance 1 -> unshield 0.4 to fresh address -> private left 0.6",
+        "script": "packages/e2e/scripts/celo-smoke.ts",
+        "shieldBlock": 44304295,
+        "shieldTx": "0x9ca2a934f39a1c5da080b9eec06c1b6f69d87d9971d50bbe459b34466483771e",
+        "unshieldBlock": 44304323,
+        "unshieldTx": "0x039d97ad8abc9f23e7f9736108648378ad1d683d80bc4824014b4b9723cf0724",
+        "usdcApproveTx": "0xcf273998872439c82c34b257ff8a0dae7aa283ee265cc0d5e8717260b7abe4f4"
+    },
+    "status": "deployed-smoke-proven",
+    "wiring": "SDK CELO_SEPOLIA + CELO_SEPOLIA_DEPLOYMENT (packages/sdk/src/chain.ts, deployBlock 44304227). Web app behind NEXT_PUBLIC_CELO_ENABLED=1: unified total, Add shield/deposit, Send, Withdraw, Activity, Receive/requests, QR cash, payroll with Celo logo, claim privately on Celo. Solver CELO_RELAY=1 sponsors sends/unshields/ASP approvals/gas drips; PRIVATE_CELO=1 lands Sei links from solver USDC inventory (20 USDC claimed from Circle faucet, 1 shielded in smoke, 19 left before later use). No CCTP route to Celo has been verified, so there is no CCTP leg and no on-chain refund path claimed; solver trust is disclosed in-app. MCP agent payments: BATIN_CHAIN=celo-sepolia (USDC only, SEI refused) + BATIN_RELAY_URL pointing at the solver celo-relay; escrows, daily limits, invoices and spend records are chain-bound so a Sei obligation cannot settle on Celo."
+}

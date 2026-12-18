@@ -11,7 +11,7 @@ import {
 } from "@batin/sdk";
 import { syncPoolEvents, type SyncInfo } from "./events";
 import { workerProver, type ProveProgress } from "./prover";
-import { CONTRACTS, NETWORK, BASE_CONTRACTS, BASE_NETWORK, ELYSIUM_CONTRACTS, ELYSIUM_NETWORK, BNB_CONTRACTS, BNB_NETWORK, ASSETS, type AssetId } from "@/lib/config";
+import { CONTRACTS, NETWORK, BASE_CONTRACTS, BASE_NETWORK, ELYSIUM_CONTRACTS, ELYSIUM_NETWORK, BNB_CONTRACTS, BNB_NETWORK, CELO_CONTRACTS, CELO_NETWORK, CELO_SEPOLIA, ASSETS, type AssetId } from "@/lib/config";
 import { capProblem } from "./caps";
 import { evmAddressProblem } from "./address";
 
@@ -558,6 +558,149 @@ export async function combineBnb(w: AppWallet, report: Reporter) {
 }
 
 
+/**
+ * The same keys on the Celo Sepolia pool: one seed/passkey, another
+ * private balance, separate anonymity set. Asset 2 is real Celo Sepolia
+ * USDC, counted in the unified total like Base.
+ * Sponsored operations go through the solver celo-relay (fee 0), same
+ * trust shape as Base: the sponsor submits the exact proved transaction
+ * and pays the CELO gas; it learns timing (and withdrawal recipient).
+ */
+export function openCeloWallet(keys: AccountKeys, onProve?: (p: ProveProgress) => void): AppWallet {
+  const client = createPublicClient({
+    chain: CELO_SEPOLIA,
+    transport: http(CELO_NETWORK.rpc, { retryCount: 2, timeout: 20_000 }),
+  }) as PublicClient;
+  const w = new AppWallet(keys, {
+    client, prover: workerProver(onProve),
+    pool: CELO_CONTRACTS.pool as Hex, chainId: BigInt(CELO_NETWORK.chainId),
+    fromBlock: BigInt(CELO_CONTRACTS.deployBlock), allowOtherPool: true, useArchive: false, logChunk: 9000n,
+  });
+  w.syncOpts = { chunk: 9000n, archive: true };
+  return w;
+}
+
+export async function celoRelayInfo(): Promise<BaseRelayInfo> {
+  const r = await fetch("/api/solver/celo-relay/info", { cache: "no-store" }).catch(() => null);
+  const info = r ? await r.json().catch(() => ({})) : {};
+  if (!r?.ok || typeof info.relayer !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(info.relayer)) {
+    throw new OpError("The Celo sponsor is unavailable right now.", "Your private Celo balance is safe. Nothing was sent. Try again shortly.");
+  }
+  if (info.chainId !== undefined && Number(info.chainId) !== CELO_NETWORK.chainId) {
+    throw new OpError("The Celo sponsor is pointing at a different network.", "Nothing was sent. This is a deployment problem, not your balance.");
+  }
+  if (typeof info.pool === "string" && info.pool.toLowerCase() !== CELO_CONTRACTS.pool.toLowerCase()) {
+    throw new OpError("The Celo sponsor is pointing at a different pool.", "Nothing was sent. This is a deployment problem, not your balance.");
+  }
+  if (info.fee !== undefined && String(info.fee) !== "0") {
+    throw new OpError("The Celo sponsor is not offering fee-free submission right now.", "Nothing was sent, and no fee was taken from your balance.");
+  }
+  return info as BaseRelayInfo;
+}
+
+async function celoRelaySubmit(tx: ProvedTx): Promise<{ hash: Hex }> {
+  const r = await fetch("/api/solver/celo-relay/transact", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify(provedTxToJSON(tx)),
+  }).catch(() => null);
+  const body = r ? await r.json().catch(() => ({})) : {};
+  if (!r?.ok || typeof body.hash !== "string") {
+    throw new OpError(solverErrorText(body, "The Celo sponsor refused the transaction."), "Nothing left your private Celo balance.");
+  }
+  return { hash: body.hash as Hex };
+}
+
+async function submitCeloAndSync(w: AppWallet, tx: ProvedTx, report: Reporter): Promise<Hex> {
+  report("submit", "active");
+  const { hash } = await celoRelaySubmit(tx);
+  const rc = await w.client.waitForTransactionReceipt({ hash });
+  if (rc.status !== "success") throw new OpError("The transaction reverted on Celo.", hash);
+  report("submit", "done");
+  report("final", "active");
+  await w.sync(rc.blockNumber);
+  report("final", "done");
+  return hash;
+}
+
+/** Withdraw private Celo USDC to a public Celo address (sponsored, fee 0). */
+export async function withdrawCelo(w: AppWallet, amount: bigint, recipient: Hex, report: Reporter) {
+  const problem = evmAddressProblem(recipient, "celo");
+  if (problem) throw new OpError(problem);
+  report("sync", "active");
+  const [info] = await Promise.all([celoRelayInfo(), w.sync()]);
+  report("sync", "done");
+  report("prove", "active");
+  const tx = await w.unshield(2n, amount, recipient, 0n, info.relayer);
+  report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
+  return { hash: await submitCeloAndSync(w, tx, report), proveMs: tx.proveMs };
+}
+
+/** Pay a batin1 address from the private Celo balance (sponsored, fee 0). @names not resolved here. */
+export async function sendCelo(w: AppWallet, amount: bigint, to: string, report: Reporter) {
+  const t = to.trim();
+  if (t.startsWith("@")) {
+    throw new OpError("@names aren't resolved on Celo yet.", "Ask them for their batin1 address and paste that instead. It is the same address they use on Sei; the money lands in their private Celo balance.");
+  }
+  let dest;
+  try { dest = decodeAddress(t); } catch (e: any) { throw new OpError("That isn't a valid batin1 address.", String(e?.message ?? "")); }
+  report("sync", "active");
+  const [info] = await Promise.all([celoRelayInfo(), w.sync()]);
+  report("sync", "done");
+  report("prove", "active");
+  const tx = await w.payAddress(2n, amount, dest, info.relayer);
+  report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
+  return { hash: await submitCeloAndSync(w, tx, report), proveMs: tx.proveMs };
+}
+
+/** A claim link funded from the private Celo balance (Celo Sepolia link, USDC). */
+export async function createLinkCelo(w: AppWallet, amount: bigint, report: Reporter) {
+  report("sync", "active");
+  const [info] = await Promise.all([celoRelayInfo(), w.sync()]);
+  report("sync", "done");
+  report("prove", "active");
+  const { url, tx } = await w.createPaymentLink(2n, amount, info.relayer, location.origin);
+  report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
+  const hash = await submitCeloAndSync(w, tx, report);
+  return { url, hash, proveMs: tx.proveMs };
+}
+
+/** True for a link this app can claim on Celo: Celo Sepolia chain, Celo pool, USDC. */
+export function isCeloLink(link: Link): boolean {
+  return link.chainId === BigInt(CELO_NETWORK.chainId)
+    && link.pool.toLowerCase() === CELO_CONTRACTS.pool.toLowerCase()
+    && link.tokenId === 2n;
+}
+
+/** Claim a Celo link into your own private Celo balance (sponsored, fee 0). */
+export async function claimCeloLink(w: AppWallet, link: Link, report: Reporter) {
+  if (!isCeloLink(link)) throw new OpError("This isn't a Celo USDC link this app can claim.");
+  const info = await celoRelayInfo();
+  report("find", "active", "reading the pool");
+  w.onSyncProgress = (done, total) => { if (total > 1) report("find", "active", `reading the pool ${done}/${total}`); };
+  report("prove", "todo");
+  const res = await w.claim(link, async (tx) => {
+    report("find", "done");
+    report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
+    report("submit", "active");
+    return celoRelaySubmit(tx);
+  }, info.relayer);
+  if (res.status === "claimed") { report("submit", "done"); report("final", "done"); }
+  return res;
+}
+
+/** Merge the two largest private Celo notes into one (sponsored). */
+export async function combineCelo(w: AppWallet, report: Reporter) {
+  report("sync", "active"); await w.sync(); report("sync", "done");
+  const total = maxSpendable(w.state, 2);
+  if (noteCount(w.state, 2) < 3) throw new OpError("Nothing to combine: you have two notes or fewer.");
+  const info = await celoRelayInfo();
+  report("prove", "active");
+  const tx = await w.payAddress(2n, total, w.address, info.relayer);
+  report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
+  return { hash: await submitCeloAndSync(w, tx, report) };
+}
+
+
 // ------------------------------------------------------------------ amounts
 export function parseAmount(s: string, asset: AssetId): bigint {
   const d = ASSETS[asset].decimals;
@@ -630,6 +773,11 @@ export async function connectInjectedBnb(): Promise<Funder> {
   return connectInjectedOn(BNB_TESTNET, "Shielding on BNB needs a browser wallet (for example MetaMask) with a little BNB testnet tBNB for gas. MockUSDC itself is a free public mint. Open Batin inside your wallet app's browser. Receiving and sending privately on BNB need no wallet at all.");
 }
 
+/** Browser wallet switched to Celo Sepolia, for shielding USDC in. */
+export async function connectInjectedCelo(): Promise<Funder> {
+  return connectInjectedOn(CELO_SEPOLIA, "Shielding on Celo needs a browser wallet (for example MetaMask) holding Celo Sepolia USDC and a little Celo Sepolia CELO for gas. Open Batin inside your wallet app's browser. Receiving and sending privately on Celo need no wallet at all.");
+}
+
 export async function connectInjectedBase(): Promise<Funder> {
   return connectInjectedOn(BASE_SEPOLIA, "Shielding on Base needs a browser wallet (for example MetaMask) holding Base Sepolia USDC and a little Base Sepolia ETH for gas. Open Batin inside your wallet app's browser. Receiving and sending privately on Base need no wallet at all.");
 }
@@ -638,13 +786,14 @@ function funderWallet(f: Funder, chain: typeof ATLANTIC_2 = ATLANTIC_2): WalletC
   if (f.kind !== "entry") return f.wallet;
   const rpc = chain.id === BASE_SEPOLIA.id ? BASE_NETWORK.rpc
     : chain.id === ELYSIUM_TESTNET.id ? ELYSIUM_NETWORK.rpc
-    : chain.id === BNB_TESTNET.id ? BNB_NETWORK.rpc : NETWORK.rpc;
+    : chain.id === BNB_TESTNET.id ? BNB_NETWORK.rpc
+    : chain.id === CELO_SEPOLIA.id ? CELO_NETWORK.rpc : NETWORK.rpc;
   return createWalletClient({ account: f.account, chain, transport: http(rpc) });
 }
 
 /** Ask the solver for a tiny native gas drip for a deposit account holding
- *  public USDC (Base/Elysium mirror of the Sei sponsor). Returns the code. */
-export async function requestDepositGas(chain: "base" | "elysium" | "bnb", address: Hex): Promise<string> {
+ *  public USDC/MockUSDC (Base/Elysium/BNB/Celo mirror of the Sei sponsor). Returns the code. */
+export async function requestDepositGas(chain: "base" | "elysium" | "bnb" | "celo", address: Hex): Promise<string> {
   const r = await fetch(`/api/solver/${chain}-relay/gas`, {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ address }),
@@ -695,6 +844,18 @@ export async function publicBnbBalances(client: PublicClient, a: Hex) {
     client.readContract({ address: BNB_USDC, abi: ERC20, functionName: "balanceOf", args: [a] }) as Promise<bigint>,
   ]);
   return { bnb, usdc };
+}
+
+export const CELO_POOL = CELO_CONTRACTS.pool as Hex;
+export const CELO_USDC = CELO_CONTRACTS.usdc as Hex;
+
+/** Public Celo Sepolia balances of an address: CELO for gas, USDC to shield. */
+export async function publicCeloBalances(client: PublicClient, a: Hex) {
+  const [celo, usdc] = await Promise.all([
+    client.getBalance({ address: a }),
+    client.readContract({ address: CELO_USDC, abi: ERC20, functionName: "balanceOf", args: [a] }) as Promise<bigint>,
+  ]);
+  return { celo, usdc };
 }
 
 const GAS_BUFFER = 8n * 10n ** 16n; // 0.08 SEI covers approve + shield at testnet gas prices
@@ -1122,6 +1283,128 @@ export async function requestBnbApproval(id: bigint, commitments: readonly bigin
 }
 
 
+/**
+ * Shield public Celo Sepolia USDC into the private Celo balance. Unlike the
+ * sponsored operations this is self-submitted: the pool takes the USDC from
+ * whoever submits, so the user's browser wallet (switched to Celo Sepolia)
+ * approves and shields, and pays its own Celo gas. Admission is then asked
+ * of the solver's approval endpoint, and the deposit state is polled until
+ * it is spendable. The deposit itself is public on Celo, like any deposit.
+ */
+export async function depositCelo(
+  w: AppWallet, amount: bigint, report: Reporter, entry?: Account,
+): Promise<{ id: bigint; hash: Hex; approvedHash?: string; from: Hex }> {
+  const over = capProblem(2, amount);
+  if (over) throw new OpError(over.replace("on testnet", "on Celo Sepolia testnet"));
+  const client = w.client;
+  report("check", "active");
+  // Entry account (seed-derived deposit address) shields itself — that is
+  // the auto-shield path. Without it, connect the browser wallet here (a
+  // no-op prompt if already connected) so it is definitely on Celo Sepolia.
+  const f: Funder = entry ? { kind: "entry", account: entry } : await connectInjectedCelo();
+  const from = funderAddress(f);
+  const bal = await publicCeloBalances(client, from);
+  if (bal.usdc < amount) {
+    throw new OpError(entry
+      ? `Your Celo deposit address has ${fmt(bal.usdc, 2)} USDC on Celo Sepolia.`
+      : `That wallet has ${fmt(bal.usdc, 2)} USDC on Celo Sepolia.`, "Get testnet USDC from Circle's faucet (Celo Sepolia), then come back. USDC on Sei or another network can't be shielded here.");
+  }
+  // Approve + shield is roughly 550k gas; budget 800k at the current price.
+  const gasPrice = await client.getGasPrice().catch(() => 0n);
+  const needCelo = gasPrice * 800_000n;
+  if (bal.celo === 0n || (needCelo > 0n && bal.celo < needCelo)) {
+    throw new OpError(
+      `That ${entry ? "deposit address" : "wallet"} needs a little Celo Sepolia CELO for gas (about ${fmtEth(needCelo)} CELO). It has ${fmtEth(bal.celo)}.`,
+      entry
+        ? "Batin asks the testnet gas sponsor automatically. If it is out, send a little Celo Sepolia CELO to the same address and the USDC moves on its own."
+        : "Get free Celo Sepolia CELO from a testnet faucet, then come back. The sponsor pays gas for private sends and claims, but a deposit is submitted by your own wallet.",
+    );
+  }
+  report("check", "done");
+
+  report("sync", "active");
+  await w.sync();
+  report("sync", "done");
+
+  report("prove", "active");
+  const tx = await w.shield(2n, amount);
+  report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
+
+  const sendCelo = async (req: any): Promise<Hex> => {
+    try {
+      return await send(f, client, req, CELO_SEPOLIA);
+    } catch (e: any) {
+      if (/insufficient funds|exceeds the balance/i.test(String(e?.shortMessage ?? e?.message ?? e))) {
+        throw new OpError("Not enough Celo Sepolia CELO to pay for gas.", "Top up that wallet from a Celo Sepolia faucet and try again. Nothing was shielded.");
+      }
+      throw explain(e);
+    }
+  };
+
+  report("allow", "active");
+  const allowance = (await client.readContract({ address: CELO_USDC, abi: ERC20, functionName: "allowance", args: [from, CELO_POOL] })) as bigint;
+  if (allowance < amount) {
+    const h = await sendCelo({ address: CELO_USDC, abi: ERC20, functionName: "approve", args: [CELO_POOL, amount] });
+    const rc = await client.waitForTransactionReceipt({ hash: h });
+    if (rc.status !== "success") throw new OpError("The USDC approval failed on Celo.");
+  }
+  report("allow", "done");
+
+  report("submit", "active");
+  const hash = await sendCelo({ address: CELO_POOL, abi: BATIN_POOL_ABI, functionName: "shield", args: callArgs(tx) as any, value: 0n });
+  const rc = await client.waitForTransactionReceipt({ hash });
+  if (rc.status !== "success") throw new OpError("The deposit transaction reverted on Celo.", hash);
+  let id = -1n;
+  for (const l of rc.logs) {
+    try {
+      const d = decodeEventLog({ abi: BATIN_POOL_ABI, data: l.data, topics: l.topics }) as any;
+      if (d.eventName === "DepositPending") id = d.args.id;
+    } catch {}
+  }
+  if (id < 0n) {
+    throw new OpError("The deposit landed on Celo but its id couldn't be read, so approval wasn't requested.", `Deposit transaction ${hash}. Your USDC is pending in the pool, not lost; only the account that deposited can refund it.`);
+  }
+  report("submit", "done", "pending");
+
+  report("approve", "active", "asking the testnet approval service");
+  const approvedHash = await requestCeloApproval(id, tx.commitments);
+  for (let i = 0; i < 60; i++) {
+    const d = (await client.readContract({ address: CELO_POOL, abi: BATIN_POOL_ABI, functionName: "deposits", args: [id] })) as any;
+    const state = Number(Array.isArray(d) ? d[3] : d.state);
+    if (state === 2) break;
+    if (state === 3) throw new OpError("This deposit was refunded instead.");
+    if (i === 59) {
+      throw new OpError("Approval is taking longer than usual.", `Your deposit (#${id}) is safe and pending on Celo. It becomes spendable once approved; only the account that deposited can refund it meanwhile.`);
+    }
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+  report("approve", "done");
+  report("final", "active");
+  await w.sync();
+  report("final", "done");
+  return { id, hash, approvedHash, from };
+}
+
+/** Asks the solver (Celo ASP poster) to admit a pending Celo deposit. Idempotent. */
+export async function requestCeloApproval(id: bigint, commitments: readonly bigint[]): Promise<string | undefined> {
+  const h32 = (x: bigint) => "0x" + x.toString(16).padStart(64, "0");
+  let last = "The approval service couldn't be reached.";
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, 2000 * attempt));
+    const r = await fetch("/api/solver/celo-relay/approve", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: id.toString(), commitments: commitments.map(h32) }),
+    }).catch(() => null);
+    const j = r ? await r.json().catch(() => ({})) : {};
+    if (j?.alreadyApproved === true) return typeof j.hash === "string" ? j.hash : undefined;
+    if (r?.ok && typeof j.hash === "string") return j.hash;
+    last = solverErrorText(j, last);
+    if (r && r.status < 500) break;
+  }
+  throw new OpError(last, `Your deposit (#${id}) is safe and pending on Celo. Approval can be asked again later; only the account that deposited can refund it meanwhile.`);
+}
+
+
 /** Pending deposits this depositor made on an EVM pool, newest first.
  *  Recovery scan: if the page was killed/tab-switched after the shield tx
  *  landed but before ASP approval, public balance reads 0 and the tracker
@@ -1154,9 +1437,9 @@ export async function findPendingEvmDeposits(
 /** Ask the solver to ASP-approve by deposit id alone (it reads the
  *  commitments from the public DepositPending event). Recovery path. */
 export async function requestChainApprovalById(
-  chain: "base" | "elysium" | "bnb", id: bigint,
+  chain: "base" | "elysium" | "bnb" | "celo", id: bigint,
 ): Promise<string | undefined> {
-  const prefix = chain === "base" ? "base-relay" : chain === "elysium" ? "elysium-relay" : "bnb-relay";
+  const prefix = chain === "base" ? "base-relay" : chain === "elysium" ? "elysium-relay" : chain === "celo" ? "celo-relay" : "bnb-relay";
   let last = "The approval service couldn't be reached.";
   for (let attempt = 0; attempt < 3; attempt++) {
     if (attempt > 0) await new Promise((r) => setTimeout(r, 2000 * attempt));
@@ -1227,11 +1510,12 @@ export async function createLink(w: AppWallet, relayer: Hex, asset: AssetId, amo
 export function linkUrlFor(n: OwnedNote): string | null { return linkUrlForChain(n, "sei"); }
 
 /** Rebuild a sent link's URL from its scanned note, on whichever pool funded it. */
-export function linkUrlForChain(n: OwnedNote, chain: "sei" | "base" | "elysium" | "bnb"): string | null {
+export function linkUrlForChain(n: OwnedNote, chain: "sei" | "base" | "elysium" | "bnb" | "celo"): string | null {
   if (n.kind !== "link" || !n.linkSecret) return null;
   const cfg = chain === "base" ? { chainId: BASE_NETWORK.chainId, pool: BASE_CONTRACTS.pool }
     : chain === "elysium" ? { chainId: ELYSIUM_NETWORK.chainId, pool: ELYSIUM_CONTRACTS.pool }
     : chain === "bnb" ? { chainId: BNB_NETWORK.chainId, pool: BNB_CONTRACTS.pool }
+    : chain === "celo" ? { chainId: CELO_NETWORK.chainId, pool: CELO_CONTRACTS.pool }
     : { chainId: NETWORK.chainId, pool: POOL };
   const l: Link = { chainId: BigInt(cfg.chainId), pool: cfg.pool.toLowerCase(), tokenId: n.note.tokenId, amount: n.note.amount, linkSecret: n.linkSecret };
   return formatLink(l, location.origin);
@@ -1291,7 +1575,7 @@ export async function claimLinkToBatinAddress(
   const quote: SolverQuote = {
     id: to.quoteId, status: "quoted", mode: "private-stellar", chainId: 0,
     destinationAddress: to.batinAddress, destinationBatinAddress: null, cctp: null,
-    stellar: null, elysium: null, bnb: null, payoutAmount7: null, commitment0: null, trustDisclosure: null,
+    stellar: null, elysium: null, bnb: null, celo: null, payoutAmount7: null, commitment0: null, trustDisclosure: null,
     amount: link.amount, fee: 0n, payoutAmount: link.amount,
     batinAddress: to.batinAddress, expiresAt: to.expiresAt,
     createdAt: new Date().toISOString(), payoutTxHash: null, explorerUrl: null, raw: {},

@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import {
   SolverClient, SolverError, availableSolverChains, formatUsdcAmount,
   isSolverQuoteExpired, planClaimToAddress, claimLinkToSolver,
+  privateCeloChains,
   type SolverFetch, type SolverQuote,
 } from "../src/solver.ts";
+import { CELO_SEPOLIA, CELO_SEPOLIA_DEPLOYMENT } from "../src/chain.ts";
 import { deriveKeys, encodeAddress, generateSeed } from "../src/keys.ts";
 import { newLink } from "../src/link.ts";
 import { ASSET_USDC } from "../src/constants.ts";
@@ -336,6 +338,59 @@ test("private-stellar quote: chainId 0, idempotency header, 7-dec payout + trust
   assert.ok(q.trustDisclosure?.includes("NOT trustless"));
   await assert.rejects(
     () => solver.createPrivateStellarQuote({ batinAddress: DEST, amount: 1n }),
+    TypeError,
+  );
+});
+
+test("Celo Sepolia chain + deployment constants", () => {
+  assert.equal(CELO_SEPOLIA.id, 11142220);
+  assert.equal(CELO_SEPOLIA.nativeCurrency.symbol, "CELO");
+  assert.equal(CELO_SEPOLIA.rpcUrls.default.http[0], "https://forno.celo-sepolia.celo-testnet.org");
+  assert.equal(CELO_SEPOLIA.blockExplorers?.default.url, "https://celo-sepolia.blockscout.com");
+  assert.equal(CELO_SEPOLIA_DEPLOYMENT.chainId, 11142220n);
+  assert.equal(CELO_SEPOLIA_DEPLOYMENT.pool, "0x4451f9364AC7CF3f4a1791b6C613F471A969AB45");
+  assert.equal(CELO_SEPOLIA_DEPLOYMENT.usdc, "0x01C5C0122039549AD1493B8220cABEdD739BC44E");
+  assert.equal(CELO_SEPOLIA_DEPLOYMENT.deployBlock, 44304227n, "pool deployed 2026-12-18");
+});
+
+test("private-celo quote: chainId 11142220, mode+batinAddress, celo leg state", async () => {
+  const receiverKeys = deriveKeys(generateSeed());
+  const receiver = encodeAddress(receiverKeys);
+  const { fetchFn, calls } = mockFetch([{
+    body: { quote: quoteJson({
+      mode: "private-celo", chainId: 11142220, destinationAddress: receiver,
+      destinationBatinAddress: receiver, amount: "2000000", fee: "0",
+      payoutAmount: "2000000",
+      celo: { stage: "quoted", depositId: null, txs: { mint: null, shield: null, aspApprove: null } },
+      trustDisclosure: "Testnet only, unaudited. This Celo Sepolia route pays real Celo Sepolia testnet USDC...",
+      explorerUrl: "https://celo-sepolia.blockscout.com",
+    }) },
+  }, {
+    body: { chains: [chainJson({
+      chainId: 11142220, name: "Celo Sepolia Testnet", asset: "USDC",
+      usdcAddress: "0x01C5C0122039549AD1493B8220cABEdD739BC44E",
+      explorerUrl: "https://celo-sepolia.blockscout.com",
+      enabled: false, available: false, privateCeloAvailable: true,
+    })] },
+  }]);
+  const solver = new SolverClient("https://solver.example", { fetch: fetchFn });
+  const q = await solver.createPrivateCeloQuote({ batinAddress: receiver, amount: 2_000_000n });
+  const sent = JSON.parse(calls[0].init.body);
+  assert.equal(sent.mode, "private-celo");
+  assert.equal(sent.chainId, 11142220);
+  assert.equal(sent.batinAddress, receiver);
+  assert.equal(sent.destinationAddress, undefined);
+  assert.equal(q.mode, "private-celo");
+  assert.equal(q.chainId, 11142220);
+  assert.equal(q.destinationBatinAddress, receiver);
+  assert.equal(q.celo?.stage, "quoted");
+  assert.equal(q.fee + q.payoutAmount, q.amount);
+  assert.ok(q.trustDisclosure?.includes("real Celo Sepolia testnet USDC"));
+  const chains = await solver.listChains();
+  assert.equal(chains[0].privateCeloAvailable, true);
+  assert.deepEqual(privateCeloChains(chains).map((c) => c.chainId), [11142220]);
+  await assert.rejects(
+    () => solver.createPrivateCeloQuote({ batinAddress: DEST, amount: 1n }),
     TypeError,
   );
 });

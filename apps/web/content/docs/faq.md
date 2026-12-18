@@ -7,7 +7,7 @@ description: Short answers to the questions people actually ask.
 
 ## Is this real money?
 
-No. Batin runs on five testnets: Sei Atlantic-2, Base Sepolia, Stellar testnet, Elysium testnet and BNB testnet. Testnet funds have no value. Elysium and BNB hold MockUSDC, not real USDC.
+No. Batin runs on six testnets: Sei Atlantic-2, Base Sepolia, Stellar testnet, Elysium testnet, BNB testnet and Celo Sepolia. Testnet funds have no value. Elysium and BNB hold MockUSDC, not real USDC.
 
 ## Has it been audited?
 

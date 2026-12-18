@@ -1,7 +1,7 @@
 # Batin
 
 Batin (Arabic *bātin*, "the hidden, inner side") is a phone-first private payments
-network: shielded pools on five testnets, shield addresses anyone can pay with
+network: shielded pools on six testnets, shield addresses anyone can pay with
 normal USDC that lands private automatically, payment requests a non-user can
 pay from a public wallet, claim links and QR cash the receiver can land on the
 chain of their choice, passkey self-custody. Private money. Open payments.
@@ -24,17 +24,19 @@ Spec: [`spec/Spec-v2.1.md`](spec/Spec-v2.1.md). Build log: [`CHANGELOG.md`](CHAN
 | Elysium testnet (99801) | `0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca` | HYPE, MockUSDC | yes | private | solver relay |
 | Stellar testnet | `CBS5ID4Y7X4GMMDOBPVRWV7AYHMALE5ZJ7ZIP75S4WQUO5BZYD4CP6K5` | XLM, USDC | yes | private | CCTP in from Sei; out to Base private |
 | BNB Chain testnet (97) | `0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca` | tBNB, MockUSDC | yes | private / public | solver relay (no CCTP) |
+| Celo Sepolia (11142220) | `0x4451f9364AC7CF3f4a1791b6C613F471A969AB45` | CELO, USDC (real testnet, counted in total) | yes | private (solver inventory) | solver inventory from Circle faucet; no CCTP route verified |
 
 Each pool is a separate anonymity set. Deployment records with proof txs:
 [`deployments/`](deployments/) (`atlantic-2.json`, `base-sepolia.json`,
-`elysium-testnet.json`, `stellar-testnet.json`, `bnb-testnet.json`).
+`elysium-testnet.json`, `stellar-testnet.json`, `bnb-testnet.json`,
+`celo-sepolia.json`).
 
-Production web app: https://batin.online — all five pools, shield addresses,
+Production web app: https://batin.online — all six pools, shield addresses,
 payment requests, claim links, QR cash, passkey backup. Testnet only.
 
 ## What works today (proven live on testnet)
 
-- **Shield address (all five chains)**: copy it, anyone plain-sends USDC
+- **Shield address (all six chains)**: copy it, anyone plain-sends USDC
   (MockUSDC on Elysium/BNB) from an exchange or public wallet, and it shields
   into the receiver's private balance automatically, receiver offline.
   Arrival amount public; balance private after shielding. Testnet

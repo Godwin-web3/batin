@@ -66,7 +66,7 @@ export function WalletFrame({ view, go, reset, children }: { view: View; go: (v:
             <button type="button" className="iconbtn side-toggle" aria-label={mini ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!mini} onClick={toggle}><IconPanel /></button>
           </div>
           <nav aria-label="Wallet"><NavList view={view} pick={pick} mini={mini} /></nav>
-          {mini ? null : <p className="side-net"><span className="nq r" aria-hidden="true" /> Sei · Base · Stellar · Elysium · BNB testnets</p>}
+          {mini ? null : <p className="side-net"><span className="nq r" aria-hidden="true" /> Sei · Base · Stellar · Elysium · BNB · Celo testnets</p>}
         </aside>
         <main id="main">{children}</main>
         <nav className="tabbar" aria-label="Wallet">
@@ -82,7 +82,7 @@ export function WalletFrame({ view, go, reset, children }: { view: View; go: (v:
             <button type="button" className="iconbtn" aria-label="Close menu" onClick={close}><IconClose /></button>
           </div>
           <nav aria-label="Wallet"><NavList view={view} pick={pick} /></nav>
-          <p className="side-net"><span className="nq r" aria-hidden="true" /> Sei · Base · Stellar · Elysium · BNB testnets. Not audited.</p>
+          <p className="side-net"><span className="nq r" aria-hidden="true" /> Sei · Base · Stellar · Elysium · BNB · Celo testnets. Not audited.</p>
         </Drawer>
       </div>
     </MenuCtx.Provider>

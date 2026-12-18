@@ -97,7 +97,7 @@ export function MerchantRequestCard({ initial, autoCreate = false }: { initial?:
     <div style={{ display: "grid", gap: 12 }}>
       {!url ? (<>
         <AmountField asset={2} value={amount} onChange={setAmount} label="Amount (USDC)"
-          help="Leave empty and the payer chooses. They can pay privately from Batin, or send normal USDC from any wallet on Sei, Base, Stellar, Elysium or BNB — it shields itself into your private balance." />
+          help="Leave empty and the payer chooses. They can pay privately from Batin, or send normal USDC from any wallet on Sei, Base, Stellar, Elysium, BNB or Celo — it shields itself into your private balance. (Elysium and BNB use MockUSDC test money.)" />
         <div className="field">
           <label htmlFor="mr-name">Your name or shop, optional</label>
           <input id="mr-name" className="input" maxLength={32} placeholder="Your name or shop" value={name} onChange={(e) => setName(e.target.value)} />
@@ -132,7 +132,7 @@ export function MerchantRequestCard({ initial, autoCreate = false }: { initial?:
             {" "}Money lands in your private balance automatically. Withdraw to an external wallet any time after.
           </p>
           <p className="tiny" aria-hidden="true">
-            {(["sei", "base", "stellar", "elysium", "bnb"] as const).map((c) => <ChainMark key={c} chain={c} size={20} />)}
+            {(["sei", "base", "stellar", "elysium", "bnb", "celo"] as const).map((c) => <ChainMark key={c} chain={c} size={20} />)}
           </p>
         </div>
         <ShareCopy value={url} label="Share request" shareTitle={name.trim() ? `Pay ${name.trim()} on Batin` : "Pay me privately on Batin"} toast={say}

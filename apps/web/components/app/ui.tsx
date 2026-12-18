@@ -117,7 +117,7 @@ export function TokenLogo({ a, size = 32 }: { a: AssetId; size?: number }) {
 }
 
 /** Official chain logo (nominative use; text label always sits beside it), on a round plate. */
-export function ChainMark({ chain, size = 22 }: { chain: "sei" | "base" | "stellar" | "elysium" | "bnb"; size?: number }) {
+export function ChainMark({ chain, size = 22 }: { chain: "sei" | "base" | "stellar" | "elysium" | "bnb" | "celo"; size?: number }) {
   return (
     <span className="chainmark" style={{ width: size, height: size }} aria-hidden="true">
       <img src={`/chains/${chain}.svg`} width={size} height={size} alt="" decoding="async" />
@@ -169,7 +169,7 @@ export function Skeleton({ w = "100%", h = 14, r }: { w?: number | string; h?: n
 }
 
 /** Token logo with the chain logo as a corner badge, the way real wallets show USDC-on-Base. */
-export function AssetMark({ chain, sym, size = 38 }: { chain: "sei" | "base" | "stellar" | "elysium" | "bnb"; sym: string; size?: number }) {
+export function AssetMark({ chain, sym, size = 38 }: { chain: "sei" | "base" | "stellar" | "elysium" | "bnb" | "celo"; sym: string; size?: number }) {
   const token = sym === "SEI" ? "/tokens/sei.svg" : "/tokens/usdc.svg";
   const badge = Math.round(size * 0.44);
   return (
@@ -198,7 +198,7 @@ export function StepLabel({ n, children }: { n: number; children: React.ReactNod
 
 /** The balance a flow spends from, always visible before amount entry. */
 export function BalanceStrip({ chain, label, amount, sym, note }: {
-  chain: "sei" | "base" | "stellar" | "elysium" | "bnb"; label: string; amount: string; sym: string; note?: string;
+  chain: "sei" | "base" | "stellar" | "elysium" | "bnb" | "celo"; label: string; amount: string; sym: string; note?: string;
 }) {
   return (
     <div className="balance-strip" aria-label={`${label}: ${amount} ${sym}`}>

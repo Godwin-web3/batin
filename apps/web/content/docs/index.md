@@ -5,7 +5,7 @@ order: 1
 description: What Batin is, what it hides, and what state it is in.
 ---
 
-<p class="lede">Batin is a private payments network on five testnets: Sei, Base, Stellar, Elysium and BNB. Anyone can send normal USDC to your shield address and it lands in your private balance automatically. Inside the pool, payments reveal no amount and no counterparty. Deposits and withdrawals stay public, because they touch ordinary accounts.</p>
+<p class="lede">Batin is a private payments network on six testnets: Sei, Base, Stellar, Elysium, BNB and Celo. Anyone can send normal USDC to your shield address and it lands in your private balance automatically. Inside the pool, payments reveal no amount and no counterparty. Deposits and withdrawals stay public, because they touch ordinary accounts.</p>
 
 > **Testnet only. Unaudited. Not for real funds.** Elysium and BNB hold MockUSDC (test money, no value). The proving key comes from a single-operator setup, so the person who ran that setup could forge proofs. There is no Batin token; anything trading under the name is not Batin.
 
@@ -15,10 +15,10 @@ A deposit turns public money into a **note**: a commitment (a hash) in a Merkle 
 
 ## What makes it Batin
 
-- **Shield address.** Copy it, share it like any address. Normal USDC from an exchange or public wallet shields itself into your private balance, receiver offline, on all five chains. The arrival amount is public; after shielding, your balance and payments are private.
+- **Shield address.** Copy it, share it like any address. Normal USDC from an exchange or public wallet shields itself into your private balance, receiver offline, on all six chains. The arrival amount is public; after shielding, your balance and payments are private.
 - **Payment requests anyone can pay.** A QR or link with amount, purpose, reference and expiry. A Batin user pays privately, or a non-user connects their normal wallet and pays public USDC that shields straight to you. Guest requests need no wallet first ([Payment requests](/docs/payment-requests)).
 - **Claim links and QR cash, with recourse.** Pay into a link or printable QR note; the receiver chooses which chain it lands on, privately or to a public address. You can take it back until it is claimed ([Payment links](/docs/payment-links)).
-- **Five pools, one wallet.** Sei, Base, Stellar, Elysium and BNB each have a shielded pool and a separate anonymity set. USDC is the asset; Elysium and BNB use MockUSDC on testnet.
+- **Six pools, one wallet.** Sei, Base, Stellar, Elysium, BNB and Celo each have a shielded pool and a separate anonymity set. USDC is the asset; Elysium and BNB use MockUSDC on testnet.
 - **Gated deposits with a refund.** A deposit waits as *pending* until an approval service (ASP) admits it into the tree. If it never does, only the depositor can take it back ([Deposits and approval](/docs/deposits-and-approval)).
 - **Passkey keys and backup.** A random seed is made on the phone, sealed with a passkey, backed up through passkey cloud backup (encrypted blob only), with an encrypted backup file as fallback ([Addresses and keys](/docs/addresses-and-keys)).
 - **Address checks.** Wrong-format addresses are blocked before anything sends — an EVM address in a Stellar field, a bad checksum, a truncated address.

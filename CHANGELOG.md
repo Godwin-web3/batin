@@ -2,6 +2,30 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-18 — Celo Sepolia pool + agent payments (smoke-proven)
+
+- Sixth testnet pool deployed: Celo Sepolia (11142220) at block 44304227,
+  pool `0x4451f9364AC7CF3f4a1791b6C613F471A969AB45`, ShieldVaultFactory
+  `0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca`, holding **real testnet USDC**
+  `0x01C5C0122039549AD1493B8220cABEdD739BC44E` (6dp, verified on-chain) —
+  no MockUSDC, and it counts in the unified USDC total like Base. Godwin
+  claimed 20 USDC from the Circle faucet and 1 CELO from Google's faucet.
+  Smoke PASS (`packages/e2e/scripts/celo-smoke.ts`): shield 1 USDC
+  (tx `0x9ca2a934…83771e`) -> ASP approve deposit 0
+  (tx `0x05d63908…2e313`) -> private balance 1 -> unshield 0.4 to a fresh
+  address (tx `0x039d97ad…0724`), private left 0.6. Full record:
+  `deployments/celo-sepolia.json`. Solver inventory is the remaining
+  faucet USDC; no CCTP route to Celo verified, solver trust disclosed.
+- MCP agent payments are chain-selectable: `BATIN_CHAIN=sei` (default,
+  SEI+USDC) or `BATIN_CHAIN=celo-sepolia` (USDC only, SEI refused plainly)
+  with `BATIN_RELAY_URL` pointing at the solver celo-relay. Escrows, daily
+  limits, invoices and spend records carry their chainId, so a Sei escrow
+  cannot release on Celo or the reverse. x402 requirements for another
+  chain are refused.
+- Prezenti Frontier (deadline 29 Dec 2026) requires a Celo **mainnet**
+  deployment plus ERC-8004 and Self Agent ID; this testnet work is
+  preparation only, not eligible yet, and nothing has been submitted.
+
 ## 2026-12-18 — Optional rotating shield addresses
 
 - The shield address is now explicitly a **standing address** for long-term

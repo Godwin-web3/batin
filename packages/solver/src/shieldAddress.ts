@@ -3,7 +3,7 @@
 // ASP-approves. Receiver offline. Registry persists receiver->address map.
 //
 // Per chain:
-//  - Base/Elysium/BNB: per-user CREATE2 ShieldVault (operator sweep).
+//  - Base/Elysium/BNB/Celo: per-user CREATE2 ShieldVault (operator sweep).
 //  - Sei: per-user operator EOA derived from the solver seed. A factory
 //    deploy costs ~0.05 test SEI at Atlantic-2's 50 gwei base fee and the
 //    solver float cannot carry it yet; the EOA needs no deploy and the
@@ -33,12 +33,14 @@ export const SHIELD_FACTORIES: Record<string, Hex | null> = {
   base: "0xd6fcd7ecd8b59039746d7c2c2e8168ba07577f0f",
   elysium: "0x58d8a470ba0d2265822c8e7b3208144154184f80",
   bnb: "0xbca5205e087f3e7187a13e9c38ae8cf9faafa47f",
+  celo: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca",
 };
 const CHAINS: Record<string, { id: number; rpc: string; usdc: Hex; pool: Hex }> = {
   sei: { id: 1328, rpc: "https://evm-rpc-testnet.sei-apis.com", usdc: "0x4fCF1784B31630811181f670Aea7A7bEF803eaED", pool: "0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D" },
   base: { id: 84532, rpc: "https://base-sepolia-rpc.publicnode.com", usdc: "0x036CbD53842c5426634e7929541eC2318f3dCF7e", pool: "0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27" },
   elysium: { id: 99801, rpc: "https://testnet-rpc.elysium.kinetiq.xyz", usdc: "0x6A57A748771f2d499E4B499B51075feB382218A2", pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca" },
   bnb: { id: 97, rpc: "https://bsc-testnet-rpc.publicnode.com", usdc: "0x6A57A748771f2d499E4B499B51075feB382218A2", pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca" },
+  celo: { id: 11142220, rpc: "https://forno.celo-sepolia.celo-testnet.org", usdc: "0x01C5C0122039549AD1493B8220cABEdD739BC44E", pool: "0x4451f9364AC7CF3f4a1791b6C613F471A969AB45" },
 };
 const FACTORY_ABI = parseAbi([
   "function vaultAddress(bytes32) view returns (address)",
@@ -281,6 +283,41 @@ export class ShieldAddresses {
     }
   }
 
+  /** Backfill Celo vault addresses for registrations made before Celo
+   *  existed (standing + slots), so their Celo shield addresses appear
+   *  and sweep without the user re-registering. The vault address is a
+   *  factory read (async), so this runs in the sweep cycle, not the
+   *  constructor; failures just retry next cycle. */
+  async #backfillCeloVaults(): Promise<void> {
+    const factory = SHIELD_FACTORIES.celo;
+    if (!factory) return;
+    let changed = false;
+    for (const entry of this.#entries.values()) {
+      const targets: { key: string; vaults: Record<string, string> }[] = [
+        { key: this.#standingKey(entry), vaults: entry.vaults },
+        ...(entry.slots ?? []).map((slot) => ({
+          key: slot.mode === "fresh" ? `${entry.receiver}#slot-${slot.id}`
+            : slot.id === "standing-0" ? entry.receiver : `${entry.receiver}#${slot.id}`,
+          vaults: slot.vaults,
+        })),
+      ];
+      for (const t of targets) {
+        if (t.vaults.celo) continue;
+        try {
+          const { pub } = this.#clients("celo");
+          t.vaults.celo = await pub.readContract({
+            address: factory, abi: FACTORY_ABI, functionName: "vaultAddress",
+            args: [keccak256(toBytes(t.key))],
+          }) as string;
+          changed = true;
+        } catch (e) {
+          console.error("shield-address celo backfill:", (e as Error).message);
+        }
+      }
+    }
+    if (changed) this.#save();
+  }
+
   async sweepAll(): Promise<void> {
     if (this.#busy) return;
     this.#busy = true;
@@ -293,6 +330,7 @@ export class ShieldAddresses {
           console.log(`shield-address pending approval landed ${p.chain} deposit=${p.id}`);
         } catch (e) { console.error(`shield-address pending approval ${p.chain} ${p.id}:`, (e as Error).message); }
       }
+      await this.#backfillCeloVaults();
       for (const entry of this.#entries.values()) {
         // Standing + every slot (expired/rotated keep forwarding).
         const targets: { key: string; vaults: Record<string, string> }[] = [

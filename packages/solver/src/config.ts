@@ -69,6 +69,10 @@ export interface SolverConfig {
   bnbRelayEnabled: boolean;
   privateBnbEnabled: boolean;
   bnbRpcUrl: string;
+  /** Celo Sepolia relay (CELO_RELAY=1) + private-Celo claiming (PRIVATE_CELO=1). */
+  celoRelayEnabled: boolean;
+  privateCeloEnabled: boolean;
+  celoRpcUrl: string;
   /** Private Stellar claiming via CCTP (PRIVATE_STELLAR=1, off by default).
    *  Needs the sdk watcher + evm payout key (Sei unshield/burn) plus separate
    *  Stellar relayer and ASP poster keys below. */
@@ -212,6 +216,9 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     bnbRelayEnabled: parseBool(env.BNB_RELAY),
     privateBnbEnabled: parseBool(env.PRIVATE_BNB),
     bnbRpcUrl: env.BNB_RPC_URL || "https://bsc-testnet-rpc.publicnode.com",
+    celoRelayEnabled: parseBool(env.CELO_RELAY),
+    privateCeloEnabled: parseBool(env.PRIVATE_CELO),
+    celoRpcUrl: env.CELO_RPC_URL || "https://forno.celo-sepolia.celo-testnet.org",
     privateStellarEnabled: parseBool(env.PRIVATE_STELLAR),
     stellarRpcUrl: env.STELLAR_RPC_URL || "https://soroban-testnet.stellar.org",
     stellarHorizonUrl: env.STELLAR_HORIZON_URL || "https://horizon-testnet.stellar.org",

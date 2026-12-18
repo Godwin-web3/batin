@@ -34,7 +34,7 @@ import {
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import {
-  BASE_SEPOLIA, BASE_SEPOLIA_DEPLOYMENT, ELYSIUM_TESTNET_DEPLOYMENT, BNB_TESTNET_DEPLOYMENT, BATIN_POOL_ABI, callArgs, provedTxFromJSON,
+  BASE_SEPOLIA, BASE_SEPOLIA_DEPLOYMENT, ELYSIUM_TESTNET_DEPLOYMENT, BNB_TESTNET_DEPLOYMENT, CELO_SEPOLIA_DEPLOYMENT, BATIN_POOL_ABI, callArgs, provedTxFromJSON,
   type ProvedTx,
 } from "../../sdk/src/index.ts";
 import { parseAbi, parseAbiItem, isAddress } from "viem";
@@ -68,6 +68,19 @@ export const bnbChain: Chain = defineChain({
   name: "BNB Smart Chain testnet",
   nativeCurrency: { name: "tBNB", symbol: "tBNB", decimals: 18 },
   rpcUrls: { default: { http: [BNB_RPC_URL] } },
+  testnet: true,
+});
+
+/** Celo Sepolia testnet pool (relay instance, enabled by CELO_RELAY=1). */
+export const CELO_CHAIN_ID = 11142220;
+export const CELO_POOL = "0x4451f9364AC7CF3f4a1791b6C613F471A969AB45" as Hex;
+export const CELO_RPC_URL = "https://forno.celo-sepolia.celo-testnet.org";
+export const celoChain: Chain = defineChain({
+  id: CELO_CHAIN_ID,
+  name: "Celo Sepolia testnet",
+  nativeCurrency: { name: "CELO", symbol: "CELO", decimals: 18 },
+  rpcUrls: { default: { http: [CELO_RPC_URL] } },
+  blockExplorers: { default: { name: "Celo Sepolia Blockscout", url: "https://celo-sepolia.blockscout.com" } },
   testnet: true,
 });
 
@@ -206,7 +219,8 @@ export class BaseRelay {
     this.#approve = opts.approveDeposits ?? approveDeposits;
     this.#token = opts.token ?? (this.chainId === ELYSIUM_CHAIN_ID
       ? ELYSIUM_TESTNET_DEPLOYMENT.usdc
-      : this.chainId === BNB_CHAIN_ID ? BNB_TESTNET_DEPLOYMENT.usdc : BASE_SEPOLIA_DEPLOYMENT.usdc);
+      : this.chainId === BNB_CHAIN_ID ? BNB_TESTNET_DEPLOYMENT.usdc
+      : this.chainId === CELO_CHAIN_ID ? CELO_SEPOLIA_DEPLOYMENT.usdc : BASE_SEPOLIA_DEPLOYMENT.usdc);
     this.#dripWei = opts.dripWei ?? 10n ** 15n; // 0.001 native: approve+shield with headroom
   }
 

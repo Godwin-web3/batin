@@ -13,7 +13,8 @@
     "e2e:private-base": "node scripts/private-base-claim.ts",
     "e2e:send-from-base": "node scripts/send-from-base.ts",
     "e2e:send-from-elysium": "node scripts/send-from-elysium.ts",
-    "e2e:stellar-to-base-private": "node scripts/stellar-to-base-private.ts"
+    "e2e:stellar-to-base-private": "node scripts/stellar-to-base-private.ts",
+    "smoke:celo-sepolia": "node scripts/celo-smoke.ts"
   },
   "devDependencies": {
     "@noble/hashes": "2.4.0",

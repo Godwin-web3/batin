@@ -31,7 +31,7 @@ export interface Agent {
   revokedAt: string | null;
   rules: AgentRules;
 }
-export interface Spend { agentId: string; at: string; asset: Asset; amount: string; kind: "pay" | "link" | "x402"; to: string; tx: string }
+export interface Spend { agentId: string; at: string; asset: Asset; amount: string; kind: "pay" | "link" | "x402"; to: string; tx: string; /** Chain the spend landed on. Missing in old ledgers = Sei Atlantic-2 (1328), the only chain then. */ chainId?: number }
 export interface PolicyFile { v: 1; agents: Agent[]; ledger: Spend[] }
 
 export const emptyPolicy = (): PolicyFile => ({ v: 1, agents: [], ledger: [] });
@@ -84,12 +84,14 @@ export function agentForKey(p: PolicyFile, key: string | undefined, now = new Da
 }
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
-export function spentToday(p: PolicyFile, agentId: string, asset: Asset, now = new Date()): bigint {
+/** Daily totals are per chain: a Sei spend must not eat a Celo daily limit, or the reverse.
+ *  Ledger rows written before chainId existed were Sei (1328). No chainId = count every chain. */
+export function spentToday(p: PolicyFile, agentId: string, asset: Asset, now = new Date(), chainId?: number): bigint {
   const today = day(now);
-  return p.ledger.filter((s) => s.agentId === agentId && s.asset === asset && s.at.slice(0, 10) === today).reduce((t, s) => t + BigInt(s.amount), 0n);
+  return p.ledger.filter((s) => s.agentId === agentId && s.asset === asset && s.at.slice(0, 10) === today && (chainId === undefined || (s.chainId ?? 1328) === chainId)).reduce((t, s) => t + BigInt(s.amount), 0n);
 }
 
-export interface SpendRequest { kind: "pay" | "link" | "x402"; asset: Asset; amount: bigint; to?: string; host?: string }
+export interface SpendRequest { kind: "pay" | "link" | "x402"; asset: Asset; amount: bigint; to?: string; host?: string; chainId?: number }
 
 /** Null if allowed; otherwise a plain reason the agent can show. */
 export function check(p: PolicyFile, agent: Agent, r: SpendRequest, now = new Date()): string | null {
@@ -99,7 +101,7 @@ export function check(p: PolicyFile, agent: Agent, r: SpendRequest, now = new Da
   const per = agent.rules.perPayment[r.asset], daily = agent.rules.daily[r.asset];
   if (per === undefined || daily === undefined) return `this agent may not spend ${r.asset}`;
   if (r.amount > BigInt(per)) return `above this agent's limit of ${formatAmount(BigInt(per), r.asset)} ${r.asset} per payment`;
-  const used = spentToday(p, agent.id, r.asset, now);
+  const used = spentToday(p, agent.id, r.asset, now, r.chainId);
   if (used + r.amount > BigInt(daily)) return `above this agent's daily limit: ${formatAmount(used, r.asset)} of ${formatAmount(BigInt(daily), r.asset)} ${r.asset} used today`;
   if (r.kind === "pay" && !agent.rules.recipients.includes(r.to ?? "")) return "that recipient isn't on this agent's allowlist";
   if (r.kind === "link" && !agent.rules.links) return "this agent may not create claim links";
@@ -108,5 +110,5 @@ export function check(p: PolicyFile, agent: Agent, r: SpendRequest, now = new Da
 }
 
 export function record(p: PolicyFile, agent: Agent, r: SpendRequest, tx: string, now = new Date()) {
-  p.ledger.push({ agentId: agent.id, at: now.toISOString(), asset: r.asset, amount: r.amount.toString(), kind: r.kind, to: r.kind === "x402" ? r.host ?? "" : r.kind === "link" ? "link" : r.to ?? "", tx });
+  p.ledger.push({ agentId: agent.id, at: now.toISOString(), asset: r.asset, amount: r.amount.toString(), kind: r.kind, to: r.kind === "x402" ? r.host ?? "" : r.kind === "link" ? "link" : r.to ?? "", tx, ...(r.chainId === undefined ? {} : { chainId: r.chainId }) });
 }

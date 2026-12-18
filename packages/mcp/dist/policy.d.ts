@@ -31,7 +31,8 @@ export interface Spend {
     amount: string;
     kind: "pay" | "link" | "x402";
     to: string;
-    tx: string;
+    tx: string; /** Chain the spend landed on. Missing in old ledgers = Sei Atlantic-2 (1328), the only chain then. */
+    chainId?: number;
 }
 export interface PolicyFile {
     v: 1;
@@ -58,13 +59,16 @@ export declare function agentForKey(p: PolicyFile, key: string | undefined, now?
 } | {
     error: string;
 };
-export declare function spentToday(p: PolicyFile, agentId: string, asset: Asset, now?: Date): bigint;
+/** Daily totals are per chain: a Sei spend must not eat a Celo daily limit, or the reverse.
+ *  Ledger rows written before chainId existed were Sei (1328). No chainId = count every chain. */
+export declare function spentToday(p: PolicyFile, agentId: string, asset: Asset, now?: Date, chainId?: number): bigint;
 export interface SpendRequest {
     kind: "pay" | "link" | "x402";
     asset: Asset;
     amount: bigint;
     to?: string;
     host?: string;
+    chainId?: number;
 }
 /** Null if allowed; otherwise a plain reason the agent can show. */
 export declare function check(p: PolicyFile, agent: Agent, r: SpendRequest, now?: Date): string | null;

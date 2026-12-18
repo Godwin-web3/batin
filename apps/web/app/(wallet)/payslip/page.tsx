@@ -3,7 +3,7 @@
 // Shows only this employee's pay. Checksum makes edits show as invalid.
 import { useEffect, useState } from "react";
 import { decodePayslip, payslipText, type Payslip } from "@/lib/wallet/payroll";
-import { txUrl, baseTxUrl, elysiumTxUrl, bnbTxUrl } from "@/lib/config";
+import { txUrl, baseTxUrl, elysiumTxUrl, bnbTxUrl, celoTxUrl, stellarTxUrl } from "@/lib/config";
 
 export default function Page() {
   const [slip, setSlip] = useState<Payslip | null | undefined>(undefined);
@@ -17,7 +17,7 @@ export default function Page() {
     </div></main>
   );
   const explorer = slip.tx
-    ? slip.chain === "base" ? baseTxUrl(slip.tx) : slip.chain === "elysium" ? elysiumTxUrl(slip.tx) : slip.chain === "bnb" ? bnbTxUrl(slip.tx) : txUrl(slip.tx)
+    ? slip.chain === "base" ? baseTxUrl(slip.tx) : slip.chain === "elysium" ? elysiumTxUrl(slip.tx) : slip.chain === "bnb" ? bnbTxUrl(slip.tx) : slip.chain === "celo" ? celoTxUrl(slip.tx) : slip.chain === "stellar" ? stellarTxUrl(slip.tx) : txUrl(slip.tx)
     : null;
   return (
     <main className="app-col"><div className="screen">

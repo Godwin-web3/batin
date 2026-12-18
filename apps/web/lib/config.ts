@@ -152,3 +152,29 @@ export const BNB_CONTRACTS = {
   deployBlock: 148706406,
 } as const;
 export const bnbTxUrl = (h: string) => `${BNB_NETWORK.explorer}/tx/${h}`;
+
+/**
+ * Private Celo balance (testnet prototype): a sixth Batin pool on Celo
+ * Sepolia (11142220) — same seed/circuit, separate anonymity set. Asset 2
+ * is real Celo Sepolia USDC (6dp, verified symbol USDC), counted in the
+ * unified total like Base. Sends/claims sponsored by the solver celo-relay
+ * (fee 0); Sei links land via the private-celo solver-inventory quote, NOT
+ * CCTP, solver trusted after the Sei claim.
+ * Pool deployed 2026-12-18 at block 44304227; record:
+ * deployments/celo-sepolia.json.
+ */
+export const CELO_ENABLED = process.env.NEXT_PUBLIC_CELO_ENABLED === "1";
+export const CELO_NETWORK = {
+  name: "Celo Sepolia",
+  chainId: 11142220,
+  rpc: "https://forno.celo-sepolia.celo-testnet.org",
+  explorer: "https://celo-sepolia.blockscout.com",
+} as const;
+export const CELO_CONTRACTS = {
+  pool: "0x4451f9364AC7CF3f4a1791b6C613F471A969AB45",
+  usdc: "0x01C5C0122039549AD1493B8220cABEdD739BC44E",
+  deployBlock: 44304227,
+} as const;
+export const celoTxUrl = (h: string) => `${CELO_NETWORK.explorer}/tx/${h}`;
+/** Viem chain object from the SDK, like BASE_SEPOLIA/ELYSIUM_TESTNET/BNB_TESTNET. */
+export { CELO_SEPOLIA } from "@batin/sdk";

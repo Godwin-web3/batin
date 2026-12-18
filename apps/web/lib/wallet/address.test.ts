@@ -18,7 +18,7 @@ test("Duke case: EVM address rejected for Stellar, plain words", () => {
 });
 
 test("Stellar address rejected for every EVM chain", () => {
-  for (const c of ["sei", "base", "elysium", "bnb"] as const) {
+  for (const c of ["sei", "base", "elysium", "bnb", "celo"] as const) {
     const p = evmAddressProblem(STELLAR, c);
     assert.ok(p && /Stellar address/.test(p), `${c}: ${p}`);
   }

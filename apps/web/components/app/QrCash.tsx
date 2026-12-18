@@ -6,8 +6,8 @@ import { useWallet } from "./WalletProvider";
 import { useOp } from "./op";
 import { ChainMark, Top, useToast } from "./ui";
 import { IconCheck } from "./icons";
-import { createLink, createLinkBase, createLinkElysium, createLinkBnb, explain, fmt, maxSpendable } from "@/lib/wallet/engine";
-import { SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED } from "@/lib/config";
+import { createLink, createLinkBase, createLinkElysium, createLinkBnb, createLinkCelo, explain, fmt, maxSpendable } from "@/lib/wallet/engine";
+import { SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED } from "@/lib/config";
 import { getStellarAdapter, usdc6ToStellar7 } from "@/lib/wallet/stellar-adapter";
 import type { ChainChoice } from "./Screens";
 import { DENOMINATIONS, EXPIRY_DAYS, expiryText, noteSerial } from "@/lib/wallet/qrcash";
@@ -39,6 +39,7 @@ export function QrCash({ back }: { back: () => void }) {
     stellar: w.stellarBalance ? w.stellarBalance.maxSpendable.USDC / 10n : 0n,
     elysium: maxSpendable(w.elysiumState ?? undefined, 2),
     bnb: maxSpendable(w.bnbState ?? undefined, 2),
+    celo: maxSpendable(w.celoState ?? undefined, 2),
   };
   const balance: Record<ChainChoice, bigint> = {
     sei: w.state?.balances["2"] ?? 0n,
@@ -46,12 +47,13 @@ export function QrCash({ back }: { back: () => void }) {
     stellar: (w.stellarBalance?.usdc ?? 0n) / 10n,
     elysium: w.elysiumState?.balances["2"] ?? 0n,
     bnb: w.bnbState?.balances["2"] ?? 0n,
+    celo: w.celoState?.balances["2"] ?? 0n,
   };
   const max = spendable[chain];
-  const chainName = { sei: "Sei", base: "Base", stellar: "Stellar", elysium: "Elysium", bnb: "BNB" }[chain];
+  const chainName = { sei: "Sei", base: "Base", stellar: "Stellar", elysium: "Elysium", bnb: "BNB", celo: "Celo" }[chain];
   const symbol = chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC";
-  const chains = (["sei", "base", "stellar", "elysium", "bnb"] as ChainChoice[])
-    .filter((c) => c === "sei" || (c === "base" && !!SOLVER_URL) || (c === "stellar" && STELLAR_ENABLED) || (c === "elysium" && ELYSIUM_ENABLED) || (c === "bnb" && BNB_ENABLED));
+  const chains = (["sei", "base", "stellar", "elysium", "bnb", "celo"] as ChainChoice[])
+    .filter((c) => c === "sei" || (c === "base" && !!SOLVER_URL) || (c === "stellar" && STELLAR_ENABLED) || (c === "elysium" && ELYSIUM_ENABLED) || (c === "bnb" && BNB_ENABLED) || (c === "celo" && CELO_ENABLED));
   const amount = BigInt(denom) * 1_000_000n;
   const minNote = BigInt(Math.min(...DENOMINATIONS)) * 1_000_000n;
   // Preselect the chain holding the most spendable real USDC, visibly.
@@ -63,7 +65,7 @@ export function QrCash({ back }: { back: () => void }) {
     const real = chains.filter((c) => c !== "elysium" && c !== "bnb");
     const best = [...real, ...chains.filter((c) => c === "elysium" || c === "bnb")]
       .sort((a, b) => (spendable[b] > spendable[a] ? 1 : spendable[b] < spendable[a] ? -1 : 0))[0];
-    // Only auto-pick a real chain; Elysium test money needs an explicit tap
+    // Only auto-pick a real chain; MockUSDC test money needs an explicit tap
     // unless it is the only funded chain.
     if (best && spendable[best] >= minNote && ((best !== "elysium" && best !== "bnb") || real.every((c) => spendable[c] < minNote))) setChain(best);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -91,6 +93,7 @@ export function QrCash({ back }: { back: () => void }) {
     if (chain === "base" && w.baseWallet) r = (await op.run(defs, (rep) => createLinkBase(w.baseWallet!, amount, rep))) ?? null;
     else if (chain === "elysium" && w.elysiumWallet) r = (await op.run(defs, (rep) => createLinkElysium(w.elysiumWallet!, amount, rep))) ?? null;
     else if (chain === "bnb" && w.bnbWallet) r = (await op.run(defs, (rep) => createLinkBnb(w.bnbWallet!, amount, rep))) ?? null;
+    else if (chain === "celo" && w.celoWallet) r = (await op.run(defs, (rep) => createLinkCelo(w.celoWallet!, amount, rep))) ?? null;
     else if (chain === "stellar" && w.address) {
       const q = await getStellarAdapter().quoteSendFromStellar({ ctx: { batinAddress: w.address }, asset: "USDC", amount: usdc6ToStellar7(amount), destination: { kind: "link" } }).catch((e) => { setErr(explain(e).message); return null; });
       if (!q) return;
@@ -107,7 +110,7 @@ export function QrCash({ back }: { back: () => void }) {
     }
     if (r) {
       await w.log({ kind: "link", asset: 2, amount: amount.toString(), hash: r.hash, note: `QR cash ${denom} ${symbol}`, chain, link: chain === "stellar" ? r.url : undefined });
-      w.refresh(); if (chain === "base") w.refreshBase(); if (chain === "elysium") w.refreshElysium(); if (chain === "bnb") w.refreshBnb(); if (chain === "stellar") w.refreshStellar();
+      w.refresh(); if (chain === "base") w.refreshBase(); if (chain === "elysium") w.refreshElysium(); if (chain === "bnb") w.refreshBnb(); if (chain === "celo") w.refreshCelo(); if (chain === "stellar") w.refreshStellar();
       setNote({ url: r.url, hash: r.hash, denom, days, qr: "" });
     }
   };
@@ -209,7 +212,7 @@ export function QrCash({ back }: { back: () => void }) {
           <label>1. Choose which chain pays for the note</label>
           <ul className="asset-rows" role="group" aria-label="Choose which chain pays for the note">
             {chains.map((c) => {
-              const name = { sei: "Sei", base: "Base", stellar: "Stellar", elysium: "Elysium", bnb: "BNB" }[c];
+              const name = { sei: "Sei", base: "Base", stellar: "Stellar", elysium: "Elysium", bnb: "BNB", celo: "Celo" }[c];
               const sym = c === "elysium" || c === "bnb" ? "MockUSDC" : "USDC";
               const enough = spendable[c] >= minNote;
               return (

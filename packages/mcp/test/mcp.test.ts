@@ -9,7 +9,8 @@ import { deriveKeys, generateSeed, encodeAddress, paymentRequired, decodePayment
 import { emptyPolicy, newAgent, revokeAgent, agentForKey, check, record, parseAmount, formatAmount, type PolicyFile } from "../src/policy.ts";
 import { buildServer } from "../src/server.ts";
 import { sign, verifySignature } from "../src/watch.ts";
-import type { Deps } from "../src/service.ts";
+import { resolveChain, submitterFor, relaySubmitter, escrowCreate, escrowRelease, type Deps } from "../src/service.ts";
+import { proofHash } from "../src/escrow.ts";
 
 process.env.BATIN_MCP_HOME = mkdtempSync(join(tmpdir(), "batin-mcp-"));
 const other = deriveKeys(generateSeed());
@@ -51,10 +52,15 @@ test("rules: per payment, daily, allowlists, links, expiry, revocation", () => {
 
 let policy: PolicyFile;
 let sent: string[];
-function fakeDeps(fetchImpl?: typeof fetch): Deps {
+const CELO_POOL = "0x4451f9364AC7CF3f4a1791b6C613F471A969AB45";
+function fakeDeps(fetchImpl?: typeof fetch, celo = false): Deps {
   const keys = deriveKeys(generateSeed());
+  const chain = celo
+    ? { chain: "celo-sepolia" as const, chainId: 11142220n, pool: CELO_POOL, label: "Celo Sepolia (testnet)" }
+    : { chain: "sei" as const, chainId: 1328n, pool: "0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D", label: "Sei Atlantic-2 (testnet)" };
   const wallet: any = {
     keys, address: { ownerPub: keys.ownerPub, viewPub: keys.viewPub }, cache: undefined,
+    chainId: chain.chainId, pool: chain.pool,
     sync: async () => ({}), balance: (t: bigint) => (t === 2n ? 9_000_000n : 0n),
     payAddress: async (_t: bigint, amount: bigint) => ({ kind: "pay", amount }),
     createPaymentLink: async (_t: bigint, amount: bigint) => ({ url: "https://batin.vercel.app/c#v1.x", link: {}, tx: { kind: "link", amount } }),
@@ -64,6 +70,7 @@ function fakeDeps(fetchImpl?: typeof fetch): Deps {
     wallet, seed: generateSeed(), persist: () => {}, policy: () => policy, save: (p) => { policy = p; },
     submit: async (tx: any) => { sent.push(String(tx.amount)); return { hash: ("0x" + "1".repeat(64)) as any }; },
     fetch: fetchImpl ?? (async () => new Response("plain", { status: 200 })),
+    ...chain,
   };
 }
 async function connect(deps: Deps, key: string) {
@@ -81,7 +88,7 @@ test("MCP tools pay within the rules and refuse outside them", async () => {
   const { key } = newAgent(policy, { name: "ops", rules: rules() });
   const c = await connect(fakeDeps(), key);
   const names = (await c.listTools()).tools.map((t) => t.name).sort();
-  assert.deepEqual(names, ["batin_balance", "batin_create_link", "batin_paid_fetch", "batin_pay", "batin_request", "batin_spending"]);
+  assert.deepEqual(names, ["batin_balance", "batin_create_link", "batin_escrow_create", "batin_escrow_list", "batin_escrow_release", "batin_paid_fetch", "batin_pay", "batin_request", "batin_spending"]);
   const ok = await c.callTool({ name: "batin_pay", arguments: { to: ADA, asset: "USDC", amount: "2" } });
   assert.equal(ok.isError, undefined);
   assert.deepEqual(sent, ["2000000"]);
@@ -153,7 +160,7 @@ test("watcher announces each new note once and pays out invoices it can see", as
   const { detect } = await import("../src/watch.ts");
   const keys = deriveKeys(generateSeed());
   const note = { tokenId: 2n, amount: 5_000_000n, ownerPub: keys.ownerPub, blinding: 1n };
-  const wallet: any = { keys, cache: { events: { deposits: [], approved: [], refunded: [], commitments: [], nullifiers: [] } }, state: { notes: [{ note, commitment: 7n, leafIndex: 3, kind: "note" }] } };
+  const wallet: any = { keys, chainId: 1328n, pool: "0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D", cache: { events: { deposits: [], approved: [], refunded: [], commitments: [], nullifiers: [] } }, state: { notes: [{ note, commitment: 7n, leafIndex: 3, kind: "note" }] } };
   const state = { seen: [] as string[] };
   const inv = [{ ref: "INV-1", asset: "USDC" as const, amount: "5", createdAt: "", address: "x" }];
   const first = detect({ wallet, seed: generateSeed() }, inv, state);
@@ -168,4 +175,67 @@ test("payroll CSV: header, rows and errors", async () => {
   const r = parseCsv(`name,address,amount\nAda,${ADA},12.5\n# comment\nBob,batin1nope,1\nCy,${ADA},x`, "USDC");
   assert.deepEqual(r.rows.map((x) => [x.name, x.amount]), [["Ada", 12_500_000n]]);
   assert.deepEqual(r.errors, ["line 4: not a batin1 address", "line 5: bad amount"]);
+});
+
+test("chain selection: sei default, celo-sepolia, bad value refused; celo needs a relay URL", () => {
+  assert.equal(resolveChain({} as any).chain, "sei");
+  assert.equal(resolveChain({ BATIN_CHAIN: "celo-sepolia" } as any).chainId, 11142220n);
+  assert.throws(() => resolveChain({ BATIN_CHAIN: "base" } as any), /BATIN_CHAIN must be/);
+  const celo = resolveChain({ BATIN_CHAIN: "celo-sepolia" } as any);
+  assert.throws(() => submitterFor(celo, {} as any), /needs BATIN_RELAY_URL/);
+  assert.equal(typeof submitterFor(celo, { BATIN_RELAY_URL: "https://example.com/celo-relay" } as any), "function");
+  assert.equal(typeof submitterFor(resolveChain({} as any), {} as any), "function", "sei keeps the shared relayer");
+});
+
+test("relay submitter posts the proved tx to <relay>/transact and surfaces relay errors", async () => {
+  let url = "";
+  const okFetch = (async (u: any) => { url = String(u); return new Response(JSON.stringify({ hash: "0x" + "2".repeat(64) }), { status: 200 }); }) as typeof fetch;
+  const tx: any = { kind: "pay", proof: { a: [1n, 2n], b: [[1n, 2n], [3n, 4n]], c: [1n, 2n] }, publicSignals: [], nullifiers: [], commitments: [], extAmount: 0n, fee: 0n, publicAssetId: 2n, ext: {}, proveMs: 1 };
+  assert.equal((await relaySubmitter("https://example.com/celo-relay/", okFetch)(tx)).hash, "0x" + "2".repeat(64));
+  assert.equal(url, "https://example.com/celo-relay/transact");
+  const badFetch = (async () => new Response(JSON.stringify({ error: "relay is disabled" }), { status: 503 })) as typeof fetch;
+  await assert.rejects(() => relaySubmitter("https://example.com/celo-relay", badFetch)(tx), /relay is disabled/);
+});
+
+test("celo mode: USDC pays and is ledger-tagged, SEI refused, invoice names the Celo pool", async () => {
+  const { agent, key } = newAgent(policy, { name: "celo-ops", rules: { perPayment: { USDC: "2000000", SEI: "1000000000000000000" }, daily: { USDC: "3000000", SEI: "2000000000000000000" }, recipients: [ADA], hosts: [], links: true } });
+  const c = await connect(fakeDeps(undefined, true), key);
+  const bal = JSON.parse(text(await c.callTool({ name: "batin_balance", arguments: {} })));
+  assert.equal(bal.chain, "celo-sepolia"); assert.equal(bal.chainId, 11142220); assert.equal(bal.USDC, "9");
+  assert.equal("SEI" in bal, false, "no SEI row on Celo");
+  const ok = await c.callTool({ name: "batin_pay", arguments: { to: ADA, asset: "USDC", amount: "2" } });
+  assert.equal(ok.isError, undefined);
+  assert.equal(policy.ledger.at(-1)?.chainId, 11142220, "spend record carries its chain");
+  const sei = await c.callTool({ name: "batin_pay", arguments: { to: ADA, asset: "SEI", amount: "0.5" } });
+  assert.equal(sei.isError, true);
+  assert.match(text(sei), /SEI is not available on Celo Sepolia; this server pays USDC only/);
+  assert.deepEqual(sent, ["2000000"], "the refused SEI payment sent nothing");
+  const inv = JSON.parse(text(await c.callTool({ name: "batin_request", arguments: { asset: "USDC", amount: "5", ref: "INV-CELO" } })));
+  assert.match(inv.url, new RegExp(`^https://batin\\.online/r#v1\\.11142220\\.${CELO_POOL.toLowerCase()}\\.`));
+  assert.equal(agent.name, "celo-ops");
+});
+
+test("daily limits are per chain: a Sei spend does not eat the Celo daily limit", async () => {
+  const { agent } = newAgent(policy, { name: "both", rules: rules() });
+  record(policy, agent, { kind: "pay", asset: "USDC", amount: 3_000_000n, to: ADA, chainId: 1328 }, "0xaa");
+  assert.match(check(policy, agent, { kind: "pay", asset: "USDC", amount: 1n, to: ADA, chainId: 1328 })!, /daily limit/);
+  assert.equal(check(policy, agent, { kind: "pay", asset: "USDC", amount: 1n, to: ADA, chainId: 11142220 }), null);
+  // legacy rows without chainId count as Sei
+  record(policy, agent, { kind: "pay", asset: "USDC", amount: 3_000_000n, to: ADA }, "0xbb");
+  assert.equal(check(policy, agent, { kind: "pay", asset: "USDC", amount: 1n, to: ADA, chainId: 11142220 }), null);
+});
+
+test("escrow created on Sei cannot release through a Celo server, and the reverse", async () => {
+  const { agent } = newAgent(policy, { name: "esc", rules: rules() });
+  const seiDeps = fakeDeps(); const celoDeps = fakeDeps(undefined, true);
+  const e = escrowCreate(seiDeps, agent, { to: ADA, asset: "USDC", amount: "1", proofHash: proofHash("delivered") });
+  assert.equal(e.chainId, 1328);
+  await assert.rejects(() => escrowRelease(celoDeps, agent, { id: e.id, deliverable: "delivered" }), /created on chain 1328.*chain 11142220/);
+  assert.deepEqual(sent, [], "cross-chain release paid nothing");
+  const released = await escrowRelease(seiDeps, agent, { id: e.id, deliverable: "delivered" });
+  assert.equal(released.status, "released");
+  const c = escrowCreate(celoDeps, agent, { to: ADA, asset: "USDC", amount: "1", proofHash: proofHash("shipped") });
+  assert.equal(c.chainId, 11142220);
+  await assert.rejects(() => escrowRelease(seiDeps, agent, { id: c.id, deliverable: "shipped" }), /created on chain 11142220/);
+  assert.throws(() => escrowCreate(celoDeps, agent, { to: ADA, asset: "SEI", amount: "1", proofHash: proofHash("x") }), /USDC only/);
 });
