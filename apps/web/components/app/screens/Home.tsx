@@ -52,6 +52,7 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
   // the total stays hidden until Celo syncs — no partial sums, like Base.
   const parts = [seiUsdc, ...(SOLVER_URL ? [baseUsdc] : []), ...(STELLAR_ENABLED ? [stellarUsdc] : []), ...(CELO_ENABLED ? [celoUsdc] : [])];
   const totalKnown = parts.every((p) => p !== null);
+  const syncFailed = [w.syncError, w.baseSyncError, w.stellarSyncError, w.celoSyncError].some(Boolean);
   const total = parts.reduce<bigint>((s, p) => s + (p ?? 0n), 0n);
   const anyMoney = total > 0n || bal(1) > 0n || (w.stellarBalance?.xlm ?? 0n) > 0n || (elysiumMock ?? 0n) > 0n || (bnbMock ?? 0n) > 0n || (celoUsdc ?? 0n) > 0n;
   const empty = totalKnown && !anyMoney && pending.length === 0;
@@ -113,11 +114,11 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
           </div>
           <div className="row lead">
             <TokenLogo a={2} size={36} />
-            <span className="amt">{w.conceal ? <span className="concealed" aria-label="hidden" /> : totalKnown ? <CountUp v={total} a={2} /> : <Skeleton w="9rem" h={34} r={8} />}</span>
+            <span className="amt">{w.conceal ? <span className="concealed" aria-label="hidden" /> : totalKnown ? <CountUp v={total} a={2} /> : syncFailed ? <span aria-label="not available">–</span> : <Skeleton w="9rem" h={34} r={8} />}</span>
             <span className="sym">USDC</span>
           </div>
           <p className="tiny" style={{ color: "var(--vault-muted)", margin: 0 }}>
-            {totalKnown ? `Across Sei, Base${STELLAR_ENABLED ? ", Stellar" : ""}${CELO_ENABLED ? " and Celo" : ""}. Elysium and BNB MockUSDC is test money and stays out of this total.` : "Reading every pool before showing a total — no partial sums."}
+            {totalKnown ? `Across Sei, Base${STELLAR_ENABLED ? ", Stellar" : ""}${CELO_ENABLED ? " and Celo" : ""}. Elysium and BNB MockUSDC is test money and stays out of this total.` : syncFailed ? "No total until every chain syncs. A partial sum could mislead you." : "Reading every chain before showing a total."}
             {arrivingUsdc > 0n && !w.conceal ? <> <strong>{fmt(arrivingUsdc, 2, 2)} USDC arriving</strong> — deposited, waiting for approval, not in this total yet.</> : null}
           </p>
           <SyncLine />

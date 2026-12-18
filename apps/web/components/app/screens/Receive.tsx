@@ -128,7 +128,7 @@ export function Receive({ back, go }: { back: () => void; go?: Go }) {
       <div className="app-col"><div className="screen">
         <div className="seg" role="group" aria-label="Receive type">
           <button type="button" aria-pressed={tab === "private"} onClick={() => setTab("private")}>Private address</button>
-          <button type="button" aria-pressed={tab === "deposit"} onClick={() => setTab("deposit")}>Advanced: deposit addresses</button>
+          <button type="button" aria-pressed={tab === "deposit"} onClick={() => setTab("deposit")}>From an exchange</button>
         </div>
         {tab === "deposit" ? (
           <>
@@ -142,12 +142,13 @@ export function Receive({ back, go }: { back: () => void; go?: Go }) {
           </>
         ) : (<>
         <h2>Anyone can pay you. Only you can see it.</h2>
-        <p className="intro">Safe to share. Someone with a Batin wallet can pay it privately: neither the amount nor the asset appears on-chain, and they learn nothing about your balance.</p>
+        <p className="intro">Safe to share. A payment from a Batin wallet shows no amount or asset on-chain.</p>
         {w.address ? <div style={{ textAlign: "center" }}><RequestQr url={formatRequest(requestFor(w.address, BigInt(NETWORK.chainId), CONTRACTS.pool, {}), location.origin)} alt="QR code to pay your Batin address privately" /></div> : null}
         {w.address ? <Address value={w.address} /> : null}
         {w.address ? <ShareCopy value={w.address} label="Share address" shareTitle="My Batin address" toast={say} /> : null}
 
-        <div className="h-sec"><h3>{shown ? "Your name" : "Name"}</h3></div>
+        <details className="fold">
+          <summary>{shown ? `Your name: @${shown}` : "Get a @name"}</summary>
         {shown ? (
           <>
             <div className="namecard">
@@ -186,12 +187,18 @@ export function Receive({ back, go }: { back: () => void; go?: Go }) {
           </>
         )}
 
-        <div className="h-sec"><h3>Request payment</h3></div>
+        </details>
+
+        <details className="fold">
+          <summary>Request an amount by QR</summary>
         <p className="intro">Make a QR with an amount and a note. They scan and pay privately, even without a wallet yet. Anyone can also start at <span className="mono">batin.online/request</span>.</p>
         <MerchantRequestCard />
         <RequestList />
-        <p className="tiny">Running a shop? Point of sale, dashboard and checkout live under More, in Business.</p>
-        <div className="h-sec"><h3>Ask to be paid (link or invoice)</h3></div>
+        <p className="tiny">Running a shop? Point of sale, dashboard and checkout are under More.</p>
+        </details>
+
+        <details className="fold">
+          <summary>Send a request link or invoice</summary>
         <p className="intro">A request link holds no money and no secret. Whoever opens it can pay you, and only you can spend what arrives. Nothing moves until they do.</p>
         <div className="seg" role="group" aria-label="What to ask for">
           <button type="button" aria-pressed={asset === 0} onClick={() => { setAsset(0); setAmount(""); setUrl(null); }}>Any</button>
@@ -253,8 +260,9 @@ export function Receive({ back, go }: { back: () => void; go?: Go }) {
           </>
         ) : null}
 
-        <div className="notice"><p>Paying someone who doesn't have a wallet yet? Send them a <strong>link</strong> instead (Send, then &ldquo;As a link&rdquo;). That one holds the money.</p></div>
-        <p className="tiny">A batin1 address is not a Sei 0x address. Sending SEI or USDC to it from an exchange won't work. To bring funds in, use Add.</p>
+        </details>
+
+        <p className="tiny">A batin1 address is not a Sei 0x address, so an exchange can&apos;t send to it. Use &ldquo;From an exchange&rdquo; for that.</p>
         </>)}
       </div></div>
       {toast}
