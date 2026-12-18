@@ -4,10 +4,23 @@
 
 export const PAYROLL_CAP = 40;
 
+export type PayrollChain = "sei" | "base" | "elysium" | "bnb";
+export type RecipientKind = "address" | "handle" | "phone" | "link";
+
+/** How an employee is reached. Blank = claim link (no wallet needed first). */
+export function recipientKind(raw: string): RecipientKind {
+  const t = raw.trim();
+  if (!t) return "link";
+  if (t.startsWith("$")) return "handle";
+  if (t.startsWith("+")) return "phone";
+  return "address";
+}
+
 export interface PayrollRow {
   line: number;
   name: string;
   address: string;
+  kind: RecipientKind;
   amount: string;
   base: bigint;
   error?: string;
@@ -24,6 +37,11 @@ export interface StoredLine {
   line: number;
   name: string;
   address: string;
+  kind?: RecipientKind;
+  /** Name the directory confirmed for a $handle/+phone row, shown before paying. */
+  resolvedName?: string;
+  /** batin1 the handle/phone resolved to at pay time. */
+  resolvedAddress?: string;
   amount: string;
   base: string;
   status: LineStatus;
@@ -36,6 +54,9 @@ export interface PayrollRun {
   id: string;
   at: string;
   asset: 1 | 2;
+  chain?: PayrollChain;
+  employer?: string;
+  period?: string;
   lines: StoredLine[];
   stopped?: string;
 }
@@ -43,6 +64,9 @@ export interface PayrollRun {
 export interface PayrollBook {
   draft: string;
   asset: 1 | 2;
+  chain?: PayrollChain;
+  employer?: string;
+  period?: string;
   runs: PayrollRun[];
   /** A reminder on this phone. It never pays by itself. */
   schedule?: PayrollSchedule | null;
@@ -157,20 +181,23 @@ export function parsePayroll(
       amount = cells[cells.length - 1] ?? "";
     } else if (cells.length === 2) {
       amount = cells[1] ?? "";
-      if ((cells[0] ?? "").startsWith("batin1")) address = cells[0] ?? "";
+      if (/^(batin1|\$|\+)/.test(cells[0] ?? "")) address = cells[0] ?? "";
       else name = cells[0] ?? "";
     } else {
-      rows.push({ line, name: "", address: "", amount: cells[0] ?? "", base: 0n, error: "Each row needs a name or an address, and an amount." });
+      rows.push({ line, name: "", address: "", kind: "link", amount: cells[0] ?? "", base: 0n, error: "Each row needs a name or an address, and an amount." });
       continue;
     }
     name = name.trim();
     address = address.trim();
+    const kind = recipientKind(address);
     const base = parseAmount(amount, decimals);
     let error: string | undefined;
     if (base === null) error = "Enter an amount above zero, like 1500 or 1500.50.";
-    else if (address) error = checkAddress(address) ?? undefined;
+    else if (kind === "address") error = checkAddress(address) ?? undefined;
+    else if (kind === "handle" && !/^\$[a-z0-9_]{3,20}$/i.test(address)) error = "A handle looks like $ada. Check it, or leave blank for a claim link.";
+    else if (kind === "phone" && !/^\+[1-9]\d{7,14}$/.test(address.replace(/[\s()-]/g, ""))) error = "A phone number needs international format, like +2348012345678. Or leave blank for a claim link.";
     if (!name) name = address ? `Person ${rows.length + 1}` : `Link ${rows.length + 1}`;
-    rows.push({ line, name, address, amount: amount.trim(), base: base ?? 0n, error });
+    rows.push({ line, name, address, kind, amount: amount.trim(), base: base ?? 0n, error });
   }
   if (!rows.length) return { rows, fileError: "Add at least one person." };
   if (rows.length > PAYROLL_CAP) {
@@ -347,7 +374,7 @@ export function editorLines(text: string): EditorLine[] {
       amount = cells[cells.length - 1] ?? "";
     } else if (cells.length === 2) {
       amount = cells[1] ?? "";
-      if ((cells[0] ?? "").startsWith("batin1")) address = cells[0] ?? "";
+      if (/^(batin1|\$|\+)/.test(cells[0] ?? "")) address = cells[0] ?? "";
       else name = cells[0] ?? "";
     } else {
       amount = cells[0] ?? "";
@@ -385,6 +412,83 @@ export function runTotal(lines: readonly { base: string; status: LineStatus }[])
     if (l.status === "paid" || l.status === "link") { paid += BigInt(l.base); count++; }
   }
   return { paid, count };
+}
+
+/** One employee's payslip: only their pay, never anyone else's. The shared
+ *  copy lives in a URL fragment (never sent to a server) with a checksum so
+ *  edits show. It is an employer-issued record: the tx proves a private
+ *  transfer happened; the amount stays hidden on-chain by design. */
+export interface Payslip {
+  v: 1;
+  employer: string;
+  employee: string;
+  period: string;
+  amount: string;
+  symbol: string;
+  chain: PayrollChain;
+  date: string;
+  status: "paid" | "link";
+  tx?: string;
+  ref: string;
+}
+
+function checksum(text: string): string {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (h2 >>> 0).toString(16).padStart(8, "0") + (h1 >>> 0).toString(16).padStart(8, "0");
+}
+
+export function payslipFor(run: PayrollRun, line: StoredLine, symbol: string): Payslip | null {
+  if (line.status !== "paid" && line.status !== "link") return null;
+  const ref = checksum(`${run.id}:${line.line}:${line.base}`).slice(0, 8).toUpperCase();
+  return {
+    v: 1,
+    employer: (run.employer || "").trim() || "Employer",
+    employee: line.resolvedName || line.name,
+    period: (run.period || "").trim() || new Date(run.at).toLocaleDateString(undefined, { month: "long", year: "numeric" }),
+    amount: line.amount,
+    symbol,
+    chain: run.chain ?? "sei",
+    date: run.at.slice(0, 10),
+    status: line.status,
+    tx: line.hash,
+    ref,
+  };
+}
+
+export function encodePayslip(p: Payslip): string {
+  const body = btoa(unescape(encodeURIComponent(JSON.stringify(p)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return `${body}.${checksum(body)}`;
+}
+
+export function decodePayslip(raw: string): Payslip | null {
+  try {
+    const [body, sum] = raw.trim().replace(/^#/, "").split(".");
+    if (!body || !sum || checksum(body) !== sum) return null;
+    const p = JSON.parse(decodeURIComponent(escape(atob(body.replace(/-/g, "+").replace(/_/g, "/")))));
+    if (p?.v !== 1 || typeof p.employee !== "string" || typeof p.amount !== "string") return null;
+    return p as Payslip;
+  } catch { return null; }
+}
+
+export function payslipText(p: Payslip): string {
+  return [
+    `Payslip ${p.ref}`,
+    `Employer: ${p.employer}`,
+    `Employee: ${p.employee}`,
+    `Period: ${p.period}`,
+    `Paid: ${p.amount} ${p.symbol} on ${p.chain} (private balance${p.status === "link" ? ", claim link" : ""})`,
+    `Date: ${p.date}`,
+    p.tx ? `Transaction: ${p.tx}` : "",
+    "Salary amount is hidden on-chain. This payslip is the employer's record; nobody else's pay is in it.",
+    "Testnet only, unaudited.",
+  ].filter(Boolean).join("\n");
 }
 
 let running = false;

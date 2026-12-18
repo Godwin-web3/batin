@@ -23,6 +23,9 @@ export async function readPayroll(key: Uint8Array): Promise<PayrollBook> {
       draft: typeof book.draft === "string" ? book.draft : "",
       asset: book.asset === 1 ? 1 : 2,
       runs: book.runs.slice(0, 20),
+      chain: ["sei", "base", "elysium", "bnb"].includes(book.chain ?? "") ? book.chain : "sei",
+      employer: typeof book.employer === "string" ? book.employer.slice(0, 60) : "",
+      period: typeof book.period === "string" ? book.period.slice(0, 40) : "",
       schedule: normalizeSchedule(book.schedule),
     };
   } catch { return EMPTY_PAYROLL; }

@@ -23,7 +23,8 @@ into the unified USDC total.
 | Claim a link to public address here | yes | yes (solver inventory) | — | — | — |
 | Cross-chain send out | via claim choice | via claim choice | — not a solver service yet | via claim choice | via claim choice |
 | Activity / take-back | yes | yes | yes | yes | yes |
-| Payroll / Records | yes | — Sei-only, labelled | — | — | — |
+| Payroll + payslips | yes | yes | — not wired | yes (MockUSDC) | yes (MockUSDC) |
+| Records | yes | — Sei-only, labelled | — | — | — |
 
 Trust notes that stay in the UI copy: cross-chain legs are solver-carried
 (not trustless); shield-address sweep is operator-carried on testnet;

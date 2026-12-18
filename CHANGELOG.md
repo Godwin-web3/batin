@@ -2,6 +2,22 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-18 — Private payroll + payslips
+
+- Payroll is no longer Sei-only: batch-pay a team from private Sei, Base
+  Sepolia, Elysium (MockUSDC) or BNB (MockUSDC) balances. Stellar payroll
+  is not wired yet and says so in-app.
+- Employees are reached by $handle (name confirmed before paying),
+  verified +phone, batin1 address, or blank for a claim link — no wallet
+  needed first. Phone registration stays off in production until SMS;
+  payroll lookup reads verified numbers only.
+- Every paid person gets a payslip showing only their own pay (employer,
+  period, amount, chain, date, tx). Share link carries the payslip in the
+  URL fragment with a checksum; /payslip renders it, print/PDF and copy
+  text included. Staff cannot see each other's pay; amounts stay hidden
+  on-chain, so the payslip is the employer's issued record.
+- Payroll payments log to Activity with their chain.
+
 ## 2026-12-18 — Phone number hijack fix (live on batin.online)
 
 - Anyone could point a phone number at their own address: `start` saved it

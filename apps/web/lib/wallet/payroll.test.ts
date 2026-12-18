@@ -88,3 +88,35 @@ test("results file quotes links and keeps the status", () => {
   assert.match(csv, /link/);
   assert.match(csv, /"https:\/\/batin\.example\/c#secret,1"/);
 });
+
+import { decodePayslip, encodePayslip, payslipFor, recipientKind } from "./payroll.ts";
+
+test("payroll rows accept $handle and +phone, reject malformed ones", () => {
+  const p = parsePayroll("name,address,amount\nAda,$ada,10\nBo,+2348012345678,20\nCy,$x,5\nDi,+123,5\n", 6, ok);
+  assert.equal(p.rows[0].kind, "handle"); assert.equal(p.rows[0].error, undefined);
+  assert.equal(p.rows[1].kind, "phone"); assert.equal(p.rows[1].error, undefined);
+  assert.match(p.rows[2].error ?? "", /handle looks like/);
+  assert.match(p.rows[3].error ?? "", /international format/);
+  assert.equal(recipientKind(""), "link");
+  assert.equal(recipientKind("batin1abc"), "address");
+});
+
+test("payslip shows only one employee and tampering breaks it", () => {
+  const run: PayrollRun = {
+    id: "run-1", at: "2026-12-18T09:00:00.000Z", asset: 2, chain: "base",
+    employer: "Acme", period: "December 2026",
+    lines: [
+      { line: 2, name: "Ada", address: "$ada", kind: "handle", resolvedName: "Ada Lovelace", amount: "1500", base: "1500000000", status: "paid", hash: "0xabc" },
+      { line: 3, name: "Bo", address: "", kind: "link", amount: "900", base: "900000000", status: "link", hash: "0xdef", url: "https://batin.online/c#secret" },
+    ],
+  };
+  const slip = payslipFor(run, run.lines[0], "USDC")!;
+  assert.equal(slip.employee, "Ada Lovelace");
+  assert.equal(slip.amount, "1500");
+  const encoded = encodePayslip(slip);
+  assert.deepEqual(decodePayslip("#" + encoded), slip);
+  assert.ok(!encoded.includes("900") && !JSON.stringify(slip).includes("Bo"));
+  const tampered = encoded.slice(0, 4) + (encoded[4] === "A" ? "B" : "A") + encoded.slice(5);
+  assert.equal(decodePayslip(tampered), null);
+  assert.equal(payslipFor(run, { ...run.lines[0], status: "pending" }, "USDC"), null);
+});

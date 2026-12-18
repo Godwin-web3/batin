@@ -347,7 +347,7 @@ export function MoreHome({ go }: { go: Go }) {
         {row("pos", IconReceive, "Point of sale", "Your phone is the till. Charge by QR, balance stays private.")}
         {row("merchant", IconList, "Merchant dashboard", "Today's sales, pending and paid, receipts, staff view.")}
         {row("checkout", IconLink, "Checkout for apps and shops", "Pay-privately button and hosted checkout with webhooks.")}
-        {row("payroll", IconTeam, "Payroll", "Pay a team privately in one go (Sei).")}
+        {row("payroll", IconTeam, "Payroll", "Pay a team privately, payslips included. Staff never see each other\u2019s pay.")}
         <div className="h-sec"><h3>Your identity</h3></div>
         {row("handle", IconLink, "Your $handle", "Claim a name people can pay. They confirm your name first.")}
         {row("phone", IconReceive, "Your phone number", "Register once, people pay your number. Number stays hashed.")}

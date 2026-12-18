@@ -6,15 +6,44 @@ import { decodeAddress } from "@batin/sdk";
 import { useWallet } from "./WalletProvider";
 import { Top, AssetSeg, useToast, short, TokenLogo } from "./ui";
 import { IconCheck, IconDownload, IconEye, IconFile, IconLink, IconPlus, IconWarn, IconX } from "./icons";
-import { ASSETS, txUrl, type AssetId } from "@/lib/config";
-import { combine, createLink, explain, fmt, hiddenBalance, noteCount, payAddress } from "@/lib/wallet/engine";
+import { ASSETS, txUrl, baseTxUrl, elysiumTxUrl, bnbTxUrl, type AssetId } from "@/lib/config";
+import { combine, createLink, createLinkBase, createLinkElysium, createLinkBnb, explain, fmt, hiddenBalance, noteCount, payAddress, sendBase, sendElysium, sendBnb } from "@/lib/wallet/engine";
+import { phoneLookupId } from "@batin/sdk";
 import {
   capBlock, duePayday, editorLines, firstUnpayable, linesToCsv, onPayrollRunning, parsePayroll, paydayText, payrollCursor, payrollLiveId, payrollRunning, payrollStopRequested,
   requestPayrollStop, resultsCsv, runTotal, setPayrollRun, PAYROLL_CAP,
-  type EditorLine, type PayrollBook, type PayrollRow, type PayrollRun, type PayrollSchedule, type StoredLine,
+  encodePayslip, payslipFor, payslipText,
+  type EditorLine, type PayrollBook, type PayrollChain, type PayrollRow, type PayrollRun, type PayrollSchedule, type StoredLine,
 } from "@/lib/wallet/payroll";
 
-const EXAMPLE = "name,address,amount\nAda,,10\nBo,,10\n";
+const EXAMPLE = "name,address,amount\nAda,$ada,10\nBo,,10\n";
+export const PAYROLL_CHAINS: { id: PayrollChain; label: string; mock?: boolean }[] = [
+  { id: "sei", label: "Sei" },
+  { id: "base", label: "Base Sepolia" },
+  { id: "elysium", label: "Elysium testnet", mock: true },
+  { id: "bnb", label: "BNB testnet", mock: true },
+];
+const chainTxUrl = (chain: PayrollChain | undefined, hash: string) =>
+  chain === "base" ? baseTxUrl(hash) : chain === "elysium" ? elysiumTxUrl(hash) : chain === "bnb" ? bnbTxUrl(hash) : txUrl(hash);
+
+/** Resolve a $handle/+phone row to a batin1 + the name to confirm. Verified
+ *  phone entries only; registration stays off in production until SMS. */
+async function resolveRecipient(row: PayrollRow): Promise<{ address: string; displayName?: string }> {
+  if (row.kind === "handle") {
+    const r = await fetch("/api/handle/v1", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "lookup", handle: row.address }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(`${row.name}: ${j.error || "handle lookup failed"} Leave the address blank to send a claim link instead.`);
+    return { address: j.address, displayName: j.displayName };
+  }
+  if (row.kind === "phone") {
+    const id = await phoneLookupId(row.address.replace(/[\s()-]/g, ""));
+    const r = await fetch("/api/phone/v1", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "lookup", id }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(`${row.name}: ${j.error || "phone lookup failed"}`);
+    return { address: j.address };
+  }
+  return { address: row.address };
+}
 
 function checkAddress(address: string): string | null {
   try { decodeAddress(address); return null; } catch { return "That isn't a valid batin1 address."; }
@@ -49,6 +78,11 @@ export function Payroll({ back }: { back: () => void }) {
   const [toast, say] = useToast();
   const [lines, setLines] = useState<EditorLine[]>(() => editorLines(w.payroll.draft));
   const [asset, setAsset] = useState<AssetId>(w.payroll.asset);
+  const [chain, setChain] = useState<PayrollChain>(w.payroll.chain ?? "sei");
+  const [employer, setEmployer] = useState(w.payroll.employer ?? "");
+  const [period, setPeriod] = useState(w.payroll.period ?? "");
+  const [resolved, setResolved] = useState<Record<number, { address: string; displayName?: string }>>({});
+  const [resolving, setResolving] = useState(false);
   const [schedule, setSchedule] = useState<PayrollSchedule | null>(w.payroll.schedule ?? null);
   const [pub, setPub] = useState(false);
   const [combining, setCombining] = useState(false);
@@ -77,24 +111,26 @@ export function Payroll({ back }: { back: () => void }) {
   useEffect(() => {
     const t = setTimeout(() => {
       void persist((b) => {
-        const same = b.draft === csv && b.asset === asset && JSON.stringify(b.schedule ?? null) === scheduleKey;
-        return same ? b : { ...b, draft: csv, asset, schedule };
+        const same = b.draft === csv && b.asset === asset && (b.chain ?? "sei") === chain && (b.employer ?? "") === employer && (b.period ?? "") === period && JSON.stringify(b.schedule ?? null) === scheduleKey;
+        return same ? b : { ...b, draft: csv, asset, chain, employer, period, schedule };
       });
     }, 400);
     return () => clearTimeout(t);
-  }, [csv, asset, schedule, scheduleKey, persist]);
+  }, [csv, asset, chain, employer, period, schedule, scheduleKey, persist]);
 
-  const parsed = parsePayroll(csv, ASSETS[asset].decimals, checkAddress);
+  const parsed = parsePayroll(csv, ASSETS[chain === "sei" ? asset : 2].decimals, checkAddress);
   const rows = parsed.rows;
   const bad = rows.some((r) => r.error);
   const sum = rows.reduce((s, r) => s + (r.error ? 0n : r.base), 0n);
-  const notes = notesOf(w.state, asset);
+  const chainState = chain === "base" ? w.baseState : chain === "elysium" ? w.elysiumState : chain === "bnb" ? w.bnbState : w.state;
+  const payAsset: AssetId = chain === "sei" ? asset : 2;
+  const notes = notesOf(chainState, payAsset);
   const have = notes.reduce((s, n) => s + n, 0n);
   const shortfall = rows.length > 0 && sum > have;
-  const overCap = schedule ? capBlock(schedule.cap, sum, ASSETS[asset].decimals) : null;
+  const overCap = schedule ? capBlock(schedule.cap, sum, ASSETS[payAsset].decimals) : null;
   const dueOn = schedule ? duePayday(schedule) : null;
   const stuckAt = !parsed.fileError && !bad && !shortfall && rows.length ? firstUnpayable(notes, rows.map((r) => r.base)) : null;
-  const sym = ASSETS[asset].symbol;
+  const sym = chain === "elysium" || chain === "bnb" ? "MockUSDC" : ASSETS[payAsset].symbol;
   const live = payrollLiveId();
   const running = payrollRunning();
   const cursor = payrollCursor();
@@ -111,10 +147,11 @@ export function Payroll({ back }: { back: () => void }) {
     const payAsset = run.asset;
     setPayrollRun(run.id, first < 0 ? 0 : first, true);
     await saveRun(run);
-    const wallet = w.wallet;
+    const runChain = run.chain ?? "sei";
+    const wallet = runChain === "base" ? w.baseWallet : runChain === "elysium" ? w.elysiumWallet : runChain === "bnb" ? w.bnbWallet : w.wallet;
     if (!wallet) { setPayrollRun(null, -1); return; }
-    let relayer: Hex;
-    try { relayer = (w.relayer ?? (await w.getRelayer())).relayer; }
+    let relayer: Hex | null = null;
+    try { if (runChain === "sei") relayer = (w.relayer ?? (await w.getRelayer())).relayer; }
     catch (e) {
       run.stopped = explain(e).message;
       run.lines = run.lines.map((l) => l.status === "pending" ? { ...l, status: "skipped" } : l);
@@ -135,16 +172,23 @@ export function Payroll({ back }: { back: () => void }) {
       setPayrollRun(run.id, i);
       try {
         const amount = BigInt(row.base);
-        if (row.address) {
-          const r = await payAddress(wallet, relayer, payAsset, amount, row.address, () => {});
+        const dest = row.resolvedAddress || (row.kind === "address" || !row.kind ? row.address : "");
+        if (dest) {
+          const r = runChain === "base" ? await sendBase(wallet, amount, dest, () => {})
+            : runChain === "elysium" ? await sendElysium(wallet, amount, dest, () => {})
+            : runChain === "bnb" ? await sendBnb(wallet, amount, dest, () => {})
+            : await payAddress(wallet, relayer!, payAsset, amount, dest, () => {});
           run.lines[i] = { ...row, status: "paid", hash: r.hash, error: undefined };
-          await w.log({ kind: "payment", asset: payAsset, amount: row.base, hash: r.hash, to: short(row.address, 5), note: `payroll: ${row.name}` });
+          await w.log({ kind: "payment", asset: payAsset, amount: row.base, hash: r.hash, chain: runChain, to: row.resolvedName || short(dest, 5), note: `payroll: ${row.name}` });
         } else {
-          const r = await createLink(wallet, relayer, payAsset, amount, () => {});
+          const r = runChain === "base" ? await createLinkBase(wallet, amount, () => {})
+            : runChain === "elysium" ? await createLinkElysium(wallet, amount, () => {})
+            : runChain === "bnb" ? await createLinkBnb(wallet, amount, () => {})
+            : await createLink(wallet, relayer!, payAsset, amount, () => {});
           run.lines[i] = { ...row, status: "link", hash: r.hash, url: r.url, error: undefined };
-          await w.log({ kind: "link", asset: payAsset, amount: row.base, hash: r.hash, note: `payroll: ${row.name}` });
+          await w.log({ kind: "link", asset: payAsset, amount: row.base, hash: r.hash, chain: runChain, note: `payroll: ${row.name}` });
         }
-        w.refresh();
+        if (runChain === "base") w.refreshBase(); else if (runChain === "elysium") w.refreshElysium(); else if (runChain === "bnb") w.refreshBnb(); else w.refresh();
       } catch (e) {
         const message = explain(e).message;
         run.lines[i] = { ...row, status: "failed", error: message };
@@ -172,8 +216,14 @@ export function Payroll({ back }: { back: () => void }) {
     const run: PayrollRun = {
       id: crypto.randomUUID(),
       at: new Date().toISOString(),
-      asset,
-      lines: rows.map((r) => ({ line: r.line, name: r.name, address: r.address, amount: r.amount, base: r.base.toString(), status: "pending" })),
+      asset: payAsset,
+      chain,
+      employer: employer.trim(),
+      period: period.trim(),
+      lines: rows.map((r) => ({
+        line: r.line, name: r.name, address: r.address, kind: r.kind, amount: r.amount, base: r.base.toString(), status: "pending" as const,
+        resolvedAddress: resolved[r.line]?.address, resolvedName: resolved[r.line]?.displayName,
+      })),
     };
     void execute(run);
   };
@@ -215,7 +265,7 @@ export function Payroll({ back }: { back: () => void }) {
             </span>
             <p className="pay-run-note">Each person is one proof on this device. Keep this page open until it finishes.</p>
           </section>
-          <People lines={liveRun.lines} asset={liveRun.asset} pub={false} active={cursor} prove={w.prove?.label ?? null} say={say} />
+          <People lines={liveRun.lines} asset={liveRun.asset} pub={false} active={cursor} prove={w.prove?.label ?? null} say={say} run={liveRun} />
           <button className="btn ghost block" type="button" onClick={() => requestPayrollStop()} disabled={payrollStopRequested()}>
             {payrollStopRequested() ? "Stopping after this payment" : "Stop after this payment"}
           </button>
@@ -230,12 +280,12 @@ export function Payroll({ back }: { back: () => void }) {
   const blockers = [
     parsed.fileError && parsed.fileError !== "Add at least one person." ? parsed.fileError : null,
     bad ? "Fix the rows marked in red before paying." : null,
-    !parsed.fileError && !bad && shortfall ? `This list is ${fmt(sum, asset)} ${sym}. Your private balance is ${fmt(hiddenBalance(w.state ?? undefined, asset), asset)} ${sym}.` : null,
+    !parsed.fileError && !bad && shortfall ? `This list is ${fmt(sum, payAsset)} ${sym}. Your private balance on this chain is ${fmt(hiddenBalance(chainState ?? undefined, payAsset), payAsset)} ${sym}.` : null,
     stuckAt !== null ? `${rows[stuckAt].name || "One person"} needs more than one payment can spend at that point in the list. Put smaller payments first, or combine notes so the balance sits in fewer notes.` : null,
     overCap,
   ].filter(Boolean) as string[];
-  const canPay = !parsed.fileError && !bad && !!rows.length && stuckAt === null && sum <= have && !overCap && !!w.state && !running;
-  const links = rows.filter((r) => !r.error && !r.address).length;
+  const canPay = !parsed.fileError && !bad && !!rows.length && stuckAt === null && sum <= have && !overCap && !!chainState && !running;
+  const links = rows.filter((r) => !r.error && r.kind === "link").length;
 
   if (review && canPay) {
     return (
@@ -244,24 +294,24 @@ export function Payroll({ back }: { back: () => void }) {
         <div className="app-col"><div className="screen pay">
           <section className="pay-total vault">
             <p className="label">You're paying</p>
-            <p className="pay-total-n"><TokenLogo a={asset} size={32} /><span>{fmt(sum, asset)}</span><small>{sym}</small></p>
+            <p className="pay-total-n"><TokenLogo a={payAsset} size={32} /><span>{fmt(sum, payAsset)}</span><small>{sym}</small></p>
             <dl className="pay-kv">
               <div><dt>People</dt><dd>{rows.length}</dd></div>
-              <div><dt>By address</dt><dd>{rows.length - links}</dd></div>
+              <div><dt>To private balance</dt><dd>{rows.length - links}</dd></div>
               <div><dt>By claim link</dt><dd>{links}</dd></div>
-              <div className="wide"><dt>Left in your private balance</dt><dd>{fmt(have - sum, asset)} {sym}</dd></div>
+              <div className="wide"><dt>Left in your private balance</dt><dd>{fmt(have - sum, payAsset)} {sym}</dd></div>
             </dl>
           </section>
           <ul className="people">
             {rows.map((r, i) => (
               <li key={`${r.line}-${i}`}>
                 <span className="pp-av" aria-hidden="true">{(r.name || "?").slice(0, 1).toUpperCase()}</span>
-                <span className="pp-t"><b>{r.name || "No name"}</b><small className={r.address ? "mono" : undefined}>{r.address ? short(r.address, 6) : "Gets a claim link"}</small></span>
+                <span className="pp-t"><b>{r.name || "No name"}</b><small>{r.kind === "link" ? "Gets a claim link — no wallet needed first" : resolved[r.line]?.displayName ? `Confirmed: ${resolved[r.line].displayName} (${r.address})` : r.kind === "phone" ? `Verified number ${r.address}` : short(r.address, 6)}</small></span>
                 <span className="pp-v">{r.amount} <small>{sym}</small></span>
               </li>
             ))}
           </ul>
-          <p className="tiny">On Sei, each person is a private transfer with no name and no amount. A claim link is cash: share it only with that person.</p>
+          <p className="tiny">Each person is a private transfer with no name and no amount on-chain. Staff cannot see each other\u2019s pay. A claim link is cash: share it and the payslip only with that person.</p>
           <div className="pay-cta">
             <button className="btn block" type="button" onClick={() => { setReview(false); start(); }}>Pay {rows.length} {rows.length === 1 ? "person" : "people"}</button>
           </div>
@@ -275,8 +325,17 @@ export function Payroll({ back }: { back: () => void }) {
     <>
       <Top title="Pay a team" onBack={back} />
       <div className="app-col"><div className="screen pay">
-        <p className="intro">Pay several people from your private Sei balance. Payroll runs on Sei for now; other chains send one payment at a time from Send. On Sei each payment is a private transfer with no name and no amount. Leave an address blank and that person gets a claim link.</p>
-        <AssetSeg value={asset} onChange={setAsset} />
+        <p className="intro">Pay your team privately. Each salary lands in that person\u2019s private balance with their own payslip — staff cannot see each other\u2019s pay, and the chain shows no names or amounts. Reach people by $handle, verified phone, batin1 address, or leave blank for a claim link they can claim with no wallet first.</p>
+        <div className="seg" role="group" aria-label="Payroll chain">
+          {PAYROLL_CHAINS.map((c) => (
+            <button key={c.id} type="button" aria-pressed={chain === c.id} onClick={() => { setChain(c.id); setResolved({}); }}>{c.label}</button>
+          ))}
+        </div>
+        {chain === "sei" ? <AssetSeg value={asset} onChange={setAsset} /> : <p className="tiny">Paying {sym} from your private {PAYROLL_CHAINS.find((c) => c.id === chain)?.label} balance.{chain === "elysium" || chain === "bnb" ? " MockUSDC is test money." : ""} Stellar payroll is not wired yet.</p>}
+        <div className="field"><label htmlFor="payroll-employer">Employer name on payslips</label>
+          <input id="payroll-employer" className="input" placeholder="Your company or name" value={employer} onChange={(e) => setEmployer(e.target.value)} /></div>
+        <div className="field"><label htmlFor="payroll-period">Pay period</label>
+          <input id="payroll-period" className="input" placeholder="e.g. December 2026" value={period} onChange={(e) => setPeriod(e.target.value)} /></div>
 
         <section className="pay-sec" aria-labelledby="people-h">
           <div className="pay-head">
@@ -296,11 +355,11 @@ export function Payroll({ back }: { back: () => void }) {
               ) : <button type="button" className="tool" onClick={() => setLines(editorLines(EXAMPLE))}>Example</button>}
             </div>
           </div>
-          {pub ? <p className="pay-pubnote" role="status">This is what anyone sees on Sei: a private transfer for each person. No names, no amounts.</p> : null}
+          {pub ? <p className="pay-pubnote" role="status">This is what anyone sees on-chain: a private transfer for each person. No names, no amounts.</p> : null}
           <PayTable
             lines={lines}
             rows={rows}
-            asset={asset}
+            asset={payAsset}
             pub={pub}
             onChange={(i, patch) => setLines((prev) => prev.map((r, j) => j === i ? { ...r, ...patch } : r))}
             onRemove={(i) => setLines((prev) => {
@@ -309,12 +368,12 @@ export function Payroll({ back }: { back: () => void }) {
             })}
             onAdd={() => setLines((prev) => prev.length >= PAYROLL_CAP ? prev : [...prev, { name: "", address: "", amount: "" }])}
           />
-          <p className="help">CSV columns: name, address, amount. One asset per run. A blank address becomes a claim link.</p>
+          <p className="help">CSV columns: name, address, amount. Address can be $handle, +phone (verified numbers only), batin1\u2026, or blank for a claim link. One chain per run.</p>
         </section>
 
         <section className="pay-sum" aria-label="Summary">
-          <div><span>Total</span><b>{fmt(sum, asset)} <small>{sym}</small></b></div>
-          <div><span>Hidden balance</span><b>{fmt(have, asset)} <small>{sym}</small></b></div>
+          <div><span>Total</span><b>{fmt(sum, payAsset)} <small>{sym}</small></b></div>
+          <div><span>Hidden balance</span><b>{fmt(have, payAsset)} <small>{sym}</small></b></div>
           <div><span>Proofs on this device</span><b>{rows.length}</b></div>
         </section>
 
@@ -332,9 +391,18 @@ export function Payroll({ back }: { back: () => void }) {
           </div>
         ) : null}
 
-        {stuckAt !== null && noteCount(w.state ?? undefined, asset) > 2
+        {stuckAt !== null && chain === "sei" && noteCount(w.state ?? undefined, asset) > 2
           ? <button className="btn block" type="button" onClick={doCombine} disabled={combining}>{combining ? "Combining two notes…" : "Combine notes"}</button>
-          : <button className="btn block" type="button" onClick={() => setReview(true)} disabled={!canPay}>{rows.length ? `Review ${rows.length} ${rows.length === 1 ? "payment" : "payments"}` : "Review"}</button>}
+          : <button className="btn block" type="button" disabled={!canPay || resolving} onClick={async () => {
+              setResolving(true);
+              try {
+                const out: Record<number, { address: string; displayName?: string }> = {};
+                for (const r of rows) if (r.kind === "handle" || r.kind === "phone") out[r.line] = await resolveRecipient(r);
+                setResolved(out);
+                setReview(true);
+              } catch (e) { say(explain(e).message); }
+              finally { setResolving(false); }
+            }}>{resolving ? "Checking handles and numbers…" : rows.length ? `Review ${rows.length} ${rows.length === 1 ? "payment" : "payments"}` : "Review"}</button>}
 
         <Payday schedule={schedule} onChange={setSchedule} />
 
@@ -350,7 +418,7 @@ export function Payroll({ back }: { back: () => void }) {
             {w.payroll.runs.slice(1, 4).map((r) => <RunCard key={r.id} run={r} say={say} />)}
           </details>
         ) : null}
-        <p className="tiny">What stays public is the deposit that filled this balance, and any amount someone later withdraws. Paying from a balance you already hold hides the total too. There is no fee on a private payment. A desktop proof takes about a second; a phone is slower. The results file is your record, not a proof someone else can check. <a href="/docs/proofs">A checked total is not built yet.</a></p>
+        <p className="tiny">What stays public is the deposit that filled this balance, and any amount someone later withdraws. Paying from a balance you already hold hides the total too. There is no fee on a private payment. A desktop proof takes about a second; a phone is slower. Each paid person gets a payslip showing only their own pay — share it with them for rent or loan proof. It is your issued record; the amount stays hidden on-chain. Testnet only, unaudited.</p>
       </div></div>
       {toast}
     </>
@@ -468,7 +536,7 @@ function PayTable({ lines, rows, asset, pub, onChange, onRemove, onAdd }: {
                   onChange={(e) => onChange(i, { amount: e.target.value })} />
                 <span aria-hidden="true">{sym}</span>
               </label>
-              <input className="pr-addr mono" aria-label={`Address for row ${i + 1}`} value={line.address} placeholder="batin1… or blank for a link"
+              <input className="pr-addr mono" aria-label={`Address for row ${i + 1}`} value={line.address} placeholder="$handle, +phone, batin1… or blank for a link"
                 autoCapitalize="off" autoCorrect="off" spellCheck={false}
                 onChange={(e) => onChange(i, { address: e.target.value })} />
               {err ? <p className="pr-why" role="alert"><IconWarn width={14} height={14} aria-hidden="true" /> {err}</p> : null}
@@ -488,7 +556,7 @@ function PayTable({ lines, rows, asset, pub, onChange, onRemove, onAdd }: {
 
 const STATUS_TONE: Record<string, "ok" | "wait" | "bad" | "mute" | "live"> = { paid: "ok", link: "wait", failed: "bad", pending: "mute", skipped: "mute" };
 
-function People({ lines, asset, pub, active, prove, say }: { lines: StoredLine[]; asset: AssetId; pub: boolean; active: number; prove: string | null; say: (m: string) => void }) {
+function People({ lines, asset, pub, active, prove, say, run }: { lines: StoredLine[]; asset: AssetId; pub: boolean; active: number; prove: string | null; say: (m: string) => void; run?: PayrollRun }) {
   return (
     <ul className="people" aria-live="polite">
       {lines.map((l, i) => {
@@ -501,12 +569,13 @@ function People({ lines, asset, pub, active, prove, say }: { lines: StoredLine[]
               <b>{pub ? "Private transfer" : l.name || "No name"}</b>
               <small>
                 {tone === "bad" ? "Not paid" : lineLabel(l, live, prove)}
-                {l.hash ? <> · <a href={txUrl(l.hash)}>Seiscan</a></> : null}
+                {l.hash ? <> · <a href={chainTxUrl(run?.chain, l.hash)}>Explorer</a></> : null}
               </small>
             </span>
             <span className="pp-v">{pub ? "Hidden" : <>{l.amount} <small>{ASSETS[asset].symbol}</small></>}</span>
             {tone === "bad" && l.error ? <span className="pp-err">{l.error}</span> : null}
             {l.url ? <span className="pp-x"><LinkShare url={l.url} name={l.name} say={say} /></span> : null}
+            {run && (l.status === "paid" || l.status === "link") ? <span className="pp-x"><PayslipShare run={run} line={l} say={say} /></span> : null}
           </li>
         );
       })}
@@ -527,6 +596,23 @@ function LinkShare({ url, name, say }: { url: string; name: string; say: (m: str
   );
 }
 
+function PayslipShare({ run, line, say }: { run: PayrollRun; line: StoredLine; say: (m: string) => void }) {
+  const sym = run.chain === "elysium" || run.chain === "bnb" ? "MockUSDC" : ASSETS[run.asset].symbol;
+  const slip = payslipFor(run, line, sym);
+  if (!slip) return null;
+  const url = `${location.origin}/payslip#${encodePayslip(slip)}`;
+  return (
+    <button className="btn ghost sm" type="button" onClick={async () => {
+      const nav: Navigator & { share?: (d: ShareData) => Promise<void> } = navigator;
+      if (nav.share) {
+        try { await nav.share({ url, title: `Payslip for ${line.name}`, text: payslipText(slip) }); return; } catch { /* copy below */ }
+      }
+      try { await navigator.clipboard.writeText(url); say(`Payslip link copied. It shows only ${line.name}\u2019s pay.`); }
+      catch { say("Couldn't copy the payslip link."); }
+    }}><IconFile width={16} height={16} aria-hidden="true" /> Share payslip</button>
+  );
+}
+
 function RunCard({ run, onResume, say }: { run: PayrollRun; onResume?: () => void; say: (m: string) => void }) {
   const { paid, count } = runTotal(run.lines);
   const rest = run.lines.some((l) => l.status === "failed" || l.status === "skipped");
@@ -542,7 +628,7 @@ function RunCard({ run, onResume, say }: { run: PayrollRun; onResume?: () => voi
         <span className={`pill ${all ? "ok" : "wait"}`}>{count} of {run.lines.length} paid</span>
       </div>
       {run.stopped ? <p className="rc-stop"><IconWarn width={16} height={16} aria-hidden="true" /> {run.stopped}</p> : null}
-      <People lines={run.lines} asset={run.asset} pub={false} active={-1} prove={null} say={say} />
+      <People lines={run.lines} asset={run.asset} pub={false} active={-1} prove={null} say={say} run={run} />
       {run.lines.some((l) => l.url) ? <p className="tiny">Unclaimed links in this run are still cash. Share each one only with that person, or take it back from Activity.</p> : null}
       <div className="rc-actions">
         {rest && onResume ? <button className="btn sm" type="button" onClick={onResume}>Pay the rest</button> : null}

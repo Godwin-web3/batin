@@ -8,7 +8,7 @@
 > chain state, verify on-chain/in-repo and fix this file — never report stale
 > state as fact.
 >
-> **Last updated: 2026-12-16 (Africa/Lagos).**
+> **Last updated: 2026-12-18 (Africa/Lagos).**
 
 ## 1. What Batin is
 
@@ -429,6 +429,18 @@ web adapter+archive 6/6, typecheck clean, web build flag on/off. Live e2e:
 `packages/e2e/scripts/` (smoke, private-base-claim, stellar-wiring, qr-cash).
 
 ## 15. Session update log (append, newest first)
+
+- **2026-12-18 (private payroll + payslips)**: Godwin picked payroll first
+  from the financial-privacy features plan. Payroll batch-pays from private
+  Sei/Base Sepolia/Elysium MockUSDC/BNB MockUSDC balances (Stellar not
+  wired, labelled in-app). Rows accept $handle (directory name confirmed
+  in review), verified +phone (lookup only; registration stays OFF in
+  production until SMS, per PR #4 hijack fix), batin1, or blank = claim
+  link (no wallet first). Each paid line gets a payslip (employer, period,
+  amount, chain, date, tx, ref) shared as /payslip#<encoded.checksum> —
+  fragment only, never server-side, shows only that employee's pay.
+  Amounts stay hidden on-chain; payslip is employer-issued record, not a
+  cryptographic amount proof. Payroll logs to Activity with chain.
 
 - **2026-12-16 evening (landing + in-app copy + docs truth pass)**: Godwin
   flagged landing/app/docs outdated. Landing now five chains with BNB logo,
