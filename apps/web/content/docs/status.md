@@ -11,6 +11,7 @@ description: What is built, what has been tested, and what has not started.
 | Shield address | Live on all six chains. Plain USDC from an exchange or public wallet shields into the private balance automatically, receiver offline. Testnet operator sweep; a bonded sweeper is the mainnet shape. |
 | Payment requests | Live. Private Batin payment, or non-user connect-wallet public payment that shields to the receiver. Guest requests at `/request` need no wallet first. |
 | Claim links / QR cash | Live, with sender take-back until claimed. Receiver chooses landing chain. |
+| Business tools | Private payroll with payslips, phone point of sale, and hosted checkout with SDK embed, on testnet. Payroll runs from private balances on all six chains. |
 | Passkey backup | Live. Encrypted blob only, cross-device restore proven; backup file kept as fallback. |
 | Address validation | Live. Wrong-format, bad-checksum and truncated addresses blocked before sending, on every chain. |
 | Activity | Unified across chains, encrypted sync across devices, deposits backfilled on sync including shield-address arrivals. |
@@ -25,4 +26,4 @@ description: What is built, what has been tested, and what has not started.
 
 ## Honest limits
 
-Testnet only, unaudited, single-party trusted setup. Cross-chain legs are solver-carried, not trustless. Shield/unshield amounts and timing are public; anonymity sets are small on testnet. Payroll and Records are Sei-only and labelled as such. Stellar payment-request payer side goes through Send within Stellar. The solver runs on a VM behind a rotating tunnel, so cross-chain and shield-address services can have short safe gaps; links are never silently spent.
+Testnet only, unaudited, single-party trusted setup — the setup operator could forge proofs. Cross-chain legs are solver-carried, not trustless, and a Batin-operated watcher sweeps shield-address arrivals on testnet. Both operators can delay or refuse a step; neither is presented as trustless. Shield/unshield amounts and timing are public; anonymity sets are small on testnet. Records are Sei-only and labelled as such. Stellar payment-request payer side goes through Send within Stellar. The solver runs on a VM behind a rotating tunnel, so cross-chain and shield-address services can have short safe gaps; links are never silently spent.

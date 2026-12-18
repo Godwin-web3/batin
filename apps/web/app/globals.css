@@ -502,3 +502,43 @@ table.plain td.mono, table.plain .mono { font-family: var(--mono); font-size: 0.
 .chain-strip { display: flex; flex-wrap: wrap; gap: var(--s4); list-style: none; margin: var(--s5) 0 0; padding: 0; }
 .chain-strip li { display: inline-flex; align-items: center; gap: 8px; font: 600 0.875rem/1 var(--sans); color: var(--ink); }
 .chain-strip img { width: 22px; height: 22px; border-radius: 50%; object-fit: cover; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,0.08); }
+
+/* landing polish: readability, touch targets, small screens.
+   Overrides only; layout structure above is unchanged. */
+html { scroll-padding-top: 84px; } /* sticky header must not cover #how / #security */
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.btn { min-height: 50px; padding: 0 var(--s6); font-weight: 600; letter-spacing: 0.01em; }
+.btn:active { transform: translateY(1px); }
+.btn.ghost { border-color: var(--stone); } /* was --rule-strong: too faint to read as a button */
+.btn.sm { min-height: 44px; } /* touch target */
+.nav a { padding: var(--s3); min-height: 44px; display: inline-flex; align-items: center; }
+.site-foot a { display: inline-block; padding: 2px 0; }
+.hero2 .lead { line-height: 1.6; }
+.hero2 h1 { line-height: 1.04; text-wrap: balance; }
+.section-head p { line-height: 1.65; }
+.card { border-radius: 6px; padding: var(--s6); gap: var(--s2); }
+.card h3 { line-height: 1.25; }
+.card p { line-height: 1.65; }
+.proofbar-in > div { padding-right: var(--s5); line-height: 1.45; }
+.chain-strip { row-gap: var(--s3); }
+.mock-hidden { letter-spacing: 0.18em; }
+.mock-bal.mock-chains span { font: 500 0.72rem/1.5 var(--mono); letter-spacing: 0.02em; color: #ABA393; }
+.mock-list i { color: var(--stone); letter-spacing: 0.14em; }
+.status-table table.plain { min-width: 36rem; } /* scrolls instead of crushing on phones */
+@media (max-width: 640px) {
+  .hero2 { padding: var(--s6) 0 var(--s7); }
+  .hero2 h1 { font-size: clamp(2.3rem, 11vw, 2.9rem); max-width: none; }
+  .hero2 .lead { font-size: 1.125rem; }
+  .eyebrow { font-size: 0.6875rem; }
+  .ctas { flex-direction: column; align-items: stretch; }
+  .ctas .btn { width: 100%; }
+  .cta-band .ctas .btn { width: 100%; }
+  .facts { gap: var(--s2) var(--s4); }
+  .section { padding: var(--s7) 0; }
+  .section h2 { max-width: none; }
+  .card { padding: var(--s5); }
+  .proofbar-in > div { padding: var(--s3) var(--s4) var(--s3) 0; font-size: 0.875rem; }
+  .mock { width: min(18rem, 88vw); }
+  .site-head .wrap { gap: var(--s3); }
+}
+@media (prefers-reduced-motion: reduce) { .btn:active { transform: none; } }

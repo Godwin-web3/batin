@@ -764,3 +764,222 @@ details.more .field { margin-top: var(--s3); }
 .home-cta .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 52px; }
 .actions.services .ab { border-radius: 14px; }
 @media (max-width: 430px) { .actions { grid-template-columns: repeat(4, 1fr); } .action { font-size: .8rem; } }
+
+/* ======================================================================================
+   v4 polish — professional shell pass (Home · Pay · Receive · Activity · More).
+   Additive only: glass chrome, a real active tab, unified focus, no-overflow guards at
+   360–430px, capped desktop measure, explicit-theme dark tokens, reduced motion.
+   ====================================================================================== */
+.app {
+  --glass: color-mix(in srgb, var(--surface) 84%, transparent);
+  --glass-line: color-mix(in srgb, var(--line-2) 72%, transparent);
+  --ring: 0 0 0 3px color-mix(in srgb, var(--accent) 24%, transparent);
+  --tabbar-h: calc(64px + env(safe-area-inset-bottom));
+  overflow-x: clip;
+  -webkit-tap-highlight-color: transparent;
+}
+.app ::selection { background: var(--accent); color: #fff; }
+.app :is(img, svg, video, canvas, table, pre) { max-width: 100%; }
+.app :is(p, li, .tiny, .help) a { overflow-wrap: anywhere; }
+
+/* explicit dark theme must reach the app tokens too, not only prefers-color-scheme */
+:root[data-theme="dark"] .app {
+  --bg: #0F0E0C; --surface: #181613; --surface-2: #201E1A; --line: #2C2924; --line-2: #3E3A33;
+  --text: #EEE9DE; --muted: #A49E91; --accent: #E7744F; --accent-wash: #2B1913;
+  --ok: #6DC1A5; --ok-wash: #12251E; --warn: #E3AE55; --warn-wash: #2A2010;
+  --vault: #1E1A16; --vault-2: #29241E; --vault-line: #3B352D; --vault-text: #F3EEE3; --vault-muted: #A79F90;
+  --paper-3: #2A2722;
+  --e1: 0 1px 0 rgba(0, 0, 0, 0.3); --e2: 0 16px 40px -16px rgba(0, 0, 0, 0.7);
+  color-scheme: dark;
+}
+:root[data-theme="light"] .app { color-scheme: light; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .app { color-scheme: dark; } }
+
+/* ---- type & rhythm ---- */
+.app .screen { gap: 18px; padding-top: 20px; }
+.app .screen h2 { text-wrap: balance; overflow-wrap: anywhere; }
+.app .screen .intro { max-width: 62ch; text-wrap: pretty; }
+.app .h-sec { min-height: 28px; }
+.app .field .help, .app .field .err { line-height: 1.45; }
+.app .list .t, .app .list .s, .rl-t, .ar-t, .ft { min-width: 0; overflow-wrap: anywhere; }
+.app .kv { grid-template-columns: minmax(0, auto) minmax(0, 1fr); }
+.app .kv dd { overflow-wrap: anywhere; }
+
+/* ---- top bar: frosted, title truncates, pill never squeezes ---- */
+.app .app-top {
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(14px) saturate(1.5); backdrop-filter: blur(14px) saturate(1.5);
+  box-shadow: 0 1px 0 var(--glass-line);
+}
+.app .app-top .bar {
+  gap: 8px; min-height: 58px;
+  padding-left: max(var(--s5), env(safe-area-inset-left));
+  padding-right: max(var(--s3), env(safe-area-inset-right));
+}
+.app .app-top h1 { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.app .app-top .net, .app .app-top .iconbtn, .app .app-top .wm { flex: none; }
+.app .iconbtn { min-width: 44px; }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .app .app-top, .app .tabbar { background: var(--surface); }
+}
+
+/* ---- buttons, inputs, focus: one language everywhere ---- */
+.app .btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  padding-inline: 20px; line-height: 1.15; text-align: center; min-width: 0;
+  overflow-wrap: anywhere; cursor: pointer; touch-action: manipulation;
+}
+.app .btn.block { width: 100%; }
+.app .btn[disabled], .app button[disabled] { cursor: not-allowed; }
+.app .btn.ghost[disabled] { background: var(--surface-2); color: var(--muted); border-color: transparent; }
+.app .textbtn { min-height: 36px; display: inline-flex; align-items: center; }
+.app :is(.btn, .iconbtn, .textbtn, .action, .chip, .tool, .rowlink, .asset-row, .side-item, .pr-add, .pr-x, .vault-eye, .sync-b):focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+.app :is(.seg button, .tabbar button, .paytable input, .pr-grid input):focus-visible {
+  outline: 2px solid var(--accent); outline-offset: -2px;
+}
+.app .input, .app .textarea, .app select.input {
+  min-width: 0; caret-color: var(--accent); touch-action: manipulation;
+}
+.app select.input { appearance: none; padding-right: 40px; }
+.app .input[aria-invalid="true"], .app .textarea[aria-invalid="true"] {
+  border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.app :is(.input, .textarea)[disabled] { background: var(--surface-2); color: var(--muted); cursor: not-allowed; }
+.app .chip { min-height: 40px; display: inline-flex; align-items: center; }
+.app .seg button { min-height: 44px; }
+.app .check { min-height: 44px; align-items: center; }
+.app .check input { width: 22px; height: 22px; margin-top: 0; }
+@media (hover: hover) and (pointer: fine) {
+  .app .input:hover, .app .textarea:hover { border-color: var(--muted); }
+  .app .input:focus:hover, .app .textarea:focus:hover { border-color: var(--text); }
+  .app .rowlink:hover, .app .asset-row:hover { background: color-mix(in srgb, var(--surface) 82%, var(--surface-2)); }
+  .app .chip:hover { border-color: var(--text); }
+  .app .textbtn:hover { text-decoration: underline; text-underline-offset: 3px; }
+}
+
+/* ---- cards & rows: consistent inset ring, nothing wider than its column ---- */
+.app :is(.feed, .list, .people, .payrows, .pay-sum, .kv, .steps, .runcard, .fund) { min-width: 0; }
+.app .feed li, .app .list > li { min-height: 56px; }
+.app .fv { max-width: 42%; }
+.app .fa, .app .list .v, .app .pp-v, .app .ar-v { overflow-wrap: anywhere; }
+.app .rowlink, .app .asset-row { min-height: 64px; }
+.app .notice { overflow-wrap: anywhere; }
+.app .notice .row .btn, .app .inline > *, .app .row2 > *, .app .home-cta > *,
+.app .share-row > *, .app .rc-actions > * { min-width: 0; }
+.app .inline { flex-wrap: wrap; }
+.app .inline > .input { flex: 1 1 10rem; }
+.app .actions .action { min-width: 0; text-align: center; text-wrap: balance; }
+
+/* ---- phone tab bar: frosted, safe-area aware, pill active state ---- */
+@media (max-width: 959px) {
+  .app .tabbar {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 2px;
+    padding: 6px max(8px, env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+    background: var(--glass);
+    -webkit-backdrop-filter: blur(16px) saturate(1.6); backdrop-filter: blur(16px) saturate(1.6);
+    border-top: 1px solid var(--glass-line);
+    box-shadow: 0 -8px 28px -18px rgba(22, 20, 15, 0.45);
+  }
+  .app .tabbar button {
+    min-width: 0; min-height: 52px; gap: 3px; padding: 6px 2px 5px;
+    border-radius: 16px; color: var(--muted);
+    font: 500 0.6875rem/1.1 var(--sans); letter-spacing: 0.01em;
+    transition: background-color 140ms ease, color 140ms ease, transform 120ms var(--ease);
+    touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  }
+  .app .tabbar button .ic { width: 22px; height: 22px; }
+  .app .tabbar button span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .app .tabbar button:active { transform: scale(0.94); }
+  .app .tabbar button[aria-current="page"] {
+    color: var(--text); font-weight: 600; background: var(--accent-wash); box-shadow: none;
+  }
+  .app .tabbar button[aria-current="page"] .ic { color: var(--accent); }
+  /* content, sticky CTA, toast and sheets all clear the bar */
+  .app.shell main { padding-bottom: var(--tabbar-h); }
+  .app.shell .screen { padding-bottom: var(--s6); }
+  .app .pay-cta { bottom: var(--tabbar-h); padding-bottom: 12px; }
+  .app .toast { bottom: calc(var(--tabbar-h) + 12px); text-align: center; overflow-wrap: anywhere; }
+  .app-col { padding-inline: max(var(--s4), env(safe-area-inset-left)) max(var(--s4), env(safe-area-inset-right)); }
+}
+.app .sheet-bg { z-index: 70; }
+.app .toast { z-index: 80; }
+.app .sheet { max-height: calc(100dvh - env(safe-area-inset-top) - 24px); overflow-y: auto; overscroll-behavior: contain; }
+
+/* ---- 360–430px: real-length data never pushes the page sideways ---- */
+@media (max-width: 430px) {
+  .app .screen { gap: 16px; padding-top: 16px; }
+  .app .screen h2 { font-size: 1.625rem; }
+  .app .btn { padding-inline: 16px; }
+  .app .home-cta .btn, .app .row2 .btn { padding-inline: 10px; font-size: 0.9375rem; }
+  .app .feed { padding-inline: var(--s3); }
+  .app .feed li { gap: 10px; }
+  .app .list { padding-inline: var(--s3); }
+  .app .kv { padding-inline: var(--s3); column-gap: var(--s3); }
+  .app .addr { padding: var(--s3); font-size: 0.8125rem; overflow-wrap: anywhere; }
+  .app .vault, .app .namecard, .app .tagcard, .app .pay-run, .app .pay-total { padding-inline: 16px; }
+  .app .pr-grid { grid-template-columns: minmax(0, 1fr) 7.5rem; }
+  .app .paytable .c-amt { width: 4.75rem; }
+  .app .paytable input { min-width: 0; }
+  /* 16px form text stops iOS Safari zooming the whole wallet on focus */
+  .app :is(.input, .textarea, select.input, .pr-grid input, .paytable input) { font-size: max(16px, 1rem); }
+  .app .input.amount { font-size: 2.5rem; }
+  .app .pr-addr { font-size: 16px !important; }
+}
+@media (max-width: 380px) {
+  .app .ab { width: 52px; height: 52px; }
+  .app .actions { gap: 4px; }
+  .app .action { font-size: 0.75rem; }
+  .app .app-top .net { padding: 5px 7px; }
+  .app .fv { max-width: 38%; }
+  .app .fa { font-size: 0.8125rem; }
+}
+
+/* ---- desktop shell: sidebar polish + a capped, aligned measure ---- */
+@media (min-width: 960px) {
+  .app.shell .screen { padding-top: 28px; padding-bottom: var(--s8); }
+  .app.shell .screen.home { max-width: 48rem; }
+  .app .side {
+    padding-inline: 12px; scrollbar-width: thin;
+    scrollbar-color: var(--line-2) transparent; overscroll-behavior: contain;
+  }
+  .app .side-item { min-height: 46px; border-radius: 12px; gap: 12px; padding-inline: 12px; transition: background-color 120ms ease, color 120ms ease; }
+  .app .side-item .ic { width: 20px; height: 20px; flex: none; }
+  .app .side-item .lbl { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .app .side-item[aria-current="page"] { background: var(--accent-wash); }
+  .app .side.mini .side-item { width: 48px; min-height: 48px; margin-inline: auto; padding: 0; }
+  .app .side-net { line-height: 1.6; overflow-wrap: anywhere; }
+  .app .toast { bottom: calc(var(--s5) + env(safe-area-inset-bottom)); }
+}
+@media (min-width: 1100px) {
+  .app.shell .screen.home { max-width: 72rem; }
+}
+@media (min-width: 1600px) {
+  .app.shell .app-col, .app.shell .app-top .bar { max-width: 84rem; margin-inline: auto; width: 100%; }
+}
+@media (hover: hover) and (pointer: fine) {
+  .app .side-item:hover { background: var(--surface-2); }
+  .app .side-item[aria-current="page"]:hover { background: var(--accent-wash); }
+  .app .tabbar button:hover { color: var(--text); }
+}
+
+/* ---- motion, transparency, forced colours, print ---- */
+@media (prefers-reduced-motion: reduce) {
+  .app *, .app *::before, .app *::after {
+    animation: none !important; transition: none !important; scroll-behavior: auto !important;
+  }
+  .app .success .ring, .app .success .tick { stroke-dashoffset: 0; }
+  .app .busy-nq i { transform: translateX(23px); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .app .app-top, .app .tabbar { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+@media (forced-colors: active) {
+  .app .tabbar button[aria-current="page"], .app .side-item[aria-current="page"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .app .btn, .app .input, .app .textarea { border: 1px solid ButtonText; }
+}
+@media print {
+  .app .tabbar, .app .app-top, .app .side { display: none !important; }
+}

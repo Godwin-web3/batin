@@ -174,7 +174,7 @@ function og({ kicker, title, lines = [], dark = true }) {
   // the surface line and a nuqta beneath it, bottom band
   const lineY = 540;
   const lock = lockupInline(80, 586, 34, fg, ac);
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630"><rect width="1200" height="630" fill="${bg}"/><path d="${k.d}" fill="${ac}"/><path d="${t}" fill="${fg}"/><path d="${sub}" fill="${mut}"/><rect x="80" y="${lineY}" width="1040" height="1.5" fill="${rule}"/>${lock}<path d="${textPath(fonts.mono, "TESTNET · SEI ATLANTIC-2 · NOT AUDITED", 1120 - textPath(fonts.mono, "TESTNET · SEI ATLANTIC-2 · NOT AUDITED", 0, 0, 18, { track: 1.6 }).width, 588, 18, { track: 1.6 }).d}" fill="${mut}"/></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630"><rect width="1200" height="630" fill="${bg}"/><path d="${k.d}" fill="${ac}"/><path d="${t}" fill="${fg}"/><path d="${sub}" fill="${mut}"/><rect x="80" y="${lineY}" width="1040" height="1.5" fill="${rule}"/>${lock}<path d="${textPath(fonts.mono, "TESTNET · SIX CHAINS · NOT AUDITED", 1120 - textPath(fonts.mono, "TESTNET · SIX CHAINS · NOT AUDITED", 0, 0, 18, { track: 1.6 }).width, 588, 18, { track: 1.6 }).d}" fill="${mut}"/></svg>`;
 }
 function lockupInline(x, baseline, h, fg, ac) {
   // wordmark scaled so its x-height = h * 0.5
@@ -182,9 +182,9 @@ function lockupInline(x, baseline, h, fg, ac) {
   return `<g transform="matrix(${f3(s)} 0 0 ${f3(s)} ${x} ${f3(baseline - W.base * s)})"><path d="${W.letters}" fill="${fg}"/><path d="${W.nuqta}" fill="${ac}"/></g>`;
 }
 const ogs = {
-  "og-default.png": og({ kicker: "Batin · private payments on Sei", title: ["Money with an", "inner side."], lines: ["A shielded pool for SEI and USDC. Pay anyone with a link."] }),
+  "og-default.png": og({ kicker: "Batin · private payments", title: ["Send normal.", "Receive private."], lines: ["Anyone pays your shield address. It lands private. Claim anywhere."] }),
   "og-docs.png": og({ kicker: "Batin documentation", title: ["What is private,", "what is public."], lines: ["Concepts, threat model, protocol spec, SDK and contracts."] }),
-  "og-app.png": og({ kicker: "Batin app · testnet", title: ["Your hidden balance,", "in your browser."], lines: ["Passkey unlock. Proofs made on your phone."] }),
+  "og-app.png": og({ kicker: "Batin app · testnet", title: ["Your private balance,", "in your browser."], lines: ["Passkey unlock. Proofs made on your phone."] }),
   "og-claim.png": og({ kicker: "Batin · payment link", title: ["Someone sent you", "a private payment."], lines: ["Open the link on your phone to claim it. Testnet funds only."] }),
   "og-brand.png": og({ kicker: "Batin brand", title: ["The line, and", "the point beneath it."], lines: ["Marks, colour, type and voice."], dark: false }),
 };

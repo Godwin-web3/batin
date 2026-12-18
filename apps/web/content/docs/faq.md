@@ -7,7 +7,7 @@ description: Short answers to the questions people actually ask.
 
 ## Is this real money?
 
-No. Batin runs on six testnets: Sei Atlantic-2, Base Sepolia, Stellar testnet, Elysium testnet, BNB testnet and Celo Sepolia. Testnet funds have no value. Elysium and BNB hold MockUSDC, not real USDC.
+No. Batin runs on six testnets: Sei Atlantic-2, Base Sepolia, Stellar testnet, Elysium testnet, BNB testnet and Celo Sepolia. Testnet funds have no value. Sei, Base, Stellar and Celo use testnet USDC; Elysium and BNB use MockUSDC.
 
 ## Has it been audited?
 
@@ -52,6 +52,14 @@ Not yet. WalletConnect is deferred to late in the roadmap. Request pages connect
 ## Does it work on iPhone?
 
 The app runs in Safari. Passkey unlock needs iOS 18 or later and a passkey provider that supports PRF; otherwise use your passphrase. The app says why when PRF is unavailable.
+
+## Can a business use it?
+
+Yes, on testnet: private payroll with payslips, a point-of-sale till on a phone, and hosted checkout for a shop or app. Customers can pay from a normal wallet and the money lands in the business's private balance. Payroll runs from private balances on all six chains. See [Payroll](/docs/payroll) and [Checkout, POS, phone, agents](/docs/checkout).
+
+## Who do I have to trust?
+
+More than the marketing version of privacy usually admits. The single operator who ran the testnet trusted setup could forge proofs. A Batin-operated watcher sweeps shield-address arrivals, an approval service admits deposits, and a solver carries cross-chain legs — each can delay or refuse its step. Circle can freeze USDC held by a pool. The [threat model](/docs/threat-model) lists this in full.
 
 ## Is there a mainnet version?
 

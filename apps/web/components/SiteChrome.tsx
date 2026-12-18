@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Wordmark } from "./Brand";
-import { CONTRACTS, NETWORK, addr } from "@/lib/config";
+import { CONTRACTS, addr } from "@/lib/config";
 import { SiteMenu } from "./SiteMenu";
 import { NAV, NPM_URL } from "./nav-links";
 
@@ -8,7 +8,7 @@ export function TestnetStrip() {
   return (
     <div className="strip" role="note">
       <div className="wrap">
-        <span><span className="nq r" aria-hidden="true" />&nbsp; Testnet only<span className="hide-sm">. {NETWORK.name}, chain {NETWORK.chainId}</span>.</span>
+        <span><span className="nq r" aria-hidden="true" />&nbsp; Testnet only<span className="hide-sm"> — Sei, Base, Stellar, Elysium, BNB and Celo</span>.</span>
         <span>Not audited<span className="hide-sm">. Test funds only</span>.</span>
       </div>
     </div>
@@ -28,7 +28,7 @@ export function SiteHeader({ current }: { current?: "home" | "docs" | "brand" | 
           ))}
         </nav>
         <div className="head-end">
-          <span className="net-pill" title={`${NETWORK.name}, chain ${NETWORK.chainId}`}>Testnet</span>
+          <span className="net-pill" title="Six testnets: Sei, Base, Stellar, Elysium, BNB and Celo. Unaudited.">Testnet</span>
           <Link href="/app" className="btn sm">Open app</Link>
           <SiteMenu />
         </div>
@@ -44,8 +44,8 @@ export function SiteFooter() {
         <div className="cols">
           <div className="foot-brand">
             <Wordmark className="foot-mark" />
-            <p>Private money across Sei, Base, Stellar, Elysium, BNB and Celo. Anyone pays your shield address, it lands private. Send a link, they choose where it lands — take it back until claimed. Testnet only, unaudited.</p>
-            <p className="foot-warn"><span className="nq r" aria-hidden="true" />&nbsp; Testnet only ({NETWORK.name}, chain {NETWORK.chainId}). Not audited. Use test funds only.</p>
+            <p>Send normal. Receive private. Claim anywhere. Private USDC payments on Sei, Base, Stellar, Elysium, BNB and Celo testnets, with payroll, point of sale and checkout for businesses.</p>
+            <p className="foot-warn"><span className="nq r" aria-hidden="true" />&nbsp; Testnet only. Not audited. Use test funds only. Elysium and BNB use MockUSDC.</p>
           </div>
           <div>
             <h2>Product</h2>
@@ -54,7 +54,7 @@ export function SiteFooter() {
               <li><Link href="/#how">How it works</Link></li>
               <li><Link href="/#security">Security</Link></li>
               <li><Link href="/metrics">Pool metrics</Link></li>
-              <li><Link href="/brand">Brand</Link></li>
+              <li><Link href="/docs/checkout">Payroll, POS &amp; checkout</Link></li>
             </ul>
           </div>
           <div>
@@ -74,7 +74,7 @@ export function SiteFooter() {
               <li><Link href="/docs/threat-model">Threat model</Link></li>
               <li><Link href="/docs/privacy-limits">Privacy limits</Link></li>
               <li><Link href="/docs/spec">Protocol spec</Link></li>
-              <li><a href={addr(CONTRACTS.pool)} rel="noreferrer">BatinPool on Seiscan</a></li>
+              <li><a href={addr(CONTRACTS.pool)} rel="noreferrer">Sei pool contract</a></li>
               <li><Link href="/docs/licences">Licences</Link></li>
             </ul>
           </div>

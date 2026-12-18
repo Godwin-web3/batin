@@ -367,3 +367,9 @@ Testnet only throughout. Dates are when work was proven live, not when started.
 
 ## 2026-12-16 next-level wedges
 - Merchant POS /pos, hosted checkout /checkout + SDK embed + session/webhook API, phone-number identity /phone (hashed directory, testnet OTP), agent escrow pay-on-proof MCP tools. Cash-out design only. No ajo.
+
+## 2026-12-18 — Frontend and brand polish
+
+- Landing, app shell, docs and README: one positioning line (Send normal. Receive private. Claim anywhere.), six chains everywhere, no invented balances or activity amounts in marketing, business tools (payroll, POS, checkout) named plainly, honest testnet/operator trust.
+- OG/social cards regenerated (six chains, new positioning; was Sei-only).
+- App CSS v4: tab bar, sidebar, focus states, dark-mode tokens, mobile overflow, reduced motion.

@@ -5,7 +5,7 @@ order: 2
 description: Make a wallet with a passkey, receive USDC privately through your shield address, pay by link or request, withdraw.
 ---
 
-Everything below works in a phone browser. On Android use Chrome; on iPhone use Safari (iOS 18 or later for passkey unlock). Batin runs on six testnets: Sei, Base, Stellar, Elysium, BNB and Celo. Testnet funds have no value, and Elysium/BNB hold MockUSDC.
+Send normal. Receive private. Claim anywhere. Everything below works in a phone browser. On Android use Chrome; on iPhone use Safari (iOS 18 or later for passkey unlock). Batin runs on six testnets: Sei, Base, Stellar, Elysium, BNB and Celo. Testnet funds have no value. Sei, Base, Stellar and Celo use testnet USDC; Elysium and BNB use MockUSDC. Batin is unaudited — do not use real funds.
 
 ## 1. Make a wallet
 
@@ -42,6 +42,10 @@ Wrong-format addresses are blocked before anything sends, with a plain explanati
 ## 5. Withdraw
 
 In **Withdraw**, pick the chain, enter an external wallet address and an amount. The withdrawal is public, so use a fresh address and a round amount, and leave time after your deposit.
+
+## For a business
+
+The same wallet covers private payroll with payslips, a point-of-sale till on your phone, and hosted checkout for a shop or app. See [Payroll](/docs/payroll) and [Checkout, POS, phone, agents](/docs/checkout).
 
 ## If you lose the phone
 

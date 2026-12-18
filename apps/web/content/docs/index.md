@@ -5,9 +5,9 @@ order: 1
 description: What Batin is, what it hides, and what state it is in.
 ---
 
-<p class="lede">Batin is a private payments network on six testnets: Sei, Base, Stellar, Elysium, BNB and Celo. Anyone can send normal USDC to your shield address and it lands in your private balance automatically. Inside the pool, payments reveal no amount and no counterparty. Deposits and withdrawals stay public, because they touch ordinary accounts.</p>
+<p class="lede">Send normal. Receive private. Claim anywhere. Batin is a private payments network on six testnets — Sei, Base, Stellar, Elysium, BNB and Celo. Anyone can send ordinary USDC to your shield address and it lands in your private balance automatically. Inside a pool, payments reveal no amount and no counterparty. Deposits and withdrawals stay public, because they touch ordinary accounts.</p>
 
-> **Testnet only. Unaudited. Not for real funds.** Elysium and BNB hold MockUSDC (test money, no value). The proving key comes from a single-operator setup, so the person who ran that setup could forge proofs. There is no Batin token; anything trading under the name is not Batin.
+> **Testnet only. Unaudited. Not for real funds.** Sei, Base, Stellar and Celo use testnet USDC; Elysium and BNB use MockUSDC. The proving key comes from a single-operator setup, so that operator could forge proofs. On testnet, a Batin-operated service also sweeps shield-address arrivals and carries cross-chain legs, so those steps are not trustless yet. There is no Batin token; anything trading under the name is not Batin.
 
 ## The idea in one paragraph
 
@@ -22,7 +22,7 @@ A deposit turns public money into a **note**: a commitment (a hash) in a Merkle 
 - **Gated deposits with a refund.** A deposit waits as *pending* until an approval service (ASP) admits it into the tree. If it never does, only the depositor can take it back ([Deposits and approval](/docs/deposits-and-approval)).
 - **Passkey keys and backup.** A random seed is made on the phone, sealed with a passkey, backed up through passkey cloud backup (encrypted blob only), with an encrypted backup file as fallback ([Addresses and keys](/docs/addresses-and-keys)).
 - **Address checks.** Wrong-format addresses are blocked before anything sends — an EVM address in a Stellar field, a bad checksum, a truncated address.
-- **POS, checkout, phone payments, agent escrow.** A phone till at `/pos`, hosted checkout and SDK embed for apps, pay-by-phone-number with a hashed directory, and agent escrow pay-on-proof in the MCP tools ([Checkout, POS, phone, agents](/docs/checkout)).
+- **For businesses: payroll, POS, checkout.** Private payroll with payslips, a phone till at `/pos`, and hosted checkout with an SDK embed for shops and apps. Customers can pay from a normal wallet and the money still lands privately. Phone payments and agent escrow are also available ([Checkout, POS, phone, agents](/docs/checkout), [Payroll](/docs/payroll)).
 
 None of these parts is a new cryptographic primitive. Batin combines established techniques; the [prior art](/docs/prior-art) page says where each comes from.
 

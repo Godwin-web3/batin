@@ -1,17 +1,25 @@
 # Batin
 
-Batin (Arabic *bātin*, "the hidden, inner side") is a phone-first private payments
-network: shielded pools on six testnets, shield addresses anyone can pay with
-normal USDC that lands private automatically, payment requests a non-user can
-pay from a public wallet, claim links and QR cash the receiver can land on the
-chain of their choice, passkey self-custody. Private money. Open payments.
+**Send normal. Receive private. Claim anywhere.**
+
+Batin (Arabic *bātin*, "the hidden, inner side") is a phone-first private
+payments network with shielded pools on six testnets: Sei, Base, Stellar,
+Elysium, BNB and Celo. Anyone can pay a shield address with ordinary USDC and
+it lands in the receiver's private balance automatically. Payment requests can
+be paid by a non-user from a public wallet. Claim links and QR cash land on
+the chain the receiver chooses, and the sender can take them back until
+claimed. Businesses get private payroll with payslips, a phone point of sale,
+and hosted checkout. Keys are self-custodied behind a passkey.
 
 > **Testnet only. Not audited. Not for real funds.** Every pool below is a
 > testnet deployment. The Groth16 verifier comes from a single-party
 > hackathon/testnet trusted setup whose operator could forge proofs. Mainnet is
 > gated on an audit, a proper trusted-setup ceremony, stable solver hosting, and
-> legal/compliance review. See [docs/architecture.md](docs/architecture.md) for
-> trust and privacy limits, stated honestly.
+> legal/compliance review. On testnet a Batin-operated watcher sweeps
+> shield-address arrivals and a solver carries cross-chain legs; both can
+> delay or refuse a step and are not trustless. Sei, Base, Stellar and Celo
+> use testnet USDC; Elysium and BNB use MockUSDC. See
+> [docs/architecture.md](docs/architecture.md) for trust and privacy limits.
 
 Spec: [`spec/Spec-v2.1.md`](spec/Spec-v2.1.md). Build log: [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -53,8 +61,10 @@ payment requests, claim links, QR cash, passkey backup. Testnet only.
 - **Activity**: unified, encrypted cross-device sync, deposits backfilled
   on sync including shield-address arrivals credited while away.
 
-- **Shield / private transfer / claim link / unshield** on Sei, Base, Stellar;
-  Elysium pool deployed + smoke-proven (shield/ASP/unshield, real proofs).
+- **Business tools**: private payroll with payslips (Sei-only today,
+  labelled in the app), phone point of sale, hosted checkout + SDK embed.
+- **Shield / private transfer / claim link / unshield** across the six
+  testnet pools in the table above, each a separate anonymity set.
 - **Cross-chain public payout** (solver): claim a Sei note into a one-time solver
   address, get public USDC on Base Sepolia. Fee max(0.5%, 0.10 USDC).
   First live: 5 USDC → 4.90 USDC, payout tx
@@ -66,7 +76,7 @@ payment requests, claim links, QR cash, passkey backup. Testnet only.
   0.5 USDC through the app solver route. Stellar → Base private also proven
   through wrapper v2 (multi-source allowlist {Sei 16, Stellar 27}, no setter).
 - **Send from every chain**: direct shield, private sends, claim links
-  funded from Sei, Base, Stellar, Elysium or BNB balances.
+  funded from Sei, Base, Stellar, Elysium, BNB or Celo balances.
 - **Passkey cloud backup**: seed sealed by passkey PRF, only the encrypted blob
   uploaded; file restore kept. See [docs/passkey-cloud-backup.md](docs/passkey-cloud-backup.md).
 - **Fast quotes**: private-Base quotes ~2–3s through the preview proxy (was 51s;
@@ -88,7 +98,7 @@ No Batin token has launched. Anything trading under the name is not Batin.
 | `packages/sdk/` | TypeScript SDK: Poseidon, tree, join-split witnesses, note encryption, keys/backup, links, scanner, `BatinWallet`, Stellar wallet, solver client |
 | `packages/contracts/` | Foundry: `BatinPool.sol`, `CctpShieldWrapper.sol`, Merkle tree, PoseidonT3, Groth16 verifier |
 | `packages/circuits/` | Join-split circuit (circom 2.1.9, snarkjs 0.7.4), single-party testnet setup |
-| `packages/solver/` | Cross-chain solver: public payout, private-Base/Stellar CCTP routes, Base/Elysium/Stellar relays ([README](packages/solver/README.md)) |
+| `packages/solver/` | Cross-chain solver: public payout, CCTP routes, per-chain relays and shield-address sweeping ([README](packages/solver/README.md)) |
 | `packages/relayer/` | Testnet relayer/sponsor + ASP auto-approver ([README](packages/relayer/README.md)) |
 | `packages/e2e/` | Live testnet proof scripts (smoke, private-base-claim, stellar-wiring, qr-cash) |
 | `packages/mcp/` | MCP package ([README](packages/mcp/README.md)) |
