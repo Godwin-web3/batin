@@ -6,6 +6,7 @@ import { useOp } from "../op";
 import { Top, AssetSeg, AmountField, ShareCopy, useToast, short, Success } from "../ui";
 import { IconShield, IconCheck } from "../icons";
 import { RequestQr } from "../Merchant";
+import { SlideToSend } from "../SlideToSend";
 import { fmt, parseAmount, maxSpendable, noteCount, splitBlocks, hiddenBalance, payAddress, createLink, combine, explain, sendBase, createLinkBase, combineBase, sendElysium, createLinkElysium, combineElysium, sendBnb, createLinkBnb, combineBnb, sendCelo, createLinkCelo, combineCelo } from "@/lib/wallet/engine";
 import { ASSETS, txUrl, baseTxUrl, elysiumTxUrl, bnbTxUrl, celoTxUrl, SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, type AssetId } from "@/lib/config";
 import { StellarSendForm } from "../Stellar";
@@ -150,7 +151,13 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode }
             <p className="tiny">{result.chain === "base" || result.chain === "elysium" || result.chain === "bnb" || result.chain === "celo"
               ? <><a href={result.chain === "elysium" ? elysiumTxUrl(result.hash) : result.chain === "bnb" ? bnbTxUrl(result.hash) : result.chain === "celo" ? celoTxUrl(result.hash) : baseTxUrl(result.hash)}>View the {result.chain === "elysium" ? "Elysium" : result.chain === "bnb" ? "BNB" : result.chain === "celo" ? "Celo" : "Base"} transaction</a>: you&apos;ll see no amount and no recipient. The pool is small for now, so this hides you among few people.</>
               : <><a href={txUrl(result.hash)}>View the transaction</a>: you&apos;ll see no amount and no asset.</>}</p>
-            <button className="btn ghost block" onClick={back}>Done</button>
+            {result.url ? null : (
+              <div className="see">
+                <div><b>The chain sees</b>Two tags, two hashes and the time.</div>
+                <div><b>Only you two see</b>{amount} {result.chain === "elysium" || result.chain === "bnb" ? "MockUSDC" : ASSETS[effAsset].symbol} and who got it.</div>
+              </div>
+            )}
+            <button className="btn block" onClick={back}>Done</button>
           </div>
         ) : op.error && !op.running ? (
           <>
@@ -166,7 +173,7 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode }
   return (
     <>
       <Top title="Pay" onBack={back} />
-      <div className="app-col"><div className="screen">
+      <div className="app-col"><div className="screen send">
         <ChainSeg value={chain} onChange={(c) => { setChain(c); setErr(null); }} label="Send from" chains={["sei", "base", "stellar", "elysium", "bnb", "celo"]} />
         <div className="seg" role="group" aria-label="Send to">
           <button type="button" aria-pressed={mode === "link"} onClick={() => setMode("link")}>As a link</button>
@@ -197,7 +204,7 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode }
         {blocked ? <p className="field err" role="alert">This amount is split across {notes} notes. One payment can spend two. Combine the largest two, then send. If it is still split, combine again.</p> : err ? <p className="field err" role="alert">{err}</p> : null}
         {blocked
           ? <button className="btn block" onClick={doCombine}>Combine notes</button>
-          : <button className="btn block" onClick={start} disabled={evm ? !evmState : !w.state}>{mode === "link" ? (evm ? `Make ${evmName} link` : "Make link") : "Send privately"}</button>}
+          : <SlideToSend label={mode === "link" ? "Slide to make the link" : "Slide to pay privately"} disabled={(evm ? !evmState : !w.state) || !amount} onConfirm={start} />}
       </div></div>
       {toast}
     </>

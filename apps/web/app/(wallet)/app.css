@@ -1059,3 +1059,106 @@ details.more .field { margin-top: var(--s3); }
 .app .paste-alt { display: grid; gap: var(--s2); }
 .app .paste-alt summary { cursor: pointer; color: var(--muted); font-size: 0.875rem; font-weight: 600; padding: 6px 0; }
 .app .addr-input { font-family: var(--mono); font-size: 0.875rem; letter-spacing: 0.01em; }
+
+/* one job per screen: secondary tools stay folded until asked for */
+.app .fold { border: 0; border-radius: var(--r2); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); padding: 0 var(--s4); }
+.app .fold[open] { display: grid; gap: var(--s4); padding-bottom: var(--s4); }
+.app .fold > summary { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 56px; cursor: pointer; font-weight: 600; list-style: none; }
+.app .fold > summary::-webkit-details-marker { display: none; }
+.app .fold > summary::after { content: "+"; color: var(--muted); font: 400 1.25rem/1 var(--mono); }
+.app .fold[open] > summary::after { content: "\2212"; }
+/* wide screens: keep the first screen in the middle, not against the edge */
+@media (min-width: 720px) { .app .welcome { width: 100%; max-width: 30rem; margin-inline: auto; align-content: center; } }
+
+/* ---- home: one balance, four actions, activity, accounts ---- */
+.hero-bal { display: grid; gap: var(--s2); padding: var(--s3) 0 var(--s2); }
+.hb-head { display: flex; align-items: center; gap: var(--s2); color: var(--muted); }
+.hb-head p { margin: 0; font: 500 0.875rem/1 var(--sans); }
+.hb-eye { display: inline-grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 99px; background: transparent; color: inherit; cursor: pointer; }
+.hb-eye:hover { background: var(--surface-2); color: var(--text); }
+.hb-eye svg { width: 18px; height: 18px; }
+.hb-amt { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s3); }
+.hb-amt .n { font: 500 clamp(3rem, 2rem + 6vw, 4.25rem)/1 var(--serif); letter-spacing: -0.035em; font-variant-numeric: tabular-nums lining-nums; min-width: 0; overflow-wrap: anywhere; }
+.hb-amt .u { font: 600 0.875rem/1 var(--sans); letter-spacing: 0.04em; color: var(--muted); }
+.hb-amt .concealed { display: inline-block; width: 5ch; height: 0.5em; border-radius: 6px; background: var(--surface-2); }
+.hb-note { margin: 0; font-size: 0.875rem; color: var(--muted); }
+.hero-bal .syncline { margin-top: var(--s1); padding-top: 0; border-top: 0; }
+.keys { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s2); }
+.key { display: grid; justify-items: center; gap: var(--s2); border: 0; background: none; padding: 0; color: var(--text); font: 600 0.8125rem/1.2 var(--sans); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.key > span { display: grid; place-items: center; width: 100%; height: 56px; border-radius: var(--r2); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); transition: transform 120ms var(--ease), background-color 120ms ease; }
+.key svg { width: 22px; height: 22px; }
+.key:hover > span { background: var(--surface-2); }
+.key:active > span { transform: scale(0.96); }
+.key.primary > span { background: var(--text); color: var(--bg); box-shadow: none; }
+.block { display: grid; gap: var(--s2); min-width: 0; }
+.block-head { display: flex; align-items: center; justify-content: space-between; min-height: 32px; }
+.app .block-head h3 { margin: 0; font: 600 1rem/1.2 var(--sans); letter-spacing: 0; }
+.block-empty { margin: 0; padding: var(--s5) var(--s4); text-align: center; color: var(--muted); font-size: 0.875rem; border-radius: var(--r2); box-shadow: inset 0 0 0 1px var(--line); }
+.block-note { margin: 0; color: var(--muted); font-size: 0.8125rem; line-height: 1.5; }
+.accounts { list-style: none; margin: 0; padding: 0; border-radius: var(--r2); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+.accounts li + li { border-top: 1px solid var(--line); }
+.accounts button { display: flex; align-items: center; gap: var(--s3); width: 100%; min-height: 64px; padding: var(--s2) var(--s4); border: 0; background: transparent; color: var(--text); text-align: left; cursor: pointer; }
+.accounts button:hover { background: var(--surface-2); }
+.ac-t { flex: 1; display: grid; gap: 2px; min-width: 0; }
+.ac-t b { font: 600 0.9375rem/1.2 var(--sans); }
+.ac-t small { color: var(--muted); font-size: 0.8125rem; }
+.ac-v { font: 600 1rem/1 var(--sans); font-variant-numeric: tabular-nums; }
+/* rows that follow each other read as one list */
+.app .screen > .rowlink + .rowlink { margin-top: calc(-1 * var(--s4)); border-top-left-radius: 0; border-top-right-radius: 0; }
+.app .screen > .rowlink:has(+ .rowlink) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+
+/* ---- claim: the money card ---- */
+.app .slip { display: grid; justify-items: center; gap: var(--s2); text-align: center; margin-top: var(--s4); padding: var(--s6) var(--s4); border-radius: var(--r3); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.app .slip p { margin: 0; color: var(--muted); font: 600 0.875rem/1.3 var(--sans); }
+.app .slip h2 { margin: 0; max-width: 100%; overflow-wrap: anywhere; font: 500 clamp(2.75rem, 2rem + 6vw, 4rem)/1 var(--serif); letter-spacing: -0.035em; font-variant-numeric: tabular-nums; }
+.app .slip h2 small { font: 600 0.875rem/1 var(--sans); letter-spacing: 0.02em; color: var(--muted); }
+.app .slip span { color: var(--muted); font-size: 0.8125rem; }
+.app.claim-new .welcome { min-height: 0; align-content: start; padding-top: var(--s5); gap: var(--s5); }
+.app.claim-new .intro { text-align: center; }
+@media (min-width: 720px) { .app.claim-new .app-col { max-width: 30rem; margin-inline: auto; padding-inline: var(--s4); } }
+
+/* ======================================================================================
+   Quiet pass: one white sheet, one ink, green only for done. Light in every theme.
+   ====================================================================================== */
+:root:has(.app), :root:has(.app) body { color-scheme: light; background: #fff; color: #111113; }
+:root:not([data-theme="none"]) .app.app {
+  --bg: #FFFFFF; --surface: #F4F4F2; --surface-2: #ECECE9; --line: #EBEBE8; --line-2: #DDDCD8;
+  --text: #111113; --muted: #6F6E76; --accent: #111113; --accent-wash: #F4F4F2;
+  --ok: #14804A; --ok-wash: #E6F4EC; --warn: #8A5A00; --warn-wash: #FBF1DC;
+  --vault: #111113; --vault-2: #242427; --vault-line: #2E2E32; --vault-text: #FFFFFF; --vault-muted: #A9A8B0;
+  --paper-3: #E6E6E3; --focus: #111113;
+  --sans: var(--font-app, ui-sans-serif), system-ui, sans-serif; --serif: var(--font-app, ui-sans-serif), system-ui, sans-serif;
+  --e1: none; --e2: none; --r1: 12px; --r2: 18px; --r3: 24px;
+  font-family: var(--sans); background: var(--bg); color: var(--text);
+}
+.app.app .screen h2 { font: 600 1.5rem/1.2 var(--sans); letter-spacing: -0.025em; }
+.app.app .btn { border-radius: 99px; box-shadow: none; }
+.app.app .net { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); text-transform: none; letter-spacing: 0; }
+.app.app .hb-amt .n { font-weight: 500; letter-spacing: -0.045em; }
+.app.app .key > span { border-radius: 99px; box-shadow: none; }
+.app.app .accounts, .app.app .block-empty { box-shadow: none; }
+.app.app .accounts { background: transparent; }
+.app.app .accounts button { padding-inline: 0; }
+.app.app .block-empty { background: var(--surface); }
+.app.app .rowlink, .app.app .fold, .app.app .steps { box-shadow: none; }
+.app.app .seg button[aria-pressed="true"] { background: #fff; color: var(--text); }
+
+/* send: the amount is the screen */
+.app.app .send .field:has(.input.amount) > label { text-align: center; color: var(--muted); font-weight: 500; }
+.app.app .send .input.amount { min-height: 108px; text-align: center; font: 500 4.5rem/1 var(--sans); letter-spacing: -0.05em; background: transparent; box-shadow: none; border-color: transparent; }
+.app.app .send .input.amount:focus-visible { box-shadow: inset 0 -2px 0 var(--text); border-radius: 0; }
+.app.app .send .field:has(.input.amount) .chips { justify-content: center; }
+.app.app .send .field:has(.input.amount) .help { text-align: center; }
+.slide { position: relative; height: 64px; border-radius: 99px; background: var(--surface); flex: none; touch-action: none; user-select: none; }
+.slide-t { position: absolute; inset: 0; display: grid; place-items: center; padding-inline: 68px; font-weight: 600; color: var(--muted); text-align: center; pointer-events: none; }
+.slide-knob { position: absolute; top: 5px; left: 5px; width: 54px; height: 54px; border: 0; border-radius: 99px; background: var(--text); color: #fff; font-size: 22px; cursor: grab; touch-action: none; transition: transform 0.3s cubic-bezier(0.32, 0.72, 0, 1); }
+.slide.drag .slide-knob { transition: none; cursor: grabbing; }
+.slide[data-off] { opacity: 0.4; }
+.slide-knob:disabled { cursor: default; }
+.see { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; font-size: 0.875rem; }
+.see div { border-radius: 18px; padding: 14px; background: var(--surface); }
+.see b { display: block; margin-bottom: 4px; }
+.see div:last-child { background: var(--text); color: #fff; }
+.app.app .success { place-items: center; }
+.app.app .result { text-align: center; }
+.app.app .result .big { font: 600 1.375rem/1.3 var(--sans); letter-spacing: -0.02em; }

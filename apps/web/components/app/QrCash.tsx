@@ -207,7 +207,7 @@ export function QrCash({ back }: { back: () => void }) {
         </>) : (<>
         <h2>Print money</h2>
 
-        <p className="intro">Turn private balance into a paper note. Hand it to anyone; they scan and choose where it lands, private balance or public address, no wallet needed first. It can&apos;t go to the wrong chain, and you can take it back from Activity until it&apos;s claimed.</p>
+        <p className="intro">Make a paper note from your private balance. Whoever scans it chooses where it lands. You can take it back from Activity until it is claimed.</p>
         <div className="field">
           <label>1. Choose which chain pays for the note</label>
           <ul className="asset-rows" role="group" aria-label="Choose which chain pays for the note">

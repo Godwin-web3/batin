@@ -144,20 +144,20 @@ export function AddPasskeyButton({ say, primary }: { say: (m: string) => void; p
   };
   return (
     <>
-      <button className={primary ? "btn" : "btn ghost block"} onClick={go} disabled={busy}><IconLock className="ic" /> {pending ? "One more tap to finish" : "Set up a passkey on this phone"}</button>
+      <button className={primary ? "btn" : "btn ghost block"} onClick={go} disabled={busy}><IconLock className="ic" /> {pending ? "One more tap to finish" : "Set up a passkey"}</button>
       {err ? <p className="field err" role="alert">{err}</p> : null}
     </>
   );
 }
 
-/** After a restore: offer Face ID / fingerprint unlock instead of the passphrase every time. */
+/** Passphrase wallets: offer Face ID / fingerprint unlock instead of the passphrase every time. */
 export function AddPasskeyNotice({ say }: { say: (m: string) => void }) {
   const w = useWallet();
   const [hide, setHide] = useState(false);
   if (hide || !w.vault || w.vault.passkey?.madeHere || !w.vault.passWrapped) return null;
   return (
     <div className="notice">
-      <p><strong>Unlock with Face ID or your fingerprint?</strong> This wallet came from a backup, so this phone doesn&apos;t have its own passkey for it yet.</p>
+      <p><strong>Unlock with Face ID or your fingerprint?</strong> This wallet opens with a passphrase. A passkey lets you skip typing it on this device.</p>
       <div className="row"><AddPasskeyButton say={say} primary /><button className="btn ghost" onClick={() => setHide(true)}>Not now</button></div>
     </div>
   );

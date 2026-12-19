@@ -26,7 +26,7 @@ export function FundingCard({ compact, say }: { compact?: boolean; say: (m: stri
   return (
     <section className="fund" aria-label="Add money">
       <div className="h-sec"><h3>Your shield address · Sei</h3>{a.pub && (a.pub.sei > 0n || a.pub.usdc > 0n) ? <span className="tiny">on fallback: {fmt(a.pub.sei, 1, 3)} SEI · {fmt(a.pub.usdc, 2, 2)} USDC</span> : null}</div>
-      <p className="muted" style={{ margin: 0 }}><strong>Send normal USDC here from any exchange or public wallet</strong> on Sei testnet. It shields itself into your private balance — you don&apos;t need Batin open, and the sender needs no Batin account. From 0.5 USDC up. Wrong network or wrong token won&apos;t shield. The arrival amount is public; after shielding, what you do with it is private.</p>
+      <p className="muted" style={{ margin: 0 }}><strong>Send USDC on Sei testnet to this address</strong>, 0.5 or more. It moves into your private balance, even with Batin closed. The arrival amount is public. Another network or token won&apos;t shield.</p>
       {shield
         ? <p className="addr evm" style={{ wordBreak: "break-all" }}>{shield}</p>
         : shieldError

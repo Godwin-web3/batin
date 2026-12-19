@@ -1,5 +1,8 @@
 import "./app.css";
 import type { Metadata } from "next";
+import { Geist } from "next/font/google";
+
+const appFont = Geist({ subsets: ["latin"], variable: "--font-app" });
 
 export const metadata: Metadata = {
   title: "App",
@@ -12,7 +15,7 @@ export default function WalletLayout({ children }: { children: React.ReactNode }
     <>
       {/* hide the static welcome for a returning wallet before first paint (no flash of "Start") */}
       <script dangerouslySetInnerHTML={{ __html: "try{localStorage.getItem('batin.v1.vault')&&document.documentElement.classList.add('has-vault')}catch(e){}" }} />
-      {children}
+      <div className={appFont.variable} style={{ display: "contents" }}>{children}</div>
     </>
   );
 }

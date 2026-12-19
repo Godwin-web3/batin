@@ -318,7 +318,7 @@ export function WithdrawFlow({ chain, back, seg }: { chain: WithdrawChain; back:
       <Top title="Withdraw" onBack={back} />
       <div className="app-col"><div className="screen">
         {seg}
-        <p className="intro">Move {asset.symbol} out of your private {m.name} balance to any {m.name} address — an exchange, a public wallet, anywhere. The withdrawal is public: recipient and amount. Use a fresh address and a round amount, and leave time after your deposit.</p>
+        <p className="intro">Send {asset.symbol} from your private {m.name} balance to any {m.name} address. The recipient and amount are public. Use a fresh address and a round amount, and leave time after your deposit.</p>
         {m.assets.length > 1 ? (
           <div className="seg" role="group" aria-label="Asset">
             {m.assets.map((a) => (
