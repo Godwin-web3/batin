@@ -2,6 +2,16 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-19 — Landing and claim page redesign (branch design/serious-pass, not merged)
+
+- Landing: the claim is the hero, with a try-it demo that moves no money.
+  Three steps, a public/hidden table, shorter feature list. Security and
+  developer sections unchanged.
+- Claim page: one money card for every state and one line of explanation.
+- Checked: tsc, 45 web tests, next build; landing and the new-visitor claim
+  screen looked at with an unfunded sample link. Claimed and error states
+  not looked at.
+
 ## 2026-12-18 — Wallet home redesign (branch design/serious-pass, not merged)
 
 - Home is now one balance, four actions, recent activity and one account

@@ -15,6 +15,19 @@ import { fmt, isBaseLink, isElysiumLink, isBnbLink, isCeloLink } from "@/lib/wal
 import { ASSETS, NETWORK, CONTRACTS, BASE_NETWORK, ELYSIUM_NETWORK, BNB_NETWORK, CELO_NETWORK, SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, txUrl, baseTxUrl, elysiumTxUrl, bnbTxUrl, celoTxUrl, type AssetId } from "@/lib/config";
 import { IconWarn } from "./icons";
 
+/** The money, first: what was sent and on which chain. */
+function Gift({ label, amount }: { label: string; amount: string }) {
+  const at = amount.lastIndexOf(" ");
+  const chain = label.split(" · ")[1];
+  return (
+    <div className="slip">
+      <p>{label === "Someone sent you" ? "Someone sent you" : "Payment to you"}</p>
+      <h2>{at > 0 ? <>{amount.slice(0, at)} <small>{amount.slice(at + 1)}</small></> : amount}</h2>
+      <span>{chain ? `Private link · ${chain} testnet` : "Private payment link · testnet"}</span>
+    </div>
+  );
+}
+
 export function ClaimShell() {
   const w = useWallet();
   const [link, setLink] = useState<BLink | null>(null);
@@ -134,27 +147,27 @@ export function ClaimShell() {
   else if (bad) body = <div className="screen"><h2>Can&apos;t use this link</h2><div className="notice rubric withicon" role="alert"><IconWarn width={20} height={20} aria-hidden="true" /><p>{bad}</p></div><Link href="/app" className="btn ghost block">Go to the wallet</Link></div>;
   else if ((!link && !stellarLink) || w.phase === "loading") body = <div className="screen"><div className="gift"><Skeleton w={120} h={120} r={16} /><div style={{ display: "grid", gap: 10 }}><Skeleton w="6rem" h={12} /><Skeleton w="9rem" h={30} r={8} /></div></div><p className="tiny" aria-live="polite">Reading the link…</p></div>;
   else if (w.phase === "none") {
-    return <div className="app"><Top title="Payment link" /><div className="app-col">
-          <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Someone sent you</p><p className="gift-amt">{amount}</p></div></div>
-          {baseLink ? <p className="intro">This link holds USDC in Batin&apos;s Base Sepolia pool. Claiming lands on Base — into a private Base balance, or out to a public Base address — not on Sei. Nothing is claimed until you choose.</p> : null}
-          {elysiumLink ? <p className="intro">This link holds MockUSDC in Batin&apos;s Elysium testnet pool. MockUSDC has no value. Claiming lands on Elysium — into a private Elysium balance, or out to a public Elysium address — not on Sei. Nothing is claimed until you choose.</p> : null}
-          {bnbLink ? <p className="intro">This link holds MockUSDC in Batin&apos;s BNB testnet pool. MockUSDC has no value. Claiming lands on BNB — into a private BNB balance, or out to a public BNB address — not on Sei. Nothing is claimed until you choose.</p> : null}
-          {celoLink ? <p className="intro">This link holds USDC in Batin&apos;s Celo Sepolia pool. Claiming lands on Celo — into a private Celo balance, or out to a public Celo address — not on Sei. Nothing is claimed until you choose.</p> : null}
-          {stellarLink ? <p className="intro">This link holds funds in Batin&apos;s Stellar testnet pool. After you set up your wallet it claims into your private Stellar balance — never onto Sei. Nothing is claimed until you tap.</p> : null}
-          {stellarPossible ? <p className="intro">After you set up your wallet you&apos;ll choose where this lands — your private Sei balance, or privately on Stellar{stellarNotWired ? " (preview: Stellar claiming isn't connected yet)" : ""}. Nothing is claimed until you choose; it never lands on Sei by itself.</p> : null}
-          <StartFlow context="claim" onWallet={(how) => w.create(how)} onRestore={() => setOb("restore")} />
+    const home = baseLink ? "Base" : elysiumLink ? "Elysium" : bnbLink ? "BNB" : celoLink ? "Celo" : stellarLink ? "Stellar" : null;
+    const line = home ? `It lands on ${home}. Nothing moves until you choose.`
+      : solverPossible || stellarPossible ? "After setup you choose where it lands. Nothing moves until you do."
+      : "It moves into your new wallet as soon as that is set up.";
+    return <div className="app claim-new"><Top title="Payment link" /><div className="app-col">
+          <Gift label="Someone sent you" amount={amount} />
+          <StartFlow context="claim" onWallet={(how) => w.create(how)} onRestore={() => setOb("restore")} lead={
+            <p className="intro">{line} Confirm with Face ID or a fingerprint to create your wallet.{elysiumLink || bnbLink ? " MockUSDC is test money with no value." : ""}{stellarPossible && stellarNotWired ? " Stellar claiming is a preview and isn't connected yet." : ""}</p>
+          } />
         </div></div>;
   } else if (w.phase === "locked") return <div className="app"><Unlock onRestoreDifferent={() => setOb("restore")} /></div>;
   else if (stellarLink && !bad) body = (
     <div className="screen">
-      <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Payment link · Stellar</p><h2 className="gift-amt">{amount}</h2></div></div>
+      <Gift label="Payment link · Stellar" amount={amount} />
       <StellarLinkClaimPanel linkUrl={stellarLink.url} amountLabel={amount} />
       <p className="tiny">Testnet funds only. A link works once; the first claim wins.</p>
     </div>
   );
   else if (baseLink && link) body = (
     <div className="screen">
-      <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Payment link · Base</p><h2 className="gift-amt">{amount}</h2></div></div>
+      <Gift label="Payment link · Base" amount={amount} />
       {baseClaim.op.steps ? (
         <>
           {baseClaim.op.view}
@@ -215,7 +228,7 @@ export function ClaimShell() {
   );
   else if (elysiumLink && link) body = (
     <div className="screen">
-      <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Payment link · Elysium</p><h2 className="gift-amt">{amount}</h2></div></div>
+      <Gift label="Payment link · Elysium" amount={amount} />
       {elysiumClaim.op.steps ? (
         <>
           {elysiumClaim.op.view}
@@ -276,7 +289,7 @@ export function ClaimShell() {
   );
   else if (bnbLink && link) body = (
     <div className="screen">
-      <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Payment link · BNB</p><h2 className="gift-amt">{amount}</h2></div></div>
+      <Gift label="Payment link · BNB" amount={amount} />
       {bnbClaim.op.steps ? (
         <>
           {bnbClaim.op.view}
@@ -337,7 +350,7 @@ export function ClaimShell() {
   );
   else if (celoLink && link) body = (
     <div className="screen">
-      <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Payment link · Celo</p><h2 className="gift-amt">{amount}</h2></div></div>
+      <Gift label="Payment link · Celo" amount={amount} />
       {celoClaim.op.steps ? (
         <>
           {celoClaim.op.view}
@@ -398,7 +411,7 @@ export function ClaimShell() {
   );
   else if (stellarPossible && dest === "stellar" && link) body = (
     <div className="screen">
-      <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Payment link</p><h2 className="gift-amt">{amount}</h2></div></div>
+      <Gift label="Payment link" amount={amount} />
       <StellarClaimPanel
         link={link}
         onBack={() => setDest("undecided")}
@@ -409,7 +422,7 @@ export function ClaimShell() {
   );
   else if (solverPossible && dest === "solver" && solverChain && link) body = (
     <div className="screen">
-      <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Payment link</p><h2 className="gift-amt">{amount}</h2></div></div>
+      <Gift label="Payment link" amount={amount} />
       <SolverClaimPanel
         link={link}
         chain={solverChain}
@@ -422,7 +435,7 @@ export function ClaimShell() {
   );
   else if (solverPossible && dest === "undecided" && link) body = (
     <div className="screen">
-      <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Payment link</p><h2 className="gift-amt">{amount}</h2></div></div>
+      <Gift label="Payment link" amount={amount} />
       {!solverSettled ? (
         <p className="tiny" aria-live="polite">Checking whether this can also be claimed on another chain… Nothing has been claimed yet.</p>
       ) : solverUnavailable ? (
@@ -453,7 +466,7 @@ export function ClaimShell() {
   );
   else if (stellarPossible && dest === "undecided" && link) body = (
     <div className="screen">
-      <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Payment link</p><h2 className="gift-amt">{amount}</h2></div></div>
+      <Gift label="Payment link" amount={amount} />
       <SolverDestinationChoice
         chains={[]}
         amount={link.amount}
@@ -468,7 +481,7 @@ export function ClaimShell() {
   );
   else body = (
     <div className="screen">
-      <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Payment link</p><h2 className="gift-amt">{amount}</h2></div></div>
+      <Gift label="Payment link" amount={amount} />
       {op.view}
       {res?.status === "claimed" ? (
         <div className="result">

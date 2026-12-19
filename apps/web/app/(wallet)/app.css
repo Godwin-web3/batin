@@ -1106,3 +1106,13 @@ details.more .field { margin-top: var(--s3); }
 /* rows that follow each other read as one list */
 .app .screen > .rowlink + .rowlink { margin-top: calc(-1 * var(--s4)); border-top-left-radius: 0; border-top-right-radius: 0; }
 .app .screen > .rowlink:has(+ .rowlink) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+
+/* ---- claim: the money card ---- */
+.app .slip { display: grid; justify-items: center; gap: var(--s2); text-align: center; margin-top: var(--s4); padding: var(--s6) var(--s4); border-radius: var(--r3); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.app .slip p { margin: 0; color: var(--muted); font: 600 0.875rem/1.3 var(--sans); }
+.app .slip h2 { margin: 0; max-width: 100%; overflow-wrap: anywhere; font: 500 clamp(2.75rem, 2rem + 6vw, 4rem)/1 var(--serif); letter-spacing: -0.035em; font-variant-numeric: tabular-nums; }
+.app .slip h2 small { font: 600 0.875rem/1 var(--sans); letter-spacing: 0.02em; color: var(--muted); }
+.app .slip span { color: var(--muted); font-size: 0.8125rem; }
+.app.claim-new .welcome { min-height: 0; align-content: start; padding-top: var(--s5); gap: var(--s5); }
+.app.claim-new .intro { text-align: center; }
+@media (min-width: 720px) { .app.claim-new .app-col { max-width: 30rem; margin-inline: auto; padding-inline: var(--s4); } }
