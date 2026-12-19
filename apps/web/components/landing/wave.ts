@@ -65,14 +65,6 @@ export function pic(src: string, ready?: () => void) {
   return null;
 }
 
-/** Fills the current path with `src`, placed as `background: <x> top / cover` would in a w by h box. */
-export function rock(c: CanvasRenderingContext2D, src: string, flat: string, w: number, h: number, x = 0.5) {
-  c.fillStyle = flat; c.fill();
-  const i = pic(src); if (!i) return;
-  const k = Math.max(w / i.naturalWidth, h / i.naturalHeight);
-  c.save(); c.clip(); c.drawImage(i, (w - i.naturalWidth * k) * x, 0, i.naturalWidth * k, i.naturalHeight * k); c.restore();
-}
-
 export const GEMS = 24;
 
 export function fit(cv: HTMLCanvasElement) {

@@ -2,7 +2,7 @@
 // Payments arrive above the line where anyone can read them, cross it, and settle as sealed notes.
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { GEMS, Surface, clamp, easeInOut, fit, lerp, pic, rock, smooth, whileVisible } from "./wave";
+import { GEMS, Surface, clamp, easeInOut, fit, lerp, pic, smooth, whileVisible } from "./wave";
 
 type Pay = { amt: string; from: string; at: string };
 type Note = { amt: string; hash: string; slot: number; open: number; alpha: number; born: number; leaving: boolean };
@@ -15,7 +15,7 @@ const PAYS: Pay[] = [
 ];
 // One payment, in seconds: sink, rest so it can be read sealed, fold into a note, travel to its place.
 const SINK = 3.6, REST = 0.75, FOLD = 0.8, TRAVEL = 0.95, EVERY = 6.6;
-const CUT = "/art/landing/cut.webp", GEM = "/art/landing/gems.webp";
+const GEM = "/art/landing/gems.webp";
 const HOLD = SINK + REST, FOLDED = HOLD + FOLD, DONE = FOLDED + TRAVEL;
 
 let salt = 7;
@@ -37,12 +37,12 @@ export function Hero() {
     const C = { slip: v("--slip"), ink: v("--ink"), ink2: v("--ink-2"), lit: v("--lit"), lit2: v("--lit-2"), seal: v("--seal"), dot: v("--dot"), deep: v("--dn-a"), display: v("--display"), sans: v("--sans"), mono: v("--mono") };
     const s = new Surface();
     let t = 0, clock = 0, prev = 0, n = 0, nextAt = 0;
-    let B = fit(band.current!), L = fit(lane.current!), laneX = 0, sy = 0, deepH = 0, small = false, slots: [number, number][] = [], notes: Note[] = [], slips: Slip[] = [], py: number | null = null;
+    let B = fit(band.current!), L = fit(lane.current!), laneX = 0, sy = 0, small = false, slots: [number, number][] = [], notes: Note[] = [], slips: Slip[] = [], py: number | null = null;
 
     const measure = () => {
       B = fit(band.current!); L = fit(lane.current!);
       const r = el.getBoundingClientRect(), lr = lane.current!.getBoundingClientRect(), br = band.current!.getBoundingClientRect(), pr = pool.current!.getBoundingClientRect();
-      laneX = lr.left - r.left; sy = br.top - r.top + br.height / 2; deepH = r.height - sy + br.height / 2; small = innerWidth <= 860;
+      laneX = lr.left - r.left; sy = br.top - r.top + br.height / 2; small = innerWidth <= 860;
       // rows of three, the second row nudged across
       const rows = small ? 1 : 2, x0 = pr.left - lr.left + (small ? 11 : 12), y0 = pr.top - lr.top + 14, y1 = pr.bottom - lr.top - 14;
       slots = [];
@@ -130,7 +130,7 @@ export function Hero() {
       { const { c, w, h } = B; c.clearRect(0, 0, w, h); c.beginPath(); c.moveTo(0, h);
         const poly: string[] = []; const lr = lit.current, fs = lr ? parseFloat(getComputedStyle(lr).fontSize) : 0;
         for (let x = 0; x <= w + 10; x += 10) { const y = surf(x); c.lineTo(x, h / 2 + y); if (lr && x < w * 0.75 && x % 20 === 0) poly.push(`${x - lr.offsetLeft}px ${sy + y - lr.offsetTop}px`); }
-        c.lineTo(w, h); c.closePath(); rock(c, CUT, C.deep, w, deepH); el.dataset.live = "";
+        c.lineTo(w, h); c.closePath(); c.fillStyle = C.deep; c.fill(); el.dataset.live = "";
         if (lr && !small) lr.style.clipPath = `polygon(${poly.join(",")},${w}px ${fs * 1.6}px,-20px ${fs * 1.6}px)`; }
 
       const { c, w: LW, h: LH } = L; c.clearRect(0, 0, LW, LH);
@@ -183,7 +183,7 @@ export function Hero() {
       live.current.redraw = () => { if (reduce || live.current.paused) draw(prev); };
       addEventListener("resize", size);
       const late = () => { if (!dead) draw(prev); };
-      pic(CUT, late); pic(GEM, late);
+      pic(GEM, late);
       if (!reduce) { el.addEventListener("pointermove", move); stop = whileVisible(el, (x) => draw(x)); }
     });
     return () => { dead = true; stop(); removeEventListener("resize", size); el.removeEventListener("pointermove", move); };
@@ -192,7 +192,6 @@ export function Hero() {
   return (
     <section className="sf-hero" ref={root} aria-labelledby="hero-h" data-ground="light">
       <h1 id="hero-h"><span className="sf-l sf-l1">Paid in the open.</span> <span className="sf-l sf-l2">Kept out of sight.</span></h1>
-      <div className="sf-water" aria-hidden="true" />
       <div className="sf-deep" aria-hidden="true" data-ground="dark" />
       <canvas className="sf-band" ref={band} aria-hidden="true" />
       <span className="sf-l sf-l1 sf-dip" ref={lit} aria-hidden="true">Paid in the open.</span>

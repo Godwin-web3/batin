@@ -72,8 +72,6 @@ export default function Home() {
             <CopyLine text="npm install batin-sdk" />
             <p className="sf-links"><Link href="/docs/sdk-quickstart">Read the quickstart</Link><a href={NPM_URL} rel="noreferrer">View on npm</a></p>
           </div>
-          <div className="sf-core">
-          <img src="/art/landing/block.webp" alt="A block cut out of a pool: pale water on top, dark layers beneath, one sealed note set into the side." width={1500} height={1330} loading="lazy" />
           <pre tabIndex={0} aria-label="Example: make a payment link"><code>{`const wallet = new BatinWallet(
   deriveKeys(generateSeed()),
   { client: publicClient(), prover },
@@ -86,7 +84,6 @@ const { url, tx } = await wallet.createPaymentLink(
   2n, 5_000_000n, relayer, "https://batin.online",
 );
 await batinSubmitter()(tx);`}</code></pre>
-          </div>
         </section>
 
         <section className="sf-sec sf-limits" id="security" aria-labelledby="sec-h">
@@ -103,16 +100,16 @@ await batinSubmitter()(tx);`}</code></pre>
         </section>
 
         <section className="sf-name sf-name-up" aria-label="The name">
-          <p className="sr-only" lang="ar" dir="rtl">ظاهر</p>
+          <p className="ar" lang="ar" dir="rtl">ظاهر</p>
           <p><b>zāhir</b> The side everyone sees.</p>
         </section>
       </div>
 
       <footer className="sf-foot sf-rise" data-ground="dark">
-        <div className="sf-rock" aria-hidden="true" />
-        <WaveEdge to="#3a171a" src="/art/landing/batin.webp" />
+        <div className="sf-foot-bg" aria-hidden="true" />
+        <WaveEdge to="#3a171a" />
         <div className="sf-name">
-          <p className="sr-only" lang="ar" dir="rtl">باطن</p>
+          <p className="ar" lang="ar" dir="rtl">باطن</p>
           <p><b>bātin</b> The side only you see.</p>
         </div>
         <div className="sf-end">

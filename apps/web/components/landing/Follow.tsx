@@ -63,7 +63,7 @@ export function Follow() {
       <div className="sf-stage">
         <h2 id="how-h">Follow one payment.</h2>
         <div className="sf-track">
-          <div className="sf-night" aria-hidden="true" /><div className="sf-basin" aria-hidden="true" />
+          <div className="sf-rule" />
           <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"><path d={PATH} /></svg>
           <div className="sf-done" ref={done} aria-hidden="true"><svg viewBox="0 0 1000 100" preserveAspectRatio="none"><path d={PATH} /></svg></div>
           <span className="sf-mark" ref={mark} aria-hidden="true" />
