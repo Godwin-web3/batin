@@ -23,3 +23,6 @@ apps/web/.data/
 
 # stellar event archive local store (seeded copies live outside the repo)
 packages/sdk/.data/
+
+# private agent handoff, kept outside the repo
+BATIN_CONTEXT.md
