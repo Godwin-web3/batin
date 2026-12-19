@@ -254,10 +254,10 @@ Testnet only throughout. Dates are when work was proven live, not when started.
   lead with the shield address like Base/Elysium/BNB; fallback public
   deposit address secondary. Loading/error/retry shown, never silently
   hidden when the solver is down.
-- **Address validation (Gloam lesson)**: strict per-chain validation in
+- **Address validation**: strict per-chain validation in
   `apps/web/lib/wallet/address.ts` — EIP-55 checksum, Stellar StrKey
   checksum, exact length, zero address, cross-format rejection in plain
-  words (EVM address on Stellar = the Duke case, blocked), paste/QR URI
+  words (EVM address on Stellar is blocked), paste/QR URI
   parsing. Wired into withdraw/claim/solver-claim/Stellar forms, the
   wallet engine, and solver payout destinations. Regression tests in
   `address.test.ts` (8) + stellar-adapter tests.

@@ -1,6 +1,5 @@
-// Address-validation regression tests. Duke case first: an EVM-format
-// address must never be accepted for a Stellar destination (Gloam lost
-// 1,575 USDC that way), and vice versa.
+// Address-validation regression tests. Most important first: an EVM-format
+// address must never be accepted for a Stellar destination, and vice versa.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -11,7 +10,7 @@ const EVM = "0xd53802c416195560bdba2b63FfB91F657cDEC6ff"; // checksummed
 const EVM_LOWER = EVM.toLowerCase();
 const STELLAR = "GCMKUVPFJE27KHK7YFB2KSXYUPLL2YAMQLBMDOGEPGLQL2UMHXUU2Z24";
 
-test("Duke case: EVM address rejected for Stellar, plain words", () => {
+test("EVM address rejected for Stellar, plain words", () => {
   const p = stellarAddressProblem(EVM);
   assert.ok(p && /EVM address/.test(p) && /lose it/.test(p), p ?? "");
   assert.ok((parseDestination(EVM, "stellar") as any).problem);
