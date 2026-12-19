@@ -1,7 +1,9 @@
 // Strict destination-address validation, per chain. A wrong-format address
 // (for example an EVM address given for another chain) can lose the funds for
 // good, so it must be blocked in plain words before anything is quoted, proved
-// or sent.
+// or sent. Checks: exact length, charset, EIP-55 checksum for mixed-case
+// EVM, StrKey CRC16 checksum for Stellar, zero address, and cross-format
+// rejection (EVM address on Stellar and vice versa).
 import { isAddress } from "viem";
 
 export type DestChain = "sei" | "base" | "elysium" | "bnb" | "celo" | "stellar";
