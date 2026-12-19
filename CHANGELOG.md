@@ -2,6 +2,19 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-19 — Landing page redesign
+
+- New landing page at `/`: one scene cut open at the waterline. Public
+  activity sits above the line, sealed notes below it. Sections: hero demo,
+  one payment followed through five steps, payment link demo, payslip, till
+  and checkout, SDK, limits, the name. Demos are labelled; no money moves.
+- Copy rechecked against `docs/capability-matrix.md`, the privacy limits and
+  the threat model. The old page implied cross-chain claims hide the amount;
+  they do not, and the new page says so.
+- Own layout in `app/(landing)`; docs, metrics, status, brand and the wallet
+  keep their look. Styles only the old page used are gone from `globals.css`.
+- Not changed: contracts, SDK, API routes, the share image.
+
 ## 2026-12-18 — Permissionless relayer + escrow shield
 
 - Godwin's call: no required operator. New `EscrowShield` CREATE2 escrow
