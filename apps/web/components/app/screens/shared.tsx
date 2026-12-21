@@ -121,7 +121,11 @@ export function when(at: number | string) {
 }
 
 
-export function ActivityList({ items }: { items: Activity[] }) {
+export function ActivityList({ items, hasMoney }: { items: Activity[]; hasMoney?: boolean }) {
+  // a restored wallet can hold money while this list is still empty: say why, so it doesn't read as a bug
+  if (!items.length && hasMoney) return (
+    <p className="empty">Your balance is right: it comes from the chain. This list only shows what this wallet recorded and synced, so payments from before a restore may not appear.</p>
+  );
   if (!items.length) return (
     <div className="empty-art">
       <img src="/art/empty.webp" width={240} height={240} alt="" loading="lazy" decoding="async" />

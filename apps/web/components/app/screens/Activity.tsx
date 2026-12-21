@@ -180,7 +180,7 @@ export function ActivityScreen({ back }: { back: () => void }) {
         ) : null}
 
         {deposits.length || linkCount ? <div className="h-sec"><h3>Everything</h3></div> : null}
-        <ActivityList items={feed} />
+        <ActivityList items={feed} hasMoney={notes.length > 0} />
         {filter === "all" ? <RequestList /> : null}
 
         <details className="more">

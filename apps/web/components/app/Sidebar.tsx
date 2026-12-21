@@ -1,12 +1,13 @@
 "use client";
 // Wallet navigation. Desktop: a sidebar that collapses to icons and remembers it. Phone: the same list in a
 // drawer opened from the menu button on the balance screen. The balance screen itself stays as it was.
-import { createContext, useCallback, useContext, useState } from "react";
+import { useCallback, useState } from "react";
+import { MenuCtx, useMenu } from "./menuctx";
 import Link from "next/link";
 import { Wordmark, Mark } from "@/components/Brand";
 import { Drawer } from "@/components/Drawer";
 import { useWallet } from "./WalletProvider";
-import { IconHome, IconSend, IconReceive, IconList, IconBook, IconLock, IconPanel, IconClose, IconMore, IconTeam, IconLink, IconScan } from "./icons";
+import { IconHome, IconSend, IconReceive, IconList, IconBook, IconLock, IconPanel, IconClose, IconTeam, IconLink, IconScan, IconGear } from "./icons";
 import type { View, Mode } from "./Screens";
 
 const ITEMS: { v: View; label: string; Icon: (p: React.SVGProps<SVGSVGElement>) => React.ReactElement }[] = [
@@ -14,7 +15,6 @@ const ITEMS: { v: View; label: string; Icon: (p: React.SVGProps<SVGSVGElement>) 
   { v: "pay", label: "Pay", Icon: IconSend },
   { v: "receive", label: "Receive", Icon: IconReceive },
   { v: "activity", label: "Activity", Icon: IconList },
-  { v: "more", label: "More", Icon: IconMore },
 ];
 const BUSINESS: { v: View; label: string; Icon: (p: React.SVGProps<SVGSVGElement>) => React.ReactElement }[] = [
   { v: "pos", label: "Till", Icon: IconScan },
@@ -32,11 +32,9 @@ export const tabOf = (view: View, mode: Mode = "personal"): View =>
   : view === "add" || view === "chain" ? "home"
   : view;
 
-const MenuCtx = createContext<(() => void) | null>(null);
-/** The phone menu opener, for the screen header. Null outside the signed-in shell. */
-export const useMenu = () => useContext(MenuCtx);
+export { useMenu };
 
-function NavList({ view, pick, mini, mode, onPersonal }: { view: View; pick: (v: View) => void; mini?: boolean; mode: Mode; onPersonal: () => void }) {
+function NavList({ view, pick, mini, mode, onPersonal, onBusiness }: { view: View; pick: (v: View) => void; mini?: boolean; mode: Mode; onPersonal: () => void; onBusiness: () => void }) {
   const w = useWallet();
   const items = mode === "business" ? BUSINESS : ITEMS;
   return (
@@ -55,14 +53,19 @@ function NavList({ view, pick, mini, mode, onPersonal }: { view: View; pick: (v:
         ) : null}
       </ul>
       <ul className="side-list side-foot">
-        <li><Link href="/docs" className="side-item" title={mini ? "Docs" : undefined}><IconBook className="ic" /><span className="lbl">Docs</span></Link></li>
+        {mode === "personal" ? <>
+          <li><button type="button" className="side-item" aria-current={view === "cash" ? "page" : undefined} title={mini ? "Cash notes" : undefined} onClick={() => pick("cash")}><IconScan className="ic" /><span className="lbl">Cash notes</span></button></li>
+          <li><button type="button" className="side-item" title={mini ? "Switch to business" : undefined} onClick={onBusiness}><IconTeam className="ic" /><span className="lbl">Switch to business</span></button></li>
+        </> : null}
+        <li><button type="button" className="side-item" aria-current={view === "settings" ? "page" : undefined} title={mini ? "Settings" : undefined} onClick={() => pick("settings")}><IconGear className="ic" /><span className="lbl">Settings</span></button></li>
+        <li><Link href="/docs" className="side-item" title={mini ? "Docs" : undefined}><IconBook className="ic" /><span className="lbl">Help and docs</span></Link></li>
         <li><button type="button" className="side-item" title={mini ? "Lock" : undefined} onClick={() => w.lock()}><IconLock className="ic" /><span className="lbl">Lock</span></button></li>
       </ul>
     </>
   );
 }
 
-export function WalletFrame({ view, go, reset, mode, onPersonal, children }: { view: View; go: (v: View) => void; reset: () => void; mode: Mode; onPersonal: () => void; children: React.ReactNode }) {
+export function WalletFrame({ view, go, reset, mode, onPersonal, onBusiness, children }: { view: View; go: (v: View) => void; reset: () => void; mode: Mode; onPersonal: () => void; onBusiness: () => void; children: React.ReactNode }) {
   // this shell only renders in the browser (the wallet bundle loads after hydration), so read storage directly
   const [mini, setMini] = useState(() => { try { return localStorage.getItem(KEY) === "mini"; } catch { return false; } });
   const [open, setOpen] = useState(false);
@@ -78,7 +81,7 @@ export function WalletFrame({ view, go, reset, mode, onPersonal, children }: { v
             {mini ? <Mark className="side-mark" title="Batin" /> : <Wordmark className="side-wm" />}
             <button type="button" className="iconbtn side-toggle" aria-label={mini ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!mini} onClick={toggle}><IconPanel /></button>
           </div>
-          <nav aria-label="Wallet"><NavList view={view} pick={pick} mini={mini} mode={mode} onPersonal={onPersonal} /></nav>
+          <nav aria-label="Wallet"><NavList view={view} pick={pick} mini={mini} mode={mode} onPersonal={onPersonal} onBusiness={onBusiness} /></nav>
           {mini ? null : <p className="side-net"><span className="nq r" aria-hidden="true" /> Sei · Base · Stellar · Elysium · BNB · Celo testnets</p>}
         </aside>
         <main id="main">{children}</main>
@@ -95,7 +98,7 @@ export function WalletFrame({ view, go, reset, mode, onPersonal, children }: { v
             <Wordmark className="side-wm" />
             <button type="button" className="iconbtn" aria-label="Close menu" onClick={close}><IconClose /></button>
           </div>
-          <nav aria-label="Wallet"><NavList view={view} pick={pick} mode={mode} onPersonal={() => { setOpen(false); onPersonal(); }} /></nav>
+          <nav aria-label="Wallet"><NavList view={view} pick={pick} mode={mode} onPersonal={() => { setOpen(false); onPersonal(); }} onBusiness={() => { setOpen(false); onBusiness(); }} /></nav>
           <p className="side-net"><span className="nq r" aria-hidden="true" /> Sei · Base · Stellar · Elysium · BNB · Celo testnets. Not audited.</p>
         </Drawer>
       </div>
