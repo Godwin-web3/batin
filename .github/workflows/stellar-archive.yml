@@ -54,6 +54,6 @@ jobs:
         run: |
           git config user.name "batin-archive-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add apps/web/.data/stellar-events/
+          git add -f apps/web/.data/stellar-events/  # .data is gitignored; the seed is tracked on purpose
           git commit -m "Stellar archive: ${{ steps.run.outputs.summary }}"
           git push origin "HEAD:${GITHUB_REF_NAME}"
