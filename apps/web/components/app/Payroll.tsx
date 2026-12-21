@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { Hex } from "viem";
 import type { ScanResult } from "@batin/sdk";
 import { decodeAddress } from "@batin/sdk";
@@ -76,8 +76,21 @@ function lineLabel(l: StoredLine, active: boolean, prove: string | null): string
   return "Not sent";
 }
 
-export function Payroll({ back }: { back?: () => void }) {
-  const w = useWallet();
+/**
+ * Payroll, and its personal cut: `lite` is "pay several people" in the personal wallet. Same list,
+ * same private payments one by one, same checks. No employer, payday, payslips or CSV, and its
+ * own list, so it never mixes with the business payroll.
+ */
+/** True inside "pay several people": no payslips. */
+const LiteCtx = createContext(false);
+
+export function Payroll(props: { back?: () => void; lite?: boolean }) {
+  return <LiteCtx.Provider value={!!props.lite}><PayrollInner {...props} /></LiteCtx.Provider>;
+}
+
+function PayrollInner({ back, lite = false }: { back?: () => void; lite?: boolean }) {
+  const wallet = useWallet();
+  const w = lite ? { ...wallet, payroll: wallet.split, savePayroll: wallet.saveSplit } : wallet;
   const [toast, say] = useToast();
   const [lines, setLines] = useState<EditorLine[]>(() => editorLines(w.payroll.draft));
   const [asset, setAsset] = useState<AssetId>(w.payroll.asset);
@@ -190,7 +203,7 @@ export function Payroll({ back }: { back?: () => void }) {
           const r = await getStellarAdapter().executeSendFromStellar({ ctx, quote });
           if (r.status !== "sent") throw new Error(`Stellar payment ${r.status}.`);
           run.lines[i] = { ...row, status: dest ? "paid" : "link", hash: r.stellarTxHash, url: r.linkUrl, error: undefined };
-          await w.log({ kind: dest ? "payment" : "link", asset: payAsset, amount: row.base, hash: r.stellarTxHash, chain: "stellar", to: dest ? (row.resolvedName || short(dest, 5)) : undefined, note: `payroll: ${row.name}`, link: r.linkUrl });
+          await w.log({ kind: dest ? "payment" : "link", asset: payAsset, amount: row.base, hash: r.stellarTxHash, chain: "stellar", to: dest ? (row.resolvedName || short(dest, 5)) : undefined, note: `${lite ? "paid with others" : "payroll"}: ${row.name}`, link: r.linkUrl });
           w.refreshStellar();
         } else if (dest) {
           const r = runChain === "base" ? await sendBase(wallet!, amount, dest, () => {})
@@ -199,7 +212,7 @@ export function Payroll({ back }: { back?: () => void }) {
             : runChain === "celo" ? await sendCelo(wallet!, amount, dest, () => {})
             : await payAddress(wallet!, relayer!, payAsset, amount, dest, () => {});
           run.lines[i] = { ...row, status: "paid", hash: r.hash, error: undefined };
-          await w.log({ kind: "payment", asset: payAsset, amount: row.base, hash: r.hash, chain: runChain, to: row.resolvedName || short(dest, 5), note: `payroll: ${row.name}` });
+          await w.log({ kind: "payment", asset: payAsset, amount: row.base, hash: r.hash, chain: runChain, to: row.resolvedName || short(dest, 5), note: `${lite ? "paid with others" : "payroll"}: ${row.name}` });
         } else {
           const r = runChain === "base" ? await createLinkBase(wallet!, amount, () => {})
             : runChain === "elysium" ? await createLinkElysium(wallet!, amount, () => {})
@@ -207,7 +220,7 @@ export function Payroll({ back }: { back?: () => void }) {
             : runChain === "celo" ? await createLinkCelo(wallet!, amount, () => {})
             : await createLink(wallet!, relayer!, payAsset, amount, () => {});
           run.lines[i] = { ...row, status: "link", hash: r.hash, url: r.url, error: undefined };
-          await w.log({ kind: "link", asset: payAsset, amount: row.base, hash: r.hash, chain: runChain, note: `payroll: ${row.name}` });
+          await w.log({ kind: "link", asset: payAsset, amount: row.base, hash: r.hash, chain: runChain, note: `${lite ? "paid with others" : "payroll"}: ${row.name}` });
         }
         if (runChain === "base") w.refreshBase(); else if (runChain === "elysium") w.refreshElysium(); else if (runChain === "bnb") w.refreshBnb(); else if (runChain === "celo") w.refreshCelo(); else w.refresh();
       } catch (e) {
@@ -276,7 +289,7 @@ export function Payroll({ back }: { back?: () => void }) {
     const total = liveRun.lines.length;
     return (
       <>
-        <Top title="Pay a team" />
+        <Top title={lite ? "Paying several people" : "Pay a team"} />
         <div className="app-col"><div className="screen pay">
           <section className="pay-run" aria-live="polite">
             <p className="label">Paying privately</p>
@@ -303,8 +316,8 @@ export function Payroll({ back }: { back?: () => void }) {
     bad ? "Fix the rows marked in red before paying." : null,
     !parsed.fileError && !bad && shortfall ? `This list is ${fmt(sum, payAsset)} ${sym}. Your private balance on this chain is ${fmt(have, payAsset)} ${sym}.` : null,
     chain === "stellar" && !w.stellarBalance ? "Stellar balance hasn't synced yet. Open Home, let it sync, then come back." : null,
-    stellarTooBig ? "One payment is bigger than a single Stellar spend can cover from your notes. Split it, or shield a larger amount first." : null,
-    stuckAt !== null ? `${rows[stuckAt].name || "One person"} needs more than one payment can spend at that point in the list. Put smaller payments first, or combine notes so the balance sits in fewer notes.` : null,
+    stellarTooBig ? "One payment is bigger than a single Stellar payment can cover right now. Split it into two, or add a larger amount first." : null,
+    stuckAt !== null ? `${rows[stuckAt].name || "One person"} needs more than one payment can cover at that point in the list. Put smaller payments first, ${chain === "sei" && noteCount(w.state ?? undefined, asset) > 2 ? "or tap Get it ready." : "or split that payment in two."}` : null,
     overCap,
   ].filter(Boolean) as string[];
   const canPay = !parsed.fileError && !bad && !!rows.length && stuckAt === null && !stellarTooBig && sum <= have && !overCap && (chain === "stellar" ? !!w.stellarBalance : !!chainState) && !running;
@@ -335,7 +348,7 @@ export function Payroll({ back }: { back?: () => void }) {
               </li>
             ))}
           </ul>
-          <p className="tiny">Each person is a private transfer with no name and no amount on-chain. Staff cannot see each other\u2019s pay. A claim link is cash: share it and the payslip only with that person.</p>
+          <p className="tiny">{lite ? "Each person gets their own private payment, with no name and no amount on-chain. Nobody sees what the others got. A claim link is cash: send it only to that person." : <>Each person is a private transfer with no name and no amount on-chain. Staff cannot see each other\u2019s pay. A claim link is cash: share it and the payslip only with that person.</>}</p>
           <div className="pay-cta">
             <button className="btn block" type="button" onClick={() => { setReview(false); start(); }}>Pay {rows.length} {rows.length === 1 ? "person" : "people"}</button>
           </div>
@@ -347,25 +360,25 @@ export function Payroll({ back }: { back?: () => void }) {
 
   return (
     <>
-      <Top title="Pay a team" onBack={back} />
+      <Top title={lite ? "Pay several people" : "Pay a team"} onBack={back} />
       <div className="app-col"><div className="screen pay">
-        <p className="intro">Pay your team privately. Each salary lands in that person\u2019s private balance with their own payslip. Staff cannot see each other\u2019s pay, and the chain shows no names or amounts. Reach people by $handle, verified phone, batin1 address, or leave blank for a claim link they can claim with no wallet first.</p>
+        {lite ? <p className="intro">Pay a few people in one go: split a bill, pay helpers, send gifts. Each one is a private payment, so nobody sees what the others got. Leave the address blank to make a claim link.</p> : <p className="intro">Pay your team privately. Each salary lands in that person\u2019s private balance with their own payslip. Staff cannot see each other\u2019s pay, and the chain shows no names or amounts. Reach people by $handle, verified phone, batin1 address, or leave blank for a claim link they can claim with no wallet first.</p>}
         <div className="seg" role="group" aria-label="Payroll chain">
           {PAYROLL_CHAINS.map((c) => (
             <button key={c.id} type="button" aria-pressed={chain === c.id} onClick={() => { setChain(c.id); setResolved({}); }}><ChainMark chain={c.id} size={18} /> {c.label}</button>
           ))}
         </div>
         {chain === "sei" ? <AssetSeg value={asset} onChange={setAsset} /> : <p className="tiny">Paying {sym} from your private {PAYROLL_CHAINS.find((c) => c.id === chain)?.label} balance.{chain === "elysium" || chain === "bnb" ? " MockUSDC is test money." : ""}</p>}
-        <div className="field"><label htmlFor="payroll-employer">Employer name on payslips</label>
+        {lite ? null : <><div className="field"><label htmlFor="payroll-employer">Employer name on payslips</label>
           <input id="payroll-employer" className="input" placeholder="Your company or name" value={employer} onChange={(e) => setEmployer(e.target.value)} /></div>
         <div className="field"><label htmlFor="payroll-period">Pay period</label>
-          <input id="payroll-period" className="input" placeholder="e.g. December 2026" value={period} onChange={(e) => setPeriod(e.target.value)} /></div>
+          <input id="payroll-period" className="input" placeholder="e.g. December 2026" value={period} onChange={(e) => setPeriod(e.target.value)} /></div></>}
 
         <section className="pay-sec" aria-labelledby="people-h">
           <div className="pay-head">
             <h3 id="people-h">People <span className="count">{rows.length}/{PAYROLL_CAP}</span></h3>
             <div className="pay-tools">
-              <label className="tool">
+              {lite ? null : <label className="tool">
                 <IconFile aria-hidden="true" /> Import CSV
                 <input className="visually-hidden" type="file" accept=".csv,text/csv,text/plain" onChange={async (e) => {
                   const f = e.target.files?.[0];
@@ -373,7 +386,7 @@ export function Payroll({ back }: { back?: () => void }) {
                   if (!f) return;
                   setLines(editorLines(await f.text()));
                 }} />
-              </label>
+              </label>}
               {rows.length ? (
                 <button type="button" className="tool" aria-pressed={pub} onClick={() => setPub((v) => !v)}><IconEye aria-hidden="true" /> {pub ? "My view" : "Public view"}</button>
               ) : <button type="button" className="tool" onClick={() => setLines(editorLines(EXAMPLE))}>Example</button>}
@@ -392,13 +405,13 @@ export function Payroll({ back }: { back?: () => void }) {
             })}
             onAdd={() => setLines((prev) => prev.length >= PAYROLL_CAP ? prev : [...prev, { name: "", address: "", amount: "" }])}
           />
-          <p className="help">CSV columns: name, address, amount. Address can be $handle, +phone (verified numbers only), batin1\u2026, or blank for a claim link. One chain per run.</p>
+          {lite ? <p className="help">An address can be $handle, +phone, batin1… or blank for a claim link.</p> : <p className="help">CSV columns: name, address, amount. Address can be $handle, +phone (verified numbers only), batin1\u2026, or blank for a claim link. One chain per run.</p>}
         </section>
 
         <section className="pay-sum" aria-label="Summary">
           <div><span>Total</span><b>{fmt(sum, payAsset)} <small>{sym}</small></b></div>
-          <div><span>Hidden balance</span><b>{fmt(have, payAsset)} <small>{sym}</small></b></div>
-          <div><span>Proofs on this device</span><b>{rows.length}</b></div>
+          <div><span>Your private balance</span><b>{fmt(have, payAsset)} <small>{sym}</small></b></div>
+          <div><span>Payments</span><b>{rows.length}</b></div>
         </section>
 
         {blockers.length ? (
@@ -416,7 +429,7 @@ export function Payroll({ back }: { back?: () => void }) {
         ) : null}
 
         {stuckAt !== null && chain === "sei" && noteCount(w.state ?? undefined, asset) > 2
-          ? <button className="btn block" type="button" onClick={doCombine} disabled={combining}>{combining ? "Combining two notes…" : "Combine notes"}</button>
+          ? <button className="btn block" type="button" onClick={doCombine} disabled={combining}>{combining ? "Getting it ready…" : "Get it ready"}</button>
           : <button className="btn block" type="button" disabled={!canPay || resolving} onClick={async () => {
               setResolving(true);
               try {
@@ -428,7 +441,7 @@ export function Payroll({ back }: { back?: () => void }) {
               finally { setResolving(false); }
             }}>{resolving ? "Checking handles and numbers…" : rows.length ? `Review ${rows.length} ${rows.length === 1 ? "payment" : "payments"}` : "Review"}</button>}
 
-        <Payday schedule={schedule} onChange={setSchedule} />
+        {lite ? null : <Payday schedule={schedule} onChange={setSchedule} />}
 
         {finished && finished.lines.length ? (
           <>
@@ -621,6 +634,7 @@ function LinkShare({ url, name, say }: { url: string; name: string; say: (m: str
 }
 
 function PayslipShare({ run, line, say }: { run: PayrollRun; line: StoredLine; say: (m: string) => void }) {
+  if (useContext(LiteCtx)) return null;
   const sym = run.chain === "elysium" || run.chain === "bnb" ? "MockUSDC" : ASSETS[run.asset].symbol;
   const slip = payslipFor(run, line, sym);
   if (!slip) return null;

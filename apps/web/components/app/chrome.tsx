@@ -1,7 +1,7 @@
 "use client";
 // Light UI pieces the welcome screen can use before the wallet code loads.
 import { IconBack, IconMenu } from "./icons";
-import { useMenu } from "./menuctx";
+import { useMenu, useHat } from "./menuctx";
 import { useEffect, useState } from "react";
 import { Lockup } from "@/components/Brand";
 
@@ -24,6 +24,7 @@ export function Top({ title, onBack, right }: { title?: string; onBack?: () => v
         {onBack ? <button className="iconbtn" onClick={onBack} aria-label="Back" style={{ marginLeft: -12 }}><IconBack /></button>
           : menu ? <button className="iconbtn menu-only" aria-label="Open menu" aria-haspopup="dialog" onClick={menu} style={{ marginLeft: -12 }}><IconMenu /></button> : null}
         {title ? <h1 className="grow">{title}</h1> : <><Lockup className="wm lockup" /><span className="grow" /></>}
+        <HatSwitch />
         <span className="net" title="Testnet only. Sei, Base, Stellar, Elysium, BNB and Celo">Testnet</span>
         {right}
       </div>
@@ -32,6 +33,21 @@ export function Top({ title, onBack, right }: { title?: string; onBack?: () => v
   </>);
 }
 
+
+/** Personal | Business: one app, two hats. Flips in place and takes you back to where you were in that hat. */
+export function HatSwitch() {
+  const h = useHat();
+  if (!h || !h.show) return null;
+  return (
+    <div className="hat" role="group" aria-label="Which wallet">
+      {(["personal", "business"] as const).map((x) => (
+        <button key={x} type="button" aria-pressed={h.hat === x} onClick={() => { if (h.hat !== x) h.wear(x); }}>
+          {x === "personal" ? "Personal" : "Business"}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 /** A waiting state with the brand's nuqta breathing, for the moments with nothing else to show. */
 export function Busy({ text }: { text: string }) {

@@ -1278,3 +1278,49 @@ details.more .field { margin-top: var(--s3); }
   /* on the oxblood half the tray goes light and the dot goes coral, as on the landing */
   .app .welcome > :first-child .mark { width: 104px; color: var(--vault-text); --rubric: var(--dot); }
 }
+
+/* ---- Two hats: Personal | Business ------------------------------------------------ */
+.app .hat { display: inline-flex; padding: 2px; gap: 2px; background: color-mix(in srgb, var(--text) 8%, transparent); border-radius: 999px; margin-right: 10px; flex: none; }
+.app .hat button { font: 500 0.8125rem/1 var(--sans); color: var(--muted); background: transparent; border: 0; border-radius: 999px; padding: 8px 11px; min-height: 32px; cursor: pointer; transition: background-color .18s ease, color .18s ease; }
+.app .hat button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px color-mix(in srgb, var(--text) 18%, transparent); }
+.app .hat button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.app .side .hat.side-hat { display: grid; grid-template-columns: 1fr 1fr; margin: 0 12px 14px; border-radius: 10px; }
+.app .side .hat.side-hat button { display: flex; align-items: center; justify-content: center; gap: 6px; border-radius: 8px; padding: 9px 6px; }
+.app .side .hat.side-hat .ic { width: 16px; height: 16px; }
+.app .side.mini .hat.side-hat { grid-template-columns: 1fr; margin: 0 8px 14px; }
+.app .side.mini .hat.side-hat .lbl { display: none; }
+@media (min-width: 960px) { .app.shell .app-top .hat { display: none; } }
+@media (max-width: 420px) { .app .app-top .hat + .net { font-size: 0; padding: 6px 0; } .app .app-top .hat + .net::before { margin-right: 0; } .app .hat button { padding: 8px 9px; } }
+/* wearing the business hat: the bars turn oxblood so it's never in doubt which wallet is open */
+.app.shell[data-mode="business"] .app-top { background: var(--oxblood, #3a171a); border-bottom-color: #130607; }
+.app.shell[data-mode="business"] .app-top, .app.shell[data-mode="business"] .app-top h1, .app.shell[data-mode="business"] .app-top .iconbtn, .app.shell[data-mode="business"] .app-top .lockup { color: var(--lit, #f5e6e2); }
+.app.shell[data-mode="business"] .app-top .net { color: var(--lit-2, #c3a19d); }
+.app.shell[data-mode="business"] .app-top .hat { background: color-mix(in srgb, #f5e6e2 14%, transparent); }
+.app.shell[data-mode="business"] .app-top .hat button { color: #c3a19d; }
+.app.shell[data-mode="business"] .app-top .hat button[aria-pressed="true"] { background: #f5e6e2; color: #241113; }
+@media (max-width: 959px) {
+  .app.shell[data-mode="business"] .tabbar { background: var(--oxblood, #3a171a); border-top-color: #130607; }
+  .app.shell[data-mode="business"] .tabbar button { color: #c3a19d; }
+  .app.shell[data-mode="business"] .tabbar button[aria-current="page"] { color: #f5e6e2; }
+  .app .tabbar.biz { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.app.shell[data-mode="business"] .side .hat.side-hat button[aria-pressed="true"] { background: var(--oxblood, #3a171a); color: #f5e6e2; }
+.app .hat-in { animation: hat-in .22s ease-out; }
+@keyframes hat-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .app .hat-in { animation: none; } .app .hat button { transition: none; } }
+/* link-first requests */
+.app .link-line { width: 100%; margin: 4px 0 2px; padding: 12px 14px; background: var(--surface); border: 1px solid color-mix(in srgb, var(--text) 14%, transparent); font-size: 0.8125rem; line-height: 1.4; word-break: break-all; text-align: left; user-select: all; }
+.app .more-opts { border-top: 1px solid color-mix(in srgb, var(--text) 10%, transparent); padding-top: 10px; }
+.app .more-opts > summary { cursor: pointer; color: var(--muted); font: 500 0.9375rem/1.3 var(--sans); min-height: 44px; display: flex; align-items: center; }
+.app .more-opts[open] > summary { margin-bottom: 8px; }
+.app .more-opts > .field, .app .more-opts > .seg { margin-top: 10px; }
+/* last confirmed total while every chain is read again */
+.app .balance .amt .was { opacity: 0.62; transition: opacity .3s ease; }
+.app .sending-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0; padding: 10px 12px; background: var(--surface); border-left: 3px solid var(--accent); font-size: 0.875rem; }
+.app .sending-line .sync-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: sending-pulse 1.4s ease-in-out infinite; }
+@keyframes sending-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .app .sending-line .sync-dot { animation: none; } }
+/* screens arrive with a short fade, opacity only so fixed toasts and sheets keep their place */
+.app .view-in { animation: view-in .14s ease-out; }
+@keyframes view-in { from { opacity: .4; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .app .view-in { animation: none; } }

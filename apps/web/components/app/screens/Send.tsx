@@ -145,7 +145,7 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode, 
 
   if (op.steps) return (
     <>
-      <Top title="Send" onBack={op.running ? undefined : () => { op.reset(); setResult(null); }} />
+      <Top title="Send" onBack={op.away ? back : op.running ? undefined : () => { op.reset(); setResult(null); }} />
       <div className="app-col"><div className="screen">
         <h2>{result ? (result.url ? "Your link is ready." : "Paid. Privately.") : op.error ? (op.outcome === "nothing" ? "Payment stopped." : "Not confirmed yet.") : mode === "link" ? "Making your link…" : "Paying…"}</h2>
         {op.view}

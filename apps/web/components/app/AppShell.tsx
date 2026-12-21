@@ -15,6 +15,8 @@ import { QrCash } from "./QrCash";
 import { Top } from "./ui";
 import { Busy } from "./chrome";
 import { WalletFrame } from "./Sidebar";
+import { hatOf as hatOfView, landingFor, TOP_OF } from "@/lib/ui/hats";
+const hatOf = (v: View): Mode | null => hatOfView(v);
 
 export type Intent = { kind: "open" } | { kind: "new"; how: NewWalletHow; done: () => void; fail: (e: unknown) => void } | { kind: "restore" };
 
@@ -65,6 +67,7 @@ export function AppShell({ intent, onExit, initialView = "home" }: { intent: Int
   // the user was on; home and chain detail pass a chain explicitly.
   const [chain, setChain] = useState<ChainChoice>("sei");
   const [payTo, setPayTo] = useState("");
+  const [sendMode, setSendMode] = useState<"address" | "link" | undefined>(undefined);
   // business mode swaps the tabs; a till or checkout link opens straight into it
   const [mode, setModeState] = useState<Mode>(BUSINESS_VIEWS.includes(initialView) ? "business" : "personal");
   useEffect(() => {
@@ -72,7 +75,24 @@ export function AppShell({ intent, onExit, initialView = "home" }: { intent: Int
     try { if (localStorage.getItem("batin.ui.mode") === "business") setModeState("business"); } catch {}
   }, [initialView]);
   const setMode = (m: Mode) => { setModeState(m); try { localStorage.setItem("batin.ui.mode", m); } catch {} };
-  const goView = (v: View) => { go(v); };
+  // the hat follows the screen, so the back gesture across a switch lands in the right hat
+  useEffect(() => {
+    const m = hatOf(view);
+    if (m && m !== mode) setMode(m);
+    // remember where you were in each hat, so switching back takes you there
+    if (TOP_OF[mode].includes(view)) { try { localStorage.setItem(`batin.ui.last.${mode}`, view); } catch {} }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view]);
+  /** Switch hats in place: no reload, and back to the last screen you had open in that hat. */
+  const wear = (m: Mode) => {
+    if (m === mode) return;
+    let last: string | null = null;
+    try { last = localStorage.getItem(`batin.ui.last.${m}`); } catch {}
+    const to = landingFor(m, last) as View;
+    setMode(m);
+    go(to);
+  };
+  const goView = (v: View) => { if (v === "send") setSendMode(undefined); go(v); };
   const goChain = (v: View, c: ChainChoice) => { setChain(c); go(v); };
   // unlocking always lands on the balance, not on whatever screen was open when it locked
   useEffect(() => { if (w.phase === "locked") reset(); }, [w.phase, reset]);
@@ -104,12 +124,13 @@ export function AppShell({ intent, onExit, initialView = "home" }: { intent: Int
       : view === "phone" ? <PhoneClaim back={toSettings} />
       : view === "handle" ? <HandlePay back={toSettings} />
       : view === "merchant" ? <MerchantDashboard back={biz ? undefined : back} />
-      : view === "pay" ? <PayHome go={goView} payTo={(to) => { setPayTo(to); goView("send"); }} />
-      : view === "more" ? <MoreHome go={goView} onBusiness={() => { setMode("business"); goView("pos"); }} />
+      : view === "pay" ? <PayHome go={goView} payTo={(to) => { setPayTo(to); setSendMode("address"); go("send"); }} payLink={() => { setPayTo(""); setSendMode("link"); go("send"); }} />
+      : view === "split" ? <Payroll lite back={back} />
+      : view === "more" ? <MoreHome go={goView} onBusiness={() => wear("business")} />
       : view === "receive" ? <Receive back={back} go={goView} />
       : view === "request" ? <Receive back={back} go={goView} initialTab="request" />
       : view === "add" ? <Add key={chain} back={back} initialChain={chain} goReceive={() => goView("receive")} />
-      : view === "send" ? <Send key={chain + payTo} back={back} initialChain={chain} initialTo={payTo} onActivity={() => goView("activity")} />
+      : view === "send" ? <Send key={chain + payTo + sendMode} back={back} initialChain={chain} initialTo={payTo} initialMode={sendMode} onActivity={() => goView("activity")} />
       : view === "withdraw" ? <Withdraw key={chain} back={back} initialChain={chain} goChain={goChain} />
       : view === "chain" ? <ChainDetail chain={chain} back={back} go={goView} goChain={goChain} />
       : view === "activity" ? <ActivityScreen back={back} />
@@ -118,6 +139,6 @@ export function AppShell({ intent, onExit, initialView = "home" }: { intent: Int
       : view === "cash" ? <QrCash back={back} />
       : <Home go={goView} goChain={goChain} />;
   }
-  if (ready) return <WalletFrame view={view} go={goView} reset={reset} mode={mode} onPersonal={() => { setMode("personal"); reset(); }} onBusiness={() => { setMode("business"); goView("pos"); }}>{body}<UpdateBanner /></WalletFrame>;
+  if (ready) return <WalletFrame view={view} go={goView} reset={reset} mode={mode} onPersonal={() => wear("personal")} onBusiness={() => wear("business")}><div key={view} className="view-in">{body}</div><UpdateBanner /></WalletFrame>;
   return <div className="app"><main id="main">{body}</main><UpdateBanner /></div>;
 }

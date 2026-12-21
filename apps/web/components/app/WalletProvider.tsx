@@ -9,6 +9,7 @@ import { rememberMine } from "@/lib/wallet/tags";
 import { makeClient, openWallet, openBaseWallet, openElysiumWallet, openBnbWallet, openCeloWallet, relayerInfo, explain, type AppWallet, type RelayerInfo } from "@/lib/wallet/engine";
 import { readActivity, appendActivity, writeActivity, backfillDepositEntries, type Activity } from "@/lib/wallet/activity";
 import { syncActivity } from "@/lib/wallet/activity-sync";
+import { readLastSeen, writeLastSeen, type LastSeen } from "@/lib/wallet/last-seen";
 import { readInflight, readInflightRaw, writeInflight, newInflightId, type Inflight } from "@/lib/wallet/inflight";
 import { readAsks, writeAsks, applyMatch, ownNotes, leafHigh, type PaymentAsk, type AmbiguousPayment } from "@/lib/wallet/asks";
 import { readPayroll, writePayroll, EMPTY_PAYROLL } from "@/lib/wallet/payroll-store";
@@ -37,6 +38,10 @@ interface Ctx {
   activity: Activity[];
   /** Payments that may have left this phone without a confirmed outcome (lib/wallet/inflight). This device only. */
   inflight: Inflight[];
+  /** The last fully read private USDC total, shown while chains are read again. Null until one full read. */
+  lastSeen: LastSeen | null;
+  /** Home calls this once every chain has been read, with the confirmed total in base units. */
+  rememberTotal: (total: bigint) => void;
   /** Records a payment the moment money may move. Returns its id. */
   startInflight: (a: Omit<Inflight, "id" | "at" | "phase">) => Promise<string | null>;
   /** Confirmed (the caller logs it to Activity), or the owner checked: the row goes. */
@@ -45,6 +50,8 @@ interface Ctx {
   markInflightUnknown: (id: string) => Promise<void>;
   asks: PaymentAsk[];
   payroll: PayrollBook;
+  /** The personal "pay several people" list. Same shape as payroll, kept apart from it. */
+  split: PayrollBook;
   ambiguous: AmbiguousPayment[];
   prove: { label: string; frac: number } | null;
   conceal: boolean;
@@ -101,6 +108,7 @@ interface Ctx {
   refreshStellar: () => void;
   log: (a: Omit<Activity, "at">) => Promise<void>;
   savePayroll: (book: PayrollBook) => Promise<void>;
+  saveSplit: (book: PayrollBook) => Promise<void>;
   saveAsk: (a: { asset: 0 | 1 | 2; amount: string; label: string; name?: string; reference?: string; expiry?: number }) => Promise<void>;
   cancelAsk: (id: string) => Promise<void>;
   markBackupSaved: () => void;
@@ -158,6 +166,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [relayerError, setRelayerError] = useState<string | null>(null);
   const [activity, setActivity] = useState<Activity[]>([]);
   const [inflight, setInflight] = useState<Inflight[]>([]);
+  const [lastSeen, setLastSeen] = useState<LastSeen | null>(null);
   const inflightQ = useRef<Promise<unknown>>(Promise.resolve());
   /** One write at a time, each from the latest saved list, so two quick changes can't drop a row. */
   const editInflight = useCallback((f: (all: Inflight[]) => Inflight[]) => {
@@ -172,6 +181,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   }, []);
   const [asks, setAsks] = useState<PaymentAsk[]>([]);
   const [payroll, setPayroll] = useState<PayrollBook>(EMPTY_PAYROLL);
+  const [split, setSplit] = useState<PayrollBook>(EMPTY_PAYROLL);
   const [ambiguous, setAmbiguous] = useState<AmbiguousPayment[]>([]);
   const [prove, setProve] = useState<{ label: string; frac: number } | null>(null);
   const [conceal, setConcealS] = useState(false);
@@ -358,9 +368,11 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     const localLog = await readActivity(lk.current);
     setActivity(localLog);
     setInflight(await writeInflight(lk.current, await readInflight(lk.current)));
+    setLastSeen(await readLastSeen(lk.current));
     syncLog(seed, localLog);
     setAsks(await readAsks(lk.current));
     setPayroll(await readPayroll(lk.current));
+    setSplit(await readPayroll(lk.current, "split"));
     setPhase("ready");
     getRelayer().catch(() => {});
     // Download + verify the ~18MB circuit artifacts in the background now,
@@ -377,7 +389,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   }, [client, onProve, doSync, doSyncBase, doSyncElysium, doSyncBnb, doSyncCelo, doSyncStellar, getRelayer, syncLog]);
 
   const lock = useCallback(() => {
-    setWallet(null); setAddress(null); setEntry(null); setState(null); setActivity([]); setInflight([]); setAsks([]); setPayroll(EMPTY_PAYROLL); setAmbiguous([]);
+    setWallet(null); setAddress(null); setEntry(null); setState(null); setActivity([]); setInflight([]); setLastSeen(null); setAsks([]); setPayroll(EMPTY_PAYROLL); setSplit(EMPTY_PAYROLL); setAmbiguous([]);
     setBaseWallet(null); setBaseState(null); setBaseSyncError(null); baseWalletRef.current = null;
     setElysiumWallet(null); setElysiumState(null); setElysiumSyncError(null); elysiumWalletRef.current = null;
     setBnbWallet(null); setBnbState(null); setBnbSyncError(null); bnbWalletRef.current = null;
@@ -438,7 +450,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   }, [phase, doSync, doSyncBase, doSyncElysium, doSyncBnb, doSyncCelo, doSyncStellar]);
 
   const ctx: Ctx = {
-    phase, vault, wallet, address, entry, state, info, syncing, syncProgress, syncError, relayer, relayerError, activity, inflight, asks, payroll, ambiguous, prove, conceal, client,
+    phase, vault, wallet, address, entry, state, info, syncing, syncProgress, syncError, relayer, relayerError, activity, inflight, lastSeen, asks, payroll, split, ambiguous, prove, conceal, client,
     setConceal: (b) => { setConcealS(b); localStorage.setItem("batin.v1.conceal", b ? "1" : "0"); },
     isNew,
     create: async (how) => {
@@ -515,6 +527,13 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     stellarBalance, stellarSyncing, stellarSyncError, stellarNotWired,
     syncStellar: async () => { if (address) await doSyncStellar(address); },
     refreshStellar: () => { if (address) void doSyncStellar(address); setTick((t) => t + 1); },
+    rememberTotal: (total) => {
+      const key = lk.current;
+      if (!key) return;
+      const v = { total: total.toString(), at: new Date().toISOString() };
+      setLastSeen((prev) => (prev?.total === v.total ? prev : v));
+      void writeLastSeen(key, v).catch(() => {});
+    },
     startInflight: async (a) => {
       if (!lk.current) return null;
       const id = newInflightId();
@@ -533,6 +552,13 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       const key = lk.current;
       if (!key) return;
       const run = bookQ.current.then(async () => { await writePayroll(key, book); setPayroll(book); });
+      bookQ.current = run.then(() => {}, () => {});
+      await run;
+    },
+    saveSplit: async (book) => {
+      const key = lk.current;
+      if (!key) return;
+      const run = bookQ.current.then(async () => { await writePayroll(key, book, "split"); setSplit(book); });
       bookQ.current = run.then(() => {}, () => {});
       await run;
     },

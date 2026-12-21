@@ -17,8 +17,8 @@ export function Checkout({ back }: { back?: () => void } = {}){
     <StartFlow context="checkout" onWallet={(how:any)=>w.create(how)} onRestore={()=>{}}/>
   </div></main></div></div>;
   return <div className="app"><Top title="Checkout" onBack={back} /><div className="app-col"><main id="main"><div className="screen">
-    <h2>{p.amount?`${p.amount} USDC`:"Checkout"}</h2><p className="intro">Show the QR or share the link. Shoppers pay from any wallet, or privately from Batin. The sale moves into your private balance by itself.</p>
-    <MerchantRequestCard initial={{amount:p.amount||"",name:p.name||"",purpose:p.purpose||"",reference:p.reference||"",expirySecs:86400}} autoCreate={!!p.amount}/>
+    <h2>{p.amount?`${p.amount} USDC`:"Checkout"}</h2><p className="intro">Share the link, or show its QR at the counter. Shoppers pay from any wallet, or privately from Batin. The sale moves into your private balance by itself.</p>
+    <MerchantRequestCard initial={{amount:p.amount||"",name:p.name||"",purpose:p.purpose||"",reference:p.reference||"",expirySecs:86400}} autoCreate={!!p.amount} linkFirst/>
     <RequestList/>
     {p.successUrl?<a className="btn ghost block" href={p.successUrl}>Return to shop</a>:null}
     <p className="tiny">Testnet only. Not audited. Developers can track status and webhooks with /api/checkout/v1. <a href="/docs/checkout">Checkout docs</a></p>

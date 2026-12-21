@@ -1,12 +1,12 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { duePayday } from "@/lib/wallet/payroll";
 import Link from "next/link";
 import { useWallet } from "../WalletProvider";
 import { Top, AssetMark, useToast, haptic, TokenLogo, CountUp, Skeleton } from "../ui";
 import { IconIn, IconOut, IconSend, IconReceive, IconGear, IconEye, IconConceal, IconLink, IconMenu, IconTeam, IconChevron, IconScan, IconBook, IconLock, IconList } from "../icons";
 import { useMenu } from "../Sidebar";
-import { OfflineBar } from "../chrome";
+import { OfflineBar, HatSwitch } from "../chrome";
 import { Lockup } from "@/components/Brand";
 import { FundingCard, BackupNudge, BackupStatus } from "../Funding";
 import { useAuto } from "../AutoShield";
@@ -21,7 +21,7 @@ import { BNBBalanceCard } from "../Bnb";
 import { CeloBalanceCard } from "../Celo";
 import type { Activity } from "@/lib/wallet/activity";
 import { merchantRequestFor, formatMerchantRequest, phoneLookupId } from "@batin/sdk";
-import { CHAIN_NAME, chainAvailable, SyncLine } from "./shared";
+import { CHAIN_NAME, chainAvailable, SyncLine, when } from "./shared";
 import type { View, Go, ChainChoice, GoChain, AssetRow } from "./shared";
 import { Receive } from "./Receive";
 import { Add } from "./Add";
@@ -56,6 +56,8 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
   const total = parts.reduce<bigint>((s, p) => s + (p ?? 0n), 0n);
   const anyMoney = total > 0n || bal(1) > 0n || (w.stellarBalance?.xlm ?? 0n) > 0n || (elysiumMock ?? 0n) > 0n || (bnbMock ?? 0n) > 0n || (celoUsdc ?? 0n) > 0n;
   const empty = totalKnown && !anyMoney && pending.length === 0;
+  // remember the confirmed total, so the next open shows it at once while every chain is read again
+  useEffect(() => { if (totalKnown) w.rememberTotal(total); }, [totalKnown, total]); // eslint-disable-line react-hooks/exhaustive-deps
   const showFund = empty || !["watching", "off"].includes(auto.auto.s);
   const act = (v: View) => () => { haptic(); go(v); };
   // Send/Withdraw open on the chain holding the most USDC, never silently Sei.
@@ -100,7 +102,8 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
           {menu ? <button className="iconbtn menu-only" aria-label="Open menu" aria-haspopup="dialog" onClick={menu} style={{ marginLeft: -12 }}><IconMenu /></button> : null}
           <Lockup className="wm lockup" />
           <span className="grow" />
-          <span className="net">Testnet</span>
+          <HatSwitch />
+          <span className="net" title="Testnet only. Sei, Base, Stellar, Elysium, BNB and Celo">Testnet</span>
         </div>
       </header>
       <OfflineBar />
@@ -114,10 +117,11 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
           </div>
           <div className="row lead">
             <TokenLogo a={2} size={36} />
-            <span className="amt">{w.conceal ? <span className="concealed" aria-label="hidden" /> : totalKnown ? <CountUp v={total} a={2} /> : <Skeleton w="9rem" h={34} r={8} />}</span>
+            <span className="amt">{w.conceal ? <span className="concealed" aria-label="hidden" /> : totalKnown ? <CountUp v={total} a={2} /> : w.lastSeen ? <span className="was" title="Last confirmed total. Updating now.">{fmt(BigInt(w.lastSeen.total), 2)}</span> : <Skeleton w="9rem" h={34} r={8} />}</span>
             <span className="sym">USDC</span>
           </div>
           <p className="tiny" style={{ color: "var(--vault-muted)", margin: 0 }}>
+            {!totalKnown && w.lastSeen ? `Last seen ${when(w.lastSeen.at).replace(/^(Just|Today)/, (m) => m.toLowerCase())}. Updating every chain now. ` : null}
             {totalKnown ? `USDC on Sei, Base${STELLAR_ENABLED ? ", Stellar" : ""}${CELO_ENABLED ? " and Celo" : ""}. MockUSDC on Elysium and BNB is test money, so it's left out.` : "Reading every chain first, so the total is never partial."}
             {arrivingUsdc > 0n && !w.conceal ? <> <strong>{fmt(arrivingUsdc, 2, 2)} USDC on its way.</strong> It joins the total once approved.</> : null}
           </p>
@@ -141,6 +145,7 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
             <button className="btn block" type="button" onClick={act("receive")}>Show my address</button>
           </section>
         ) : null}
+        {w.inflight.some((r) => r.phase === "sending") ? <p className="sending-line" role="status"><span className="sync-dot" aria-hidden="true" /> Sending {w.inflight.filter((r) => r.phase === "sending").length === 1 ? "a payment" : `${w.inflight.filter((r) => r.phase === "sending").length} payments`}. <button type="button" className="textbtn" onClick={act("activity")}>See it in Activity</button></p> : null}
         {w.inflight.some((r) => r.phase === "unknown") ? <div className="notice rubric" role="status"><p><strong>{w.inflight.filter((r) => r.phase === "unknown").length === 1 ? "A payment isn't confirmed yet." : `${w.inflight.filter((r) => r.phase === "unknown").length} payments aren't confirmed yet.`}</strong> Check it in Activity before you send it again.</p><div className="row"><button className="btn ghost" onClick={act("activity")}>Open Activity</button></div></div> : null}
         {payday ? <div className="notice" role="status"><p><strong>Payday is due.</strong> Your team&apos;s pay is ready to send.</p><div className="row"><button className="btn ghost" onClick={act("payroll")}>Open payroll</button></div></div> : null}
         <div className="h-sec"><h3>By network</h3></div>
@@ -184,7 +189,7 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
 
 // ------------------------------------------------------------------ pay (one flow)
 /** Pay anyone: $handle, phone, @name, batin1 address, payment link, or scan. Mechanism hidden behind intent. */
-export function PayHome({ go, payTo }: { go: Go; payTo: (to: string) => void }) {
+export function PayHome({ go, payTo, payLink }: { go: Go; payTo: (to: string) => void; payLink?: () => void }) {
   const w = useWallet();
   const [input, setInput] = useState("");
   const [err, setErr] = useState<string | null>(null);
@@ -255,7 +260,8 @@ export function PayHome({ go, payTo }: { go: Go; payTo: (to: string) => void }) 
           </ul>
         </>) : null}
         <div className="h-sec"><h3>Other ways to pay</h3></div>
-        <button type="button" className="rowlink" onClick={() => go("send")}><span className="rl-i"><IconLink /></span><span className="rl-t"><b>Payment link</b><small>For someone without Batin yet. They claim it, wallet created for them.</small></span><IconChevron className="rl-c" /></button>
+        <button type="button" className="rowlink" onClick={() => go("split")}><span className="rl-i"><IconTeam /></span><span className="rl-t"><b>Pay several people</b><small>Split a bill or pay helpers in one go. Each payment stays private.</small></span><IconChevron className="rl-c" /></button>
+        <button type="button" className="rowlink" onClick={() => (payLink ? payLink() : go("send"))}><span className="rl-i"><IconLink /></span><span className="rl-t"><b>Payment link</b><small>For someone without Batin yet. They claim it, wallet created for them.</small></span><IconChevron className="rl-c" /></button>
         <button type="button" className="rowlink" onClick={() => go("cash")}><span className="rl-i"><IconScan /></span><span className="rl-t"><b>Cash note</b><small>Print or show a QR note. Whoever holds it can claim it.</small></span><IconChevron className="rl-c" /></button>
         <button type="button" className="rowlink" onClick={() => go("withdraw")}><span className="rl-i"><IconOut /></span><span className="rl-t"><b>To a public wallet</b><small>Withdraw to an exchange or external address. This part is public.</small></span><IconChevron className="rl-c" /></button>
       </div></div>

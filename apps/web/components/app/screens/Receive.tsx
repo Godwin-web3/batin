@@ -204,8 +204,8 @@ export function Receive({ back, go, initialTab = "deposit" }: { back: () => void
 
         </>) : (<>
         <h2>Ask for an amount.</h2>
-        <p className="intro">For a shop, a job or a split bill. Set the amount and what it&apos;s for. They scan the QR or open the link and pay from any wallet. It lands in your private balance, and they don&apos;t need Batin first.</p>
-        <MerchantRequestCard />
+        <p className="intro">For a shop, a job or a split bill. Set the amount and what it&apos;s for. Share the link. They open it and pay from any wallet, or scan its QR in person. It lands in your private balance, and they don&apos;t need Batin first.</p>
+        <MerchantRequestCard linkFirst />
         <RequestList />
         {w.asks.length ? (
           <>

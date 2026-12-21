@@ -255,7 +255,7 @@ export function WithdrawFlow({ chain, back, seg }: { chain: WithdrawChain; back:
   // ---- run / result / stopped (identical on every chain) ----
   if (op.steps) return (
     <>
-      <Top title="Withdraw" onBack={op.running ? undefined : () => { op.reset(); setResult(null); }} />
+      <Top title="Withdraw" onBack={op.away ? back : op.running ? undefined : () => { op.reset(); setResult(null); }} />
       <div className="app-col"><div className="screen">
         <h2>{result ? "Withdrawn" : op.error ? "Withdrawal stopped" : `Withdrawing from ${m.name}`}</h2>
         {op.view}

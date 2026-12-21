@@ -36,7 +36,12 @@ export function RequestQr({ url, alt }: { url: string; alt: string }) {
 export interface MerchantDraft { amount: string; name: string; purpose: string; reference: string; expirySecs: number; }
 
 /** Create-request form + QR. Wallet must be unlocked (guest page creates it first). */
-export function MerchantRequestCard({ initial, autoCreate = false }: { initial?: Partial<MerchantDraft>; autoCreate?: boolean }) {
+/**
+ * One request for money. `linkFirst` (Receive, Checkout, a guest's request): the main act is
+ * "Create link", with share and copy up front and the QR one tap away. Without it (the till), the QR leads.
+ */
+export function MerchantRequestCard({ initial, autoCreate = false, linkFirst = false }: { initial?: Partial<MerchantDraft>; autoCreate?: boolean; linkFirst?: boolean }) {
+  const [showQr, setShowQr] = useState(!linkFirst);
   const w = useWallet();
   const [toast, say] = useToast();
   const [amount, setAmount] = useState(initial?.amount ?? "");
@@ -91,40 +96,60 @@ export function MerchantRequestCard({ initial, autoCreate = false }: { initial?:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoCreate, w.address]);
 
-  const reset = () => { setUrl(null); setMade(null); };
+  const reset = () => { setUrl(null); setMade(null); setShowQr(!linkFirst); };
+
+  // name, note, reference and expiry: up front at the till, folded away when the link leads
+  const optional = (
+    <>
+      <div className="field">
+        <label htmlFor="mr-name">Your name or shop, optional</label>
+        <input id="mr-name" className="input" maxLength={32} placeholder="Your name or shop" value={name} onChange={(e) => setName(e.target.value)} />
+      </div>
+      <div className="field">
+        <label htmlFor="mr-purpose">What is it for, optional</label>
+        <input id="mr-purpose" className="input" maxLength={64} placeholder="What is this payment for?" value={purpose} onChange={(e) => setPurpose(e.target.value)} />
+      </div>
+      <div className="field">
+        <label htmlFor="mr-ref">Reference, optional</label>
+        <input id="mr-ref" className="input" maxLength={24} placeholder="Reference" autoCapitalize="characters" autoCorrect="off" spellCheck={false} value={reference} onChange={(e) => setReference(e.target.value)} />
+      </div>
+      <div className="seg" role="group" aria-label="Request expiry">
+        {EXPIRY_CHOICES.map((c) => (
+          <button key={c.label} type="button" aria-pressed={expirySecs === c.secs} onClick={() => setExpirySecs(c.secs)}>{c.label}</button>
+        ))}
+      </div>
+    </>
+  );
 
   return (
     <div style={{ display: "grid", gap: 12 }}>
       {!url ? (<>
         <AmountField asset={2} value={amount} onChange={setAmount} label="Amount (USDC)"
-          help="Leave it empty and they choose. They can pay privately from Batin, or send USDC from any wallet on Sei, Base, Stellar, Elysium, BNB or Celo. It turns private by itself. Elysium and BNB use MockUSDC, a test token." />
-        <div className="field">
-          <label htmlFor="mr-name">Your name or shop, optional</label>
-          <input id="mr-name" className="input" maxLength={32} placeholder="Your name or shop" value={name} onChange={(e) => setName(e.target.value)} />
-        </div>
-        <div className="field">
-          <label htmlFor="mr-purpose">What is it for, optional</label>
-          <input id="mr-purpose" className="input" maxLength={64} placeholder="What is this payment for?" value={purpose} onChange={(e) => setPurpose(e.target.value)} />
-        </div>
-        <div className="field">
-          <label htmlFor="mr-ref">Reference, optional</label>
-          <input id="mr-ref" className="input" maxLength={24} placeholder="Reference" autoCapitalize="characters" autoCorrect="off" spellCheck={false} value={reference} onChange={(e) => setReference(e.target.value)} />
-        </div>
-        <div className="seg" role="group" aria-label="Request expiry">
-          {EXPIRY_CHOICES.map((c) => (
-            <button key={c.label} type="button" aria-pressed={expirySecs === c.secs} onClick={() => setExpirySecs(c.secs)}>{c.label}</button>
-          ))}
-        </div>
+          help="Leave it empty and they choose. They can pay from Batin or from any wallet on Sei, Base, Stellar, Elysium, BNB or Celo. It turns private by itself." />
+        {linkFirst ? null : optional}
+        {linkFirst ? (
+          <details className="more-opts">
+            <summary>Add your name, a note or an expiry</summary>
+            {optional}
+          </details>
+        ) : null}
         {err ? <p className="field err" role="alert">{err}</p> : null}
-        <button className="btn block" type="button" onClick={make} disabled={!w.address || making}>{making ? "Preparing your deposit addresses…" : "Make payment QR"}</button>
-        <p className="tiny">The QR holds no money and no secret. Anyone who scans it can pay you; only you can spend what arrives. Testnet only.</p>
+        <button className="btn block" type="button" onClick={make} disabled={!w.address || making}>{making ? (linkFirst ? "Creating your link…" : "Preparing your deposit addresses…") : linkFirst ? "Create link" : "Make payment QR"}</button>
+        <p className="tiny">{linkFirst ? "The link holds no money and no secret." : "The QR holds no money and no secret."} Anyone who scans it can pay you; only you can spend what arrives. Testnet only.</p>
       </>) : (<>
         <div style={{ textAlign: "center", display: "grid", gap: 8, justifyItems: "center" }}>
-          <p className="label">{name.trim() ? `Pay ${name.trim()}` : "Scan to pay"}</p>
+          <p className="label">{name.trim() ? `Pay ${name.trim()}` : linkFirst ? "Your payment link" : "Scan to pay"}</p>
           <h2 style={{ margin: 0 }}>{made && made.amount > 0n ? `${fmt(made.amount, 2)} USDC` : "Pay any amount"}</h2>
           {purpose.trim() ? <p className="intro" style={{ margin: 0 }}>{purpose.trim()}</p> : null}
           {reference.trim() ? <p className="tiny">Reference <span className="mono">{reference.trim()}</span></p> : null}
-          <RequestQr url={url} alt="QR code for this payment request. Scanning it opens Batin to pay." />
+          {linkFirst ? <p className="link-line mono" aria-label="Payment link">{url.replace(/^https?:\/\//, "")}</p> : null}
+          {linkFirst ? (
+            <ShareCopy value={url} label="Share link" shareTitle={name.trim() ? `Pay ${name.trim()} on Batin` : "Pay me privately on Batin"} toast={say}
+              copyWarning="Copied. Anyone with the link can pay you. They cannot spend your money." />
+          ) : null}
+          {showQr ? <RequestQr url={url} alt="QR code for this payment request. Scanning it opens Batin to pay." /> : (
+            <button className="btn ghost" type="button" onClick={() => setShowQr(true)}>Show QR code</button>
+          )}
           <p className="tiny">
             {made && made.expiry > 0
               ? `Expires ${new Date(made.expiry * 1000).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}. After that the payer app refuses it.`
@@ -135,8 +160,8 @@ export function MerchantRequestCard({ initial, autoCreate = false }: { initial?:
             {(["sei", "base", "stellar", "elysium", "bnb", "celo"] as const).map((c) => <ChainMark key={c} chain={c} size={20} />)}
           </p>
         </div>
-        <ShareCopy value={url} label="Share request" shareTitle={name.trim() ? `Pay ${name.trim()} on Batin` : "Pay me privately on Batin"} toast={say}
-          copyWarning="Copied. Anyone with the link can pay you. They cannot spend your money." />
+        {linkFirst ? null : <ShareCopy value={url} label="Share request" shareTitle={name.trim() ? `Pay ${name.trim()} on Batin` : "Pay me privately on Batin"} toast={say}
+          copyWarning="Copied. Anyone with the link can pay you. They cannot spend your money." />}
         <button className="btn ghost block" type="button" onClick={reset}>New request</button>
       </>)}
       {toast}
