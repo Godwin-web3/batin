@@ -2,6 +2,77 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-21 — Stellar event archive actually persists
+
+- Cause of the frozen archive (stuck at ledger 6281462 since Dec 16):
+  production used the file store, whose writes on Vercel's read-only
+  filesystem went to a per-instance tmpdir and were lost, so the daily
+  extend cron looked fine and saved nothing.
+- File store now refuses that fallback on the production deployment (loud
+  500, not a quiet 200). Blob store starts from the bundled seed when empty
+  or older, so moving to Blob continues the history.
+- New `.github/workflows/stellar-archive.yml` keeps a git copy of the
+  archive daily, independent of Vercel. Details: `docs/stellar-event-archive.md`.
+
+## 2026-12-21 (preview) — Fewer ways in, one of each
+
+Same branch, `design/brand-app`. Godwin chose to cut before merging.
+
+- Receive has three tabs: Any wallet (one shield address per network, copy
+  and status only), Batin (batin1 address and @name), Request (one QR or
+  link for an amount). Address rotation, the backup address and faucets moved
+  to Settings, where they still work. Tag links can't be made any more; an
+  existing one stays shareable from Settings.
+- $handle and phone moved from More to Settings, under Experiments. Pay asks
+  for an @name or a batin1 address; it still reads a $handle or number.
+- Business mode: More has "Switch to business". The tabs become Till, Sales,
+  Checkout, Payroll and Wallet. /pos and /checkout open in it.
+- Payments and moves show "Working on it…" with one bar; the engine's steps
+  sit behind Details. Labels like "Public deposit" and "Deposit #13" are gone.
+- Activity is one list, with "Arriving" and "Links not claimed yet" above it
+  only when something needs you. The chain filter wraps instead of squeezing.
+- Home: quick actions Pay, Receive, Request, Scan. An empty balance shows the
+  faucet once, then goes away.
+- Wide screens: content is centred. The welcome is a split screen from 960px.
+- Not changed: contracts, circuits, SDK, keys, addresses or any money call.
+
+## 2026-12-21 (preview) — The app takes the landing's brand
+
+Branch `design/brand-app`, built on `samy-redesign`. Preview only, not on main.
+
+- Wallet re-themed: sky top bar and tab bar, oxblood private balance with the
+  diamond and an "Only you" mark, Alegreya Sans everywhere, pointed primary
+  buttons, square hairline cards, diamond quick-action keys and progress dots.
+  Night mode is the oxblood side.
+- New "The chain sees / Only you see" panel on Receive, Pay and the till.
+- Receive opens on "From any wallet": one network picker, one shield address
+  with Copy. "From Batin" holds the batin1 address, your @name, and requests.
+  Long per-chain paragraphs cut to one line.
+- One name per idea: shield address (any wallet), Batin address (from Batin),
+  @name. $handle and phone moved to More, under Experiments. "Funding account"
+  is now the Sei backup address. Note merging shows as "Get it ready".
+- Activity: finished deposits no longer listed twice; notes moved into a
+  closed section; "Added automatically" replaces the cut-off label.
+- /pos and /checkout open on their own welcome, not the personal one.
+- Passkey start: Cancel and "Use a passphrase" while waiting, with a hint
+  after 15 seconds. `createPasskey` takes an abort signal for this.
+- Em dashes removed from app copy; Sei-only link previews fixed.
+- Not changed: contracts, circuits, SDK, key and address derivation, any
+  money-moving call. Step ids and engine error text unchanged.
+
+## 2026-12-19 — Landing page redesign
+
+- New landing page at `/`: one scene cut open at the waterline. Public
+  activity sits above the line, sealed notes below it. Sections: hero demo,
+  one payment followed through five steps, payment link demo, payslip, till
+  and checkout, SDK, limits, the name. Demos are labelled; no money moves.
+- Copy rechecked against `docs/capability-matrix.md`, the privacy limits and
+  the threat model. The old page implied cross-chain claims hide the amount;
+  they do not, and the new page says so.
+- Own layout in `app/(landing)`; docs, metrics, status, brand and the wallet
+  keep their look. Styles only the old page used are gone from `globals.css`.
+- Not changed: contracts, SDK, API routes, the share image.
+
 ## 2026-12-18 — Permissionless relayer + escrow shield
 
 - Godwin's call: no required operator. New `EscrowShield` CREATE2 escrow

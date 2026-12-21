@@ -11,6 +11,9 @@
 //    only way out is this app's flag-gated API route, never a raw blob URL.
 //  - BATIN_STELLAR_ARCHIVE_STORE=file, or non-production: a local JSON file
 //    under .data/stellar-events (dev / manual seeding).
+//    A blob store with nothing in it yet starts from the bundled seed file,
+//    so the first durable extend continues the seed instead of refetching
+//    from the deploy ledger, which RPC retention has already dropped.
 //  - otherwise in production: unconfigured, and the API says so instead of
 //    silently writing to an ephemeral filesystem and losing history.
 import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
@@ -52,7 +55,18 @@ export const stellarArchiveFilePath = (env: Record<string, string | undefined> =
  *  prefer it — the seed covers history to deploy time, extend fills the
  *  gap from RPC, and a redeploy re-seeds. Durable storage is the private
  *  Blob store; this is the documented preview fallback, not production. */
-export function fileStellarArchiveStore(path: string): StellarArchiveStore {
+//
+// Production is the exception: on the production deployment a tmpdir copy is
+// not storage. It lives in one function instance, the serving route never
+// sees it, and it vanishes on the next cold start. That is exactly how the
+// archive froze at its Dec 16 seed while the daily extend cron kept
+// "succeeding". So in production a failed write to the real path throws, and
+// the extend route reports a loud 500 instead of a quiet 200.
+export function fileStellarArchiveStore(
+  path: string,
+  opts: { allowTmpFallback?: boolean } = {},
+): StellarArchiveStore {
+  const allowTmpFallback = opts.allowTmpFallback ?? process.env.VERCEL_ENV !== "production";
   const tmpCopy = join(tmpdir(), "batin-stellar-events", basename(path));
   const readJson = async (f: string) => {
     try {
@@ -78,7 +92,12 @@ export function fileStellarArchiveStore(path: string): StellarArchiveStore {
     async write(archive) {
       try {
         await writeJson(path, archive);
-      } catch {
+      } catch (e) {
+        if (!allowTmpFallback)
+          throw new Error(
+            `Stellar archive file store is read-only on this deployment (${String((e as NodeJS.ErrnoException)?.code ?? e)}); ` +
+              "nothing was saved. Set BATIN_STELLAR_ARCHIVE_BLOB_TOKEN for a durable store.",
+          );
         await writeJson(tmpCopy, archive);
       }
     },

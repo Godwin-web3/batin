@@ -33,11 +33,33 @@ test("store selection: blob token wins, file in dev, unconfigured in prod", () =
 test("file store round-trips and reads null when absent", async () => {
   const dir = await mkdtemp(join(tmpdir(), "stellar-archive-"));
   try {
-    const store = fileStellarArchiveStore(join(dir, "nested", "archive.json"));
+    // A name of its own: the tmpdir fallback is keyed by file name, so another run's copy can't leak in.
+    const store = fileStellarArchiveStore(join(dir, "nested", `archive-${process.pid}-${Date.now()}.json`));
     assert.equal(await store.read(), null);
     const archive = { v: 1, pool: "C", events: [] } as unknown as StellarArchive;
     await store.write(archive);
     assert.deepEqual(await store.read(), archive);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("file store in production refuses the tmpdir fallback instead of losing writes", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "stellar-archive-"));
+  try {
+    // A path under a regular file cannot be created: the write to the real path fails.
+    const { writeFile } = await import("node:fs/promises");
+    await writeFile(join(dir, "blocker"), "x");
+    // Unique name: the preview fallback copy lives in a shared tmpdir by basename.
+    const name = `archive-${process.pid}-${Date.now()}.json`;
+    const path = join(dir, "blocker", name);
+    const archive = { v: 1, pool: "C", toLedger: 5, events: [] } as unknown as StellarArchive;
+    const prod = fileStellarArchiveStore(path, { allowTmpFallback: false });
+    await assert.rejects(prod.write(archive), /read-only on this deployment/);
+    const preview = fileStellarArchiveStore(path, { allowTmpFallback: true });
+    await preview.write(archive);
+    assert.equal((await preview.read())?.toLedger, 5);
+    await rm(join(tmpdir(), "batin-stellar-events", name), { force: true });
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

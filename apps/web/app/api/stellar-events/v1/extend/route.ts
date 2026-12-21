@@ -3,8 +3,10 @@
 // Protected by CRON_SECRET, like the ASP sweep. Deliberately NOT gated by
 // NEXT_PUBLIC_STELLAR_ENABLED: the archive must keep accumulating while the
 // Stellar UI is still off, or RPC retention (~7 days) eats the early history.
-// Proposed schedule (not yet in vercel.json — see docs/stellar-event-archive.md):
-// a Vercel cron hitting this path daily is plenty; hourly is harmless.
+// Scheduled daily by the cron in apps/web/vercel.json. It only persists with a
+// durable store (BATIN_STELLAR_ARCHIVE_BLOB_TOKEN); on the production file
+// store the write now fails loudly instead of landing in a throwaway tmpdir.
+// The git copy kept by .github/workflows/stellar-archive.yml is the backstop.
 import { NextResponse } from "next/server";
 import { extendStellarArchiveFromRpc } from "@/lib/server/stellar-archive";
 

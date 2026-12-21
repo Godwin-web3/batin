@@ -33,7 +33,7 @@ export function webauthnAvailable(): boolean {
 }
 
 /** Create a platform passkey asking for PRF. Must be called straight from a click handler. Never throws. */
-export async function createPasskey(): Promise<PasskeyResult> {
+export async function createPasskey(signal?: AbortSignal): Promise<PasskeyResult> {
   if (!webauthnAvailable()) return { kind: "unavailable", reason: "This browser can't make passkeys." };
   const rpId = location.hostname;
   const name = `Batin wallet ${new Date().toISOString().slice(0, 10)}`;
@@ -49,6 +49,7 @@ export async function createPasskey(): Promise<PasskeyResult> {
         timeout: 120_000,
         extensions: { prf: { eval: { first: PRF_SALT } } } as any,
       },
+      signal,
     });
   } catch (e: any) {
     if (e?.name === "NotAllowedError" || e?.name === "AbortError") return { kind: "cancelled" };

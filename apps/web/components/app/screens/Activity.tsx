@@ -10,7 +10,7 @@ import { RequestList } from "../Merchant";
 import { deposit, refund, claimLink, requestApproval, linkUrlForChain, requestBaseApproval, requestElysiumApproval, requestBnbApproval, requestCeloApproval, explain, OpError, claimBaseLink, claimElysiumLink, claimBnbLink, claimCeloLink } from "@/lib/wallet/engine";
 import { txIndex, depositCommitments } from "@/lib/wallet/events";
 import { ASSETS, CONTRACTS, txUrl, BASE_CONTRACTS, ELYSIUM_CONTRACTS, BNB_CONTRACTS, CELO_CONTRACTS, type AssetId } from "@/lib/config";
-import { getStellarAdapter } from "@/lib/wallet/stellar-adapter";
+import { getStellarAdapter, fmtStellar } from "@/lib/wallet/stellar-adapter";
 import type { Activity } from "@/lib/wallet/activity";
 import { parseLink } from "@batin/sdk";
 import { Amount, CHAIN_NAME, when, ActivityList } from "./shared";
@@ -29,8 +29,9 @@ export function ActivityScreen({ back }: { back: () => void }) {
 
   type EvmChain = "sei" | "base" | "elysium" | "bnb" | "celo";
   const states: Record<EvmChain, typeof w.state> = { sei: w.state, base: w.baseState, elysium: w.elysiumState, bnb: w.bnbState, celo: w.celoState };
+  // finished deposits already sit in the list above; only the ones still waiting need their own row
   const deposits = (Object.keys(states) as EvmChain[])
-    .flatMap((chain) => (states[chain]?.deposits.filter((d) => d.mine) ?? []).map((d) => ({ chain, d })))
+    .flatMap((chain) => (states[chain]?.deposits.filter((d) => d.mine && d.state === "pending") ?? []).map((d) => ({ chain, d })))
     .filter((x) => filter === "all" || filter === x.chain);
   const links = (Object.keys(states) as EvmChain[])
     .flatMap((chain) => (states[chain]?.notes.filter((n) => n.kind === "link") ?? []).map((n) => ({ chain, n })))
@@ -48,8 +49,8 @@ export function ActivityScreen({ back }: { back: () => void }) {
     const dep = w.state?.deposits.find((x) => x.mine && x.id === id);
     if (dep) auto.suppressAuto("sei", Number(dep.assetId), dep.amount);
     setBusy("r" + id);
-    const r = await op.run([{ id: "submit", label: "Refund from your funding account" }, { id: "final", label: "Update" }], (rep) => refund(w.wallet!, { kind: "entry", account: w.entry! }, id, rep));
-    if (r) { await w.log({ kind: "refund", asset: Number(dep?.assetId) as AssetId, amount: dep?.amount.toString(), hash: r.hash }); w.refresh(); say("Refunded. Auto-shield is paused for this amount — shield it manually in Add when ready"); op.reset(); }
+    const r = await op.run([{ id: "submit", label: "Send it back to your Sei address" }, { id: "final", label: "Update" }], (rep) => refund(w.wallet!, { kind: "entry", account: w.entry! }, id, rep));
+    if (r) { await w.log({ kind: "refund", asset: Number(dep?.assetId) as AssetId, amount: dep?.amount.toString(), hash: r.hash }); w.refresh(); say("Refunded. It won't move back in by itself. Add it again when you're ready."); op.reset(); }
     setBusy(null);
   };
   const doApprove = async (chain: EvmChain, id: bigint) => {
@@ -101,21 +102,42 @@ export function ActivityScreen({ back }: { back: () => void }) {
     setBusy(null);
   };
 
+  const unconfirmed = w.inflight.filter((r) => filter === "all" || r.chain === filter);
+  const shortTo = (t: string) => (t.length > 14 ? `${t.slice(0, 8)}…${t.slice(-4)}` : t);
+
   return (
     <>
       <Top title="Activity" onBack={back} right={<button className="iconbtn" aria-label="Sync" onClick={() => w.sync()}><IconSync /></button>} />
       <div className="app-col"><div className="screen">
         {op.steps && op.running ? op.view : op.error ? op.view : null}
-        <div className="seg" role="group" aria-label="Filter by chain">
+        <div className="chainpick" role="group" aria-label="Filter by chain">
           {(["all", "sei", "base", "stellar", "elysium", "bnb", "celo"] as const).map((c) => (
-            <button key={c} type="button" aria-pressed={filter === c} onClick={() => setFilter(c)}>{c === "all" ? "All" : <><ChainMark chain={c} size={18} /> {CHAIN_NAME[c]}</>}</button>
+            <button key={c} type="button" aria-pressed={filter === c} onClick={() => setFilter(c)}>{c === "all" ? "All" : <><ChainMark chain={c} size={18} />{CHAIN_NAME[c]}</>}</button>
           ))}
         </div>
-        <div className="h-sec"><h3>On this device</h3></div>
-        <ActivityList items={feed} />
-        {filter === "all" ? <RequestList /> : null}
 
-        <div className="h-sec"><h3>Deposits</h3>{deposits.length ? <span className="count">{deposits.length}</span> : null}</div>
+        {unconfirmed.length ? <div className="h-sec"><h3>Not confirmed yet</h3><span className="count">{unconfirmed.length}</span></div> : null}
+        {unconfirmed.length ? <p className="tiny">These started on this phone but never got a confirmed answer. Some may have gone. Check your balance before you send the same payment again, then clear the ones that didn&apos;t go.</p> : null}
+        {unconfirmed.length ? (
+          <ul className="list act-list">
+            {unconfirmed.map((r) => (
+              <li key={r.id}>
+                <AssetMark chain={r.chain} sym={ASSETS[(r.asset ?? 2) as AssetId].symbol} size={38} />
+                <span className="t">{r.kind === "link" ? "Payment link" : r.kind === "withdraw" ? "Withdrawal" : "Payment"}{r.to ? <> to {r.to.startsWith("@") ? r.to : shortTo(r.to)}</> : null}</span>
+                <span className="v">{r.chain === "stellar" ? `${fmtStellar(BigInt(r.amount))} ${ASSETS[(r.asset ?? 2) as AssetId].symbol}` : <Amount v={BigInt(r.amount)} a={(r.asset ?? 2) as AssetId} />}</span>
+                <span className="s"><span className="pill wait">{r.phase === "sending" ? "Sending" : "Unknown"}</span> · {CHAIN_NAME[r.chain]} · {when(r.at)}</span>
+                {r.phase === "unknown" ? (
+                  <span className="x">
+                    <button className="btn ghost sm" type="button" onClick={async () => { await w.clearInflight(r.id); say("Cleared."); }}>I&apos;ve checked. Clear it</button>
+                  </span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+
+        {deposits.length ? <div className="h-sec"><h3>Waiting for approval</h3><span className="count">{deposits.length}</span></div> : null}
+        {deposits.length ? <p className="tiny">The testnet approval service lets new money into the pool. It can delay a deposit, but it can&apos;t take it. You can refund any time.</p> : null}
         {deposits.length ? (
           <ul className="list act-list">
             {[...deposits].reverse().map(({ chain, d }) => {
@@ -124,10 +146,10 @@ export function ActivityScreen({ back }: { back: () => void }) {
               return (
                 <li key={chain + String(d.id)}>
                   <AssetMark chain={chain} sym={ASSETS[a].symbol} size={38} />
-                  <span className="t">Deposit #{String(d.id)} · {CHAIN_NAME[chain]}</span>
+                  <span className="t">Arriving on {CHAIN_NAME[chain]}</span>
                   <span className="v"><Amount v={d.amount} a={a} /></span>
                   <span className="s">
-                    <span className={`pill ${d.state === "approved" ? "ok" : d.state === "pending" ? "wait" : ""}`}>{d.state === "approved" ? "Approved" : d.state === "pending" ? "Arriving — waiting for approval" : d.state === "refunded" ? "Refunded" : d.state}</span>
+                    <span className={`pill ${d.state === "approved" ? "ok" : d.state === "pending" ? "wait" : ""}`}>{d.state === "approved" ? "Approved" : d.state === "pending" ? "Waiting" : d.state === "refunded" ? "Refunded" : d.state}</span>
                     {h ? <> · <a href={txUrl(h)}>Seiscan</a></> : null}
                   </span>
                   {d.state === "pending" ? (
@@ -142,9 +164,9 @@ export function ActivityScreen({ back }: { back: () => void }) {
               );
             })}
           </ul>
-        ) : <p className="empty">No deposits from this wallet{filter === "all" ? "" : ` on ${CHAIN_NAME[filter]}`} yet.</p>}
+        ) : null}
 
-        <div className="h-sec"><h3>Links and QR cash you sent</h3>{linkCount ? <span className="count">{linkCount}</span> : null}</div>
+        {linkCount ? <div className="h-sec"><h3>Links not claimed yet</h3><span className="count">{linkCount}</span></div> : null}
         {linkCount ? (
           <ul className="list act-list">
             {[...links].reverse().map(({ chain, n }) => {
@@ -178,9 +200,14 @@ export function ActivityScreen({ back }: { back: () => void }) {
               </li>
             ))}
           </ul>
-        ) : <p className="empty">No links yet. Payments you send as a link or QR cash note, from any chain, show here until claimed, and you can take any of them back.</p>}
+        ) : null}
 
-        <div className="h-sec"><h3>What your balance is made of</h3>{notes.length ? <span className="count">{notes.length}</span> : null}</div>
+        {deposits.length || linkCount ? <div className="h-sec"><h3>Everything</h3></div> : null}
+        <ActivityList items={feed} hasMoney={notes.length > 0} />
+        {filter === "all" ? <RequestList /> : null}
+
+        <details className="more">
+        <summary>The sealed notes behind your balance{notes.length ? ` (${notes.length})` : ""}</summary>
         {notes.length ? (
           <ul className="list notes act-list">
             {notes.map(({ chain, n }) => (
@@ -191,8 +218,9 @@ export function ActivityScreen({ back }: { back: () => void }) {
               </li>
             ))}
           </ul>
-        ) : <p className="empty">No unspent notes.</p>}
-        <p className="tiny">Each note is readable only with your view key. The device log is encrypted with a key from your seed and isn&apos;t in the backup. After a restore, the chain scans above are the full record.</p>
+        ) : <p className="empty">No notes yet.</p>}
+        <p className="tiny">Your balance is a set of sealed notes. Only your key can read them. The list above is sealed with a key from your seed and isn&apos;t in the backup file. After a restore, these notes are the full record.</p>
+        </details>
       </div></div>
       {toast}
     </>

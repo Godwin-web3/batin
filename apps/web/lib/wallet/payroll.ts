@@ -2,6 +2,8 @@
 // A blank address is a claim link. Names and amounts never go on-chain.
 // The list stays on this device; the chain sees one private transfer per person.
 
+import { readAmount } from "./amount-text.ts";
+
 export const PAYROLL_CAP = 40;
 
 export type PayrollChain = "sei" | "base" | "stellar" | "elysium" | "bnb" | "celo";
@@ -94,13 +96,14 @@ const NAME = new Set(["name", "person", "who"]);
 const ADDR = new Set(["address", "batin", "batin_address", "batin1", "to", "recipient", "wallet"]);
 const AMT = new Set(["amount", "pay", "salary", "usdc", "sei"]);
 
+/** A payroll amount: an optional leading "$", then the strict reader (lib/wallet/amount-text). */
+export function readPayAmount(s: string, decimals: number) {
+  return readAmount(s.trim().replace(/^\$\s*/, ""), decimals, "USDC");
+}
+
 export function parseAmount(s: string, decimals: number): bigint | null {
-  const t = s.trim().replace(/[$,\s]/g, "");
-  if (!/^\d+(\.\d+)?$/.test(t)) return null;
-  const [i, f = ""] = t.split(".");
-  if (f.length > decimals) return null;
-  const v = BigInt(i) * 10n ** BigInt(decimals) + BigInt((f + "0".repeat(decimals)).slice(0, decimals) || "0");
-  return v > 0n ? v : null;
+  const r = readPayAmount(s, decimals);
+  return r.ok ? r.units : null;
 }
 
 export function csvCells(line: string): string[] {
@@ -190,9 +193,10 @@ export function parsePayroll(
     name = name.trim();
     address = address.trim();
     const kind = recipientKind(address);
-    const base = parseAmount(amount, decimals);
+    const read = readPayAmount(amount, decimals);
+    const base = read.ok ? read.units : null;
     let error: string | undefined;
-    if (base === null) error = "Enter an amount above zero, like 1500 or 1500.50.";
+    if (!read.ok) error = `${read.error.replace(/\.$/, "")}. Example: 1500 or 1500.50.`;
     else if (kind === "address") error = checkAddress(address) ?? undefined;
     else if (kind === "handle" && !/^\$[a-z0-9_]{3,20}$/i.test(address)) error = "A handle looks like $ada. Check it, or leave blank for a claim link.";
     else if (kind === "phone" && !/^\+[1-9]\d{7,14}$/.test(address.replace(/[\s()-]/g, ""))) error = "A phone number needs international format, like +2348012345678. Or leave blank for a claim link.";

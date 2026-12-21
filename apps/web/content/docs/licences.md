@@ -48,4 +48,4 @@ The circuit's `wasm` and proving key are generated from the GPL-3.0 circuit sour
 
 ## Fonts
 
-Newsreader, IBM Plex Sans, IBM Plex Mono and IBM Plex Sans Arabic are used under the SIL Open Font License 1.1. The licence texts are served at `/fonts/`.
+Newsreader, IBM Plex Sans, IBM Plex Mono and IBM Plex Sans Arabic are used under the SIL Open Font License 1.1. The licence texts are served at `/fonts/`. The landing page uses Alegreya Sans under the same licence; its text sits beside the font files in `app/(landing)/fonts/`.

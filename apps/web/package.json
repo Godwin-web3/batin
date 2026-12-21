@@ -11,7 +11,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node --test $(ls lib/wallet/*.test.ts lib/server/*.test.ts | grep -v stellar-adapter.test.ts)"
+    "test": "node --test $(ls lib/wallet/*.test.ts lib/server/*.test.ts lib/ui/*.test.ts | grep -v stellar-adapter.test.ts)"
   },
   "dependencies": {
     "@noble/ciphers": "^2.4.0",

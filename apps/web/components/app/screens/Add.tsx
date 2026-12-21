@@ -92,15 +92,15 @@ export function BaseAddForm({ back, header }: { back: () => void; header?: React
         {connected ? <p className="help">Connected: <span className="mono">{short(connected)}</span> on Base Sepolia. Refunds, if ever needed, go back to this account.</p> : (
           <>
             <p className="help">{hasInjected
-              ? "Uses the wallet built into this browser (for example MetaMask). It switches to Base Sepolia; you approve the deposit there and pay the Base gas yourself — the sponsor only pays for private sends and claims."
-              : "No wallet app on this page — you don't need one. Send USDC to your deposit address above and it shields by itself."}</p>
+              ? "Uses the wallet built into this browser (for example MetaMask). It switches to Base Sepolia; you approve the deposit there and pay the Base gas yourself. The sponsor only pays for private sends and claims."
+              : "No wallet app on this page. You don't need one. Send USDC to your deposit address above and it shields by itself."}</p>
             <button className="btn ghost block" disabled={!hasInjected} onClick={connect}>Connect wallet app</button>
           </>
         )}
       </div>
       {pub ? <dl className="kv"><dt>Available ETH (gas)</dt><dd>{fmt(pub.eth, 1, 6)}</dd><dt>Available USDC</dt><dd>{fmt(pub.usdc, 2)}</dd></dl> : null}
       <AmountField asset={2} value={amount} onChange={setAmount} max={pub?.usdc}
-        help={<>USDC on Base Sepolia only — not Sei USDC. Testnet limit: {CAP_TEXT[2].deposit} per deposit. You need a little Base Sepolia ETH for gas; testnet USDC comes from Circle&apos;s faucet (Base Sepolia).</>} />
+        help={<>USDC on Base Sepolia only. Not Sei USDC. Testnet limit: {CAP_TEXT[2].deposit} per deposit. You need a little Base Sepolia ETH for gas; testnet USDC comes from Circle&apos;s faucet (Base Sepolia).</>} />
       {err ? <p className="field err" role="alert">{err}</p> : null}
       <button className="btn block" onClick={start} disabled={!connected}>Deposit {amount || ""} USDC on Base</button>
       {!connected ? <p className="tiny">Manual deposit needs a connected wallet app. The deposit address above needs none.</p> : null}

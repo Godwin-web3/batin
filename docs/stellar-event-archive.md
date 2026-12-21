@@ -71,29 +71,36 @@ events unchanged.
 
 No secret is ever returned by the API; the events are public chain data.
 
-## Scheduling (proposed, not created)
+## Scheduling and durability
 
-Retention is ~7 days, so the archiver only has to succeed once well inside
-that window; daily is plenty and hourly is harmless (a no-change run is a
-cheap overlap re-fetch). Proposed, when this branch is preview/production
-deployed with a private Blob store configured:
+The daily Vercel cron (`23 6 * * *` in `apps/web/vercel.json`) calls the
+extend route. It only persists with a durable store.
 
-1. Create a private Vercel Blob store for the archive and set
-   `BATIN_STELLAR_ARCHIVE_BLOB_TOKEN` (preview first).
-2. Seed it: run the extend route once (or the script and upload), then check
-   `?meta=1` shows the expected leaf count and `rootMatches: true`.
-3. Add a Vercel cron in `apps/web/vercel.json`:
-   `{ "path": "/api/stellar-events/v1/extend", "schedule": "23 * * * *" }`
-   (hourly at :23, clear of the 06:17 ASP sweep). Vercel sends
-   `Authorization: Bearer $CRON_SECRET` automatically.
-4. Alert on a non-200 from extend — a gap error means retention passed the
-   archive end and only another archive copy can heal it.
+What went wrong (found 2026-12-21): production ran with
+`BATIN_STELLAR_ARCHIVE_STORE=file` and no Blob token. The deployment
+filesystem is read-only, so every extend write fell back to a tmpdir copy in
+one function instance. The serving route never saw it and it vanished on the
+next cold start, so `?meta=1` kept showing the Dec 16 seed (to ledger
+6281462) while the cron returned 200. The file store now refuses that
+fallback on the production deployment (`VERCEL_ENV=production`), so the same
+mistake is a loud 500.
 
-Until then, the seed archive captured 2026-12-15 (58 events, 20 leaves,
-root verified) lives outside the repo at
-`~/workspace/projects/batin-stellar-spike/archive/<pool>.json`; re-running
-the script extends it. Do not let ~7 days pass without an extend run
-somewhere durable.
+Two copies keep history alive:
+
+1. **Git copy (backstop, no infra):** `.github/workflows/stellar-archive.yml`
+   runs the script daily at 05:41 UTC and commits the refreshed seed
+   `apps/web/.data/stellar-events/<pool>.json` to the branch it runs on, when
+   events were added or the copy is ~2 days behind. Its pushes use
+   `GITHUB_TOKEN`, so they never start the deploy job; the next normal deploy
+   ships the fresher seed.
+2. **Private Blob store (the live store):** create a private Vercel Blob
+   store for the archive and set `BATIN_STELLAR_ARCHIVE_BLOB_TOKEN` in
+   production. An empty or older blob starts from the bundled seed, so the
+   first extend continues it rather than refetching from the deploy ledger
+   (which RPC retention has dropped). Then the daily cron keeps it current.
+
+Alert on a non-200 from extend. A gap error means retention passed the
+archive end and only another archive copy can heal it.
 
 ## Limits
 

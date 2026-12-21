@@ -17,13 +17,13 @@ export function PhoneClaim({ back }: { back?: () => void } = {}){
   return <div className="app"><Top title="Pay by phone number" onBack={back} /><div className="app-col"><main id="main"><div className="screen">
     <h2>Phone-number payments</h2>
     <p className="intro">Register your number once. People pay your number; money lands in your private balance. Your number is hashed, never on-chain and never in the payment link.</p>
-    <div className="field"><label>Your phone number, international format</label><input className="input" placeholder="+2348012345678" value={phone} onChange={e=>setPhone(e.target.value)}/></div>
+    <div className="field"><label htmlFor="ph-1">Your phone number, international format</label><input id="ph-1" className="input" placeholder="+2348012345678" value={phone} onChange={e=>setPhone(e.target.value)}/></div>
     {step==="idle"&&<button className="btn block" onClick={start}>Send verification code</button>}
-    {step==="otp"&&(<> <div className="field"><label>Verification code</label><input className="input" inputMode="numeric" value={code} onChange={e=>setCode(e.target.value)}/></div>
+    {step==="otp"&&(<> <div className="field"><label htmlFor="ph-2">Verification code</label><input id="ph-2" className="input" inputMode="numeric" value={code} onChange={e=>setCode(e.target.value)}/></div>
       <button className="btn block" onClick={verify}>Verify and register</button></>)}
     {step==="done"&&<p className="intro">Registered. Anyone can now pay {normalizePhone(phone)} privately.</p>}
     <hr/>
-    <div className="field"><label>Pay someone by number</label><input className="input" placeholder="+2348012345678" value={lookup} onChange={e=>setLookup(e.target.value)}/></div>
+    <div className="field"><label htmlFor="ph-3">Pay someone by number</label><input id="ph-3" className="input" placeholder="+2348012345678" value={lookup} onChange={e=>setLookup(e.target.value)}/></div>
     <button className="btn block" onClick={find}>Get payment link</button>
     {payUrl&&<ShareCopy value={payUrl} label="Share payment link" shareTitle="Pay privately on Batin" toast={say} copyWarning="Copied payment link."/>}
     {err?<p className="field err" role="alert">{err}</p>:null}

@@ -41,7 +41,7 @@ function previewRequest(raw: string): { ok: true; lead: Lead } | { ok: false; me
     let expiry = 0n;
     for (let i = 12; i < 18; i++) expiry = (expiry << 8n) + BigInt(bytes[i]);
     if (expiry > 0n && BigInt(Math.floor(Date.now() / 1000)) > expiry) {
-      return { ok: false, message: "This payment request has expired. Ask them for a new QR — nothing was paid." };
+      return { ok: false, message: "This payment request has expired. Ask them for a new QR. Nothing was paid." };
     }
     let i = 82;
     const field = () => { const len = bytes[i++]; const t = new TextDecoder().decode(bytes.subarray(i, i + len)); i += len; return t; };
@@ -52,7 +52,7 @@ function previewRequest(raw: string): { ok: true; lead: Lead } | { ok: false; me
         if (i + 21 > bytes.length) return { ok: false, message: "This isn't a complete Batin payment request. Ask them to share it again." };
         hasDeposit = bytes.subarray(i, i + 20).some((b) => b !== 0) || bytes[i + 20] > 0;
       }
-      const label = [name ? `Pay ${name}` : "", purpose].filter(Boolean).join(" — ");
+      const label = [name ? `Pay ${name}` : "", purpose].filter(Boolean).join(". ");
       return { ok: true, lead: { tokenId: 2n, amount, label, hasDeposit } };
     } catch { return { ok: false, message: "This isn't a complete Batin payment request. Ask them to share it again." }; }
   }

@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { invoiceLabel, asInvoice, invoiceStatus } from "@/lib/wallet/invoice";
 import { useWallet } from "../WalletProvider";
-import { Top, AmountField, ShareCopy, Address, useToast, short } from "../ui";
+import { Top, AmountField, ShareCopy, Address, useToast, short, Seen } from "../ui";
 import { IconLink, IconCheck } from "../icons";
 import { FundingCard } from "../Funding";
 import { DepositCard } from "../Deposit";
@@ -12,15 +12,17 @@ import { NETWORK, CONTRACTS, txUrl, addr, SOLVER_URL, STELLAR_ENABLED, ELYSIUM_E
 import { formatRequest, requestFor, formatTag } from "@batin/sdk";
 import { findTag, myListedName, myTagName, rememberListed } from "@/lib/wallet/tags";
 import { ownName, readName } from "@/lib/names";
-import { Amount, when } from "./shared";
+import { Amount, when, CHAIN_NAME, chainAvailable } from "./shared";
+import type { ChainChoice } from "./shared";
 import type { View, Go } from "./shared";
 import { Add } from "./Add";
 import { Send } from "./Send";
 
 // ------------------------------------------------------------------ receive
-export function Receive({ back, go }: { back: () => void; go?: Go }) {
+export function Receive({ back, go, initialTab = "deposit" }: { back: () => void; go?: Go; initialTab?: "deposit" | "private" | "request" }) {
   const w = useWallet();
-  const [tab, setTab] = useState<"private" | "deposit">("private");
+  const [tab, setTab] = useState<"private" | "deposit" | "request">(initialTab);
+  const [pick, setPick] = useState<ChainChoice>("base");
   const [toast, say] = useToast();
   const [asset, setAsset] = useState<AssetId | 0>(0);
   const [amount, setAmount] = useState("");
@@ -89,7 +91,7 @@ export function Receive({ back, go }: { back: () => void; go?: Go }) {
         setTagName("");
         return;
       }
-      if (!res.ok) throw new Error(data.error || "The name did not land on Sei.");
+      if (!res.ok) throw new Error(data.error || "The name didn't save. Try again.");
       if (w.address) rememberListed(w.address, proof.name);
       setListed({ name: proof.name, hash: data.hash });
       setTagName("");
@@ -108,11 +110,11 @@ export function Receive({ back, go }: { back: () => void; go?: Go }) {
         try { amt = parseAmount(amount, asset); } catch (e) { return setErr(explain(e).message); }
       }
     } else if (amount.trim()) {
-      return setErr("Choose SEI or USDC if you want to ask for an amount.");
+      return setErr("Pick USDC or SEI to ask for an amount.");
     }
     let text = label;
     if (inv) {
-      if (asset === 0 || amt === 0n) return setErr("An invoice needs an asset and an amount, so this device can tell when it's paid.");
+      if (asset === 0 || amt === 0n) return setErr("An invoice needs an amount, so this phone can tell when it's paid.");
       try { text = invoiceLabel({ ref, due: due || undefined }); } catch (e) { return setErr(explain(e).message.replace(/^reference:/, "Reference:")); }
     }
     try {
@@ -122,32 +124,54 @@ export function Receive({ back, go }: { back: () => void; go?: Go }) {
     } catch (e) { setErr(explain(e).message); }
   };
 
+  const chains = (["base", "sei", "stellar", "celo", "elysium", "bnb"] as ChainChoice[]).filter(chainAvailable);
+  const on = chains.includes(pick) ? pick : chains[0];
+  const mock = on === "elysium" || on === "bnb";
+
   return (
     <>
-      <Top title="Receive" onBack={back} />
+      <Top title={tab === "request" ? "Request" : "Receive"} onBack={back} />
       <div className="app-col"><div className="screen">
-        <div className="seg" role="group" aria-label="Receive type">
-          <button type="button" aria-pressed={tab === "private"} onClick={() => setTab("private")}>Private address</button>
-          <button type="button" aria-pressed={tab === "deposit"} onClick={() => setTab("deposit")}>Advanced: deposit addresses</button>
+        <div className="seg" role="group" aria-label="Who is paying you">
+          <button type="button" aria-pressed={tab === "deposit"} onClick={() => setTab("deposit")}>Any wallet</button>
+          <button type="button" aria-pressed={tab === "private"} onClick={() => setTab("private")}>Batin</button>
+          <button type="button" aria-pressed={tab === "request"} onClick={() => setTab("request")}>Request</button>
         </div>
         {tab === "deposit" ? (
           <>
-            <p className="intro"><strong>Your shield address.</strong> Send normal USDC from any exchange or public wallet to your shield address on Sei, Base, Stellar, Elysium, BNB or Celo — it shields itself into your private balance, Batin closed, sender needs no account. Arrival is public, after shielding it is private. Check the network before sending.</p>
-            <FundingCard compact say={say} />
-            {SOLVER_URL ? <DepositCard chain="base" say={say} compact /> : null}
-            {STELLAR_ENABLED ? <DepositCard chain="stellar" say={say} compact /> : null}
-            {ELYSIUM_ENABLED ? <DepositCard chain="elysium" say={say} compact /> : null}
-            {BNB_ENABLED ? <DepositCard chain="bnb" say={say} compact /> : null}
-            {CELO_ENABLED ? <DepositCard chain="celo" say={say} compact /> : null}
+            <h2>Get paid from anywhere.</h2>
+            <p className="intro">Share your shield address. Money sent to it from an exchange or any wallet turns private by itself, even with Batin closed.</p>
+            <Seen chain="Who sent it, the amount and the time it arrived." you="That it joined your balance, and everything you do with it next." />
+            <div className="field">
+              <span className="lab">Which network will they send on?</span>
+              <div className="chainpick" role="group" aria-label="Network">
+                {chains.map((c) => (
+                  <button key={c} type="button" aria-pressed={on === c} onClick={() => setPick(c)}>
+                    <img src={`/chains/${c}.svg`} alt="" width={18} height={18} />{CHAIN_NAME[c]}
+                  </button>
+                ))}
+              </div>
+              <p className="help">Each network has its own address. Money sent on another network won&apos;t arrive.{mock ? ` ${CHAIN_NAME[on]} uses MockUSDC, a test token with no value.` : ""}</p>
+            </div>
+            {on === "sei" ? <FundingCard compact say={say} minimal />
+              : on === "base" && SOLVER_URL ? <DepositCard chain="base" say={say} compact minimal />
+              : on === "stellar" && STELLAR_ENABLED ? <DepositCard chain="stellar" say={say} compact minimal />
+              : on === "elysium" && ELYSIUM_ENABLED ? <DepositCard chain="elysium" say={say} compact minimal />
+              : on === "bnb" && BNB_ENABLED ? <DepositCard chain="bnb" say={say} compact minimal />
+              : on === "celo" && CELO_ENABLED ? <DepositCard chain="celo" say={say} compact minimal />
+              : null}
+            <p className="tiny">Paid by someone who uses Batin? Give them your Batin address instead, under <button type="button" className="textbtn" onClick={() => setTab("private")}>Batin</button>. Nothing about that payment shows on the chain.</p>
           </>
-        ) : (<>
+        ) : tab === "private" ? (<>
         <h2>Anyone can pay you. Only you can see it.</h2>
-        <p className="intro">Safe to share. Someone with a Batin wallet can pay it privately: neither the amount nor the asset appears on-chain, and they learn nothing about your balance.</p>
+        <p className="intro">Your Batin address is safe to share. Payments to it come from other Batin wallets.</p>
+        <Seen chain="That a private payment happened, and when." you="Who paid, the amount and your balance." />
         {w.address ? <div style={{ textAlign: "center" }}><RequestQr url={formatRequest(requestFor(w.address, BigInt(NETWORK.chainId), CONTRACTS.pool, {}), location.origin)} alt="QR code to pay your Batin address privately" /></div> : null}
         {w.address ? <Address value={w.address} /> : null}
         {w.address ? <ShareCopy value={w.address} label="Share address" shareTitle="My Batin address" toast={say} /> : null}
+        <p className="tiny">Exchanges can&apos;t send to a batin1 address. For those, use <button type="button" className="textbtn" onClick={() => setTab("deposit")}>Any wallet</button>.</p>
 
-        <div className="h-sec"><h3>{shown ? "Your name" : "Name"}</h3></div>
+        <div className="h-sec"><h3>Your name</h3></div>
         {shown ? (
           <>
             <div className="namecard">
@@ -155,85 +179,37 @@ export function Receive({ back, go }: { back: () => void; go?: Go }) {
                 <span className="nc-av" aria-hidden="true">{shown.slice(0, 1).toUpperCase()}</span>
                 <div className="nc-body">
                   <p className="your-name" style={{ ["--n" as string]: shown.length + 1 }} title={`@${shown}`}>@{shown}</p>
-                  <p className="nc-sub"><IconCheck width={14} height={14} aria-hidden="true" /> <span>Listed on Sei</span>{w.address ? <span className="mono nc-addr">{short(w.address, 4)}</span> : null}</p>
+                  <p className="nc-sub"><IconCheck width={14} height={14} aria-hidden="true" /> <span>Yours</span>{w.address ? <span className="mono nc-addr">{short(w.address, 4)}</span> : null}</p>
                 </div>
               </div>
               <ShareCopy value={`@${shown}`} label="Share name" shareTitle={`Pay @${shown} on Batin`} toast={say} tone="vault" />
             </div>
-            <p className="tiny">Anyone can type this and pay you. This address keeps this one name.{listed?.hash ? <> <a href={txUrl(listed.hash)}>View the transaction</a></> : null}</p>
+            <p className="tiny">Anyone can type @{shown} in Pay to pay you. This address keeps this one name.{listed?.hash ? <> <a href={txUrl(listed.hash)}>See the record</a></> : null}</p>
           </>
         ) : (
           <>
-            <p className="intro">List a short name on Sei. Anyone can type it and pay this address. The name and this Batin address are public. Your Sei funding account is not. There is no fee. You list one name.</p>
+            <p className="intro">Pick a short name. People type it in Pay instead of your address. It&apos;s free, and you get one.</p>
             <div className="field">
               <label htmlFor="tag-name" className="visually-hidden">Name</label>
               <div className="input-at">
                 <span aria-hidden="true">@</span>
                 <input id="tag-name" className="input" maxLength={16} placeholder="ada" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={tagName} onChange={(e) => setTagName(e.target.value)} />
               </div>
-              <p className="help">3 to 16 letters or numbers, starting with a letter.</p>
+              <p className="help">3 to 16 letters or numbers, starting with a letter. The name and your Batin address are public. Your balance is not.</p>
             </div>
             {tagErr ? <p className="field err" role="alert">{tagErr}</p> : null}
-            <button className="btn block" type="button" onClick={listName} disabled={!w.address || !tagName.trim() || tagBusy}>{tagBusy ? "Writing to Sei…" : "List this name"}</button>
-
-            <div className="panel tagpanel">
-            <div className="h-sec"><h3><IconLink width={18} height={18} aria-hidden="true" /> Or a tag link</h3></div>
-            <p className="intro">A tag link is not written on Sei. The other device remembers the name after it opens the link. Two people can sign the same tag. A name already listed on Sei wins if someone types it.</p>
-            {myTag ? <p className="intro">This device's tag is @{myTag.name}.</p> : null}
-            {myTag ? <ShareCopy value={formatTag(myTag, location.origin)} label="Share tag" shareTitle={`Pay @${myTag.name} on Batin`} toast={say} /> : null}
-            <button className="btn ghost block" type="button" onClick={makeTag} disabled={!w.address || !tagName.trim() || tagBusy}>Make a tag link</button>
-            </div>
+            <button className="btn block" type="button" onClick={listName} disabled={!w.address || !tagName.trim() || tagBusy}>{tagBusy ? "Saving your name…" : "Take this name"}</button>
           </>
         )}
 
-        <div className="h-sec"><h3>Request payment</h3></div>
-        <p className="intro">For a shop, a job, a split bill. Make a QR with the amount and what it is for; they scan and pay privately from any chain, it lands in your private balance. No wallet needed for them to start — claiming creates theirs. Anyone without Batin can start at <span className="mono">batin.online/request</span>.</p>
-        <MerchantRequestCard />
+        </>) : (<>
+        <h2>Ask for an amount.</h2>
+        <p className="intro">For a shop, a job or a split bill. Set the amount and what it&apos;s for. Share the link. They open it and pay from any wallet, or scan its QR in person. It lands in your private balance, and they don&apos;t need Batin first.</p>
+        <MerchantRequestCard linkFirst />
         <RequestList />
-        <p className="tiny">Running a shop? Point of sale, dashboard and checkout live under More, in Business.</p>
-        <div className="h-sec"><h3>Ask to be paid (link or invoice)</h3></div>
-        <p className="intro">A request link holds no money and no secret. Whoever opens it can pay you, and only you can spend what arrives. Nothing moves until they do.</p>
-        <div className="seg" role="group" aria-label="What to ask for">
-          <button type="button" aria-pressed={asset === 0} onClick={() => { setAsset(0); setAmount(""); setUrl(null); }}>Any</button>
-          <button type="button" aria-pressed={asset === 1} onClick={() => { setAsset(1); setUrl(null); }}>SEI</button>
-          <button type="button" aria-pressed={asset === 2} onClick={() => { setAsset(2); setUrl(null); }}>USDC</button>
-        </div>
-        {asset !== 0 ? (
-          <AmountField asset={asset} value={amount} onChange={(v) => { setAmount(v); setUrl(null); }} label="Amount, if you want one" help="Leave this empty and they choose the amount." />
-        ) : <p className="help">They choose the asset and the amount.</p>}
-        <label className="check"><input type="checkbox" checked={inv} onChange={(e) => { setInv(e.target.checked); setUrl(null); if (e.target.checked && asset === 0) setAsset(2); }} /> This is an invoice (a reference and a due date)</label>
-        {inv ? (
-          <div className="inv-fields">
-            <div className="field">
-              <label htmlFor="inv-ref">Reference</label>
-              <input id="inv-ref" className="input" maxLength={24} placeholder="INV-0042" autoCapitalize="characters" autoCorrect="off" spellCheck={false} value={ref} onChange={(e) => { setRef(e.target.value); setUrl(null); }} />
-            </div>
-            <div className="field">
-              <label htmlFor="inv-due">Due date</label>
-              <input id="inv-due" className="input" type="date" value={due} onChange={(e) => { setDue(e.target.value); setUrl(null); }} />
-            </div>
-          </div>
-        ) : (
-        <div className="field">
-          <label htmlFor="req-note">Note, optional</label>
-          <input id="req-note" className="input" maxLength={48} placeholder="Dinner, invoice 14…" value={label} onChange={(e) => { setLabel(e.target.value); setUrl(null); }} />
-          <p className="help">Stays in the link, for the person paying. It is not written on Sei, and it is not proof that you wrote it.</p>
-        </div>
-        )}
-        {err ? <p className="field err" role="alert">{err}</p> : null}
-        {url ? (
-          <>
-            <ShareCopy value={url} label={inv ? "Share invoice" : "Share request"} shareTitle={inv ? `Invoice ${ref.trim()}` : "Pay me privately on Batin"} toast={say} copyWarning="Copied. Anyone with the link can pay you. They cannot spend your money." />
-            <ul className="ticks" style={{ fontSize: "0.9375rem" }}>
-              <li>Every request from this wallet uses the same address. People who see two of them can tell they are both you. The chain still can't.</li>
-              <li>If you set an asset and an amount, this device marks the request paid when a new note of that size arrives. Your own deposits and change do not count. Two open requests for the same amount are left unmarked.</li>
-            </ul>
-          </>
-        ) : <button className="btn block" type="button" onClick={make} disabled={!w.address}>{inv ? "Make an invoice link" : "Make a request link"}</button>}
-
         {w.asks.length ? (
           <>
-            <div className="h-sec"><h3>Requests from this device</h3></div>
+            <div className="h-sec"><h3>Your open requests</h3></div>
             <ul className="list">
               {w.asks.map((a) => {
                 const fixed = (a.asset === 1 || a.asset === 2) && a.amount !== "0";
@@ -244,7 +220,7 @@ export function Receive({ back, go }: { back: () => void; go?: Go }) {
                   <li key={a.id}>
                     <span className="t">{iv ? `Invoice ${iv.ref}` : a.label || "Request"}</span>
                     <span className="v">{fixed ? <Amount v={BigInt(a.amount)} a={a.asset as AssetId} /> : "Any amount"}</span>
-                    <span className={`s${st?.late ? " late" : ""}`}>{st ? `${st.text}. ` : ""}{a.paidCommitment ? "Paid" : amb ? "A matching payment arrived, but another request asks for the same amount." : fixed ? (a.anchored ? "Waiting for a payment" : "Waiting for the next sync") : "The amount wasn't fixed, so a payment can't be tied to this."}</span>
+                    <span className={`s${st?.late ? " late" : ""}`}>{st ? `${st.text}. ` : ""}{a.paidCommitment ? "Paid" : amb ? "A matching payment came in, but another request asks for the same amount." : fixed ? (a.anchored ? "Waiting for payment" : "Waiting for the next sync") : "No fixed amount, so a payment can't be matched to it."}</span>
                     {!a.paidCommitment ? <span className="x"><button className="btn ghost" type="button" onClick={() => w.cancelAsk(a.id)}>Cancel</button></span> : null}
                   </li>
                 );
@@ -253,8 +229,6 @@ export function Receive({ back, go }: { back: () => void; go?: Go }) {
           </>
         ) : null}
 
-        <div className="notice"><p>Paying someone who doesn't have a wallet yet? Send them a <strong>link</strong> instead (Send, then &ldquo;As a link&rdquo;). That one holds the money.</p></div>
-        <p className="tiny">A batin1 address is not a Sei 0x address. Sending SEI or USDC to it from an exchange won't work. To bring funds in, use Add.</p>
         </>)}
       </div></div>
       {toast}

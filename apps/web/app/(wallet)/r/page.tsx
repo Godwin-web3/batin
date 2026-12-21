@@ -3,7 +3,7 @@ import { RequestEntry } from "@/components/app/RequestEntry";
 
 export const metadata: Metadata = {
   title: "Pay a private request",
-  description: "Open this link on your device to pay a Batin request (Sei testnet).",
+  description: "Open this link on your phone to pay a Batin request. Testnet funds only.",
   openGraph: {
     title: "A private payment request",
     description: "Open it on your device to pay. The link holds no money. Testnet funds only.",
