@@ -2,6 +2,16 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-21 (preview) — Landing screens in Android device frames
+
+Branch `feat/device-frames`. Preview only.
+
+- Welcome, home and receive screens on the landing now sit inside real
+  Android device frames: dark bezel, side buttons, status bar with
+  punch-hole camera, signal/wifi/battery icons, gesture bar, rounded
+  screen corners and soft shadow. Screen content unchanged, balances
+  still hidden.
+
 ## 2026-12-21 — Repo presentation updated
 
 - README now leads with the settlement-layer positioning, batin.online,

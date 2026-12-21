@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { NPM_URL } from "@/components/nav-links";
 import { Hero } from "@/components/landing/Hero";
 import { Follow } from "@/components/landing/Follow";
@@ -55,11 +56,31 @@ const foot = [
   ["/metrics", "Metrics"], ["/status", "Status"], ["/docs/spec", "Spec"], ["/docs/licences", "Licences"], ["/brand", "Brand"],
 ];
 
+function Device({ children }: { children: ReactNode }) {
+  return (
+    <div className="sf-device" aria-hidden="true">
+      <div className="sf-screen">
+        <div className="sf-statusbar">
+          <span className="sf-status-time">19:59</span>
+          <span className="sf-camera" />
+          <span className="sf-status-icons">
+            <svg viewBox="0 0 18 12" width="17" height="11"><path d="M1 11h2.6V7H1v4Zm4.4 0H8V5H5.4v6Zm4.4 0h2.6V3H9.8v8Zm4.4 0H17V1h-2.8v10Z" fill="currentColor"/></svg>
+            <svg viewBox="0 0 16 12" width="15" height="11"><path d="M8 10.6 1.2 4.1a10 10 0 0 1 13.6 0L8 10.6Zm0-3.1a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z" fill="currentColor" transform="translate(0 -1.4)"/></svg>
+            <span className="sf-battery"><i /></span>
+          </span>
+        </div>
+        {children}
+        <div className="sf-gesture" />
+      </div>
+    </div>
+  );
+}
+
 function Screens() {
   return (
     <div className="sf-screens">
       <figure>
-        <div className="sf-phone" aria-hidden="true">
+        <Device><div className="sf-phone">
           <div className="sf-phone-top"><span>batin</span><span>Testnet</span></div>
           <div className="sf-phone-body">
             <p className="sf-phone-h">Paid in the open. Kept out of sight.</p>
@@ -67,11 +88,11 @@ function Screens() {
             <p className="sf-phone-fine">USDC on six testnets: Sei, Base, Stellar, Elysium, BNB and Celo. MockUSDC on Elysium and BNB.</p>
           </div>
           <div className="sf-phone-acts"><span className="sf-phone-btn">Start</span><span className="sf-phone-btn ghost">Restore a wallet</span></div>
-        </div>
+        </div></Device>
         <figcaption><b>Welcome.</b> One tap and a passkey makes the wallet.</figcaption>
       </figure>
       <figure>
-        <div className="sf-phone" aria-hidden="true">
+        <Device><div className="sf-phone">
           <div className="sf-phone-top"><span>batin</span><span>Testnet</span></div>
           <div className="sf-phone-body">
             <div className="sf-vault">
@@ -87,11 +108,11 @@ function Screens() {
               ))}
             </ul>
           </div>
-        </div>
+        </div></Device>
         <figcaption><b>Home.</b> One private balance, broken down by network.</figcaption>
       </figure>
       <figure>
-        <div className="sf-phone" aria-hidden="true">
+        <Device><div className="sf-phone">
           <div className="sf-phone-top"><span>batin</span><span>Testnet</span></div>
           <div className="sf-phone-body">
             <p className="sf-phone-h sm">Receive</p>
@@ -102,7 +123,7 @@ function Screens() {
             </div>
             <div className="sf-phone-addr"><span>Your shield address</span><b>Copy</b></div>
           </div>
-        </div>
+        </div></Device>
         <figcaption><b>Receive.</b> One address to share, on the network they use.</figcaption>
       </figure>
     </div>
