@@ -19,3 +19,21 @@ export function Mark({ className, title, mono = false }: { className?: string; t
     </svg>
   );
 }
+
+/** Mark and wordmark together, in the proportions of brand/svg/batin-lockup.svg (brand.mjs lockupSVG).
+ *  Use it wherever the app names itself; the wordmark alone is for tight footers. */
+export function Lockup({ className, title = "Batin", mono = false }: { className?: string; title?: string; mono?: boolean }) {
+  const nq = mono ? "currentColor" : "var(--rubric)";
+  return (
+    <svg viewBox="-6 43 749.178 241.526" className={className} role="img" aria-label={title} focusable="false">
+      <g transform="matrix(3.908 0 0 3.908 -24.231 40.543)">
+        <path d={paths.mark.tray} fill="currentColor" />
+        <path d={paths.mark.nuqta} fill={nq} />
+      </g>
+      <g transform="translate(295.778 0)">
+        <path d={paths.wordmark.letters} fill="currentColor" />
+        <path d={paths.wordmark.nuqta} fill={nq} />
+      </g>
+    </svg>
+  );
+}

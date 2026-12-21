@@ -135,7 +135,7 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }
   return (
     <div className="welcome start-ssr">
       <div style={{ display: "grid", gap: 20 }}>
-        {context === "claim" || context === "request" ? null : lead ? <Mark className="mark" /> : <img className="welcome-gem" src="/art/landing/gem.webp" width={88} height={88} alt="" fetchPriority="high" />}
+        {context === "claim" || context === "request" ? null : <Mark className="mark" title="Batin" />}
         {lead ?? (
           <>
             <h2>{head}</h2>

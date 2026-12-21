@@ -1268,3 +1268,13 @@ details.more .field { margin-top: var(--s3); }
 .rv-amt small { font-size: 1rem; color: var(--muted); letter-spacing: 0; }
 .chainpick button, .addr-line button { min-height: 44px; }
 .offline { position: sticky; top: 0; z-index: 30; margin: 0; padding: 8px var(--s5); background: var(--warn-wash); color: var(--text); font: 500 0.9375rem/1.4 var(--sans); text-align: center; border-bottom: 1px solid var(--line); }
+
+/* ---- logo usage: the mark travels with the wordmark, and the welcome leads with it ---- */
+.app .app-top .bar .lockup { height: 30px; width: auto; color: var(--text, var(--ink)); }
+.side-head .side-lockup, .drawer-head .side-lockup { height: 32px; width: auto; color: var(--text, var(--ink)); }
+.side-mark { width: 32px; color: var(--text, var(--ink)); }
+.app .welcome .mark { display: block; width: 84px; height: auto; color: var(--text, var(--ink)); }
+@media (min-width: 960px) {
+  /* on the oxblood half the tray goes light and the dot goes coral, as on the landing */
+  .app .welcome > :first-child .mark { width: 104px; color: var(--vault-text); --rubric: var(--dot); }
+}
