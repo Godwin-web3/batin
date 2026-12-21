@@ -1340,3 +1340,11 @@ details.more .field { margin-top: var(--s3); }
 .app .welcome .chains-line { max-width: 34rem; }
 .app .welcome .bottom-actions .btn.block { width: 100%; }
 .app .welcome .bottom-actions .btn.ghost.block { width: calc(100% - 13px); }
+
+/* three-step onboarding before passkey creation or restore */
+.app .onboard .onboard-count { letter-spacing: .08em; text-transform: uppercase; }
+.app .onboard-dots { display: flex; gap: 8px; }
+.app .onboard-dots span { width: 28px; height: 4px; border-radius: 999px; background: color-mix(in srgb, currentColor 22%, transparent); }
+.app .onboard-dots span.on { background: var(--accent); }
+.app .onboard-nav { display: flex; justify-content: space-between; gap: var(--s2); min-height: 44px; }
+.app .onboard-nav .btn { min-width: 96px; }

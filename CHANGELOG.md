@@ -2,6 +2,18 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-21 (preview) — Three-step onboarding
+
+Branch `feat/onboarding-3step`. Preview only.
+
+- Opening the app now shows three plain steps before passkey creation or
+  restore: private destination, shield address/payment link claiming, and
+  passkey wallet with restore on a new device. Skip and Back are included;
+  the final step offers Start and Restore on this device. Claim, request,
+  POS, and checkout entry flows are unchanged. The landing “What Batin
+  does” section also gets more breathing room around the headline and a
+  narrower lede so the text wraps cleanly.
+
 ## 2026-12-21 (preview) — Landing screens in Android device frames
 
 Branch `feat/device-frames`. Preview only.
