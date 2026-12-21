@@ -95,7 +95,7 @@ export function fileStellarArchiveStore(
       } catch (e) {
         if (!allowTmpFallback)
           throw new Error(
-            `Stellar archive file store is read-only on this deployment (${String((e as Error)?.code ?? e)}); ` +
+            `Stellar archive file store is read-only on this deployment (${String((e as NodeJS.ErrnoException)?.code ?? e)}); ` +
               "nothing was saved. Set BATIN_STELLAR_ARCHIVE_BLOB_TOKEN for a durable store.",
           );
         await writeJson(tmpCopy, archive);

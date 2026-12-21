@@ -33,7 +33,8 @@ test("store selection: blob token wins, file in dev, unconfigured in prod", () =
 test("file store round-trips and reads null when absent", async () => {
   const dir = await mkdtemp(join(tmpdir(), "stellar-archive-"));
   try {
-    const store = fileStellarArchiveStore(join(dir, "nested", "archive.json"));
+    // A name of its own: the tmpdir fallback is keyed by file name, so another run's copy can't leak in.
+    const store = fileStellarArchiveStore(join(dir, "nested", `archive-${process.pid}-${Date.now()}.json`));
     assert.equal(await store.read(), null);
     const archive = { v: 1, pool: "C", events: [] } as unknown as StellarArchive;
     await store.write(archive);
