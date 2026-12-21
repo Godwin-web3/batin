@@ -259,8 +259,14 @@ Contract-side validity by transaction kind:
 | Kind | publicAssetId | extAmount | fee | recipient | relayer | msg.value |
 |---|---|---|---|---|---|---|
 | Shield | 1 or 2 | > 0 | 0 | 0 | 0 | `extAmount` if SEI, else 0 |
-| Transfer or claim | 0 | 0 | 0 | 0 | any | 0 |
-| Unshield | 1 or 2 | < 0 | ≥ 0 | ≠ 0 | any (must be ≠ 0 if fee > 0) | 0 |
+| Transfer or claim | 0 | 0 | 0 | 0 | any | `leafFeeWei` (depth-27 candidate; 0 on deployed testnet pools) |
+| Unshield | 1 or 2 | < 0 | ≥ 0 | ≠ 0 | any (must be ≠ 0 if fee > 0) | `leafFeeWei` (same) |
+
+The `leafFeeWei` column is the depth-27 anti-spam candidate
+(`docs/depth27-antispam.md`): `transact()` requires `msg.value ==
+leafFeeWei` exactly, paid by the submitter/relayer/sponsor and locked in
+the pool. Shield is not charged. Deployed depth-20 testnet pools predate
+the fee and take `msg.value = 0` on transfer/unshield.
 
 ---
 
@@ -505,6 +511,8 @@ blinding        = OS2IP(HKDF-SHA256(linkSecret, salt="sei-private-pay/v1/link", 
   - The final beacon is a drand round number committed publicly in advance.
   - The transcript is published, and the verifier is generated from the final zkey.
   - The verifier is immutable, so a new ceremony means a new pool.
+  - Runbook, participant rules, verification and artifact manifest:
+    `docs/trusted-setup-ceremony-plan.md`. No ceremony has run.
 
 ---
 
@@ -525,7 +533,7 @@ blinding        = OS2IP(HKDF-SHA256(linkSecret, salt="sei-private-pay/v1/link", 
 
 ---
 
-## 13. Threat model summary (expanded in `threats.md` at Gate 4)
+## 13. Threat model summary (expanded in `docs/threat-model.md`; this summary is superseded where they differ)
 
 1. **The sender:** can reclaim a link until the claim lands.
 2. **Anyone who reads a link:** can claim it until the claim lands.
@@ -720,10 +728,10 @@ Each entry is one line on what it is, then one line on how Batin differs. These 
 
 1. `aspRoot` is dropped. Godwin, 27 Nov 2026. The live Atlantic-2 pool is still the 12-input circuit. This revision needs a new setup, verifier and pool before it can take funds.
 2. Licence for circuits and contracts (section 14). Godwin. circomlib is in use provisionally.
-3. Sponsor abuse: handled at Gate 5 by off-chain relayer limits (`packages/relayer/README.md`). Still open for mainnet: per-account quotas and/or an `in0+in1>0` constraint.
+3. Sponsor abuse: handled at Gate 5 by off-chain relayer limits (`packages/relayer/README.md`). The `in0+in1>0` constraint is built in the depth-27 candidate (`docs/depth27-antispam.md`, preview only); per-account quotas and a single authoritative sponsor budget are still open for mainnet (`docs/mainnet-freeze-checklist.md` §5).
 4. The Poseidon gas optimisation (section 15): still open before mainnet. Inlining was tried on 27 Nov 2026 and reverted (26,878 bytes against a 24,576 limit, for about 15–21k gas). The live pool is still about 1.26M gas per private transfer on Sei. Dropping `aspRoot` does not remove the tree hashes.
-5. The mainnet ASP poster (multisig or timelock), lineage-aware exclusion, and the public Phase-2 ceremony. Before mainnet.
+5. The mainnet ASP model (multisig poster vs plural ASP), lineage-aware exclusion, and the public Phase-2 ceremony. Before mainnet; decisions and gates in `docs/mainnet-freeze-checklist.md` §3/§9, ceremony runbook in `docs/trusted-setup-ceremony-plan.md`.
 6. A recorded proving-time number on Godwin's phone (Gate 5b). The real-phone passkey test is done: passed by Godwin, 23 Nov 2026 (WAT).
 8. An event indexer for scanning (the RPC caps `eth_getLogs` at 2,000 blocks). Before a public beta.
 9. Explorer source verification on Sourcify (`packages/contracts/script/verify-sourcify.sh`): done 2026-11-18 on Godwin's go-ahead. PoseidonT3 and Groth16Verifier are exact (full) matches, BatinPool is a partial match (bytecode matches, metadata hash differs). Seiscan shows all three verified. Record: `deployments/atlantic-2-verification.json`. The superseded pool was not verified.
-7. An independent circuit review (circomspect is done, see section 15). Gate 6.
+7. An independent audit (circomspect is done, see section 15; it is not an audit). Scope in `docs/audit-scope.md`; no audit has started.

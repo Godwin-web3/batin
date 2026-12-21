@@ -4,8 +4,10 @@ Status: `feat/depth27-antispam`, preview only. Not merged, not deployed to
 production, no new pool deployed. Testnet only, unaudited. The depth-27
 proving artifacts in `packages/circuits/build/` come from the repo's
 single-operator testnet setup script; mainnet needs the public multi-party
-ceremony (Spec §11). Deployed testnet pools stay depth 20 with their own
-artifacts in `packages/circuits/legacy-depth20/`.
+ceremony (Spec §11, docs/trusted-setup-ceremony-plan.md). Deployed testnet
+pools stay depth 20 with their own artifacts in
+`packages/circuits/legacy-depth20/`. Mainnet readiness, go/no-go gates and
+open decisions: docs/mainnet-freeze-checklist.md (NO-GO today).
 
 ## Why
 
@@ -55,7 +57,13 @@ depth; new pools are deployed at 27 and clients cut over per pool.
    `BatinWallet` take `depth` (wallet default 20, matching deployed pools);
    chain deployment records carry `treeDepth: 20`.
 5. **Artifacts**: depth-27 wasm/zkey/vkey regenerated with the testnet
-   single-operator setup; `JoinSplitVerifier.sol` regenerated. Depth-20
+   single-operator setup; `JoinSplitVerifier.sol` regenerated. The real
+   depth-27 wasm/zkey are on this branch only as base64 text (see below);
+   `packages/circuits/build/joinsplit_final.zkey` and
+   `build/main_joinsplit_js/main_joinsplit.wasm` are still the depth-20
+   artifacts, beside the depth-27 `build/verification_key.json`. Do not
+   trust `build/` by filename until real binaries replace the base64 parts.
+   Depth-20
    artifacts preserved in `packages/circuits/legacy-depth20/`; the web build
    keeps serving legacy artifacts to the live testnet app and publishes the
    depth-27 candidate separately for phone benchmarking.
@@ -113,8 +121,12 @@ amount linkage beyond what unshield already reveals.
   main thread from artifact URLs, re-fetching/re-reading files each run, so
   it overstates the wallet cost; the bench now runs through the real
   proving worker with artifacts in memory, depth 20 vs 27 interleaved,
-  load/witness/prove split. Target: warmed proof under 8s on his phone,
-  ideally under 5s. Depth 27 is not frozen until that is measured.
+  load/witness/prove split. The earlier target (warmed proof under 8s on
+  his phone, ideally under 5s) is not met; Godwin accepted ~13s for now on
+  2026-12-21 and deeper prover optimisation is deferred. That acceptance is
+  a recorded decision, not a pass of the <8s target, and depth 27 is not
+  frozen until the design decisions in docs/mainnet-freeze-checklist.md §9
+  are recorded.
 - Gas: insert path climbs 7 more levels; measured in contract tests below.
   On cheap chains this stays a fraction of a cent; it is not free on
   expensive chains.

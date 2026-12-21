@@ -50,6 +50,6 @@ Every value is checked `< r` before verification.
 
 ## Known gaps
 
-- There is no `in0 + in1 > 0` constraint, so a zero-value transfer can be proven without funds. The relayer's limits are the defence ([Spec §17](/docs/spec#s17)).
+- On the deployed depth-20 pools there is no `in0 + in1 > 0` constraint, so a zero-value transfer can be proven without funds; the relayer's limits are the defence. The depth-27 candidate bans dummy-only private spends in-circuit and adds an immutable per-transaction leaf fee; it is preview-only, not live on any pool.
 - Ciphertext correctness isn't proven in the circuit. The sender's client checks it ([Note encryption](/docs/note-encryption)).
 - An independent circuit review hasn't happened. circomspect has been run.

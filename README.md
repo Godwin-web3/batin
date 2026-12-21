@@ -124,10 +124,15 @@ the repo, never from the command line or git.
   tunnel rotating ~35–40 min with short safe gaps, manual redeploy).
 - Hackathons: BNB Chain Privacy (to 15 Jan 2027), Elysium Precompiles (~2 weeks),
   Codegeist 2026 (Disclosure Desk candidate, due 22 Dec 2026).
-- Mainnet gates: audit, trusted-setup ceremony, ASP/relayer key separation
-  (Stellar pool roles are immutable today), rent keeper, solver inventory/ledger
-  reconciliation, legal review. USDC only; CCTP for Sei routes, Relay later for
-  pool-to-pool routes on Relay-supported chains.
+- Mainnet gates: **NO-GO today.** Audit, trusted-setup ceremony, ASP/relayer
+  key separation (Stellar pool roles are immutable today), rent keeper, solver
+  inventory/ledger reconciliation, legal review. The binary go/no-go list is
+  [docs/mainnet-freeze-checklist.md](docs/mainnet-freeze-checklist.md), with
+  [docs/threat-model.md](docs/threat-model.md),
+  [docs/trusted-setup-ceremony-plan.md](docs/trusted-setup-ceremony-plan.md) and
+  [docs/audit-scope.md](docs/audit-scope.md). No audit or ceremony has started.
+  USDC only; CCTP for Sei routes, Relay later for pool-to-pool routes on
+  Relay-supported chains.
 
 ## Licence
 

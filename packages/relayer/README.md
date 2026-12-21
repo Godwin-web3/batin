@@ -26,7 +26,7 @@ Anyone can prove a valid zero-value transfer from two dummy inputs. The circuit 
 
 The client key is the TCP peer address. Behind a reverse proxy that must become an authenticated token. IP limits are weak against botnets; that's acceptable for testnet only.
 
-**Before mainnet:** use per-account quotas (passkey-attested), or add the `in0+in1>0` circuit constraint (which needs a new setup and verifier), or both.
+**Before mainnet:** per-account quotas (passkey-attested) and a single authoritative sponsor budget are still required (docs/mainnet-freeze-checklist.md §5). The `in0+in1>0` circuit constraint is built in the depth-27 candidate (preview only, new setup/verifier/pool); deployed depth-20 pools still allow dummy-only spends, so these limits remain load-bearing on testnet.
 
 ## What the relayer learns
 

@@ -2,6 +2,41 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-21 (preview) — Audit + ceremony + mainnet freeze planning
+
+Branch `docs/audit-ceremony-freeze`, based on `feat/depth27-antispam`
+(`81ddbbf`), preview only. Not merged, production untouched, no pool
+deployed. Planning documents only: **no audit has started and no ceremony
+has run**, and mainnet stays NO-GO.
+
+- `docs/mainnet-freeze-checklist.md`: design/circuit/code/deployment freeze
+  definitions, binary go/no-go gates G1–G23, migration triggers at
+  50/70/90% pool fill, leaf-fee guidance and sponsor rate-limit
+  requirements, ASP/escrow/solver/relayer launch shape, incident/pause/
+  emergency-exit rules (there is no pool pause), freeze record template,
+  and open decisions D1–D15 for Godwin.
+- `docs/threat-model.md`: actors can/cannot table (observer, link holder,
+  relayer/sponsor, ASP, escrow sweeper, legacy ShieldVault operator,
+  solver, CCTP/Circle, wrapper rescue owner, setup operator, website host,
+  archive/RPC, directories, backup store, device compromise, validators),
+  attack paths, Stellar-specific risks, accepted out-of-scope items.
+- `docs/trusted-setup-ceremony-plan.md`: Perpetual Powers of Tau Phase 1
+  (hash-checked, power vs constraint count), Phase 2 with at least 10
+  independent contributors, drand beacon committed in advance, per-step
+  verification, independent transcript verification, artifact hash
+  manifest/distribution, verifier deployment checks.
+- `docs/audit-scope.md`: Track A (circuits, EVM contracts, Stellar pool —
+  source is outside this repo today, a blocker) gating the ceremony, and
+  Track B (SDK, app, solver, relayer/ASP, escrow/checkout/phone/handle/
+  agent escrow, infrastructure) gating launch, with invariants and
+  evidence rules.
+- Contradictions fixed while cross-checking: `packages/circuits/build/`
+  binaries are still depth 20 beside the depth-27 vkey (real depth-27
+  wasm/zkey are base64-only on the preview branch); architecture chain
+  list and shield-address shape; Spec §6 leaf-fee `msg.value`; sponsor
+  open item now that the dummy-only ban exists in the candidate; phone
+  proof ~13s accepted for now with the <8s target recorded as not met.
+
 ## 2026-12-21 (preview) — Depth 27 + anti-spam, phase 1
 
 Branch `feat/depth27-antispam`, preview only. Not merged, no pool deployed,
