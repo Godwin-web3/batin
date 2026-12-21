@@ -62,37 +62,17 @@ depth; new pools are deployed at 27 and clients cut over per pool.
 6. **Tests**: circuit dummy-only rejection + leafIndex bound at 2^27, SDK
    depth-27/20 witness shapes, contract leaf-fee exactness/sponsor/locking.
 
-## Designed only, not implemented
+## Implemented in the follow-up phase (preview branch)
 
-### Variable insertion (do not waste leaves on dummy outputs)
-
-Today every spend inserts both output commitments, even a zero padding
-output. Inserting only real outputs would roughly halve leaf consumption
-for exact payments and claims. It cannot be done safely in this phase:
-output amounts are private, so the contract cannot tell a zero output from
-a real one. It needs a circuit change, e.g. a public `outputCount` (1 or 2)
-or per-output `isZero` flags bound in-circuit
-(`isZero[i] = IsZero(outAmount[i])`, public), plus contract insertion of
-1 or 2 leaves (`IncrementalMerkleTree._insert` already exists), SDK/event
-format changes (leaf indices no longer always even pairs), Stellar pool
-parity, and scanner/archive updates. Public output count leaks a little
-shape information (exact payment vs change), which needs a privacy review.
-Next phase, before the ceremony freeze, because it changes public inputs.
-
-### Emergency exit (withdraw from a full tree)
-
-If the tree fills, normal spends revert `TreeFull`, including unshields,
-because they insert outputs. An exit path must insert no leaves. It cannot
-reuse the current proof: the contract cannot verify outputs are zero from
-commitments alone. Design: a separate exit circuit (or a public mode flag)
-proving one real input, `extAmount = -amount + fee`, zero outputs, bound to
-recipient/relayer/chain/pool exactly like today; contract `emergencyExit()`
-verifies, nullifies, pays out, inserts nothing. It should be usable at any
-time (not only when full) so it is tested by real use, and priced with the
-same leaf fee = 0 (it creates no leaves). Until this exists, the mitigation
-is capacity (depth 27), the leaf fee, and migration triggers below.
-This must land before mainnet; a pool without a no-insertion exit is a
-lock-in risk even at depth 27.
+Variable insertion and emergency exit, designed below in phase 1, are
+implemented on `feat/emergency-exit-variable-insertion` via a public
+`outputCount` (0/1/2) 12th circuit input: count 1 skips the dummy-output
+leaf, count 0 is a no-insertion emergency exit usable from a full tree.
+Private transfers/claims pad to two leaves by default for shape privacy.
+Full design, privacy review, Stellar note and freeze decision:
+`docs/emergency-exit-variable-insertion.md`. Migration triggers below are
+unchanged; with the exit live, reaching 100% is survivable but still to be
+avoided.
 
 ### Migration triggers
 

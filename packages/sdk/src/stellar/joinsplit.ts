@@ -1,6 +1,13 @@
 // Join-split witness builder + tx planners for the Stellar pool. Same
-// circuit/zkey/VK as the EVM pools; only binding signals (chainId/pool/
-// extDataHash public-input slots) get Stellar semantics (binding.ts).
+// LEGACY 11-input circuit/zkey/VK as the deployed EVM pools; only binding
+// signals (chainId/pool/extDataHash public-input slots) get Stellar semantics
+// (binding.ts). Variable insertion / emergency exit (outputCount, 12th public
+// input) are NOT live here: the deployed Soroban pool verifies 11 signals and
+// always inserts both outputs, so a full Stellar tree has no no-insertion
+// exit yet. Parity needs a redeployed Soroban pool + 12-input verifier +
+// approve/transact/emergencyExit entrypoints mirroring BatinPool, at the same
+// time as its depth-27 redeploy. Until then this builder must keep emitting
+// exactly 11 signals; see docs/emergency-exit-variable-insertion.md.
 // Planner shapes mirror the EVM SDK (../tx.ts): recipient/relayer are Stellar
 // strkeys or null (EVM: 0x address / ZERO_ADDRESS), amounts are 7-decimal SAC
 // units. Proving is injected (../tx.ts Prover) so the SDK does not bundle

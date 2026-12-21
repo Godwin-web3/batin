@@ -22,7 +22,7 @@ contract BatinPoolTest is PoolBase {
         assertEq(pool.nextIndex(), 0, "nothing in the tree before approval");
 
         uint256 gApprove = _approve01();
-        assertEq(pool.nextIndex(), 4);
+        assertEq(pool.nextIndex(), 2, "variable insertion: one leaf per shield");
         assertEq(pool.pendingTotal(1), 0);
         assertEq(pool.currentRoot(), _step("transferUsdc").args.root, "on-chain root == TS model root");
 
@@ -34,16 +34,24 @@ contract BatinPoolTest is PoolBase {
         uint256 gClaim = _transact("claim", mallory); // anyone can submit a relayer-less claim
         assertEq(pool.currentRoot(), _step("unshieldUsdc").args.root);
 
-        uint256 gUnshieldUsdc = _transact("unshieldUsdc", RELAYER);
+        // Exact unshields insert nothing: emergency-exit path, root unchanged.
+        bytes32 rootBeforeExits = pool.currentRoot();
+        uint256 gUnshieldUsdc = _exit("unshieldUsdc", RELAYER);
         assertEq(usdc.balanceOf(RECIPIENT), 3_500_000);
         assertEq(usdc.balanceOf(RELAYER), 500_000);
-        uint256 gUnshieldSei = _transact("unshieldSei", mallory);
+        uint256 gUnshieldSei = _exit("unshieldSei", mallory);
         assertEq(RECIPIENT.balance, 0.3 ether);
+        assertEq(pool.currentRoot(), rootBeforeExits, "exits insert no leaves");
+        assertEq(pool.nextIndex(), 7);
 
-        // Remaining: alice's 0.7 SEI change + 6 USDC change.
+        // Partial unshield of alice's change inserts exactly its change leaf.
+        uint256 gPartial = _transact("unshieldPartialUsdc", alice);
+        assertEq(usdc.balanceOf(RECIPIENT), 3_500_000 + 2_000_000);
+        assertEq(pool.nextIndex(), 8);
+
+        // Remaining: alice's 0.7 SEI change + 4 USDC change.
         assertEq(TEST_POOL.balance, 0.7 ether);
-        assertEq(usdc.balanceOf(TEST_POOL), 6e6);
-        assertEq(pool.nextIndex(), 14);
+        assertEq(usdc.balanceOf(TEST_POOL), 4e6);
 
         console.log("gas shield SEI          ", gShieldSei);
         console.log("gas shield USDC         ", gShieldUsdc);
@@ -51,8 +59,9 @@ contract BatinPoolTest is PoolBase {
         console.log("gas transfer USDC       ", gTransferUsdc);
         console.log("gas transfer SEI        ", gTransferSei);
         console.log("gas claim               ", gClaim);
-        console.log("gas unshield USDC+fee   ", gUnshieldUsdc);
-        console.log("gas unshield SEI        ", gUnshieldSei);
+        console.log("gas exit USDC+fee       ", gUnshieldUsdc);
+        console.log("gas exit SEI            ", gUnshieldSei);
+        console.log("gas unshield partial    ", gPartial);
     }
 
     function test_leafFee_chargedExactlyAndLocked() public {
@@ -105,9 +114,11 @@ contract BatinPoolTest is PoolBase {
         uint256[] memory ids = new uint256[](1);
         bytes32[2][] memory cms = new bytes32[2][](1);
         cms[0] = _pair("shieldSei");
+        uint256[] memory counts = new uint256[](1);
+        counts[0] = 1;
         vm.prank(alice);
         vm.expectRevert(BatinPool.NotAspPoster.selector);
-        pool.approve(ids, cms);
+        pool.approve(ids, cms, counts);
     }
 
     function test_approveRejectsWrongCommitments() public {
@@ -115,13 +126,21 @@ contract BatinPoolTest is PoolBase {
         uint256[] memory ids = new uint256[](1);
         bytes32[2][] memory cms = new bytes32[2][](1);
         cms[0] = _pair("shieldUsdc");
+        uint256[] memory counts = new uint256[](1);
+        counts[0] = 1;
         vm.prank(asp);
         vm.expectRevert(BatinPool.CommitmentsMismatch.selector);
-        pool.approve(ids, cms);
+        pool.approve(ids, cms, counts);
+        // Right commitments, wrong count: the count is bound into the hash.
         cms[0] = _pair("shieldSei");
+        counts[0] = 2;
+        vm.prank(asp);
+        vm.expectRevert(BatinPool.CommitmentsMismatch.selector);
+        pool.approve(ids, cms, counts);
+        counts[0] = 1;
         vm.prank(asp);
         vm.expectRevert(BatinPool.LengthMismatch.selector);
-        pool.approve(new uint256[](2), cms);
+        pool.approve(new uint256[](2), cms, counts);
     }
 
     function test_refund_depositorOnly_terminal() public {
@@ -149,9 +168,11 @@ contract BatinPoolTest is PoolBase {
         ids[0] = id;
         bytes32[2][] memory cms = new bytes32[2][](1);
         cms[0] = _pair("shieldUsdcRefund");
+        uint256[] memory counts = new uint256[](1);
+        counts[0] = 1;
         vm.prank(asp);
         vm.expectRevert(BatinPool.NotPending.selector);
-        pool.approve(ids, cms);
+        pool.approve(ids, cms, counts);
     }
 
     function test_refundSei() public {
@@ -217,21 +238,21 @@ contract BatinPoolTest is PoolBase {
         // Copy as-is from a non-relayer: rejected.
         vm.prank(mallory);
         vm.expectRevert(BatinPool.RelayerMismatch.selector);
-        pool.transact(s.proof, s.args, s.ext);
+        pool.emergencyExit(s.proof, s.args, s.ext);
         // Copy with relayer swapped to self: extDataHash changes, proof fails.
         BatinPool.ExtData memory e = _step("unshieldUsdc").ext;
         e.relayer = mallory;
         vm.prank(mallory);
         vm.expectRevert(BatinPool.InvalidProof.selector);
-        pool.transact(s.proof, s.args, e);
+        pool.emergencyExit(s.proof, s.args, e);
         // Copy with recipient swapped.
         e = _step("unshieldUsdc").ext;
         e.recipient = mallory;
         vm.prank(RELAYER);
         vm.expectRevert(BatinPool.InvalidProof.selector);
-        pool.transact(s.proof, s.args, e);
+        pool.emergencyExit(s.proof, s.args, e);
         // Real relayer still succeeds afterwards.
-        _transact("unshieldUsdc", RELAYER);
+        _exit("unshieldUsdc", RELAYER);
     }
 
     function test_R4_frontRunClaimOnlyHelpsTheClaimer() public {
@@ -243,7 +264,7 @@ contract BatinPoolTest is PoolBase {
         vm.expectRevert(BatinPool.NullifierSpent.selector);
         pool.transact(s.proof, s.args, s.ext);
         // The outputs are bob's notes regardless of who submitted: bob can still unshield them.
-        _transact("unshieldUsdc", RELAYER);
+        _exit("unshieldUsdc", RELAYER);
         assertEq(usdc.balanceOf(RECIPIENT), 3_500_000);
         assertEq(usdc.balanceOf(mallory), 0);
     }
@@ -310,7 +331,7 @@ contract BatinPoolTest is PoolBase {
         Step memory s = _step("unshieldUsdc");
         s.ext.relayer = address(0);
         vm.expectRevert(BatinPool.RelayerMismatch.selector);
-        pool.transact(s.proof, s.args, s.ext);
+        pool.emergencyExit(s.proof, s.args, s.ext);
     }
 
     function test_perDepositCap() public {
@@ -334,11 +355,11 @@ contract BatinPoolTest is PoolBase {
         _toR2();
         _transact("transferSei", alice);
         _transact("claim", alice);
-        _transact("unshieldUsdc", RELAYER);
+        _exit("unshieldUsdc", RELAYER);
         vm.etch(RECIPIENT, type(RejectingReceiver).runtimeCode);
         Step memory s = _step("unshieldSei");
         vm.expectRevert(BatinPool.TransferFailed.selector);
-        pool.transact(s.proof, s.args, s.ext);
+        pool.emergencyExit(s.proof, s.args, s.ext);
         assertFalse(pool.nullifierSpent(s.args.nullifiers[0]), "nothing spent on failure");
     }
 
@@ -346,10 +367,10 @@ contract BatinPoolTest is PoolBase {
         _toR2();
         _transact("transferSei", alice);
         _transact("claim", alice);
-        _transact("unshieldUsdc", RELAYER);
+        _exit("unshieldUsdc", RELAYER);
         _shield("shieldUsdcRefund", alice); // id 2 pending
         vm.etch(RECIPIENT, type(ReentrantReceiver).runtimeCode);
-        _transact("unshieldSei", alice);
+        _exit("unshieldSei", alice);
         ReentrantReceiver rr = ReentrantReceiver(payable(RECIPIENT));
         assertFalse(rr.reentered());
         assertEq(rr.lastError(), BatinPool.Reentrancy.selector);

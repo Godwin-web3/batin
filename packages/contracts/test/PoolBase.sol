@@ -76,6 +76,7 @@ abstract contract PoolBase is Test {
         s.args.extAmount = vm.parseInt(vm.parseJsonString(json, string.concat(p, "args.extAmount")));
         s.args.fee = vm.parseUint(vm.parseJsonString(json, string.concat(p, "args.fee")));
         s.args.publicAssetId = vm.parseUint(vm.parseJsonString(json, string.concat(p, "args.publicAssetId")));
+        s.args.outputCount = vm.parseUint(vm.parseJsonString(json, string.concat(p, "args.outputCount")));
         s.ext.recipient = vm.parseJsonAddress(json, string.concat(p, "ext.recipient"));
         s.ext.relayer = vm.parseJsonAddress(json, string.concat(p, "ext.relayer"));
         s.ext.encryptedOutput0 = vm.parseJsonBytes(json, string.concat(p, "ext.encryptedOutput0"));
@@ -100,6 +101,14 @@ abstract contract PoolBase is Test {
         gasUsed = g - gasleft();
     }
 
+    function _exit(string memory name, address sender) internal returns (uint256 gasUsed) {
+        Step memory s = _step(name);
+        vm.prank(sender);
+        uint256 g = gasleft();
+        pool.emergencyExit(s.proof, s.args, s.ext);
+        gasUsed = g - gasleft();
+    }
+
     function _pair(string memory name) internal view returns (bytes32[2] memory) {
         Step memory s = _step(name);
         return s.args.commitments;
@@ -111,9 +120,12 @@ abstract contract PoolBase is Test {
         bytes32[2][] memory cms = new bytes32[2][](2);
         cms[0] = _pair("shieldSei");
         cms[1] = _pair("shieldUsdc");
+        uint256[] memory counts = new uint256[](2);
+        counts[0] = 1; // variable insertion: shields insert one leaf each
+        counts[1] = 1;
         vm.prank(asp);
         uint256 g = gasleft();
-        pool.approve(ids, cms);
+        pool.approve(ids, cms, counts);
         gasUsed = g - gasleft();
     }
 

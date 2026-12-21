@@ -55,6 +55,9 @@ const C = {
   noneFee: () => at("isNone.out * fee === 0"),
   assetMatch: () => at("(1 - isNone.out) * (tokenId - publicAssetId) === 0"),
   dummyBan: () => at("isNone.out * sumInsZero.out === 0"),
+  ocRange: () => at("ocProd * (outputCount - 2) === 0"),
+  ocSkip0: () => at("ocSkip0 * outAmount[0] === 0"),
+  ocSkip1: () => at("(2 - outputCount) * outAmount[1] === 0"),
 };
 const s = (x: bigint) => x.toString();
 const clone = (x: Record<string, unknown>) => structuredClone(x) as any;
@@ -70,11 +73,11 @@ describe("spec constants inside the circuit", () => {
   test("domain tags in joinsplit.circom equal the SDK's keccak-derived tags", () => {
     for (const t of [TAG_OWNER, TAG_COMMITMENT, TAG_NULLIFIER]) assert.ok(CIRCUIT_SRC.includes(t.toString()), t.toString());
   });
-  test("verification key has 11 public inputs", () => assert.equal(VKEY.nPublic, 11));
+  test("verification key has 12 public inputs", () => assert.equal(VKEY.nPublic, 12));
 });
 
 describe("valid proofs: shield, private transfer, claim, unshield", () => {
-  for (const name of ["shield", "transfer", "claim", "unshield"]) {
+  for (const name of ["shield", "transfer", "claim", "unshield", "exit"]) {
     test(`${name}: prove + verify; public signals equal the TS-computed values in spec order`, async () => {
       const sc = flow.find((f) => f.name === name)!;
       const t0 = performance.now();
@@ -102,16 +105,16 @@ describe("valid proofs: shield, private transfer, claim, unshield", () => {
     const w = buildJoinSplit({
       leaves: [], tokenId: ASSET_SEI, inputs: [dummyInput(ASSET_SEI), dummyInput(ASSET_SEI)],
       outputs: [note(alice, max, ASSET_SEI, "max"), note(alice, 0n, ASSET_SEI, "max-d")],
-      extAmount: max, fee: 0n, publicAssetId: ASSET_SEI, chainId: CHAIN_ID, pool: POOL, extData: ext0,
+      extAmount: max, fee: 0n, publicAssetId: ASSET_SEI, chainId: CHAIN_ID, pool: POOL, extData: ext0, outputCount: 1,
     });
     assert.ok(await witnessOk(w.input));
   });
 });
 
 describe("committed proof vectors (consumed by Foundry)", () => {
-  test("test-vectors/joinsplit-proofs.json: 4 cases, each verifies against the committed vkey", async () => {
+  test("test-vectors/joinsplit-proofs.json: 5 cases, each verifies against the committed vkey", async () => {
     const v = JSON.parse(readFileSync(new URL("../../../test-vectors/joinsplit-proofs.json", import.meta.url), "utf8"));
-    assert.deepEqual(v.cases.map((c: any) => c.name), ["shield", "transfer", "claim", "unshield"]);
+    assert.deepEqual(v.cases.map((c: any) => c.name), ["shield", "transfer", "claim", "unshield", "exit"]);
     assert.deepEqual(v.publicInputNames, [...PUBLIC_INPUT_NAMES]);
     for (const c of v.cases) {
       // calldata form swaps G2 coordinates; rebuild the snarkjs proof object
@@ -132,7 +135,7 @@ describe("committed proof vectors (consumed by Foundry)", () => {
 });
 
 describe("tampered public inputs are rejected by the verifier", () => {
-  test("changing any one of the 11 public signals breaks every valid proof", async () => {
+  test("changing any one of the 12 public signals breaks every valid proof", async () => {
     for (const [name, { proof, publicSignals }] of proofs) {
       for (let i = 0; i < publicSignals.length; i++) {
         const bad = [...publicSignals];
@@ -163,7 +166,7 @@ describe("constraint violations: witness generation must fail", () => {
     const asSei = { ...tr.params.inputs[0], note: { ...tr.params.inputs[0].note, tokenId: ASSET_SEI } };
     const w = buildJoinSplit({
       ...tr.params, tokenId: ASSET_SEI, inputs: [asSei, dummyInput(ASSET_SEI)],
-      outputs: [note(bob, 10_000_000n, ASSET_SEI, "x"), note(alice, 0n, ASSET_SEI, "y")],
+      outputs: [note(bob, 10_000_000n, ASSET_SEI, "x"), note(alice, 0n, ASSET_SEI, "y")], outputCount: 1,
     });
     // TS builder places the USDC leaf's path, but the circuit recomputes the leaf with tokenId=SEI
     await rejects(w.input, C.rootCheck());
@@ -176,7 +179,7 @@ describe("constraint violations: witness generation must fail", () => {
     const w = buildJoinSplit({
       leaves, tokenId: ASSET_USDC, inputs: [spendable({ ...sei, tokenId: ASSET_USDC }, alice, 0), spendable(usdc, alice, 1)],
       outputs: [note(bob, 10n, ASSET_USDC, "o"), note(alice, 0n, ASSET_USDC, "o2")],
-      extAmount: 0n, fee: 0n, publicAssetId: ASSET_NONE, chainId: CHAIN_ID, pool: POOL, extData: ext0,
+      extAmount: 0n, fee: 0n, publicAssetId: ASSET_NONE, chainId: CHAIN_ID, pool: POOL, extData: ext0, outputCount: 2,
     });
     await rejects(w.input, C.rootCheck());
   });
@@ -234,7 +237,7 @@ describe("constraint violations: witness generation must fail", () => {
     const tr = sc("transfer");
     const w = buildJoinSplit({
       ...tr.params, inputs: [tr.params.inputs[0], tr.params.inputs[0]],
-      outputs: [note(bob, 20_000_000n, ASSET_USDC, "dup"), note(alice, 0n, ASSET_USDC, "dup2")],
+      outputs: [note(bob, 20_000_000n, ASSET_USDC, "dup"), note(alice, 0n, ASSET_USDC, "dup2")], outputCount: 1,
     });
     assert.equal(w.nullifiers[0], w.nullifiers[1]);
     await rejects(w.input, C.uniqueNf());
@@ -289,6 +292,51 @@ describe("constraint violations: witness generation must fail", () => {
     await rejects(input, C.dummyBan());
     // Shield shape (public asset, dummy inputs, real extAmount) stays valid:
     assert.ok(await witnessOk(sc("shield").witness.input));
+  });
+
+  test("outputCount: value hiding in a skipped output fails", async () => {
+    // count 1 but outAmount[1] = change > 0: the pool would insert only
+    // output 0, so that change value would vanish from the tree. Hand-built
+    // because the SDK builder refuses this shape before proving.
+    const input = clone(sc("transfer").witness.input);
+    input.outputCount = "1";
+    await rejects(input, C.ocSkip1());
+    // count 0 with a real output 0 (exit that also creates a note) fails too.
+    const exit = clone(sc("exit").witness.input);
+    const { poseidon } = await import("../../sdk/src/poseidon.ts");
+    const o = sc("exit").params.outputs[0];
+    exit.outAmount = ["900000", "0"];
+    exit.outputCommitment[0] = s(poseidon([TAG_COMMITMENT, ASSET_USDC, 900000n, o.ownerPub, o.blinding]));
+    exit.extAmount = "0"; // keep conservation: ins 1,000,000 = out 900,000 + fee 100,000
+    await rejects(exit, C.ocSkip0());
+  });
+
+  test("outputCount outside {0,1,2} fails", async () => {
+    for (const bad of ["3", s(FIELD - 1n)]) {
+      const input = clone(sc("transfer").witness.input);
+      input.outputCount = bad;
+      await rejects(input, C.ocRange());
+    }
+  });
+
+  test("outputCount 2 with zero padding output is accepted (uniform shape)", async () => {
+    const claim = sc("claim"); // count 1 in the lifecycle
+    const padded = buildJoinSplit({ ...claim.params, outputCount: 2 });
+    assert.ok(await witnessOk(padded.input));
+    assert.equal(padded.publicSignals[11], 2n);
+  });
+
+  test("outputCount 0 private transfer fails (exit shape only)", async () => {
+    // Real input, zero outputs, publicAssetId = 0: conservation cannot balance
+    // (extAmount and fee are forced 0), so no private zero-output spend exists.
+    const input = clone(sc("transfer").witness.input);
+    input.outputCount = "0";
+    const { poseidon } = await import("../../sdk/src/poseidon.ts");
+    input.outAmount = ["0", "0"];
+    input.outputCommitment = sc("transfer").params.outputs.map((o) =>
+      s(poseidon([TAG_COMMITMENT, ASSET_USDC, 0n, o.ownerPub, o.blinding])));
+    const err = await witnessError(input);
+    assert.notEqual(err, null);
   });
 
   test("leafIndex >= 2^27 fails", async () => {

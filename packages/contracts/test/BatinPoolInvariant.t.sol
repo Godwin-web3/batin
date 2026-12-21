@@ -33,6 +33,7 @@ contract PoolHandler is Test {
         address depositor;
         bytes32[2] cms;
         Note[2] notes;
+        uint256 outputCount;
         bool open;
     }
 
@@ -69,6 +70,7 @@ contract PoolHandler is Test {
         a.extAmount = ext;
         a.fee = fee;
         a.publicAssetId = asset;
+        a.outputCount = 2;
     }
 
     function _ext(address recipient, address relayer) internal pure returns (BatinPool.ExtData memory) {
@@ -88,6 +90,7 @@ contract PoolHandler is Test {
         if (bal + amount > cap) return;
         address u = users[userSeed % 3];
         BatinPool.TxArgs memory a = _args(asset, int256(amount), 0);
+        a.outputCount = 1 + (userSeed % 2); // variable insertion: skip dummy leaf half the time
         vm.prank(u);
         uint256 id = pool.shield{value: asset == 1 ? amount : 0}(proof, a, _ext(address(0), address(0)));
         Pending storage p = pendings.push();
@@ -98,6 +101,7 @@ contract PoolHandler is Test {
         p.cms = a.commitments;
         p.notes[0] = Note(asset, amount, _f(), false);
         p.notes[1] = Note(asset, 0, _f(), false);
+        p.outputCount = a.outputCount;
         p.open = true;
         ghostPending[asset] += amount;
         ++calls;
@@ -107,6 +111,7 @@ contract PoolHandler is Test {
         count = bound(count, 1, 3);
         uint256[] memory ids = new uint256[](count);
         bytes32[2][] memory cms = new bytes32[2][](count);
+        uint256[] memory counts = new uint256[](count);
         uint256[] memory idx = new uint256[](count);
         uint256 n;
         for (uint256 k; k < pendings.length && n < count; ++k) {
@@ -116,23 +121,25 @@ contract PoolHandler is Test {
             idx[n] = i;
             ids[n] = pendings[i].id;
             cms[n] = pendings[i].cms;
+            counts[n] = pendings[i].outputCount;
             ++n;
         }
         if (n == 0) return;
         assembly {
             mstore(ids, n)
             mstore(cms, n)
+            mstore(counts, n)
         }
         vm.prank(asp);
-        pool.approve(ids, cms);
+        pool.approve(ids, cms, counts);
         for (uint256 j; j < n; ++j) {
             Pending storage p = pendings[idx[j]];
             ghostPending[p.asset] -= p.amount;
             ghostUnspent[p.asset] += p.amount;
             notes.push(p.notes[0]);
-            notes.push(p.notes[1]);
+            if (p.outputCount == 2) notes.push(p.notes[1]);
+            ghostLeaves += p.outputCount;
         }
-        ghostLeaves += 2 * n;
         ++calls;
     }
 
@@ -197,23 +204,34 @@ contract PoolHandler is Test {
         q.keep = q.total - q.ext - q.fee;
         q.o0 = bound(outSeed, 0, q.keep);
         q.relayer = q.fee > 0 ? address(this) : address(0);
-        _submit(q, seed);
+        // Variable insertion: exact unshield (keep 0, ext > 0) exits with no
+        // leaves; a zero second output may be skipped (count 1) or padded (2).
+        uint256 count;
+        if (q.ext > 0 && q.keep == 0) count = 0;
+        else if (q.keep - q.o0 == 0 && (outSeed & 1) == 0) count = 1;
+        else count = 2;
+        _submit(q, seed, count);
 
         notes[q.i0].spent = true;
         if (q.i1 != NONE) notes[q.i1].spent = true;
         ghostUnspent[q.asset] -= q.ext + q.fee; // fee goes to this handler: it leaves the pool too
-        notes.push(Note(q.asset, q.o0, _f(), false));
-        notes.push(Note(q.asset, q.keep - q.o0, _f(), false));
-        ghostLeaves += 2;
+        if (count >= 1) notes.push(Note(q.asset, q.o0, _f(), false));
+        if (count == 2) notes.push(Note(q.asset, q.keep - q.o0, _f(), false));
+        ghostLeaves += count;
         ++calls;
     }
 
-    function _submit(Plan memory q, uint256 seed) internal {
+    function _submit(Plan memory q, uint256 seed, uint256 count) internal {
         BatinPool.TxArgs memory a = _args(q.ext == 0 ? 0 : q.asset, -int256(q.ext), q.ext == 0 ? 0 : q.fee);
+        a.outputCount = count;
         a.nullifiers[0] = notes[q.i0].nf;
         if (q.i1 != NONE) a.nullifiers[1] = notes[q.i1].nf;
         vm.prank(q.relayer == address(0) ? users[seed % 3] : q.relayer);
-        pool.transact(proof, a, _ext(q.ext == 0 ? address(0) : OUT, q.relayer));
+        if (count == 0) {
+            pool.emergencyExit(proof, a, _ext(OUT, q.relayer));
+        } else {
+            pool.transact(proof, a, _ext(q.ext == 0 ? address(0) : OUT, q.relayer));
+        }
     }
 
     /// @dev Replays a spent nullifier: must always revert.
@@ -332,6 +350,7 @@ contract BatinFuzzTest is Test {
         a.nullifiers = [bytes32(uint256(1)), bytes32(uint256(2))];
         a.commitments = [bytes32(uint256(3)), bytes32(uint256(4))];
         a.publicAssetId = 2;
+        a.outputCount = 1;
         BatinPool.ExtData memory e = BatinPool.ExtData(address(0), address(0), new bytes(113), new bytes(113));
         amount = bound(amount, 500e6 + 1, type(uint96).max);
         a.extAmount = int256(amount);
@@ -361,6 +380,7 @@ contract BatinFuzzTest is Test {
         a.nullifiers = [bytes32(uint256(1)), bytes32(uint256(2))];
         a.commitments = [bytes32(uint256(3)), bytes32(uint256(4))];
         a.publicAssetId = 2;
+        a.outputCount = 1;
         a.extAmount = ext;
         BatinPool.ExtData memory e = BatinPool.ExtData(address(1), address(0), new bytes(113), new bytes(113));
         vm.expectRevert(BatinPool.BadAmount.selector);

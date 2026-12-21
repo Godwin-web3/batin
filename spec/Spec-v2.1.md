@@ -128,10 +128,11 @@ All of these are free to change before Gate 3, because no circuit exists yet.
   - Solidity uses a generated `zeros(i)` table (`MerkleZeros.sol`) instead of storage. This saves 21 slots, which is 1.5M gas on Sei.
 - **Paths:** `pathIndices[i]` is bit `i` of `leafIndex`. A 0 bit means the running node is the left child at level `i`.
 - **Insertion:** `insert(leaf)` adds one leaf and `insertPair(left, right)` adds two siblings with one root update.
-  - The vault only uses `insertPair`, because every transaction has exactly 2 outputs. That keeps `nextIndex` even and writes one root per transaction.
+  - Deployed depth-20 pools only use `insertPair`, because every transaction has exactly 2 outputs. That keeps `nextIndex` even and writes one root per transaction.
   - `insertPair` at an odd index reverts.
   - Both TypeScript and Solidity enforce that `insertPair(a, b)` equals `insert(a); insert(b)` (fuzzed in Foundry).
-- **Full tree:** reverts with `TreeFull`. The fix is a new pool. Migration means unshield then shield, which is public (section 12).
+  - Mainnet-candidate pools (depth 27, 12 public inputs) use `_insertLeaves(leaves[])`: 1..n leaves at any starting index, odd included, one root update. Leaf indices are then not always even pairs; scanners use each `NewCommitment` event's `leafIndex`.
+- **Full tree:** insertion reverts with `TreeFull`. On deployed pools the fix is a new pool; migration means unshield then shield, which is public (section 12). Candidate pools add `emergencyExit` (section 6), a withdrawal inserting no leaves, so a full tree cannot lock notes in.
 
 Gate 2 implements this. Section 15 has the evidence.
 
@@ -207,13 +208,13 @@ There are two inputs and two outputs, always [Established: Zcash Sprout, Tornado
   - Shield outputs and unshield change outputs **are** asset-labelled, because they come from transactions with a public asset.
   - So an unshield of USDC hides among every transfer output plus every USDC-labelled leaf. It does not hide among SEI-labelled leaves.
   - That is the exact claim. Section 12 lists everything else that leaks.
-- **Sponsor abuse / tree filling.** Valid zero-value transfers could be generated without funds, because both inputs can be dummies. Depth-20 testnet pools still allow this (relayer rate limiting only). The depth-27 mainnet candidate (`feat/depth27-antispam`, docs/depth27-antispam.md) adds the `in0 + in1 > 0` constraint when `publicAssetId = 0`, depth 27 (67,108,864 two-output transactions), and an immutable per-transact native leaf fee (`leafFeeWei`, sponsorable, locked in the pool) to price dust recycling. Variable insertion and a no-insertion emergency exit are designed there, not yet implemented; both must land before the ceremony freeze.
+- **Sponsor abuse / tree filling.** Valid zero-value transfers could be generated without funds, because both inputs can be dummies. Depth-20 testnet pools still allow this (relayer rate limiting only). The depth-27 mainnet candidate (`feat/depth27-antispam`, docs/depth27-antispam.md) adds the `in0 + in1 > 0` constraint when `publicAssetId = 0`, depth 27 (67,108,864 two-output transactions), and an immutable per-transact native leaf fee (`leafFeeWei`, sponsorable, locked in the pool) to price dust recycling. Variable insertion and a no-insertion emergency exit are implemented on `feat/emergency-exit-variable-insertion` (docs/emergency-exit-variable-insertion.md) via a public `outputCount`; private transfers/claims pad to two leaves by default so the exact-spend shape stays hidden.
 
 ---
 
 ### 5.1 As built at Gate 3 [Design]
 
-`packages/circuits/circuits/joinsplit.circom`, `JoinSplit(20)` as built at Gate 3 (mainnet candidate: `JoinSplit(27)`, 15,997 constraints, same 11 public inputs, plus the dummy-only ban):
+`packages/circuits/circuits/joinsplit.circom`, `JoinSplit(20)` as built at Gate 3 (mainnet candidate: `JoinSplit(27)`, 16,002 constraints, 12 public inputs, plus the dummy-only ban and `outputCount`):
 - **Size:** 12,606 non-linear constraints and 11 public inputs at depth 20. Gate 3 measured 22,292 and 12, before `aspRoot` was dropped.
 - **Private inputs:**
   - `tokenId`.
@@ -229,7 +230,7 @@ Every rule in section 5 has a negative test that asserts the **specific constrai
 
 ## 6. Public inputs and encoding
 
-The circuit declares its public inputs in exactly this order, so snarkjs emits them in this order (there are no circuit outputs). The Solidity `uint256[11]` uses the same order.
+The circuit declares its public inputs in exactly this order, so snarkjs emits them in this order (there are no circuit outputs). The Solidity array uses the same order: `uint256[11]` on deployed pools, `uint256[12]` on candidate pools (row 11 exists only there).
 
 | # | Name | Solidity source | Encoding |
 |---|---|---|---|
@@ -244,6 +245,7 @@ The circuit declares its public inputs in exactly this order, so snarkjs emits t
 | 8 | `chainId` | `block.chainid` | Never taken from calldata |
 | 9 | `pool` | `uint256(uint160(address(this)))` | Never taken from calldata |
 | 10 | `extDataHash` | computed | `uint256(keccak256(abi.encode(recipient, relayer, encryptedOutput0, encryptedOutput1))) mod r` |
+| 11 | `outputCount` | calldata (candidate pools) | `0`, `1` or `2`: leaves inserted. Outputs past the count are proven zero-amount; inserted outputs may be zero padding. Count 0 forces both outputs zero and only balances as an exit withdrawal. |
 
 Every value is checked `< r` before verification, which defends against public-input aliasing (Groth16 malleability).
 
@@ -261,6 +263,8 @@ Contract-side validity by transaction kind:
 | Shield | 1 or 2 | > 0 | 0 | 0 | 0 | `extAmount` if SEI, else 0 |
 | Transfer or claim | 0 | 0 | 0 | 0 | any | 0 |
 | Unshield | 1 or 2 | < 0 | ≥ 0 | ≠ 0 | any (must be ≠ 0 if fee > 0) | 0 |
+
+Candidate pools add `outputCount` to `TxArgs` and one kind: **emergency exit** (`emergencyExit`, publicAssetId 1 or 2, `extAmount < 0`, `outputCount = 0`, recipient ≠ 0, `msg.value = 0`, no leaf fee, inserts no leaves, works from a full tree). Shield requires count 1 or 2 (SDK uses 1); `transact` requires count 1 or 2 and charges the leaf fee; exact unshields (no change) use the exit path. See docs/emergency-exit-variable-insertion.md.
 
 ---
 
@@ -293,7 +297,7 @@ State machine. No other transitions exist, and `APPROVED` and `REFUNDED` are ter
 | From | To | Who | Effect |
 |---|---|---|---|
 | (none) | PENDING | anyone, via shield | Proof verified (dummy inputs, outputs well formed, sum = amount). Funds pulled with a balance-delta check for USDC, or `msg.value == amount` for SEI. Caps enforced. Shield nullifiers marked spent. |
-| PENDING | APPROVED | ASP poster only | `insertPair(commitment0, commitment1)`. The notes become spendable. A batch approve writes one root at the end. |
+| PENDING | APPROVED | ASP poster only | Insert the deposit's commitments (both on deployed pools; first `outputCount` on candidate pools, count bound into the stored hash). The notes become spendable. A batch approve writes one root at the end. |
 | PENDING | REFUNDED | **depositor only** (`msg.sender == depositor`) | Sends `amount` of `assetId` to `depositor` after the state update. The call is non-reentrant. The commitments are never inserted, so they can never be spent. |
 
 Properties tests must assert:
@@ -310,8 +314,8 @@ On testnet the ASP poster is the deployer burner key, and an approval script app
 ### 7.2.1 As built at Gate 4 [Design]
 
 `packages/contracts/src/BatinPool.sol`, extending `IncrementalMerkleTree` (depth 20) and calling the Gate 3 `Groth16Verifier`.
-- **Storage per deposit: two slots.** The record stores `keccak256(abi.encode(c0, c1))` plus a packed slot `{depositor, assetId, state, uint80 amount}`. The ASP poster re-supplies `(c0, c1)` from the `DepositPending` event and the contract checks the hash. This saves two 72k-gas slots per shield on Sei. `uint80` is far above the per-deposit caps, and the constructor enforces it.
-- **Entry points:** `shield` (payable; creates PENDING), `approve(ids[], pairs[])` (ASP poster; one root per batch via `_insertPairs`), `refund(id)` (depositor only), and `transact` (transfer, claim or unshield).
+- **Storage per deposit: two slots.** The record stores `keccak256(abi.encode(c0, c1))` (candidate pools: `keccak256(abi.encode(c0, c1, outputCount))`, count also emitted as `DepositOutputCount`) plus a packed slot `{depositor, assetId, state, uint80 amount}`. The ASP poster re-supplies `(c0, c1)` from the `DepositPending` event and the contract checks the hash. This saves two 72k-gas slots per shield on Sei. `uint80` is far above the per-deposit caps, and the constructor enforces it.
+- **Entry points:** `shield` (payable; creates PENDING), `approve(ids[], pairs[])` (ASP poster; one root per batch; candidate pools: `approve(ids[], pairs[], outputCounts[])` via `_insertLeaves`), `refund(id)` (depositor only), `transact` (transfer, claim or unshield), and on candidate pools `emergencyExit` (no-insertion withdrawal).
 - **Shield checks:** `publicAssetId` ∈ {1, 2}, `extAmount > 0`, `fee = 0`, `recipient = relayer = 0`, `msg.value == extAmount` for SEI and 0 for USDC, the per-deposit cap, then the proof. `root` must be a known root. The pool cap is checked against the actual balance after funds arrive.
 - **Common checks:** 113-byte ciphertexts, known `root`, `−2^96 < extAmount < 2^96`, `fee < 2^96`, distinct and unspent nullifiers, and nullifiers and commitments `< r`. `chainId = block.chainid` and `pool = address(this)` are never taken from calldata.
 - **Transfers out:** a reentrancy lock; state is written before any transfer; SEI goes by low-level call and a failure reverts the whole transaction; USDC uses a SafeERC20-style call (accepts no return data or `true`); shields check the USDC balance delta.

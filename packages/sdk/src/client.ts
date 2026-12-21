@@ -5,7 +5,7 @@ import { fetchPoolEvents, isKnownRoot, isSpent, DEPLOYMENT, RELAYER_URL } from "
 import { LEGACY_TREE_DEPTH } from "./constants.ts";
 import { BATIN_POOL_ABI } from "./abi.ts";
 import { scanEvents, scanEventsAsync, leavesOfEvents, findLeaf, type ScanResult, type OwnedNote } from "./scan.ts";
-import { buildTx, proveTx, planShield, planShieldTo, planPay, planClaim, planUnshield, ZERO_ADDRESS, type Prover, type ProvedTx, type TxPlan } from "./tx.ts";
+import { buildTx, proveTx, planShield, planShieldTo, planPay, planClaim, planUnshield, planExit, ZERO_ADDRESS, type OutputCountOpts, type Prover, type ProvedTx, type TxPlan } from "./tx.ts";
 import { newLink, formatLink, parseLink, linkCommitment, linkKeys, type Link } from "./link.ts";
 import { formatRequest, requestFor, type PaymentRequest } from "./request.ts";
 import { nullifier } from "./poseidon.ts";
@@ -22,6 +22,7 @@ export function provedTxFromJSON(j: any): ProvedTx {
   const B = (x: any) => BigInt(x);
   return {
     kind: j.kind,
+    ...(j.outputCount === undefined ? {} : { outputCount: Number(j.outputCount) as 0 | 1 | 2 }),
     proof: { a: j.proof.a.map(B), b: j.proof.b.map((r: any[]) => r.map(B)), c: j.proof.c.map(B) },
     publicSignals: j.publicSignals.map(B), nullifiers: j.nullifiers.map(B), commitments: j.commitments.map(B),
     extAmount: B(j.extAmount), fee: B(j.fee), publicAssetId: B(j.publicAssetId),
@@ -75,6 +76,13 @@ export interface WalletOptions {
   /** Pool Merkle depth. Default LEGACY_TREE_DEPTH (20, deployed testnet pools).
    *  Set MAINNET_TREE_DEPTH (27) only for a depth-27 pool + matching prover. */
   depth?: number;
+  /** 12-input-circuit pool (outputCount / variable insertion / emergency exit).
+   *  Default false: deployed pools are legacy 11-input and always insert both
+   *  outputs. Set true only with a matching pool + prover artifacts. */
+  variableOutputs?: boolean;
+  /** Keep the uniform two-leaf shape for exact private payments/claims
+   *  (default true). False saves a leaf and leaks the exact-spend shape bit. */
+  padOutputs?: boolean;
 }
 
 function assertSharedPool(pool: string, chainId: bigint, allowOtherPool: boolean | undefined) {
@@ -101,6 +109,8 @@ export class BatinWallet {
   useArchive: boolean;
   logChunk?: bigint;
   depth: number;
+  variableOutputs: boolean;
+  padOutputs: boolean;
 
   constructor(keys: AccountKeys, o: WalletOptions) {
     this.keys = keys;
@@ -113,6 +123,8 @@ export class BatinWallet {
     this.useArchive = o.useArchive ?? (!o.allowOtherPool && o.fromBlock === undefined);
     this.logChunk = o.logChunk;
     this.depth = o.depth ?? LEGACY_TREE_DEPTH;
+    this.variableOutputs = o.variableOutputs ?? false;
+    this.padOutputs = o.padOutputs ?? true;
     assertSharedPool(this.pool, this.chainId, o.allowOtherPool);
   }
 
@@ -157,6 +169,10 @@ export class BatinWallet {
     return this.state?.balances[tokenId.toString()] ?? 0n;
   }
 
+  private outputOpts(): OutputCountOpts {
+    return { variableOutputs: this.variableOutputs, padOutputs: this.padOutputs };
+  }
+
   private async prove(plan: TxPlan): Promise<ProvedTx> {
     const st = this.state ?? (await this.sync());
     const built = buildTx(plan, this.keys, st.leaves, this.chainId, this.pool, this.depth);
@@ -166,14 +182,14 @@ export class BatinWallet {
 
   async shield(tokenId: bigint, amount: bigint): Promise<ProvedTx> {
     assertAsset(tokenId);
-    return this.prove(planShield(this.keys, tokenId, amount));
+    return this.prove(planShield(this.keys, tokenId, amount, this.outputOpts()));
   }
 
   /** Shield public funds into someone else's Batin address (they never sign). The caller
    *  still pays the public amount; only `to` can scan and spend the resulting note. */
   async shieldTo(tokenId: bigint, amount: bigint, to: Address, blinding?: bigint): Promise<ProvedTx> {
     assertAsset(tokenId);
-    return this.prove(planShieldTo(this.keys, tokenId, amount, to, blinding));
+    return this.prove(planShieldTo(this.keys, tokenId, amount, to, blinding, this.outputOpts()));
   }
 
   /** Creates a claim link and the private transfer that funds it. Share the URL via the share sheet. */
@@ -181,7 +197,7 @@ export class BatinWallet {
     assertAsset(tokenId);
     const st = this.state ?? (await this.sync());
     const link = newLink(this.chainId, this.pool, tokenId, amount);
-    const tx = await this.prove(planPay(this.keys, st.notes, tokenId, amount, { kind: "link", link }, relayer));
+    const tx = await this.prove(planPay(this.keys, st.notes, tokenId, amount, { kind: "link", link }, relayer, this.outputOpts()));
     return { url: formatLink(link, origin), link, tx };
   }
 
@@ -194,13 +210,26 @@ export class BatinWallet {
   async payAddress(tokenId: bigint, amount: bigint, to: Address, relayer = ZERO_ADDRESS): Promise<ProvedTx> {
     assertAsset(tokenId);
     const st = this.state ?? (await this.sync());
-    return this.prove(planPay(this.keys, st.notes, tokenId, amount, { kind: "address", address: to }, relayer));
+    return this.prove(planPay(this.keys, st.notes, tokenId, amount, { kind: "address", address: to }, relayer, this.outputOpts()));
   }
 
   async unshield(tokenId: bigint, amount: bigint, recipient: Hex, fee = 0n, relayer: string = ZERO_ADDRESS): Promise<ProvedTx> {
     assertAsset(tokenId);
     const st = this.state ?? (await this.sync());
-    return this.prove(planUnshield(this.keys, st.notes, tokenId, amount, recipient, fee, relayer));
+    return this.prove(planUnshield(this.keys, st.notes, tokenId, amount, recipient, fee, relayer, this.outputOpts()));
+  }
+
+  /**
+   * Emergency exit: sweep up to two notes out inserting no leaves. Works even
+   * if the tree is full. 12-input pools only; submit the result to the pool's
+   * emergencyExit() (poolFunctionName routes it), never transact(). The exit
+   * amount is the swept notes' total minus `fee`; repeat to exit more notes.
+   */
+  async emergencyExit(tokenId: bigint, recipient: Hex, fee = 0n, relayer: string = ZERO_ADDRESS): Promise<ProvedTx> {
+    assertAsset(tokenId);
+    if (!this.variableOutputs) throw new Error("emergency exit needs a 12-input pool (variableOutputs)");
+    const st = this.state ?? (await this.sync());
+    return this.prove(planExit(this.keys, st.notes, tokenId, recipient, fee, relayer));
   }
 
   /**
@@ -221,7 +250,7 @@ export class BatinWallet {
     if (leaf < 0) return { status: "not-found" };
     const nf = nullifier(cm, BigInt(leaf), linkKeys(link.linkSecret).spendKey);
     if (await isSpent(this.client, nf, this.pool)) return { status: "already-claimed" };
-    const tx = await this.prove(planClaim(this.keys, link, leaf, relayer));
+    const tx = await this.prove(planClaim(this.keys, link, leaf, relayer, this.outputOpts()));
     if (await isSpent(this.client, nf, this.pool)) return { status: "already-claimed" };
     let hash: Hex;
     try {

@@ -3,7 +3,7 @@
 // private-Base-claiming testnet pool: a SEPARATE anonymity set, never the default. Clients
 // must opt in explicitly (pool + chainId + allowOtherPool) to touch it.
 import { createPublicClient, http, defineChain, parseAbiItem, type Chain, type PublicClient, type Hex } from "viem";
-import { BATIN_POOL_ABI } from "./abi.ts";
+import { BATIN_POOL_ABI, BATIN_POOL_ABI_V2 } from "./abi.ts";
 import { from0x } from "./bytes.ts";
 import type { PoolEvents } from "./scan.ts";
 import type { ProvedTx } from "./tx.ts";
@@ -114,6 +114,8 @@ export function publicClient(rpc?: string, chain: Chain = ATLANTIC_2): PublicCli
 
 const EV = {
   pending: parseAbiItem("event DepositPending(uint256 indexed id, address indexed depositor, uint256 assetId, uint256 amount, bytes32 commitment0, bytes32 commitment1, bytes encryptedOutput0, bytes encryptedOutput1)"),
+  // 12-input pools only; legacy pools never emit it (count defaults to 2).
+  pendingCount: parseAbiItem("event DepositOutputCount(uint256 indexed id, uint256 outputCount)"),
   approved: parseAbiItem("event DepositApproved(uint256 indexed id, uint256 firstLeafIndex)"),
   refunded: parseAbiItem("event DepositRefunded(uint256 indexed id, address indexed depositor, uint256 assetId, uint256 amount)"),
   commitment: parseAbiItem("event NewCommitment(bytes32 indexed commitment, uint256 indexed leafIndex, bytes encryptedOutput)"),
@@ -129,7 +131,7 @@ export async function fetchPoolEvents(
     await new Promise((r) => setTimeout(r, 500));
     latest = await client.getBlockNumber();
   }
-  const ev: PoolEvents = { deposits: [], approved: [], refunded: [], commitments: [], nullifiers: [] };
+  const ev: PoolEvents = { deposits: [], approved: [], refunded: [], commitments: [], nullifiers: [], depositOutputCounts: new Map() };
   for (let a = fromBlock; a <= latest; a += chunk) {
     const b = a + chunk - 1n > latest ? latest : a + chunk - 1n;
     const logs = await client.getLogs({ address: pool, events: Object.values(EV), fromBlock: a, toBlock: b, strict: true });
@@ -139,6 +141,12 @@ export async function fetchPoolEvents(
         case "DepositPending":
           ev.deposits.push({ id: x.id, depositor: x.depositor, assetId: x.assetId, amount: x.amount, c0: BigInt(x.commitment0), c1: BigInt(x.commitment1), enc0: from0x(x.encryptedOutput0), enc1: from0x(x.encryptedOutput1) });
           break;
+        case "DepositOutputCount": {
+          const d = ev.deposits.find((y) => y.id === x.id);
+          if (d) d.outputCount = x.outputCount;
+          else ev.depositOutputCounts?.set(x.id, x.outputCount);
+          break;
+        }
         case "DepositApproved":
           ev.approved.push({ id: x.id, firstLeafIndex: x.firstLeafIndex });
           break;
@@ -154,6 +162,9 @@ export async function fetchPoolEvents(
       }
     }
   }
+  for (const d of ev.deposits) {
+    if (d.outputCount === undefined) d.outputCount = ev.depositOutputCounts?.get(d.id);
+  }
   return ev;
 }
 
@@ -166,7 +177,8 @@ export async function isSpent(client: PublicClient, nf: bigint, pool: Hex = DEPL
   return (await client.readContract({ address: pool, abi: BATIN_POOL_ABI, functionName: "nullifierSpent", args: [h32(nf)] })) as boolean;
 }
 
-/** Contract call arguments (proof, args, ext) for shield/transact. */
+/** Contract call arguments (proof, args, ext) for shield/transact/emergencyExit.
+ *  outputCount is included only for 12-input pools; legacy TxArgs has no such field. */
 export function callArgs(t: ProvedTx) {
   return [
     { a: t.proof.a, b: t.proof.b, c: t.proof.c },
@@ -174,7 +186,23 @@ export function callArgs(t: ProvedTx) {
       root: h32(t.publicSignals[0]),
       nullifiers: [h32(t.nullifiers[0]), h32(t.nullifiers[1])], commitments: [h32(t.commitments[0]), h32(t.commitments[1])],
       extAmount: t.extAmount, fee: t.fee, publicAssetId: t.publicAssetId,
+      ...(t.outputCount === undefined ? {} : { outputCount: BigInt(t.outputCount) }),
     },
     { recipient: t.ext.recipient as Hex, relayer: t.ext.relayer as Hex, encryptedOutput0: t.ext.encryptedOutput0Hex, encryptedOutput1: t.ext.encryptedOutput1Hex },
   ] as const;
+}
+
+/** Pool ABI matching the tx's circuit generation. Legacy deployed pools are
+ *  11-input (BATIN_POOL_ABI); new depth-27 pools are 12-input with
+ *  outputCount/emergencyExit (BATIN_POOL_ABI_V2). Mixing them reverts on
+ *  selector mismatch, so submitters must route through here. */
+export function poolAbiFor(t: ProvedTx) {
+  return t.outputCount === undefined ? BATIN_POOL_ABI : BATIN_POOL_ABI_V2;
+}
+
+/** Pool function a proved tx must be submitted to. */
+export function poolFunctionName(t: ProvedTx): "shield" | "transact" | "emergencyExit" {
+  if (t.kind === "shield") return "shield";
+  if (t.kind === "exit" || t.outputCount === 0) return "emergencyExit";
+  return "transact";
 }

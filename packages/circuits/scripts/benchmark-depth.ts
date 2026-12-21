@@ -14,7 +14,7 @@ const transfer = lifecycle().find((s) => s.name === "transfer")!;
 const cases = [
   {
     depth: 20,
-    input: buildJoinSplit({ ...transfer.params, depth: 20 }).input,
+    input: buildJoinSplit({ ...transfer.params, depth: 20, outputCount: undefined }).input, // legacy 11-input
     wasm: readFileSync(new URL("../legacy-depth20/main_joinsplit.wasm", import.meta.url)),
     zkey: readFileSync(new URL("../legacy-depth20/joinsplit_final.zkey", import.meta.url)),
     wit: [] as number[], prv: [] as number[], tot: [] as number[],

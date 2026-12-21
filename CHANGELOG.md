@@ -2,6 +2,30 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-21 (preview) — Emergency exit + variable insertion
+
+Branch `feat/emergency-exit-variable-insertion` (from `feat/depth27-antispam`
+81ddbbf), preview only. Not merged, no pool deployed, production untouched.
+Details: `docs/emergency-exit-variable-insertion.md`.
+
+- Circuit gains a 12th public input, `outputCount` (0/1/2 leaves inserted;
+  outputs past the count proven zero-amount). 16,002 constraints at depth 27.
+  New pools only; deployed depth-20 pools keep the legacy 11-input circuit.
+- Emergency exit: `BatinPool.emergencyExit` withdraws inserting no leaves,
+  so a full tree cannot lock notes in. No leaf fee; relayer fee still works;
+  usable any time (exact unshields route here). SDK `planExit` +
+  `BatinWallet.emergencyExit`; no web UI until a 12-input pool exists.
+- Variable insertion: shields and change-unshields insert one leaf instead
+  of two; private transfers/claims pad to two by default (exact-spend shape
+  stays hidden, unpadding is opt-in). Tree inserts at any index
+  (`_insertLeaves`, fuzzed vs sequential + naive root); leaf indices are no
+  longer even pairs. Approve binds each deposit's count in its hash.
+- Stellar parity designed only: deployed Soroban pool stays 11-input/depth
+  20 with no exit until its redeploy.
+- Testnet artifacts regenerated (phase-1 ptau reused, fresh single-party
+  phase 2). Not mainnet-ready: ceremony, audit and first testnet deployment
+  of a 12-input pool still ahead.
+
 ## 2026-12-21 (preview) — Depth 27 + anti-spam, phase 1
 
 Branch `feat/depth27-antispam`, preview only. Not merged, no pool deployed,

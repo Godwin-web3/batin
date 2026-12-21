@@ -3,7 +3,7 @@
 import "server-only";
 import { createPublicClient, createWalletClient, http, keccak256, encodeAbiParameters, type Hex, type PublicClient } from "viem";
 import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
-import { ATLANTIC_2, BATIN_POOL_ABI, callArgs, isKnownRoot, isSpent, type ProvedTx } from "@batin/sdk";
+import { ATLANTIC_2, BATIN_POOL_ABI, BATIN_POOL_ABI_V2, callArgs, isKnownRoot, isSpent, poolAbiFor, poolFunctionName, type ProvedTx } from "@batin/sdk";
 import { CONTRACTS, NETWORK } from "@/lib/config";
 
 export const POOL = CONTRACTS.pool as Hex;
@@ -35,14 +35,14 @@ export const relayChain = {
   async simulate(tx: ProvedTx) {
     const acct = relayerAccount();
     if (!acct) throw new Error("relayer not configured");
-    await client().simulateContract({ address: POOL, abi: BATIN_POOL_ABI, functionName: "transact", args: callArgs(tx) as any, account: acct });
+    await client().simulateContract({ address: POOL, abi: poolAbiFor(tx), functionName: poolFunctionName(tx), args: callArgs(tx) as any, account: acct });
   },
   async send(tx: ProvedTx): Promise<{ hash: Hex; costWei: bigint }> {
     const acct = relayerAccount();
     if (!acct) throw new Error("relayer not configured");
     await assertTestnet();
     const wallet = createWalletClient({ chain: ATLANTIC_2, transport: http(NETWORK.rpc), account: acct });
-    const { request } = await client().simulateContract({ address: POOL, abi: BATIN_POOL_ABI, functionName: "transact", args: callArgs(tx) as any, account: acct });
+    const { request } = await client().simulateContract({ address: POOL, abi: poolAbiFor(tx), functionName: poolFunctionName(tx), args: callArgs(tx) as any, account: acct });
     const hash = await wallet.writeContract(request as any);
     const rc = await client().waitForTransactionReceipt({ hash, timeout: 45_000 });
     if (rc.status !== "success") throw new Error(`reverted ${hash}`);
@@ -56,7 +56,10 @@ export async function readDeposit(id: bigint) {
   const arr = Array.isArray(d) ? d : [d.commitmentsHash, d.depositor, d.assetId, d.state, d.amount];
   return { commitmentsHash: arr[0] as Hex, depositor: arr[1] as Hex, assetId: Number(arr[2]), state: Number(arr[3]) as DepositState, amount: BigInt(arr[4]) };
 }
-export const commitmentsHash = (c0: Hex, c1: Hex) => keccak256(encodeAbiParameters([{ type: "bytes32" }, { type: "bytes32" }], [c0, c1]));
+export const commitmentsHash = (c0: Hex, c1: Hex, outputCount?: bigint) =>
+  outputCount === undefined
+    ? keccak256(encodeAbiParameters([{ type: "bytes32" }, { type: "bytes32" }], [c0, c1]))
+    : keccak256(encodeAbiParameters([{ type: "bytes32" }, { type: "bytes32" }, { type: "uint256" }], [c0, c1, outputCount]));
 
 /** Testnet ASP poster: approves the given pending deposits (Spec 7.2: on testnet, approve everything). */
 const ASP_MIN_SEI = 15n * 10n ** 16n; // 0.15 SEI: ~3 approvals at current gas
@@ -82,15 +85,18 @@ async function topUpAspPoster(): Promise<void> {
   await client().waitForTransactionReceipt({ hash, timeout: 45_000 });
 }
 
-export async function approveDeposits(items: { id: bigint; c0: Hex; c1: Hex }[]): Promise<Hex> {
+export async function approveDeposits(items: { id: bigint; c0: Hex; c1: Hex; outputCount?: bigint }[]): Promise<Hex> {
   const acct = aspAccount();
   if (!acct) throw new Error("ASP poster not configured");
   await assertTestnet();
   await topUpAspPoster().catch(() => {});
   const wallet = createWalletClient({ chain: ATLANTIC_2, transport: http(NETWORK.rpc), account: acct });
+  const variable = items.some((i) => i.outputCount !== undefined);
   const { request } = await client().simulateContract({
-    address: POOL, abi: BATIN_POOL_ABI, functionName: "approve", account: acct,
-    args: [items.map((i) => i.id), items.map((i) => [i.c0, i.c1])] as any,
+    address: POOL, abi: variable ? BATIN_POOL_ABI_V2 : BATIN_POOL_ABI, functionName: "approve", account: acct,
+    args: (variable
+      ? [items.map((i) => i.id), items.map((i) => [i.c0, i.c1]), items.map((i) => i.outputCount ?? 2n)]
+      : [items.map((i) => i.id), items.map((i) => [i.c0, i.c1])]) as any,
   });
   const hash = await wallet.writeContract(request as any);
   const rc = await client().waitForTransactionReceipt({ hash, timeout: 45_000 });

@@ -1,14 +1,14 @@
 {
   "depth27.wasm": {
-    "sha256": "5504a8935cc57425cd56dda0312313a2728457906eb7d7e792cd1a1e263ecf19",
-    "bytes": 3203205,
+    "sha256": "02029451a15785ad26600e5d46a7be96d28c519c774893b2849844966bd0210e",
+    "bytes": 3203587,
     "parts": [
       "depth27.wasm.b64"
     ]
   },
   "depth27.zkey": {
-    "sha256": "70aca5a83bd4648716a6f52e635a7186b1caae87d610c509218417022ad1c9a8",
-    "bytes": 10583261,
+    "sha256": "e6067420773740849226882e576b3fcd3af6435f8225c1e0cd7bb7b5b99ca647",
+    "bytes": 10585101,
     "parts": [
       "depth27.zkey.part1.b64",
       "depth27.zkey.part2.b64",

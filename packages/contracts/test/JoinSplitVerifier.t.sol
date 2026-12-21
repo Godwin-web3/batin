@@ -15,7 +15,7 @@ contract JoinSplitVerifierTest is Test {
         uint256[2] a;
         uint256[2][2] b;
         uint256[2] c;
-        uint256[11] pub;
+        uint256[12] pub;
     }
 
     function setUp() public {
@@ -33,17 +33,17 @@ contract JoinSplitVerifierTest is Test {
         bytes32[] memory b1 = vm.parseJsonBytes32Array(json, _k(i, "b[1]"));
         bytes32[] memory c = vm.parseJsonBytes32Array(json, _k(i, "c"));
         bytes32[] memory pub = vm.parseJsonBytes32Array(json, _k(i, "publicSignals"));
-        require(pub.length == 11, "11 public inputs");
+        require(pub.length == 12, "12 public inputs");
         p.a = [uint256(a[0]), uint256(a[1])];
         p.b = [[uint256(b0[0]), uint256(b0[1])], [uint256(b1[0]), uint256(b1[1])]];
         p.c = [uint256(c[0]), uint256(c[1])];
-        for (uint256 j; j < 11; ++j) {
+        for (uint256 j; j < 12; ++j) {
             p.pub[j] = uint256(pub[j]);
         }
     }
 
     function test_allLifecycleProofsVerify_andReportGas() public {
-        for (uint256 i; i < 4; ++i) {
+        for (uint256 i; i < 5; ++i) {
             P memory p = _load(i);
             uint256 g = gasleft();
             bool ok = verifier.verifyProof(p.a, p.b, p.c, p.pub);
@@ -54,10 +54,10 @@ contract JoinSplitVerifierTest is Test {
     }
 
     function test_eachTamperedPublicInputIsRejected() public view {
-        for (uint256 i; i < 4; ++i) {
+        for (uint256 i; i < 5; ++i) {
             P memory p = _load(i);
-            for (uint256 j; j < 11; ++j) {
-                uint256[11] memory bad = p.pub;
+            for (uint256 j; j < 12; ++j) {
+                uint256[12] memory bad = p.pub;
                 bad[j] = (bad[j] + 1) % R;
                 assertFalse(verifier.verifyProof(p.a, p.b, p.c, bad));
             }
@@ -66,7 +66,7 @@ contract JoinSplitVerifierTest is Test {
 
     function test_nonCanonicalPublicInputRejected() public view {
         P memory p = _load(1);
-        uint256[11] memory bad = p.pub;
+        uint256[12] memory bad = p.pub;
         bad[10] = bad[10] + R; // same value mod r, but non-canonical: must not verify
         assertFalse(verifier.verifyProof(p.a, p.b, p.c, bad));
     }
@@ -78,7 +78,7 @@ contract JoinSplitVerifierTest is Test {
     }
 
     function test_extDataHash_TsEqualsSolidity() public view {
-        for (uint256 i; i < 4; ++i) {
+        for (uint256 i; i < 5; ++i) {
             address recipient = vm.parseJsonAddress(json, _k(i, "extData.recipient"));
             address relayer = vm.parseJsonAddress(json, _k(i, "extData.relayer"));
             bytes memory e0 = vm.parseJsonBytes(json, _k(i, "extData.encryptedOutput0"));
@@ -91,7 +91,7 @@ contract JoinSplitVerifierTest is Test {
     }
 
     function test_contextInputs_matchSpec() public view {
-        for (uint256 i; i < 4; ++i) {
+        for (uint256 i; i < 5; ++i) {
             P memory p = _load(i);
             assertEq(p.pub[8], 1328, "chainId");
             assertEq(p.pub[9], uint256(uint160(0x5e15E15e15E15E15e15E15E15E15e15E15E15E15)), "pool");
@@ -103,10 +103,19 @@ contract JoinSplitVerifierTest is Test {
             assertEq(p.pub[6], 0);
             assertEq(p.pub[7], 0);
         }
-        // unshield: extAmount field-encoded negative, USDC exposed
+        // unshield: extAmount field-encoded negative, USDC exposed, one change leaf
         P memory u = _load(3);
-        assertEq(u.pub[5], R - 3_500_000);
+        assertEq(u.pub[5], R - 2_500_000);
         assertEq(u.pub[6], 500_000);
         assertEq(u.pub[7], 2);
+        // outputCount per lifecycle case: shield 1, transfer 2, claim 1, unshield 1, exit 0
+        uint256[5] memory counts = [uint256(1), 2, 1, 1, 0];
+        for (uint256 i; i < 5; ++i) {
+            assertEq(_load(i).pub[11], counts[i], "outputCount");
+        }
+        // exit: no leaves, amount + fee == spent note
+        P memory x = _load(4);
+        assertEq(x.pub[5], R - 900_000);
+        assertEq(x.pub[6], 100_000);
     }
 }

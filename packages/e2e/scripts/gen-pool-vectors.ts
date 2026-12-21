@@ -9,7 +9,7 @@ export const TEST_POOL = "0x00000000000000000000000000000000BA710001";
 const OUT = new URL("../../../test-vectors/pool-flow.json", import.meta.url).pathname;
 
 const steps = poolFlow({
-  pool: TEST_POOL, chainId: 1328n, random: false,
+  pool: TEST_POOL, chainId: 1328n, random: false, variableOutputs: true,
   sei: 10n ** 18n, seiToBob: 3n * 10n ** 17n,
   usdc: 10_000_000n, usdcToLink: 4_000_000n, unshieldFee: 500_000n, usdcRefund: 2_000_000n,
   recipient: "0x00000000000000000000000000000000000beef1",

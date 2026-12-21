@@ -78,6 +78,12 @@ export interface JoinSplitParams {
    *  deployed testnet pools are LEGACY_TREE_DEPTH (20). Must match the
    *  pool contract's levels and the proving artifacts used. */
   depth?: number;
+  /** Leaves the pool inserts for this tx: 0, 1 or 2 (12-input circuit pools).
+   *  Outputs past the count must be zero-amount (circuit-enforced); inserted
+   *  outputs may be zero padding. Count 0 is the emergency exit (both outputs
+   *  zero, withdraw only, no leaves inserted). Omit ONLY for legacy 11-input
+   *  pools (deployed depth-20 testnet pools), which always insert both. */
+  outputCount?: 0 | 1 | 2;
   leaves: readonly bigint[]; // full current tree contents
   tokenId: bigint;
   inputs: [SpendableNote, SpendableNote];
@@ -92,8 +98,10 @@ export interface JoinSplitParams {
 
 export const PUBLIC_INPUT_NAMES = [
   "root", "inputNullifier[0]", "inputNullifier[1]", "outputCommitment[0]", "outputCommitment[1]",
-  "extAmount", "fee", "publicAssetId", "chainId", "pool", "extDataHash",
+  "extAmount", "fee", "publicAssetId", "chainId", "pool", "extDataHash", "outputCount",
 ] as const;
+/** Legacy 11-input circuit (deployed depth-20 pools): no outputCount signal. */
+export const LEGACY_PUBLIC_INPUT_NAMES = PUBLIC_INPUT_NAMES.slice(0, 11);
 
 export interface JoinSplitWitness {
   input: Record<string, unknown>; // circuit input JSON (decimal strings)
@@ -111,6 +119,22 @@ export function buildJoinSplit(p: JoinSplitParams): JoinSplitWitness {
   // inputs; unshield already needs real inputs by conservation.
   if (p.publicAssetId === 0n && p.inputs[0].note.amount + p.inputs[1].note.amount === 0n) {
     throw new Error("private transfer must spend a real note (dummy-only spend banned)");
+  }
+  if (p.outputCount !== undefined) {
+    if (p.outputCount !== 0 && p.outputCount !== 1 && p.outputCount !== 2) {
+      throw new RangeError("outputCount must be 0, 1 or 2");
+    }
+    // Mirror the circuit: a skipped output carrying value would be unspendable
+    // (its leaf never enters the tree), so refuse to build it at all.
+    for (let i = p.outputCount; i < 2; i++) {
+      const out = p.outputs[i as 0 | 1];
+      if (out.amount !== 0n) {
+        throw new Error(`output ${i} is past outputCount ${p.outputCount} but has amount ${out.amount}`);
+      }
+    }
+    if (p.outputCount === 0 && (p.publicAssetId === 0n || p.extAmount >= 0n)) {
+      throw new Error("outputCount 0 is the emergency exit: public asset and extAmount < 0 required");
+    }
   }
   const zeros = computeZeros(depth);
   const layers = buildLayers(p.leaves, depth);
@@ -135,7 +159,7 @@ export function buildJoinSplit(p: JoinSplitParams): JoinSplitWitness {
   const poolF = addr(p.pool);
   const ext = encodeExtAmount(p.extAmount);
 
-  const input = {
+  const input: Record<string, unknown> = {
     root: s(root),
     inputNullifier: nfs.map(s),
     outputCommitment: cms.map(s),
@@ -155,9 +179,14 @@ export function buildJoinSplit(p: JoinSplitParams): JoinSplitWitness {
     outOwnerPub: p.outputs.map((o) => s(o.ownerPub)),
     outBlinding: p.outputs.map((o) => s(o.blinding)),
   };
+  const publicSignals = [root, nfs[0], nfs[1], cms[0], cms[1], ext, p.fee, p.publicAssetId, p.chainId, poolF, edh];
+  if (p.outputCount !== undefined) {
+    input.outputCount = s(p.outputCount);
+    publicSignals.push(BigInt(p.outputCount));
+  }
   return {
     input,
-    publicSignals: [root, nfs[0], nfs[1], cms[0], cms[1], ext, p.fee, p.publicAssetId, p.chainId, poolF, edh],
+    publicSignals,
     nullifiers: nfs,
     commitments: cms,
   };
