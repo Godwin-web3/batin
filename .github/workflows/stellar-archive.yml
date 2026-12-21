@@ -9,6 +9,11 @@ name: Stellar event archive
 # by itself; the next normal deploy ships the fresher seed.
 on:
   workflow_dispatch:
+    inputs:
+      check:
+        description: Also re-fetch the full history from RPC and compare (only while retention covers the deploy ledger)
+        type: boolean
+        default: false
   schedule:
     - cron: "41 5 * * *" # daily, before the 06:23 UTC Vercel extend cron
   push:
@@ -40,7 +45,9 @@ jobs:
           BATIN_STELLAR_ARCHIVE_FILE: ${{ github.workspace }}/apps/web/.data/stellar-events/CBS5ID4Y7X4GMMDOBPVRWV7AYHMALE5ZJ7ZIP75S4WQUO5BZYD4CP6K5.json
         run: |
           before=$(node -e 'const a=require(process.env.BATIN_STELLAR_ARCHIVE_FILE);console.log(a.toLedger)')
-          node scripts/stellar-archive.ts | tee "$RUNNER_TEMP/out.json"
+          node scripts/stellar-archive.ts > "$RUNNER_TEMP/out.json"
+          cat "$RUNNER_TEMP/out.json"
+          if [ "${{ inputs.check }}" = "true" ]; then node scripts/stellar-archive.ts --check; fi
           node -e '
             const o = require(process.argv[1]);
             if (o.integrity.rootMatches !== true) { console.error("root mismatch"); process.exit(1); }
