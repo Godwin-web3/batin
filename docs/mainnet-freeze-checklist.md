@@ -187,10 +187,10 @@ every such change is a migration; budget for it.
 ### 5.1 Leaf fee (on-chain, immutable)
 
 `BatinPool.leafFeeWei` is charged exactly (`msg.value == leafFeeWei`) on
-every `transact()`, paid by whoever submits (user, relayer, or sponsor),
-locked in the pool forever, identical for every private transfer so it
-leaks neither asset nor amount. Shields are not charged (real money enters
-and insertion is ASP-gated). The emergency exit creates no leaves and must
+every `transact()` and on `shield()` (native shields:
+`amount + leafFeeWei`), paid by whoever submits (user, relayer, sweeper,
+or sponsor), locked in the pool forever, identical for every insertion so
+it leaks neither asset nor amount. The emergency exit creates no leaves and must
 be priced at leaf fee 0. Guidance from depth27-antispam.md, kept: **at most
 ~0.001 USD equivalent per transact** at deploy time, so filling a depth-27
 pool costs ~67,000 USD in leaf fees alone before gas and ~67M proofs.

@@ -131,7 +131,7 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }
     : context === "request" ? "Tap Start and confirm with Face ID or your fingerprint. That makes your wallet on this phone. Nothing moves until you choose to pay."
     : context === "pos" ? "Make your wallet with one tap and the till opens next. Customers pay from any wallet. Sales settle in your private balance."
     : context === "checkout" ? "Make your wallet with one tap and your checkout opens next. Shoppers pay from any wallet. Sales land in your private balance."
-    : "A private payment and settlement layer for people, businesses, and applications. Share your shield address, get paid from any wallet, and hold what arrives privately.";
+    : "A private payment and settlement layer for people, businesses, and applications. Get paid from any wallet with a payment request, and hold what arrives privately. EVM shield addresses are paused until fixed ones are deployed.";
   return (
     <div className="welcome start-ssr">
       <div style={{ display: "grid", gap: 20 }}>

@@ -141,8 +141,8 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
         {empty ? (
           <section className="slip empty-home" aria-label="Get test money">
             <b>Your balance is empty.</b>
-            <p className="tiny">Get free test USDC from <a href="https://faucet.circle.com" rel="noreferrer">Circle&apos;s faucet</a>, sent to your shield address.</p>
-            <button className="btn block" type="button" onClick={act("receive")}>Show my shield address</button>
+            <p className="tiny">Get free test USDC from <a href="https://faucet.circle.com" rel="noreferrer">Circle&apos;s faucet</a>, sent to the receive address for that network. Old EVM shield addresses are paused, so do not send to one you saved earlier.</p>
+            <button className="btn block" type="button" onClick={act("receive")}>Show my receive address</button>
           </section>
         ) : null}
         {w.inflight.some((r) => r.phase === "sending") ? <p className="sending-line" role="status"><span className="sync-dot" aria-hidden="true" /> Sending {w.inflight.filter((r) => r.phase === "sending").length === 1 ? "a payment" : `${w.inflight.filter((r) => r.phase === "sending").length} payments`}. <button type="button" className="textbtn" onClick={act("activity")}>See it in Activity</button></p> : null}

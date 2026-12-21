@@ -36,13 +36,16 @@ contract BatinPool is IncrementalMerkleTree {
     IJoinSplitVerifier public immutable verifier;
     address public immutable usdc;
     /// @notice Anti-spam leaf fee, in native wei, paid by whoever submits a
-    ///         transact() (user, relayer, or sponsor) and locked in the pool.
-    /// @dev Every transact inserts one or two leaves. Without a per-transact cost, a
+    ///         leaf-inserting transaction (shield or transact; user, relayer,
+    ///         sweeper, or sponsor) and locked in the pool.
+    /// @dev Every shield (on approval) and transact inserts one or two leaves.
+    ///      Without a per-insertion cost, a
     ///      dust note can be spent to oneself forever, filling the tree for
     ///      gas only (the circuit ban stops dummy-only spends, not recycling).
     ///      A fixed native fee leaks neither asset nor amount (same for every
-    ///      private transfer), and a sponsor/relayer can pay it for normal
-    ///      users. Set at deploy so it is <= ~0.001 USD equivalent on that
+    ///      shield/transfer), and a sponsor/relayer can pay it for normal
+    ///      users. Charging shield too closes the bypass where leaves were
+    ///      inserted on approval for free. Set at deploy so it is <= ~0.001 USD equivalent on that
     ///      chain; 0 disables it (testnet). Immutable: repricing means a new
     ///      pool (migration), never an owner knob. See docs/depth27-antispam.md.
     uint256 public immutable leafFeeWei;
@@ -74,6 +77,16 @@ contract BatinPool is IncrementalMerkleTree {
     uint256 public nextDepositId;
     /// @notice Sum of PENDING deposit amounts per asset (accounting/invariant aid).
     mapping(uint256 assetId => uint256) public pendingTotal;
+    /// @notice Internal backing per asset: pending deposits + unspent approved
+    ///         notes, i.e. what the pool actually owes note holders. This --
+    ///         not the raw token/native balance -- is what the pool caps
+    ///         measure, so donations, forced native sends, and locked leaf
+    ///         fees (native balance above backing) can neither consume cap
+    ///         headroom nor be unshielded as if they backed notes.
+    /// @dev Transitions: shield += amount; approve: unchanged (pending ->
+    ///      approved is still backing); refund -= amount; transact /
+    ///      emergencyExit -= (out + relayer fee). Leaf fees never touch it.
+    mapping(uint256 assetId => uint256) public backingTotal;
     mapping(bytes32 nullifier => bool) public nullifierSpent;
 
     uint256 private _lock = 1;
@@ -184,7 +197,10 @@ contract BatinPool is IncrementalMerkleTree {
 
     // ================================================================ shield (-> PENDING)
 
-    /// @notice Shield SEI (msg.value == extAmount) or USDC (pulled with transferFrom).
+    /// @notice Shield SEI (msg.value == extAmount + leafFeeWei) or USDC
+    ///         (pulled with transferFrom; msg.value == leafFeeWei). The leaf
+    ///         fee prices the leaves approval will insert, same as transact;
+    ///         without it, shield+approve was a free leaf-insertion path.
     ///         Creates a PENDING deposit; nothing enters the tree until the ASP poster approves.
     function shield(Proof calldata proof, TxArgs calldata args, ExtData calldata ext)
         external
@@ -202,10 +218,11 @@ contract BatinPool is IncrementalMerkleTree {
         uint256 amount = uint256(args.extAmount);
         if (amount > (asset == ASSET_SEI ? maxDepositSei : maxDepositUsdc)) revert CapExceeded();
         if (asset == ASSET_SEI) {
-            if (msg.value != amount) revert BadMsgValue();
-        } else if (msg.value != 0) {
-            revert BadMsgValue();
+            if (msg.value != amount + leafFeeWei) revert BadLeafFee();
+        } else if (msg.value != leafFeeWei) {
+            revert BadLeafFee();
         }
+        if (leafFeeWei != 0) emit LeafFeePaid(msg.sender, leafFeeWei);
 
         _verifyAndNullify(proof, args, ext);
 
@@ -218,6 +235,8 @@ contract BatinPool is IncrementalMerkleTree {
             amount: uint80(amount)
         });
         pendingTotal[asset] += amount;
+        backingTotal[asset] += amount;
+        if (backingTotal[asset] > (asset == ASSET_SEI ? poolCapSei : poolCapUsdc)) revert CapExceeded();
         emit DepositPending(
             id,
             msg.sender,
@@ -236,7 +255,12 @@ contract BatinPool is IncrementalMerkleTree {
             _callToken(abi.encodeWithSelector(0x23b872dd, msg.sender, address(this), amount)); // transferFrom
             if (IERC20Min(usdc).balanceOf(address(this)) - before != amount) revert TransferFailed();
         }
-        if (_assetBalance(asset) > (asset == ASSET_SEI ? poolCapSei : poolCapUsdc)) revert CapExceeded();
+    }
+
+    /// @notice Deposit state for external callers (e.g. EscrowShield fee
+    ///         release): 0 None, 1 Pending, 2 Approved, 3 Refunded.
+    function depositState(uint256 id) external view returns (DepositState) {
+        return deposits[id].state;
     }
 
     // ================================================================ ASP approval / ragequit
@@ -290,6 +314,7 @@ contract BatinPool is IncrementalMerkleTree {
         uint256 asset = d.assetId;
         uint256 amount = d.amount;
         pendingTotal[asset] -= amount;
+        backingTotal[asset] -= amount;
         emit DepositRefunded(id, msg.sender, asset, amount);
         _send(asset, msg.sender, amount);
     }
@@ -300,8 +325,7 @@ contract BatinPool is IncrementalMerkleTree {
     /// @dev Payable only for the anti-spam leaf fee: msg.value must equal
     ///      leafFeeWei exactly (0 on pools deployed without it). The fee stays
     ///      locked in the pool; it is never paid out, so it cannot be farmed
-    ///      back by the spammer. Shield is not charged here: deposits bring
-    ///      real money and enter the tree only through ASP approval.
+    ///      back by the spammer. Shield charges the same fee (see shield()).
     ///      Inserts outputCount leaves (1 or 2). outputCount = 0 is rejected here:
     ///      a zero-output withdrawal is an emergency exit (no leaf fee, no leaves),
     ///      and forcing it through emergencyExit keeps the two paths unambiguous.
@@ -334,6 +358,7 @@ contract BatinPool is IncrementalMerkleTree {
 
         if (asset != ASSET_NONE) {
             uint256 out = uint256(-args.extAmount);
+            backingTotal[asset] -= out + args.fee;
             emit Unshield(ext.recipient, asset, out, ext.relayer, args.fee);
             _send(asset, ext.recipient, out);
             if (args.fee != 0) _send(asset, ext.relayer, args.fee);
@@ -368,6 +393,7 @@ contract BatinPool is IncrementalMerkleTree {
         _verifyAndNullify(proof, args, ext);
 
         uint256 out = uint256(-args.extAmount);
+        backingTotal[asset] -= out + args.fee;
         emit EmergencyExit(ext.recipient, asset, out, ext.relayer, args.fee);
         emit Unshield(ext.recipient, asset, out, ext.relayer, args.fee);
         _send(asset, ext.recipient, out);
@@ -417,10 +443,6 @@ contract BatinPool is IncrementalMerkleTree {
     function extDataHash(ExtData calldata ext) public pure returns (uint256) {
         return uint256(keccak256(abi.encode(ext.recipient, ext.relayer, ext.encryptedOutput0, ext.encryptedOutput1)))
             % FIELD_SIZE;
-    }
-
-    function _assetBalance(uint256 asset) internal view returns (uint256) {
-        return asset == ASSET_SEI ? address(this).balance : IERC20Min(usdc).balanceOf(address(this));
     }
 
     function _send(uint256 asset, address to, uint256 amount) internal {

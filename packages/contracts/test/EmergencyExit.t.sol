@@ -177,7 +177,7 @@ contract EmergencyExitTest is PoolBase {
         for (uint256 i; i < 2; ++i) {
             BatinPool.TxArgs memory a = _mockArgs(p, 2, 10e6, 0, 1);
             vm.prank(alice);
-            ids[i] = p.shield(proof, a, _mockExt(address(0), address(0)));
+            ids[i] = p.shield{value: 1000}(proof, a, _mockExt(address(0), address(0))); // shield leaf fee
             cms[i] = a.commitments;
             counts[i] = 1;
         }
@@ -211,7 +211,7 @@ contract EmergencyExitTest is PoolBase {
         // Shield approval also cannot insert into a full tree...
         BatinPool.TxArgs memory sh = _mockArgs(p, 2, 1e6, 0, 1);
         vm.prank(alice);
-        uint256 pendingId = p.shield(proof, sh, _mockExt(address(0), address(0)));
+        uint256 pendingId = p.shield{value: 1000}(proof, sh, _mockExt(address(0), address(0)));
         uint256[] memory ids1 = new uint256[](1);
         ids1[0] = pendingId;
         bytes32[2][] memory cms1 = new bytes32[2][](1);

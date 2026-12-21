@@ -12,6 +12,7 @@ import {
   type Prover,
 } from "../../sdk/src/index.ts";
 import { SolverError } from "./errors.ts";
+import { readLeafFeeWei, shieldValue } from "./leafFee.ts";
 
 const CHAINS: Record<string, { chainId: bigint; pool: Hex; usdc: Hex; deployBlock: bigint; rpc: string }> = {
   sei: { ...DEPLOYMENT, rpc: "https://evm-rpc-testnet.sei-apis.com" },
@@ -59,11 +60,18 @@ export class ShieldRequester {
       allowOtherPool: true, useArchive: chainName === "sei", logChunk: 2000n,
     });
     await w.sync();
+    // The payer submits pool.shield themselves: it must carry the pool's
+    // leaf fee as msg.value (USDC shield). Read it from the pool and hand
+    // it back so the payer's wallet sends exactly that value.
+    const leafFeeWei = await readLeafFeeWei(client as never, cfg.pool);
     const tx = await w.shieldTo(2n, amount, receiver, blinding);
     const h32 = (x: bigint) => ("0x" + x.toString(16).padStart(64, "0")) as Hex;
     return {
       chain: chainName, chainId: Number(cfg.chainId), pool: cfg.pool, usdc: cfg.usdc,
       amount: amount.toString(),
+      leafFeeWei: leafFeeWei.toString(),
+      // msg.value the payer must send with the shield calldata.
+      value: shieldValue(2n, amount, leafFeeWei).toString(),
       calldata: encodeFunctionData({ abi: BATIN_POOL_ABI as any, functionName: "shield", args: callArgs(tx) as any }),
       commitments: [h32(tx.commitments[0]), h32(tx.commitments[1])],
       callArgs: callArgs(tx),

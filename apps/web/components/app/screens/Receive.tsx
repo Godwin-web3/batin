@@ -139,8 +139,10 @@ export function Receive({ back, go, initialTab = "deposit" }: { back: () => void
         </div>
         {tab === "deposit" ? (
           <>
-            <h2>Your shield address.</h2>
-            <p className="intro">Share it and get paid from any wallet or exchange. The arrival is public; it settles in your private balance.</p>
+            <h2>{on === "stellar" ? "Your shield address." : "Shield address paused."}</h2>
+            <p className="intro">{on === "stellar"
+              ? "Share it and get paid from any wallet or exchange. The arrival is public; it settles in your private balance."
+              : "Old EVM shield addresses can be drained before a payment becomes private, so Batin no longer shows or shares them. Do not reuse an old one. Use the backup address below, a payment request, or your Batin address until fixed shield addresses are deployed."}</p>
             <Seen chain="Who sent it, the amount and the time it arrived." you="That it joined your balance, and everything you do with it next." />
             <div className="field">
               <span className="lab">Which network will they send on?</span>
@@ -169,7 +171,7 @@ export function Receive({ back, go, initialTab = "deposit" }: { back: () => void
         {w.address ? <div style={{ textAlign: "center" }}><RequestQr url={formatRequest(requestFor(w.address, BigInt(NETWORK.chainId), CONTRACTS.pool, {}), location.origin)} alt="QR code to pay your Batin address privately" /></div> : null}
         {w.address ? <Address value={w.address} /> : null}
         {w.address ? <ShareCopy value={w.address} label="Share address" shareTitle="My Batin address" toast={say} /> : null}
-        <p className="tiny">Exchanges can&apos;t send to a batin1 address. For those, use your <button type="button" className="textbtn" onClick={() => setTab("deposit")}>shield address</button>.</p>
+        <p className="tiny">Exchanges can&apos;t send to a batin1 address. For those, use the <button type="button" className="textbtn" onClick={() => setTab("deposit")}>address on the Shield address tab</button> — on EVM chains that is your backup address while shield addresses are paused.</p>
 
         <div className="h-sec"><h3>Your name</h3></div>
         {shown ? (

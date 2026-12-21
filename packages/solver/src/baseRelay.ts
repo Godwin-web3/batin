@@ -40,6 +40,7 @@ import {
 import { parseAbi, parseAbiItem, isAddress } from "viem";
 import { SolverError } from "./errors.ts";
 import { approveDeposits, type ApprovalItem } from "./aspApprove.ts";
+import { readLeafFeeWei, transactValue } from "./leafFee.ts";
 
 const EVM_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 const ZERO_ADDRESS_RE = /^0x0{40}$/i;
@@ -260,11 +261,14 @@ export class BaseRelay {
     const pub = createPublicClient({
       chain: this.#chain, transport: http(this.#rpcUrl, { timeout: 30_000, retryCount: 2 }),
     }) as PublicClient;
+    // transact inserts leaves and charges the pool leaf fee as msg.value;
+    // emergencyExit inserts none and must send 0. The sponsor fronts it.
+    const value = transactValue(poolFunctionName(tx), await readLeafFeeWei(pub, this.pool));
     let request: unknown;
     try {
       ({ request } = await pub.simulateContract({
         address: this.pool, abi: poolAbiFor(tx), functionName: poolFunctionName(tx),
-        args: callArgs(tx) as any, account: this.#account,
+        args: callArgs(tx) as any, account: this.#account, value,
       }));
     } catch (e: any) {
       throw new SolverError("SIMULATION_FAILED", `The ${this.label} pool would reject this transaction: ${String(e?.shortMessage ?? e?.message ?? e).slice(0, 200)}`, 422);
@@ -291,29 +295,33 @@ export class BaseRelay {
     const pub = createPublicClient({
       chain: this.#chain, transport: http(this.#rpcUrl, { timeout: 30_000, retryCount: 2 }),
     }) as PublicClient;
-    const [tokenBalance, nativeBalance, mine] = await Promise.all([
+    const [tokenBalance, nativeBalance, mine, leafFeeWei] = await Promise.all([
       pub.readContract({ address: this.#token, abi: ERC20_BALANCE, functionName: "balanceOf", args: [address as Hex] }) as Promise<bigint>,
       pub.getBalance({ address: address as Hex }),
       pub.getBalance({ address: this.relayer }),
+      // The deposit account's shield must also carry the pool leaf fee, so
+      // the drip covers approve+shield gas AND the fee (0 on current pools).
+      readLeafFeeWei(pub, this.pool),
     ]);
+    const dripWei = this.#dripWei + leafFeeWei;
     let to: Hex;
     try {
       to = checkGasDrip({
-        address, tokenBalance, nativeBalance, dripWei: this.#dripWei,
+        address, tokenBalance, nativeBalance, dripWei,
         lastDripAt: this.#drips.get(address.toLowerCase()), now: Date.now(),
       });
     } catch (e) {
       if (e instanceof SolverError && e.code === "HAS_GAS") return { code: "HasGas" };
       throw e;
     }
-    if (mine < this.#dripWei * 5n) {
+    if (mine < dripWei * 5n) {
       throw new SolverError("SPONSOR_EMPTY", `The ${this.label} gas sponsor is low right now.`, 503);
     }
     const wallet = createWalletClient({
       account: this.#account, chain: this.#chain,
       transport: http(this.#rpcUrl, { timeout: 30_000, retryCount: 2 }),
     });
-    const hash = await wallet.sendTransaction({ account: this.#account, chain: this.#chain, to, value: this.#dripWei });
+    const hash = await wallet.sendTransaction({ account: this.#account, chain: this.#chain, to, value: dripWei });
     this.#drips.set(to.toLowerCase(), Date.now());
     return { code: "Sent", hash };
   }

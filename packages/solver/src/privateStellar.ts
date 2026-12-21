@@ -50,6 +50,7 @@ import {
 } from "../../sdk/src/stellar/pool.ts";
 import { quoteRef } from "./seiWatcher.ts";
 import { SolverError } from "./errors.ts";
+import { readLeafFeeWei, transactValue } from "./leafFee.ts";
 import {
   buildStellarBurnArgs, computeStellarQuote, encryptStellarNotes,
   stellarNoteMaterial, verifyStellarMessageForQuote,
@@ -560,13 +561,15 @@ export function makeStellarRouteAdapters(
       let expectedDelta = amountIn;
       if (seiBal >= 42_000_000_000_000_000n) {
         const tx = await wallet.unshield(ASSET_USDC, amountIn, account.address);
+        // transact charges the pool leaf fee as msg.value; front it + gas.
+        const leafFeeWei = transactValue("transact", await readLeafFeeWei(client as never, DEPLOYMENT.pool));
         const { request } = await client.simulateContract({
           address: DEPLOYMENT.pool, abi: BATIN_POOL_ABI, functionName: "transact",
-          args: callArgs(tx) as never, account,
-        });
+          args: callArgs(tx) as never, account, value: leafFeeWei,
+        } as never);
         const gas = await client.estimateContractGas({ ...(request as object), account } as never);
         const feeParams = await seiFeeParams((gas * 115n) / 100n);
-        if (feeParams.gas * feeParams.maxFeePerGas <= seiBal) {
+        if (feeParams.gas * feeParams.maxFeePerGas + leafFeeWei <= seiBal) {
           const w = createWalletClient({ account, chain: ATLANTIC_2, transport: http(opts.seiRpcUrl) });
           hash = await w.writeContract({ ...request, ...feeParams } as never);
         } else {

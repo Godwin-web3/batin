@@ -7,6 +7,32 @@ Testnet only throughout. Dates are when work was proven live, not when started.
 - README now leads with the settlement-layer positioning, batin.online,
   six testnets, shield address/links/business/SDK, and depth-27 code
   merged but pools not live. Removed Sei-only framing from the top.
+## Unreleased (branch `fix/escrow-drain-audit`, not deployed) — Escrow drain fix
+
+- Critical: escrow sweeper fee is now reserved in the escrow and claimable
+  only after pool approval; refund is timelocked 7 days and restores the
+  gross amount (fee forfeited). Pre-fix sweep/refund loop drained 50 of
+  100 USDC in the PoC; regression loop now extracts 0.
+- Shield charges the leaf fee (was a free leaf-insertion path); escrow
+  sweep, CCTP wrapper, and ShieldVault forward it.
+- Pool caps measure internal backing, not raw balance, so donations and
+  locked leaf fees cannot block shields.
+- Scanner: every ciphertext candidate per commitment is tried, so a
+  duplicate commitment with garbage ciphertext cannot hide the legitimate
+  note (no dedicated regression test yet).
+- App/docs copy: old EVM shield addresses (standing, fresh, rotated) are
+  no longer shown, copied, or shared, and fresh/rotated old addresses
+  cannot be made in the app. Receive/Add/Home/Settings show a paused
+  warning plus the backup address; copy says old addresses are vulnerable,
+  saved/shared ones must not be reused, and rotating within the old
+  factories does not help — share the new address once fixed factories are
+  deployed. Stellar's operator-swept shield address is unchanged, and the
+  watcher registration stays so arrivals at old addresses keep sweeping.
+  Landing, public docs, README and repo docs carry the same warning; the
+  old factory table is labelled retired/vulnerable.
+- Remaining SDK/solver follow-ups and redeploy requirements in
+  docs/escrow-drain-audit-fix.md. Nothing deployed, so the live app still
+  publishes the old addresses until this branch ships.
 
 ## 2026-12-21 (preview) — Same vision inside the app
 

@@ -25,6 +25,8 @@ In a private transfer or claim: the amount, the sender and the recipient. Deposi
 
 Your public receiving address on each chain, tied to your private balance. Anyone sends normal USDC to it from an exchange or public wallet — no Batin account, no wallet connection — and it shields into your private balance automatically, even while your app is closed. Send only the named token on the named network; a wrong token or network will not shield and may be stuck. Reusing one shield address links arrivals to that address publicly; the amount arriving is public, your balance after shielding is not.
 
+**EVM shield addresses are currently paused.** The old escrow addresses on Sei, Base, Elysium, BNB and Celo — standing, fresh, and rotated alike — can be drained before a payment becomes private, so the app no longer shows or shares them. Do not send to an old one you saved or shared earlier, and tell anyone who has one to stop. Rotating to another old address does not help; use the backup address in the app, a payment request, or your `batin1` address until fixed shield addresses are deployed, then rotate by sharing the new address. Stellar's shield address is operator-swept, not an escrow, and still works.
+
 ## How do I ask someone to pay me?
 
 In **Receive**, make a payment request QR or link: amount, purpose, reference, expiry. A Batin user pays privately from their balance. A non-user opens it, connects their normal wallet, and pays public USDC that shields straight into your private balance — you do not need to be online. They cannot spend your money.
@@ -47,7 +49,7 @@ Restore with your passkey backup on another device, or from your encrypted backu
 
 ## Does WalletConnect work?
 
-Not yet. WalletConnect is deferred to late in the roadmap. Request pages connect injected browser wallets (for example MetaMask) today, and anyone can always pay a shield address by plain transfer without connecting anything.
+Not yet. WalletConnect is deferred to late in the roadmap. Request pages connect injected browser wallets (for example MetaMask) today, and anyone can pay the backup address shown in the app by plain transfer without connecting anything. Do not plain-send to an old EVM shield address; those are paused because they can be drained.
 
 ## Does it work on iPhone?
 

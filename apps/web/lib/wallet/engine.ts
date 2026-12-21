@@ -15,6 +15,8 @@ import { syncPoolEvents, type SyncInfo } from "./events";
 import { workerProver, type ProveProgress } from "./prover";
 import { CONTRACTS, NETWORK, BASE_CONTRACTS, BASE_NETWORK, ELYSIUM_CONTRACTS, ELYSIUM_NETWORK, BNB_CONTRACTS, BNB_NETWORK, CELO_CONTRACTS, CELO_NETWORK, CELO_SEPOLIA, ASSETS, type AssetId } from "@/lib/config";
 import { capProblem } from "./caps";
+import { readLeafFeeWei, shieldValue } from "./leaf-fee";
+export { readLeafFeeWei } from "./leaf-fee";
 import { evmAddressProblem } from "./address";
 
 export const POOL = CONTRACTS.pool as Hex;
@@ -48,6 +50,7 @@ export function explain(e: any): OpError {
   if (/insufficient funds|exceeds the balance/i.test(m)) return new OpError("Not enough testnet SEI to pay for gas.", "Top up the funding account from the Sei faucet and try again.");
   if (/NullifierSpent/.test(m) || code === "NullifierSpent") return new OpError("This money was already spent or claimed.", "Pull to sync. If it was a link, someone opened it first.");
   if (/UnknownRoot/.test(m)) return new OpError("Your view of the pool is out of date.", "Sync and try again.");
+  if (/BadLeafFee/.test(m)) return new OpError("The pool leaf fee changed under this deposit, so it was refused.", "Nothing was shielded. Sync and try again.");
   if (/CapExceeded/.test(m)) return new OpError("That deposit is above the testnet limit.", "Testnet caps: 100 SEI or 500 USDC per deposit.");
   if (/RateLimited/.test(m) || code === "RateLimited") return new OpError("The testnet relayer is rate-limiting this connection.", "Wait a few minutes and try again.");
   if (/DailyBudget/.test(m) || code === "DailyBudget") return new OpError("The testnet relayer has used today's gas budget.", "Try again tomorrow, or withdraw by submitting yourself.");
@@ -538,8 +541,11 @@ export async function deposit(
   const from = funderAddress(f);
   report("check", "active");
   const bal = await publicBalances(client, from);
-  const needSei = (asset === 1 ? amount : 0n) + (opts.gasReserve ?? GAS_BUFFER);
-  if (bal.sei < needSei) throw new OpError(`The funding account needs about ${fmt(needSei, 1)} SEI (amount plus gas). It has ${fmt(bal.sei, 1)}.`, "Get free testnet SEI from the Sei faucet, then come back.");
+  // Shield carries the pool leaf fee as msg.value: USDC pays fee only,
+  // native SEI pays amount + fee. Read it from the pool, never assume 0.
+  const leafFeeWei = await readLeafFeeWei(client, POOL);
+  const needSei = (asset === 1 ? amount : 0n) + leafFeeWei + (opts.gasReserve ?? GAS_BUFFER);
+  if (bal.sei < needSei) throw new OpError(`The funding account needs about ${fmt(needSei, 1)} SEI (amount plus gas${leafFeeWei > 0n ? " and the pool leaf fee" : ""}). It has ${fmt(bal.sei, 1)}.`, "Get free testnet SEI from the Sei faucet, then come back.");
   if (asset === 2 && bal.usdc < amount) throw new OpError(`The funding account has ${fmt(bal.usdc, 2)} USDC.`, "Get testnet USDC from Circle's faucet (Sei Atlantic-2).");
   report("check", "done");
 
@@ -563,7 +569,7 @@ export async function deposit(
   }
 
   report("submit", "active");
-  const hash = await send(f, client, { address: POOL, abi: BATIN_POOL_ABI, functionName: "shield", args: callArgs(tx) as any, value: asset === 1 ? amount : 0n });
+  const hash = await send(f, client, { address: POOL, abi: BATIN_POOL_ABI, functionName: "shield", args: callArgs(tx) as any, value: shieldValue(BigInt(asset), amount, leafFeeWei) });
   const rc = await client.waitForTransactionReceipt({ hash });
   if (rc.status !== "success") throw new OpError("The deposit transaction reverted.", hash);
   const id = depositIdFromLogs(rc.logs, BATIN_POOL_ABI as Abi);
@@ -621,7 +627,9 @@ export async function depositBase(
   }
   // Approve + shield is roughly 550k gas; budget 800k at the current price.
   const gasPrice = await client.getGasPrice().catch(() => 0n);
-  const needEth = gasPrice * 800_000n;
+  // Shield msg.value is the pool leaf fee (USDC); the funder needs gas + fee.
+  const leafFeeWei = await readLeafFeeWei(client, BASE_POOL);
+  const needEth = gasPrice * 800_000n + leafFeeWei;
   if (bal.eth === 0n || (needEth > 0n && bal.eth < needEth)) {
     throw new OpError(
       `That ${entry ? "deposit address" : "wallet"} needs a little Base Sepolia ETH for gas (about ${fmtEth(needEth)} ETH). It has ${fmtEth(bal.eth)}.`,
@@ -661,7 +669,7 @@ export async function depositBase(
   report("allow", "done");
 
   report("submit", "active");
-  const hash = await sendBase({ address: BASE_POOL, abi: BATIN_POOL_ABI, functionName: "shield", args: callArgs(tx) as any, value: 0n });
+  const hash = await sendBase({ address: BASE_POOL, abi: BATIN_POOL_ABI, functionName: "shield", args: callArgs(tx) as any, value: shieldValue(2n, amount, leafFeeWei) });
   const rc = await client.waitForTransactionReceipt({ hash });
   if (rc.status !== "success") throw new OpError("The deposit transaction reverted on Base.", hash);
   const id = depositIdFromLogs(rc.logs, BATIN_POOL_ABI as Abi);
@@ -730,7 +738,9 @@ export async function depositElysium(
   const from = funderAddress(f);
   const bal = await publicElysiumBalances(client, from);
   const gasPrice = await client.getGasPrice().catch(() => 0n);
-  const needHype = gasPrice * 900_000n;
+  // Shield msg.value is the pool leaf fee (USDC); the funder needs gas + fee.
+  const leafFeeWei = await readLeafFeeWei(client, ELYSIUM_POOL);
+  const needHype = gasPrice * 900_000n + leafFeeWei;
   if (bal.hype === 0n || (needHype > 0n && bal.hype < needHype)) {
     throw new OpError(
       `That ${entry ? "deposit address" : "wallet"} needs a little Elysium testnet HYPE for gas.`,
@@ -771,7 +781,7 @@ export async function depositElysium(
   }
   report("allow", "done");
   report("submit", "active");
-  const hash = await sendEly({ address: ELYSIUM_POOL, abi: BATIN_POOL_ABI, functionName: "shield", args: callArgs(tx) as any, value: 0n });
+  const hash = await sendEly({ address: ELYSIUM_POOL, abi: BATIN_POOL_ABI, functionName: "shield", args: callArgs(tx) as any, value: shieldValue(2n, amount, leafFeeWei) });
   const rc = await client.waitForTransactionReceipt({ hash });
   if (rc.status !== "success") throw new OpError("The deposit transaction reverted on Elysium.", hash);
   const id = depositIdFromLogs(rc.logs, BATIN_POOL_ABI as Abi);
@@ -834,7 +844,9 @@ export async function depositBnb(
   const from = funderAddress(f);
   const bal = await publicBnbBalances(client, from);
   const gasPrice = await client.getGasPrice().catch(() => 0n);
-  const needBnb = gasPrice * 900_000n;
+  // Shield msg.value is the pool leaf fee (USDC); the funder needs gas + fee.
+  const leafFeeWei = await readLeafFeeWei(client, BNB_POOL);
+  const needBnb = gasPrice * 900_000n + leafFeeWei;
   if (bal.bnb === 0n || (needBnb > 0n && bal.bnb < needBnb)) {
     throw new OpError(
       `That ${entry ? "deposit address" : "wallet"} needs a little BNB testnet tBNB for gas.`,
@@ -875,7 +887,7 @@ export async function depositBnb(
   }
   report("allow", "done");
   report("submit", "active");
-  const hash = await sendBnb({ address: BNB_POOL, abi: BATIN_POOL_ABI, functionName: "shield", args: callArgs(tx) as any, value: 0n });
+  const hash = await sendBnb({ address: BNB_POOL, abi: BATIN_POOL_ABI, functionName: "shield", args: callArgs(tx) as any, value: shieldValue(2n, amount, leafFeeWei) });
   const rc = await client.waitForTransactionReceipt({ hash });
   if (rc.status !== "success") throw new OpError("The deposit transaction reverted on BNB.", hash);
   const id = depositIdFromLogs(rc.logs, BATIN_POOL_ABI as Abi);
@@ -950,7 +962,9 @@ export async function depositCelo(
   }
   // Approve + shield is roughly 550k gas; budget 800k at the current price.
   const gasPrice = await client.getGasPrice().catch(() => 0n);
-  const needCelo = gasPrice * 800_000n;
+  // Shield msg.value is the pool leaf fee (USDC); the funder needs gas + fee.
+  const leafFeeWei = await readLeafFeeWei(client, CELO_POOL);
+  const needCelo = gasPrice * 800_000n + leafFeeWei;
   if (bal.celo === 0n || (needCelo > 0n && bal.celo < needCelo)) {
     throw new OpError(
       `That ${entry ? "deposit address" : "wallet"} needs a little Celo Sepolia CELO for gas (about ${fmtEth(needCelo)} CELO). It has ${fmtEth(bal.celo)}.`,
@@ -990,7 +1004,7 @@ export async function depositCelo(
   report("allow", "done");
 
   report("submit", "active");
-  const hash = await sendCelo({ address: CELO_POOL, abi: BATIN_POOL_ABI, functionName: "shield", args: callArgs(tx) as any, value: 0n });
+  const hash = await sendCelo({ address: CELO_POOL, abi: BATIN_POOL_ABI, functionName: "shield", args: callArgs(tx) as any, value: shieldValue(2n, amount, leafFeeWei) });
   const rc = await client.waitForTransactionReceipt({ hash });
   if (rc.status !== "success") throw new OpError("The deposit transaction reverted on Celo.", hash);
   const id = depositIdFromLogs(rc.logs, BATIN_POOL_ABI as Abi);

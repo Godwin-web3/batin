@@ -37,11 +37,14 @@ contract ShieldVault {
     /// @notice Sweep `amount` of the vault's USDC into the pool.
     /// @param shieldCalldata BatinPool.shield(proof,args,ext) calldata whose
     ///        extAmount must equal `amount` (pool enforces via transferFrom).
-    function sweep(bytes calldata shieldCalldata, uint256 amount) external {
+    /// @dev Payable: the operator fronts the pool's anti-spam leaf fee
+    ///      (pool.leafFeeWei(), charged on shield) as msg.value; it is
+    ///      forwarded verbatim, so a wrong value reverts in the pool.
+    function sweep(bytes calldata shieldCalldata, uint256 amount) external payable {
         if (msg.sender != operator) revert NotOperator();
         if (amount > IERC20Min(usdc).balanceOf(address(this))) revert AmountTooLarge();
         if (!IERC20Min(usdc).approve(pool, amount)) revert SweepFailed();
-        (bool ok,) = pool.call(shieldCalldata);
+        (bool ok,) = pool.call{value: msg.value}(shieldCalldata);
         if (!ok) revert SweepFailed();
         emit Swept(amount);
     }

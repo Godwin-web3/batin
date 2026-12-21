@@ -5,6 +5,7 @@ import { createPublicClient, createWalletClient, http, keccak256, encodeAbiParam
 import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 import { ATLANTIC_2, BATIN_POOL_ABI, BATIN_POOL_ABI_V2, callArgs, isKnownRoot, isSpent, poolAbiFor, poolFunctionName, type ProvedTx } from "@batin/sdk";
 import { CONTRACTS, NETWORK } from "@/lib/config";
+import { readLeafFeeWei, transactValue } from "@/lib/wallet/leaf-fee";
 
 export const POOL = CONTRACTS.pool as Hex;
 let _client: PublicClient | null = null;
@@ -35,18 +36,23 @@ export const relayChain = {
   async simulate(tx: ProvedTx) {
     const acct = relayerAccount();
     if (!acct) throw new Error("relayer not configured");
-    await client().simulateContract({ address: POOL, abi: poolAbiFor(tx), functionName: poolFunctionName(tx), args: callArgs(tx) as any, account: acct });
+    // transact charges the pool leaf fee as msg.value (emergencyExit: 0);
+    // the relayer fronts it, so simulate with the exact value.
+    const value = transactValue(poolFunctionName(tx), await readLeafFeeWei(client(), POOL));
+    await client().simulateContract({ address: POOL, abi: poolAbiFor(tx), functionName: poolFunctionName(tx), args: callArgs(tx) as any, account: acct, value });
   },
   async send(tx: ProvedTx): Promise<{ hash: Hex; costWei: bigint }> {
     const acct = relayerAccount();
     if (!acct) throw new Error("relayer not configured");
     await assertTestnet();
     const wallet = createWalletClient({ chain: ATLANTIC_2, transport: http(NETWORK.rpc), account: acct });
-    const { request } = await client().simulateContract({ address: POOL, abi: poolAbiFor(tx), functionName: poolFunctionName(tx), args: callArgs(tx) as any, account: acct });
+    const value = transactValue(poolFunctionName(tx), await readLeafFeeWei(client(), POOL));
+    const { request } = await client().simulateContract({ address: POOL, abi: poolAbiFor(tx), functionName: poolFunctionName(tx), args: callArgs(tx) as any, account: acct, value });
     const hash = await wallet.writeContract(request as any);
     const rc = await client().waitForTransactionReceipt({ hash, timeout: 45_000 });
     if (rc.status !== "success") throw new Error(`reverted ${hash}`);
-    return { hash, costWei: rc.gasUsed * rc.effectiveGasPrice };
+    // Sponsor cost includes the leaf fee it fronted, not just gas.
+    return { hash, costWei: rc.gasUsed * rc.effectiveGasPrice + value };
   },
 };
 

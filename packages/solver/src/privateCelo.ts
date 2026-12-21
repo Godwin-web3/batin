@@ -29,6 +29,7 @@ import {
   type Prover,
 } from "../../sdk/src/index.ts";
 import { approveDeposits } from "./aspApprove.ts";
+import { readLeafFeeWei, shieldValue } from "./leafFee.ts";
 import { SolverError } from "./errors.ts";
 import { celoChain, CELO_POOL } from "./baseRelay.ts";
 import type { CeloState, PrivateCeloAdapter, Quote } from "./types.ts";
@@ -156,6 +157,9 @@ export class PrivateCeloExecutor implements PrivateCeloAdapter {
         const arc = await this.#pub.waitForTransactionReceipt({ hash: ah, timeout: 120_000 });
         if (arc.status !== "success") throw new Error(`USDC approve reverted: ${ah}`);
       }
+      // Leaf fee read from the pool before the shielding intent is
+      // recorded, so a failed read stays cleanly retryable.
+      const leafFeeWei = await readLeafFeeWei(this.#pub, CELO_POOL);
       // Prove shieldTo(receiver) with the solver seed wallet on Celo.
       const keys = deriveKeys(this.#o.seed);
       const w = new BatinWallet(keys, {
@@ -173,7 +177,7 @@ export class PrivateCeloExecutor implements PrivateCeloAdapter {
       });
       const hash = await walletClient.writeContract({
         address: CELO_POOL, abi: BATIN_POOL_ABI, functionName: "shield",
-        args: callArgs(tx) as any, value: 0n,
+        args: callArgs(tx) as any, value: shieldValue(2n, amount, leafFeeWei),
       });
       const rc = await this.#pub.waitForTransactionReceipt({ hash, timeout: 120_000 });
       if (rc.status !== "success") {

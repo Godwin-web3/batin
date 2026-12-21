@@ -1,8 +1,13 @@
-// BATIN_POOL_ABI: legacy 11-input pool ABI (deployed depth-20 testnet pools).
-// BATIN_POOL_ABI_V2: 12-input candidate pool ABI (outputCount, emergencyExit,
-// approve with counts), generated from packages/contracts/out/BatinPool.sol/
-// BatinPool.json (forge build). Do not edit either by hand; route submitters
-// through poolAbiFor(tx) so generations never mix.
+// BATIN_POOL_ABI: legacy 11-input pool ABI (deployed depth-20 testnet pools;
+// no depositState/backingTotal -- those pools predate them, do not call them
+// there). BATIN_POOL_ABI_V2: 12-input candidate pool ABI (outputCount,
+// emergencyExit, approve with counts, depositState, backingTotal, shield
+// charging leafFeeWei / BadLeafFee), generated from
+// packages/contracts/out/BatinPool.sol/BatinPool.json (forge build).
+// ESCROW_SHIELD_ABI: generated from packages/contracts/out/EscrowShield.sol/
+// EscrowShield.json (claimFee, reservedFees, availableBalance, REFUND_DELAY,
+// payable sweep forwarding the leaf fee). Do not edit any of these by hand;
+// route submitters through poolAbiFor(tx) so generations never mix.
 export const BATIN_POOL_ABI = [
  {
   "type": "constructor",
@@ -1146,6 +1151,25 @@ export const BATIN_POOL_ABI_V2 = [
  },
  {
   "type": "function",
+  "name": "backingTotal",
+  "inputs": [
+   {
+    "name": "assetId",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
   "name": "currentRoot",
   "inputs": [],
   "outputs": [
@@ -1153,6 +1177,25 @@ export const BATIN_POOL_ABI_V2 = [
     "name": "",
     "type": "bytes32",
     "internalType": "bytes32"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "depositState",
+  "inputs": [
+   {
+    "name": "id",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint8",
+    "internalType": "enum BatinPool.DepositState"
    }
   ],
   "stateMutability": "view"
@@ -2175,6 +2218,466 @@ export const BATIN_POOL_ABI_V2 = [
  {
   "type": "error",
   "name": "UnknownRoot",
+  "inputs": []
+ }
+] as const;
+
+export const ESCROW_SHIELD_ABI = [
+ {
+  "type": "constructor",
+  "inputs": [
+   {
+    "name": "_pool",
+    "type": "address",
+    "internalType": "address"
+   },
+   {
+    "name": "_usdc",
+    "type": "address",
+    "internalType": "address"
+   },
+   {
+    "name": "_poseidon5",
+    "type": "address",
+    "internalType": "address"
+   },
+   {
+    "name": "_tagCommitment",
+    "type": "uint256",
+    "internalType": "uint256"
+   },
+   {
+    "name": "_ownerPub",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "nonpayable"
+ },
+ {
+  "type": "function",
+  "name": "MAX_FEE_ABS",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "MAX_FEE_BPS",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "REFUND_DELAY",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "availableBalance",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "claimFee",
+  "inputs": [
+   {
+    "name": "depositId",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "outputs": [],
+  "stateMutability": "nonpayable"
+ },
+ {
+  "type": "function",
+  "name": "ownerPub",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "pool",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "address",
+    "internalType": "address"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "poseidon5",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "address",
+    "internalType": "address"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "refund",
+  "inputs": [
+   {
+    "name": "depositId",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "outputs": [],
+  "stateMutability": "nonpayable"
+ },
+ {
+  "type": "function",
+  "name": "reservedFees",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "sweep",
+  "inputs": [
+   {
+    "name": "proof",
+    "type": "tuple",
+    "internalType": "struct IBatinPoolShield.Proof",
+    "components": [
+     {
+      "name": "a",
+      "type": "uint256[2]",
+      "internalType": "uint256[2]"
+     },
+     {
+      "name": "b",
+      "type": "uint256[2][2]",
+      "internalType": "uint256[2][2]"
+     },
+     {
+      "name": "c",
+      "type": "uint256[2]",
+      "internalType": "uint256[2]"
+     }
+    ]
+   },
+   {
+    "name": "args",
+    "type": "tuple",
+    "internalType": "struct IBatinPoolShield.TxArgs",
+    "components": [
+     {
+      "name": "root",
+      "type": "bytes32",
+      "internalType": "bytes32"
+     },
+     {
+      "name": "nullifiers",
+      "type": "bytes32[2]",
+      "internalType": "bytes32[2]"
+     },
+     {
+      "name": "commitments",
+      "type": "bytes32[2]",
+      "internalType": "bytes32[2]"
+     },
+     {
+      "name": "extAmount",
+      "type": "int256",
+      "internalType": "int256"
+     },
+     {
+      "name": "fee",
+      "type": "uint256",
+      "internalType": "uint256"
+     },
+     {
+      "name": "publicAssetId",
+      "type": "uint256",
+      "internalType": "uint256"
+     },
+     {
+      "name": "outputCount",
+      "type": "uint256",
+      "internalType": "uint256"
+     }
+    ]
+   },
+   {
+    "name": "ext",
+    "type": "tuple",
+    "internalType": "struct IBatinPoolShield.ExtData",
+    "components": [
+     {
+      "name": "recipient",
+      "type": "address",
+      "internalType": "address"
+     },
+     {
+      "name": "relayer",
+      "type": "address",
+      "internalType": "address"
+     },
+     {
+      "name": "encryptedOutput0",
+      "type": "bytes",
+      "internalType": "bytes"
+     },
+     {
+      "name": "encryptedOutput1",
+      "type": "bytes",
+      "internalType": "bytes"
+     }
+    ]
+   },
+   {
+    "name": "blinding",
+    "type": "uint256",
+    "internalType": "uint256"
+   },
+   {
+    "name": "fee",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "depositId",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "payable"
+ },
+ {
+  "type": "function",
+  "name": "sweeps",
+  "inputs": [
+   {
+    "name": "depositId",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "sweeper",
+    "type": "address",
+    "internalType": "address"
+   },
+   {
+    "name": "sweptAt",
+    "type": "uint64",
+    "internalType": "uint64"
+   },
+   {
+    "name": "fee",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "tagCommitment",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "usdc",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "address",
+    "internalType": "address"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "event",
+  "name": "FeeClaimed",
+  "inputs": [
+   {
+    "name": "sweeper",
+    "type": "address",
+    "indexed": true,
+    "internalType": "address"
+   },
+   {
+    "name": "fee",
+    "type": "uint256",
+    "indexed": false,
+    "internalType": "uint256"
+   },
+   {
+    "name": "depositId",
+    "type": "uint256",
+    "indexed": false,
+    "internalType": "uint256"
+   }
+  ],
+  "anonymous": false
+ },
+ {
+  "type": "event",
+  "name": "Refunded",
+  "inputs": [
+   {
+    "name": "depositId",
+    "type": "uint256",
+    "indexed": false,
+    "internalType": "uint256"
+   },
+   {
+    "name": "feeForfeited",
+    "type": "uint256",
+    "indexed": false,
+    "internalType": "uint256"
+   }
+  ],
+  "anonymous": false
+ },
+ {
+  "type": "event",
+  "name": "Swept",
+  "inputs": [
+   {
+    "name": "sweeper",
+    "type": "address",
+    "indexed": true,
+    "internalType": "address"
+   },
+   {
+    "name": "netAmount",
+    "type": "uint256",
+    "indexed": false,
+    "internalType": "uint256"
+   },
+   {
+    "name": "fee",
+    "type": "uint256",
+    "indexed": false,
+    "internalType": "uint256"
+   },
+   {
+    "name": "depositId",
+    "type": "uint256",
+    "indexed": false,
+    "internalType": "uint256"
+   }
+  ],
+  "anonymous": false
+ },
+ {
+  "type": "error",
+  "name": "BadLeafFee",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "BadSweep",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "CommitmentMismatch",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "FeeTooHigh",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "InsufficientBalance",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "NotApproved",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "RefundTooEarly",
+  "inputs": [
+   {
+    "name": "refundableAt",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ]
+ },
+ {
+  "type": "error",
+  "name": "TransferFailed",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "UnknownDeposit",
   "inputs": []
  }
 ] as const;

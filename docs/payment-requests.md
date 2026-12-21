@@ -12,8 +12,9 @@ and purpose pre-filled, and chooses how to pay:
    never touches funds), the payer wallet approves and submits, ASP
    approval follows, and the money shields straight into the receiver's
    private balance, receiver offline. Manual fallback: plain-send to the
-   receiver's shield address on Sei, Base, Stellar, Elysium (MockUSDC) or
-   BNB (MockUSDC); the watcher sweeps it private automatically. No Batin
+   receiver's backup address on EVM chains (old EVM shield addresses are
+   paused — vulnerable to a sweep/refund drain, not published, must not be
+   reused) or to the Stellar shield address. No Batin
    wallet needed to pay. Arrival amount is public until it shields; the
    payer page shows exact amount/reference, warns on wrong network/token,
    refuses expired requests, and tracks waiting → arrived → shielded.
@@ -38,13 +39,18 @@ Payer-driven flow: a Batin user paying a shop shows the Send-link QR;
 shopkeeper scans with their camera, claim page creates their wallet,
 money lands privately.
 
-## Shield address: your address, but private
+## Shield address: your address, but private (paused on EVM chains)
 
-Copy your shield address per chain and share it like any address. Anyone
-plain-sends USDC to it from an exchange or public wallet and it shields
-into your private balance automatically, receiver offline (from 0.5 USDC,
-ASP approval before spendable, failed approvals retry). The fallback
-public deposit address shields while the app is open. Honest limits: the
+**Do not copy, share, or send to an old EVM shield address.** The deployed
+escrows on Sei, Base, Elysium, BNB and Celo (standing, fresh, and rotated
+alike) can be drained before a payment becomes private, so the app no
+longer publishes them; rotating to another old address does not help. Use
+the fallback public deposit (backup) address, which shields while the app
+is open, a payment request, or a `batin1` address until fixed factories
+are deployed, then rotate by sharing the new address. Stellar's
+operator-swept shield address still works: plain USDC shields into the
+private balance automatically, receiver offline (from 0.5 USDC, ASP
+approval before spendable, failed approvals retry). Honest limits: the
 arrival is public — sender, amount, address; reusing one shield address
 links arrivals to it; after shielding, your balance and payments are
 private. Testnet sweep is operator-carried; bonded sweeper is the

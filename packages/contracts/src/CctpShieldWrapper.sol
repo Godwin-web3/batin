@@ -44,6 +44,8 @@ interface IBatinPoolShield {
         external
         payable
         returns (uint256 id);
+
+    function leafFeeWei() external view returns (uint256);
 }
 
 /// @title CctpShieldWrapper: CCTP V2 forwarding wrapper that shields minted USDC into Batin.
@@ -220,7 +222,11 @@ contract CctpShieldWrapper {
             emit ShieldSkipped(minted, args.extAmount, "approveFailed");
             return true;
         }
-        try pool.shield(proof, args, ext) returns (uint256 depositId) {
+        // Pool charges its anti-spam leaf fee on shield too; the Forwarding
+        // Service sends no native value, so the wrapper fronts it from its
+        // own native float (owner-funded, owner-rescuable). An empty float
+        // makes the shield revert into ShieldFailed below, funds held.
+        try pool.shield{value: pool.leafFeeWei()}(proof, args, ext) returns (uint256 depositId) {
             emit Shielded(depositId, shieldAmount, args.commitments[0], args.commitments[1]);
         } catch (bytes memory err) {
             // Do not leave a live allowance behind for a deposit that never happened.

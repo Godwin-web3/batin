@@ -3,7 +3,9 @@
 Status: design only, 2026-12-18. Testnet today: five separate pools
 (Sei, Base Sepolia, Stellar, Elysium, BSC testnet), each its own note
 tree and nullifier set. This doc is the mainnet direction Godwin approved
-designing while optional rotating shield addresses shipped.
+designing while optional rotating shield addresses shipped. (EVM shield
+addresses are currently paused: the old escrows are drain-vulnerable and
+no longer published — docs/escrow-drain-audit-fix.md.)
 
 ## Why
 
@@ -68,7 +70,8 @@ other, whichever chain money entered or leaves on.
 3. Bonded sweepers/solvers replace operator trust for shield sweeps and
    rebalancing; immutable forwarders lock sweep destination to the
    receiver commitment.
-4. Rotating shield addresses (shipped testnet, optional) and privacy
+4. Rotating shield addresses (testnet, optional; EVM paused until fixed
+   factories deploy) and privacy
    meter (warn on unique-amount fast exits, offer split/delay) sit on top.
 
 ## Risks

@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { asInvoice, invoiceStatus, dueText } from "@/lib/wallet/invoice";
 import Link from "next/link";
-import type { Hex } from "viem";
+import { keccak256, toBytes, type Hex } from "viem";
 import { encodeAddress, parseRequest, parseMerchantRequest, isMerchantRequest, merchantRequestExpired, type PaymentRequest, type MerchantRequest } from "@batin/sdk";
 import { useWallet } from "./WalletProvider";
 import { RestoreFlow, Unlock } from "./Onboarding";
@@ -364,6 +364,19 @@ async function publicUsdc(chain: ExtChain, address: string): Promise<bigint | nu
   } catch { return null; }
 }
 
+/** Pool leaf fee (BatinPool.leafFeeWei) read straight from the pool: a
+ *  USDC shield must send exactly this as msg.value or it reverts. */
+async function poolLeafFeeWei(cfg: { rpc?: string; pool?: string }): Promise<bigint> {
+  const data = keccak256(toBytes("leafFeeWei()")).slice(0, 10);
+  const r = await fetch(cfg.rpc!, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_call", params: [{ to: cfg.pool, data }, "latest"] }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (typeof j.result !== "string") throw new Error("Could not read the pool leaf fee. Nothing was sent.");
+  return BigInt(j.result);
+}
+
 async function waitReceipt(rpc: string, hash: string): Promise<any> {
   for (let i = 0; i < 60; i++) {
     const r = await fetch(rpc, { method: "POST", headers: { "content-type": "application/json" },
@@ -458,10 +471,17 @@ function ExternalPay({ m }: { m: MerchantRequest }) {
         || proof.amount !== want.toString() || proof.chainId !== cfg.chainId) {
         throw new Error("Shield proof did not match this request (chain/token/amount). Nothing was sent.");
       }
+      // Shield msg.value is the pool leaf fee (USDC). Read it from the pool
+      // itself and cross-check the solver's figure before approving.
+      const leafFeeWei = await poolLeafFeeWei(cfg);
+      if ((proof.leafFeeWei !== undefined && String(proof.leafFeeWei) !== leafFeeWei.toString())
+        || (proof.value !== undefined && String(proof.value) !== leafFeeWei.toString())) {
+        throw new Error("Shield proof leaf fee did not match the pool. Nothing was sent.");
+      }
       const approveData = "0x095ea7b3" + cfg.pool!.slice(2).toLowerCase().padStart(64, "0") + want.toString(16).padStart(64, "0");
       const ah: string = await eth.request({ method: "eth_sendTransaction", params: [{ from, to: cfg.usdc, data: approveData }] });
       await waitReceipt(cfg.rpc!, ah);
-      const hash: string = await eth.request({ method: "eth_sendTransaction", params: [{ from, to: cfg.pool, data: proof.calldata }] });
+      const hash: string = await eth.request({ method: "eth_sendTransaction", params: [{ from, to: cfg.pool, data: proof.calldata, value: "0x" + leafFeeWei.toString(16) }] });
       setPayTx(hash);
       const rc = await waitReceipt(cfg.rpc!, hash);
       // DepositPending(uint256 indexed id, ...) from the pool.
