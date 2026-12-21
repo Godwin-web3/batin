@@ -13,6 +13,8 @@ for (const d of [ROOT + "svg", ROOT + "png", ROOT + "og", PUB + "brand", PUB + "
 export const C = {
   paper: "#F4F1EA", paper2: "#EAE6DC", rule: "#D6D0C3", stone: "#6B665C", ink: "#14130F", rubric: "#A8361C",
   night: "#121110", night2: "#1B1A17", nightRule: "#34312B", nightStone: "#A39D90", bone: "#ECE7DC", ember: "#E06A48",
+  // the app's ground since the sky/oxblood redesign: icons, favicons and splash sit on oxblood
+  ox: "#3A171A", lit: "#F5E6E2", coral: "#F0835F",
 };
 const f3 = (n) => +n.toFixed(3);
 const loadFont = (p) => { const b = readFileSync(p); return opentype.parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
@@ -106,13 +108,16 @@ const M = mark();
 const W = wordmark();
 const pad = 0;
 
-function markSVG({ fg = C.ink, ac = C.rubric, bg = null, size = 64, inset = 0, rx = 0 } = {}) {
-  const [x0, y0, x1, y1] = M.bbox;
+// small-size drawing for favicons: heavier stroke, bigger dot, so both survive 16 px
+const MF = mark({ w: 9, nq: 7.2, gap: 5, R: 9 });
+
+function markSVG({ fg = C.ink, ac = C.rubric, bg = null, size = 64, inset = 0, rx = 0, g = M } = {}) {
+  const [x0, y0, x1, y1] = g.bbox;
   const bw = x1 - x0, bh = y1 - y0;
   // fit bbox into (64 - 2*inset) square, centred
   const s = (64 - 2 * inset) / Math.max(bw, bh);
   const tx = 32 - ((x0 + x1) / 2) * s, ty = 32 - ((y0 + y1) / 2) * s;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="${size}" height="${size}"${bg ? "" : ' fill="none"'}>${bg ? `<rect width="64" height="64" rx="${rx}" fill="${bg}"/>` : ""}<g transform="matrix(${f3(s)} 0 0 ${f3(s)} ${f3(tx)} ${f3(ty)})"><path d="${M.tray}" fill="${fg}"/><path d="${M.nuqta}" fill="${ac}"/></g></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="${size}" height="${size}"${bg ? "" : ' fill="none"'}>${bg ? `<rect width="64" height="64" rx="${rx}" fill="${bg}"/>` : ""}<g transform="matrix(${f3(s)} 0 0 ${f3(s)} ${f3(tx)} ${f3(ty)})"><path d="${g.tray}" fill="${fg}"/><path d="${g.nuqta}" fill="${ac}"/></g></svg>`;
 }
 function wordmarkSVG({ fg = C.ink, ac = C.rubric, bg = null } = {}) {
   const x0 = -4, y0 = W.top - 4, w = W.width + 8, h = W.bottom - W.top + 8;
@@ -141,9 +146,9 @@ const svgs = {
   "batin-wordmark-mono-paper.svg": wordmarkSVG({ fg: C.paper, ac: C.paper }),
   "batin-lockup.svg": lockupSVG(),
   "batin-lockup-on-night.svg": lockupSVG({ fg: C.bone, ac: C.ember }),
-  "batin-app-icon.svg": markSVG({ bg: C.night, fg: C.bone, ac: C.ember, inset: 14, size: 512 }),
-  "batin-app-icon-maskable.svg": markSVG({ bg: C.night, fg: C.bone, ac: C.ember, inset: 19, size: 512 }),
-  "batin-favicon.svg": markSVG({ bg: C.night, fg: C.bone, ac: C.ember, inset: 7, size: 32, rx: 7 }),
+  "batin-app-icon.svg": markSVG({ bg: C.ox, fg: C.lit, ac: C.coral, inset: 12, size: 512 }),
+  "batin-app-icon-maskable.svg": markSVG({ bg: C.ox, fg: C.lit, ac: C.coral, inset: 18, size: 512 }),
+  "batin-favicon.svg": markSVG({ bg: C.ox, fg: C.lit, ac: C.coral, inset: 5, size: 32, rx: 7, g: MF }),
 };
 for (const [n, s] of Object.entries(svgs)) { write("svg/" + n, s); writeFileSync(PUB + "brand/" + n, s); }
 
@@ -157,13 +162,21 @@ for (const [n, s, w] of pngs) { const b = png(s, w); write("png/" + n, b); write
 const icons = [
   ["icon-192.png", svgs["batin-app-icon.svg"], 192], ["icon-512.png", svgs["batin-app-icon.svg"], 512],
   ["icon-maskable-512.png", svgs["batin-app-icon-maskable.svg"], 512], ["icon-maskable-192.png", svgs["batin-app-icon-maskable.svg"], 192],
-  ["apple-touch-icon.png", markSVG({ bg: C.night, fg: C.bone, ac: C.ember, inset: 15 }), 180],
+  ["apple-touch-icon.png", markSVG({ bg: C.ox, fg: C.lit, ac: C.coral, inset: 13 }), 180],
   ["favicon-32.png", svgs["batin-favicon.svg"], 32], ["favicon-16.png", svgs["batin-favicon.svg"], 16], ["favicon-48.png", svgs["batin-favicon.svg"], 48],
 ];
 for (const [n, s, w] of icons) { const b = png(s, w); writeFileSync(PUB + "icons/" + n, b); write("png/" + n, b); }
 writeFileSync(PUB + "icons/favicon.svg", svgs["batin-favicon.svg"]);
 execFileSync("python3", ["-c", `from PIL import Image; im=Image.open('${PUB}icons/favicon-48.png'); im.save('${PUB}favicon.ico', sizes=[(16,16),(32,32),(48,48)])`]);
 copyFileSync(PUB + "favicon.ico", ROOT + "png/favicon.ico");
+
+// iOS splash: the mark at 30% of the width, a little above the middle, on oxblood
+mkdirSync(PUB + "splash", { recursive: true });
+for (const [w, h] of [[1170, 2532], [1179, 2556], [1284, 2778], [1290, 2796], [750, 1334]]) {
+  const [x0, y0, x1, y1] = M.bbox, s = (w * 0.3) / (x1 - x0), tx = w / 2 - ((x0 + x1) / 2) * s, ty = h * 0.46 - ((y0 + y1) / 2) * s;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="${C.ox}"/><g transform="matrix(${f3(s)} 0 0 ${f3(s)} ${f3(tx)} ${f3(ty)})"><path d="${M.tray}" fill="${C.lit}"/><path d="${M.nuqta}" fill="${C.coral}"/></g></svg>`;
+  writeFileSync(PUB + `splash/splash-${w}x${h}.png`, png(svg, w));
+}
 
 // ------------------------------------------------------------------ OG images (1200 x 630), text outlined
 function og({ kicker, title, lines = [], dark = true }) {

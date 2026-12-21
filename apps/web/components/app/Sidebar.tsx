@@ -4,7 +4,7 @@
 import { useCallback, useState } from "react";
 import { MenuCtx, useMenu } from "./menuctx";
 import Link from "next/link";
-import { Wordmark, Mark } from "@/components/Brand";
+import { Lockup, Mark } from "@/components/Brand";
 import { Drawer } from "@/components/Drawer";
 import { useWallet } from "./WalletProvider";
 import { IconHome, IconSend, IconReceive, IconList, IconBook, IconLock, IconPanel, IconClose, IconTeam, IconLink, IconScan, IconGear } from "./icons";
@@ -78,7 +78,7 @@ export function WalletFrame({ view, go, reset, mode, onPersonal, onBusiness, chi
       <div className="app shell" data-side={mini ? "mini" : "open"}>
         <aside className={mini ? "side mini" : "side"} aria-label="Wallet navigation">
           <div className="side-head">
-            {mini ? <Mark className="side-mark" title="Batin" /> : <Wordmark className="side-wm" />}
+            {mini ? <Mark className="side-mark" title="Batin" /> : <Lockup className="side-lockup" />}
             <button type="button" className="iconbtn side-toggle" aria-label={mini ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!mini} onClick={toggle}><IconPanel /></button>
           </div>
           <nav aria-label="Wallet"><NavList view={view} pick={pick} mini={mini} mode={mode} onPersonal={onPersonal} onBusiness={onBusiness} /></nav>
@@ -95,7 +95,7 @@ export function WalletFrame({ view, go, reset, mode, onPersonal, onBusiness, chi
         </nav>
         <Drawer open={open} onClose={close} label="Wallet menu">
           <div className="drawer-head">
-            <Wordmark className="side-wm" />
+            <Lockup className="side-lockup" />
             <button type="button" className="iconbtn" aria-label="Close menu" onClick={close}><IconClose /></button>
           </div>
           <nav aria-label="Wallet"><NavList view={view} pick={pick} mode={mode} extrasOnly onPersonal={() => { setOpen(false); onPersonal(); }} onBusiness={() => { setOpen(false); onBusiness(); }} /></nav>

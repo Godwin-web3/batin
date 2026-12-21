@@ -3,7 +3,7 @@
 import { IconBack, IconMenu } from "./icons";
 import { useMenu } from "./menuctx";
 import { useEffect, useState } from "react";
-import { Wordmark } from "@/components/Brand";
+import { Lockup } from "@/components/Brand";
 
 /** Says so when the phone loses its connection, so a stale balance or a stalled payment doesn't look like a Batin bug. */
 export function OfflineBar() {
@@ -23,7 +23,7 @@ export function Top({ title, onBack, right }: { title?: string; onBack?: () => v
       <div className="bar">
         {onBack ? <button className="iconbtn" onClick={onBack} aria-label="Back" style={{ marginLeft: -12 }}><IconBack /></button>
           : menu ? <button className="iconbtn menu-only" aria-label="Open menu" aria-haspopup="dialog" onClick={menu} style={{ marginLeft: -12 }}><IconMenu /></button> : null}
-        {title ? <h1 className="grow">{title}</h1> : <><Wordmark className="wm" /><span className="grow" /></>}
+        {title ? <h1 className="grow">{title}</h1> : <><Lockup className="wm lockup" /><span className="grow" /></>}
         <span className="net" title="Testnet only. Sei, Base, Stellar, Elysium, BNB and Celo">Testnet</span>
         {right}
       </div>

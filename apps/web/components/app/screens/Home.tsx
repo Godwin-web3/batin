@@ -7,7 +7,7 @@ import { Top, AssetMark, useToast, haptic, TokenLogo, CountUp, Skeleton } from "
 import { IconIn, IconOut, IconSend, IconReceive, IconGear, IconEye, IconConceal, IconLink, IconMenu, IconTeam, IconChevron, IconScan, IconBook, IconLock, IconList } from "../icons";
 import { useMenu } from "../Sidebar";
 import { OfflineBar } from "../chrome";
-import { Wordmark } from "@/components/Brand";
+import { Lockup } from "@/components/Brand";
 import { FundingCard, BackupNudge, BackupStatus } from "../Funding";
 import { useAuto } from "../AutoShield";
 import { DepositCard, DepositTrackerBanner } from "../Deposit";
@@ -98,7 +98,7 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
       <header className="app-top">
         <div className="bar">
           {menu ? <button className="iconbtn menu-only" aria-label="Open menu" aria-haspopup="dialog" onClick={menu} style={{ marginLeft: -12 }}><IconMenu /></button> : null}
-          <Wordmark className="wm" />
+          <Lockup className="wm lockup" />
           <span className="grow" />
           <span className="net">Testnet</span>
         </div>
