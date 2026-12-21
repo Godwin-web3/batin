@@ -49,13 +49,16 @@ test("file store in production refuses the tmpdir fallback instead of losing wri
     // A path under a regular file cannot be created: the write to the real path fails.
     const { writeFile } = await import("node:fs/promises");
     await writeFile(join(dir, "blocker"), "x");
-    const path = join(dir, "blocker", "archive.json");
+    // Unique name: the preview fallback copy lives in a shared tmpdir by basename.
+    const name = `archive-${process.pid}-${Date.now()}.json`;
+    const path = join(dir, "blocker", name);
     const archive = { v: 1, pool: "C", toLedger: 5, events: [] } as unknown as StellarArchive;
     const prod = fileStellarArchiveStore(path, { allowTmpFallback: false });
     await assert.rejects(prod.write(archive), /read-only on this deployment/);
     const preview = fileStellarArchiveStore(path, { allowTmpFallback: true });
     await preview.write(archive);
     assert.equal((await preview.read())?.toLedger, 5);
+    await rm(join(tmpdir(), "batin-stellar-events", name), { force: true });
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
