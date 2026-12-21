@@ -55,6 +55,26 @@ export function Steps({ steps, progress }: { steps: Step[]; progress?: { label: 
   );
 }
 
+/** Plain progress for a payment or a move: one line and a bar. The engine's steps wait behind Details. */
+export function Progress({ steps, progress }: { steps: Step[]; progress?: { label: string; frac: number } | null }) {
+  const total = Math.max(1, steps.length);
+  const done = steps.filter((s) => s.state === "done" || s.state === "skipped").length;
+  const failed = steps.some((s) => s.state === "error");
+  const active = steps.find((s) => s.state === "active");
+  const finished = done === steps.length;
+  const frac = Math.min(1, (done + (active?.id === "prove" && progress ? progress.frac : active ? 0.3 : 0)) / total);
+  return (
+    <div className="progress" aria-live="polite">
+      <p className="pg-t">{failed ? "Stopped." : finished ? "Done." : "Working on it…"}</p>
+      <span className="meter" role="progressbar" aria-label="Progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(frac * 100)}>
+        <i style={{ width: `${Math.max(3, Math.round(frac * 100))}%` }} />
+      </span>
+      {!failed && !finished ? <p className="tiny">A few seconds. Keep Batin open.</p> : null}
+      <details className="more"><summary>Details</summary><Steps steps={steps} progress={progress} /></details>
+    </div>
+  );
+}
+
 export function useToast(): [React.ReactNode, (m: string) => void] {
   const [msg, setMsg] = useState<string | null>(null);
   useEffect(() => { if (!msg) return; const t = setTimeout(() => setMsg(null), 2600); return () => clearTimeout(t); }, [msg]);

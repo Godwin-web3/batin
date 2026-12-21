@@ -1228,3 +1228,32 @@ details.more .field { margin-top: var(--s3); }
 .till-keys button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
 .ft small.fsub { white-space: normal; overflow: visible; }
 .app .welcome h2 { max-width: 14ch; }
+.fch { font: 500 0.8125rem/1 var(--sans); color: var(--muted); }
+
+/* wide screens: nothing pinned to one side */
+@media (min-width: 640px) and (max-width: 959px) {
+  .app .app-col { max-width: 36rem; }
+}
+@media (min-width: 960px) {
+  .app:not(.shell) .app-col { margin: 0 auto; max-width: 34rem; padding-left: var(--s5); padding-right: var(--s5); }
+  .app:not(.shell) .app-top .bar { max-width: 68rem; margin: 0 auto; padding-left: var(--s5); padding-right: var(--s5); }
+  /* the welcome becomes a split: the promise on the deep side, the start on the sky side */
+  .app:not(.shell) .app-col:has(> .welcome) { max-width: 68rem; }
+  .app .welcome { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-content: stretch; align-items: stretch; gap: 0; min-height: min(640px, calc(100dvh - 120px)); margin: clamp(24px, 6vh, 72px) 0; padding: 0; }
+  .app .welcome > :first-child { background: linear-gradient(var(--vault), #130607); color: var(--vault-text); padding: 48px; align-content: end; clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%); }
+  .app .welcome > :first-child .intro { color: var(--vault-muted); }
+  .app .welcome > :first-child h2 { color: var(--vault-text); max-width: 12ch; font-size: clamp(2.75rem, 2rem + 2vw, 3.75rem); }
+  .app .welcome > .bottom-actions { background: var(--surface); padding: 48px; align-content: end; }
+  .app.shell .screen:not(.home) { margin-inline: auto; width: 100%; }
+  .app.shell .app-top .bar { max-width: 68rem; margin: 0 auto; }
+  .app.shell .app-col { padding: 0 40px; }
+  .app.shell .screen.home { max-width: 68rem; margin-inline: auto; width: 100%; }
+}
+.side-mode { margin: 0; padding: 8px var(--s3) 0; font: 500 0.8125rem/1 var(--sans); color: var(--accent); }
+.empty-home { gap: 8px; }
+.empty-home b { font: 400 1.375rem/1.2 var(--sans); letter-spacing: -0.02em; }
+@media (max-width: 959px) { .app .tabbar.biz { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+.progress { display: grid; gap: 10px; }
+.progress .pg-t { margin: 0; font: 500 1.0625rem/1.2 var(--sans); }
+.progress .meter { height: 4px; background: var(--line); position: relative; overflow: hidden; }
+.progress .meter > i { position: absolute; inset: 0 auto 0 0; background: var(--accent); transition: width 300ms var(--ease); }

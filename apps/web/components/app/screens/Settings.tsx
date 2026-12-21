@@ -4,7 +4,10 @@ import Link from "next/link";
 import type { Hex } from "viem";
 import { useWallet } from "../WalletProvider";
 import { useOp } from "../op";
-import { Top, useToast, short } from "../ui";
+import { Top, useToast, short, ShareCopy } from "../ui";
+import { findTag, myTagName } from "@/lib/wallet/tags";
+import { formatTag } from "@batin/sdk";
+import type { Go } from "./shared";
 import { FundingCard, BackupFlow, PasskeyBackupFlow } from "../Funding";
 import { useAuto } from "../AutoShield";
 import { DepositCard } from "../Deposit";
@@ -14,7 +17,7 @@ import { noteCount, combine, publicBalances, explain } from "@/lib/wallet/engine
 import { ASSETS, NETWORK, CONTRACTS, LEGACY_POOL, addr, SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, type AssetId } from "@/lib/config";
 
 // ------------------------------------------------------------------ settings
-export function Settings({ back }: { back: () => void }) {
+export function Settings({ back, go }: { back: () => void; go?: Go }) {
   const w = useWallet();
   const op = useOp();
   const [toast, say] = useToast();
@@ -50,7 +53,7 @@ export function Settings({ back }: { back: () => void }) {
         </section>
         <section className="field">
           <div className="h-sec"><h3>Shield addresses</h3></div>
-          <p className="help">One per network. Money sent to them from any wallet turns private by itself. Until then it stays public, and it never counts in your private balance.</p>
+          <p className="help">One per network. Money sent to them from any wallet turns private by itself. Until then it stays public, and it never counts in your private balance. This is also where you rotate an address or use the backup address.</p>
           <label className="check"><input type="checkbox" checked={auto.enabled} onChange={(e) => auto.setEnabled(e.target.checked)} /> Move money that arrives on any chain into my private balance automatically</label>
           <FundingCard compact say={say} />
           {SOLVER_URL ? <DepositCard chain="base" say={say} compact /> : null}
@@ -69,6 +72,24 @@ export function Settings({ back }: { back: () => void }) {
           </section>
         ) : null}
         <Records say={say} />
+        {(() => {
+          const n = myTagName(); const t = w.address && n ? findTag(n) : null;
+          return t && t.address === w.address ? (
+            <section className="field">
+              <div className="h-sec"><h3>Your old name link</h3></div>
+              <p className="help">You made the name link @{t.name} on this phone. It still works for people who opened it. New people should use your @name from Receive.</p>
+              <ShareCopy value={formatTag(t, location.origin)} label="Share name link" shareTitle={`Pay @${t.name} on Batin`} toast={say} />
+            </section>
+          ) : null;
+        })()}
+        {go ? (
+          <section className="field">
+            <div className="h-sec"><h3>Experiments</h3></div>
+            <p className="help">Other ways to be paid that we&apos;re still testing. Your @name is the one most people need.</p>
+            <button type="button" className="btn ghost block" onClick={() => go("handle")}>Pay by $handle</button>
+            <button type="button" className="btn ghost block" onClick={() => go("phone")}>Pay by phone number</button>
+          </section>
+        ) : null}
         <section className="field">
           <div className="h-sec"><h3>Network</h3></div>
           <dl className="kv">

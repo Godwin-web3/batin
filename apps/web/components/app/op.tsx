@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { explain, type OpError, type Reporter, type Step } from "@/lib/wallet/engine";
 import { useWallet } from "./WalletProvider";
-import { Steps, haptic } from "./ui";
+import { Progress, haptic } from "./ui";
 
 export function useOp() {
   const w = useWallet();
@@ -34,7 +34,7 @@ export function useOp() {
   const reset = () => { setSteps(null); setError(null); };
   const view = steps ? (
     <div style={{ display: "grid", gap: 16 }}>
-      <Steps steps={steps} progress={w.prove} />
+      <Progress steps={steps} progress={w.prove} />
       {error ? (
         <div className="notice rubric" role="alert">
           <p><strong>{error.message}</strong></p>

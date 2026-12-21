@@ -19,9 +19,9 @@ import { Add } from "./Add";
 import { Send } from "./Send";
 
 // ------------------------------------------------------------------ receive
-export function Receive({ back, go }: { back: () => void; go?: Go }) {
+export function Receive({ back, go, initialTab = "deposit" }: { back: () => void; go?: Go; initialTab?: "deposit" | "private" | "request" }) {
   const w = useWallet();
-  const [tab, setTab] = useState<"private" | "deposit">("deposit");
+  const [tab, setTab] = useState<"private" | "deposit" | "request">(initialTab);
   const [pick, setPick] = useState<ChainChoice>("base");
   const [toast, say] = useToast();
   const [asset, setAsset] = useState<AssetId | 0>(0);
@@ -130,11 +130,12 @@ export function Receive({ back, go }: { back: () => void; go?: Go }) {
 
   return (
     <>
-      <Top title="Receive" onBack={back} />
+      <Top title={tab === "request" ? "Request" : "Receive"} onBack={back} />
       <div className="app-col"><div className="screen">
         <div className="seg" role="group" aria-label="Who is paying you">
-          <button type="button" aria-pressed={tab === "deposit"} onClick={() => setTab("deposit")}>From any wallet</button>
-          <button type="button" aria-pressed={tab === "private"} onClick={() => setTab("private")}>From Batin</button>
+          <button type="button" aria-pressed={tab === "deposit"} onClick={() => setTab("deposit")}>Any wallet</button>
+          <button type="button" aria-pressed={tab === "private"} onClick={() => setTab("private")}>Batin</button>
+          <button type="button" aria-pressed={tab === "request"} onClick={() => setTab("request")}>Request</button>
         </div>
         {tab === "deposit" ? (
           <>
@@ -152,23 +153,23 @@ export function Receive({ back, go }: { back: () => void; go?: Go }) {
               </div>
               <p className="help">Each network has its own address. Money sent on another network won&apos;t arrive.{mock ? ` ${CHAIN_NAME[on]} uses MockUSDC, a test token with no value.` : ""}</p>
             </div>
-            {on === "sei" ? <FundingCard compact say={say} />
-              : on === "base" && SOLVER_URL ? <DepositCard chain="base" say={say} compact />
-              : on === "stellar" && STELLAR_ENABLED ? <DepositCard chain="stellar" say={say} compact />
-              : on === "elysium" && ELYSIUM_ENABLED ? <DepositCard chain="elysium" say={say} compact />
-              : on === "bnb" && BNB_ENABLED ? <DepositCard chain="bnb" say={say} compact />
-              : on === "celo" && CELO_ENABLED ? <DepositCard chain="celo" say={say} compact />
+            {on === "sei" ? <FundingCard compact say={say} minimal />
+              : on === "base" && SOLVER_URL ? <DepositCard chain="base" say={say} compact minimal />
+              : on === "stellar" && STELLAR_ENABLED ? <DepositCard chain="stellar" say={say} compact minimal />
+              : on === "elysium" && ELYSIUM_ENABLED ? <DepositCard chain="elysium" say={say} compact minimal />
+              : on === "bnb" && BNB_ENABLED ? <DepositCard chain="bnb" say={say} compact minimal />
+              : on === "celo" && CELO_ENABLED ? <DepositCard chain="celo" say={say} compact minimal />
               : null}
-            <p className="tiny">Paid by someone who uses Batin? Give them your Batin address instead, under <button type="button" className="textbtn" onClick={() => setTab("private")}>From Batin</button>. Nothing about that payment shows on the chain.</p>
+            <p className="tiny">Paid by someone who uses Batin? Give them your Batin address instead, under <button type="button" className="textbtn" onClick={() => setTab("private")}>Batin</button>. Nothing about that payment shows on the chain.</p>
           </>
-        ) : (<>
+        ) : tab === "private" ? (<>
         <h2>Anyone can pay you. Only you can see it.</h2>
         <p className="intro">Your Batin address is safe to share. Payments to it come from other Batin wallets.</p>
         <Seen chain="That a private payment happened, and when." you="Who paid, the amount and your balance." />
         {w.address ? <div style={{ textAlign: "center" }}><RequestQr url={formatRequest(requestFor(w.address, BigInt(NETWORK.chainId), CONTRACTS.pool, {}), location.origin)} alt="QR code to pay your Batin address privately" /></div> : null}
         {w.address ? <Address value={w.address} /> : null}
         {w.address ? <ShareCopy value={w.address} label="Share address" shareTitle="My Batin address" toast={say} /> : null}
-        <p className="tiny">Exchanges can&apos;t send to a batin1 address. For those, use <button type="button" className="textbtn" onClick={() => setTab("deposit")}>From any wallet</button>.</p>
+        <p className="tiny">Exchanges can&apos;t send to a batin1 address. For those, use <button type="button" className="textbtn" onClick={() => setTab("deposit")}>Any wallet</button>.</p>
 
         <div className="h-sec"><h3>Your name</h3></div>
         {shown ? (
@@ -198,62 +199,14 @@ export function Receive({ back, go }: { back: () => void; go?: Go }) {
             </div>
             {tagErr ? <p className="field err" role="alert">{tagErr}</p> : null}
             <button className="btn block" type="button" onClick={listName} disabled={!w.address || !tagName.trim() || tagBusy}>{tagBusy ? "Saving your name…" : "Take this name"}</button>
-            <details className="more">
-              <summary>Share it as a link instead</summary>
-              <p className="tiny">A name link isn&apos;t saved publicly. Phones that open it remember the name. A saved name wins if both exist.</p>
-              {myTag ? <p className="tiny">This phone&apos;s name link is @{myTag.name}.</p> : null}
-              {myTag ? <ShareCopy value={formatTag(myTag, location.origin)} label="Share name link" shareTitle={`Pay @${myTag.name} on Batin`} toast={say} /> : null}
-              <button className="btn ghost block" type="button" onClick={makeTag} disabled={!w.address || !tagName.trim() || tagBusy}>Make a name link</button>
-            </details>
           </>
         )}
 
-        <div className="h-sec"><h3>Ask for a payment</h3></div>
-        <p className="intro">For a shop, a job or a split bill. Set the amount and what it&apos;s for. They scan and pay from any chain, and it lands in your private balance. They don&apos;t need a wallet first.</p>
+        </>) : (<>
+        <h2>Ask for an amount.</h2>
+        <p className="intro">For a shop, a job or a split bill. Set the amount and what it&apos;s for. They scan the QR or open the link and pay from any wallet. It lands in your private balance, and they don&apos;t need Batin first.</p>
         <MerchantRequestCard />
         <RequestList />
-        <details className="more">
-          <summary>Make a request link or invoice</summary>
-        <p className="intro">A request link holds no money. Whoever opens it can pay you, and only you can spend what arrives.</p>
-        <div className="seg" role="group" aria-label="What to ask for">
-          <button type="button" aria-pressed={asset === 0} onClick={() => { setAsset(0); setAmount(""); setUrl(null); }}>Any</button>
-          <button type="button" aria-pressed={asset === 2} onClick={() => { setAsset(2); setUrl(null); }}>USDC</button>
-          <button type="button" aria-pressed={asset === 1} onClick={() => { setAsset(1); setUrl(null); }}>SEI</button>
-        </div>
-        {asset !== 0 ? (
-          <AmountField asset={asset} value={amount} onChange={(v) => { setAmount(v); setUrl(null); }} label="Amount, if you want one" help="Leave it empty and they choose." />
-        ) : <p className="help">They choose what to send and how much.</p>}
-        <label className="check"><input type="checkbox" checked={inv} onChange={(e) => { setInv(e.target.checked); setUrl(null); if (e.target.checked && asset === 0) setAsset(2); }} /> Make it an invoice, with a reference and a due date</label>
-        {inv ? (
-          <div className="inv-fields">
-            <div className="field">
-              <label htmlFor="inv-ref">Reference</label>
-              <input id="inv-ref" className="input" maxLength={24} placeholder="INV-0042" autoCapitalize="characters" autoCorrect="off" spellCheck={false} value={ref} onChange={(e) => { setRef(e.target.value); setUrl(null); }} />
-            </div>
-            <div className="field">
-              <label htmlFor="inv-due">Due date</label>
-              <input id="inv-due" className="input" type="date" value={due} onChange={(e) => { setDue(e.target.value); setUrl(null); }} />
-            </div>
-          </div>
-        ) : (
-        <div className="field">
-          <label htmlFor="req-note">Note, optional</label>
-          <input id="req-note" className="input" maxLength={48} placeholder="Dinner, invoice 14…" value={label} onChange={(e) => { setLabel(e.target.value); setUrl(null); }} />
-          <p className="help">Travels inside the link for the person paying. It isn&apos;t saved anywhere, and it doesn&apos;t prove you wrote it.</p>
-        </div>
-        )}
-        {err ? <p className="field err" role="alert">{err}</p> : null}
-        {url ? (
-          <>
-            <ShareCopy value={url} label={inv ? "Share invoice" : "Share request"} shareTitle={inv ? `Invoice ${ref.trim()}` : "Pay me privately on Batin"} toast={say} copyWarning="Copied. Anyone with the link can pay you. They can't spend your money." />
-            <ul className="ticks" style={{ fontSize: "0.9375rem" }}>
-              <li>Every request from this wallet uses the same address. Someone who sees two can tell both are you. The chain still can&apos;t.</li>
-              <li>With a fixed amount, this phone marks the request paid when a payment of that size arrives. Your own deposits and change don&apos;t count. Two open requests for the same amount stay unmarked.</li>
-            </ul>
-          </>
-        ) : <button className="btn block" type="button" onClick={make} disabled={!w.address}>{inv ? "Make an invoice link" : "Make a request link"}</button>}
-        </details>
-
         {w.asks.length ? (
           <>
             <div className="h-sec"><h3>Your open requests</h3></div>
@@ -276,7 +229,6 @@ export function Receive({ back, go }: { back: () => void; go?: Go }) {
           </>
         ) : null}
 
-        <div className="notice"><p>Paying someone without a wallet? Send them a <strong>link</strong> from Pay. A link holds the money, like cash.</p></div>
         </>)}
       </div></div>
       {toast}

@@ -129,11 +129,18 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
         <nav className="actions" aria-label="Quick actions">
           <button className="action" onClick={act("pay")}><span className="ab"><IconSend /></span>Pay</button>
           <button className="action" onClick={act("receive")}><span className="ab"><IconReceive /></span>Receive</button>
+          <button className="action" onClick={act("request")}><span className="ab"><IconLink /></span>Request</button>
           <button className="action" onClick={act("cash")}><span className="ab"><IconScan /></span>Scan</button>
-          <button className="action" onClick={act("payroll")}><span className="ab"><IconTeam /></span>Payroll{payday ? " · due" : ""}</button>
         </nav>
         <DepositTrackerBanner />
-        {showFund && empty ? <FundingCard say={say} /> : null}
+        {empty ? (
+          <section className="slip empty-home" aria-label="Get test money">
+            <b>Your balance is empty.</b>
+            <p className="tiny">Get free test USDC from <a href="https://faucet.circle.com" rel="noreferrer">Circle&apos;s faucet</a>. Pick a test network, then paste your address for that network from Receive.</p>
+            <button className="btn block" type="button" onClick={act("receive")}>Show my address</button>
+          </section>
+        ) : null}
+        {payday ? <div className="notice" role="status"><p><strong>Payday is due.</strong> Your team&apos;s pay is ready to send.</p><div className="row"><button className="btn ghost" onClick={act("payroll")}>Open payroll</button></div></div> : null}
         <div className="h-sec"><h3>By network</h3></div>
         <ul className="asset-rows">
           {visibleRows.map((r) => (
@@ -192,7 +199,7 @@ export function PayHome({ go, payTo }: { go: Go; payTo: (to: string) => void }) 
   const submit = async () => {
     const v = input.trim();
     setErr(null); setFound(null);
-    if (!v) return setErr("Type a $handle, phone number, @name or Batin address.");
+    if (!v) return setErr("Type an @name or a Batin address.");
     if (/^https?:\/\//i.test(v)) { location.assign(v); return; }
     if (v.startsWith("$")) {
       setBusy(true);
@@ -222,7 +229,7 @@ export function PayHome({ go, payTo }: { go: Go; payTo: (to: string) => void }) 
       <div className="app-col"><div className="screen">
         <div className="field">
           <label htmlFor="pay-to">Who are you paying?</label>
-          <input id="pay-to" className="input" placeholder="$handle, phone, @name or address" value={input}
+          <input id="pay-to" className="input" placeholder="@name or batin1…" value={input}
             onChange={(e) => { setInput(e.target.value); setFound(null); }} autoCapitalize="off" autoCorrect="off" spellCheck={false}
             onKeyDown={(e) => { if (e.key === "Enter") void submit(); }} />
           <p className="help">Money lands in their private balance. You confirm the name before anything sends.</p>
@@ -257,7 +264,7 @@ export function PayHome({ go, payTo }: { go: Go; payTo: (to: string) => void }) 
 
 // ------------------------------------------------------------------ more
 /** Everything that is not daily pay/receive: Business, identity, cash notes, settings. */
-export function MoreHome({ go }: { go: Go }) {
+export function MoreHome({ go, onBusiness }: { go: Go; onBusiness?: () => void }) {
   const w = useWallet();
   const row = (v: View, Icon: (p: React.SVGProps<SVGSVGElement>) => React.ReactElement, title: string, sub: string) => (
     <button type="button" className="rowlink" onClick={() => { haptic(); go(v); }}>
@@ -270,20 +277,11 @@ export function MoreHome({ go }: { go: Go }) {
     <>
       <Top title="More" />
       <div className="app-col"><div className="screen">
-        <div className="h-sec"><h3>Business</h3></div>
-        {row("pos", IconReceive, "Till", "Type an amount, show the QR. Customers pay from any wallet.")}
-        {row("merchant", IconList, "Sales", "Today's sales, what's paid and what's waiting, receipts.")}
-        {row("checkout", IconLink, "Checkout", "A hosted page for your shop or app. Sales land in your private balance.")}
-        {row("payroll", IconTeam, "Payroll", "Pay a team from one list. Each person sees only their own pay.")}
-        <div className="h-sec"><h3>Cash</h3></div>
         {row("cash", IconScan, "Cash notes", "Print or show a QR note. Whoever holds it can claim it.")}
-        <div className="h-sec"><h3>App</h3></div>
+        <button type="button" className="rowlink" onClick={() => { haptic(); onBusiness?.(); }}><span className="rl-i"><IconTeam /></span><span className="rl-t"><b>Switch to business</b><small>Till, sales, checkout and payroll, in their own tabs.</small></span><IconChevron className="rl-c" /></button>
         {row("settings", IconGear, "Backup and settings", "Passkey backup, restore and wallet settings.")}
         <Link href="/docs" className="rowlink" style={{ textDecoration: "none" }}><span className="rl-i"><IconBook /></span><span className="rl-t"><b>Help and docs</b><small>How Batin works, its limits and testnet status.</small></span><IconChevron className="rl-c" /></Link>
         <button type="button" className="rowlink" onClick={() => w.lock()}><span className="rl-i"><IconLock /></span><span className="rl-t"><b>Lock</b><small>Lock Batin on this phone.</small></span><IconChevron className="rl-c" /></button>
-        <div className="h-sec"><h3>Experiments</h3></div>
-        {row("handle", IconLink, "Pay by $handle", "Testing: payers see your shop name and confirm it. Your @name works for most people.")}
-        {row("phone", IconReceive, "Pay by phone number", "Testing: off until SMS checks are ready.")}
         <p className="tiny">Testnet only. Not audited. Use test funds.</p>
       </div></div>
     </>

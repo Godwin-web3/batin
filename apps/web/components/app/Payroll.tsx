@@ -76,7 +76,7 @@ function lineLabel(l: StoredLine, active: boolean, prove: string | null): string
   return "Not sent";
 }
 
-export function Payroll({ back }: { back: () => void }) {
+export function Payroll({ back }: { back?: () => void }) {
   const w = useWallet();
   const [toast, say] = useToast();
   const [lines, setLines] = useState<EditorLine[]>(() => editorLines(w.payroll.draft));

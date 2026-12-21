@@ -196,8 +196,10 @@ export function DepositTrackerBanner() {
   return <section className="notice" aria-label="Deposit in progress">{items}</section>;
 }
 
-export function DepositCard({ chain, say, compact }: {
+export function DepositCard({ chain, say, compact, minimal }: {
   chain: DepositChain; say: (m: string) => void; compact?: boolean;
+  /** just the address and live status; rotation and the backup address live in Settings */
+  minimal?: boolean;
 }) {
   const w = useWallet();
   const a = useAuto();
@@ -215,7 +217,7 @@ export function DepositCard({ chain, say, compact }: {
       <div className="h-sec">
         <h3>{compact ? `${name}` : `Your shield address on ${name}`}</h3>
         {d.publicUsdc !== null && d.publicUsdc > 0n
-          ? <span className="tiny">{fmt(d.publicUsdc, 2, 2)} {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"} on backup address</span>
+          ? <span className="tiny">{fmt(d.publicUsdc, 2, 2)} {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"} on your backup address{minimal ? ". See Settings" : ""}</span>
           : null}
       </div>
       {hasShield ? (
@@ -230,8 +232,8 @@ export function DepositCard({ chain, say, compact }: {
               ? <><p className="field err" role="alert">{shieldError}</p><button className="btn ghost" type="button" onClick={retryShield}>Retry</button></>
               : <p className="tiny">Loading your shield address…</p>}
           {shield ? <ShareCopy value={shield} toast={say} label={`Copy ${name} address`} /> : null}
-          <ShieldRotation chain={chain} say={say} hook={shieldHook} />
-          <details>
+          {minimal ? null : <ShieldRotation chain={chain} say={say} hook={shieldHook} />}
+          {minimal ? null : <details>
             <summary className="tiny">How it works, and a backup address</summary>
             <p className="tiny">The chain sees the arrival: who sent it, the amount and the time. After it moves into the pool, what you do with it is private. Anyone can sweep it in for a small capped fee. On testnet Batin&apos;s watcher does it free. The address comes from your keys on this device, so it works even if our servers are down.</p>
             <p className="tiny"><strong>Backup address.</strong> Use it only if the shield address fails. Batin must be open to move money from it.</p>
@@ -242,7 +244,7 @@ export function DepositCard({ chain, say, compact }: {
             <p className="tiny">{chain === "stellar"
               ? "Your own Stellar account with its USDC trustline. Money here stays public until Batin moves it with the app open."
               : "Same address as Sei on another network, so check the network first. Money here stays public until Batin moves it. If you switch tabs midway, it picks up when you return."}</p>
-          </details>
+          </details>}
         </>
       ) : (
         <>
@@ -259,7 +261,7 @@ export function DepositCard({ chain, say, compact }: {
           {address ? <ShareCopy value={address} toast={say} label={`Copy ${name} deposit address`} /> : null}
         </>
       )}
-      {d.publicUsdc !== null ? (
+      {d.publicUsdc !== null && (!minimal || d.publicUsdc > 0n) ? (
         <p className="tiny">
           Public balance: {fmt(d.publicUsdc, 2, 2)} {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"}
           {native !== null ? <> · {native} {d.nativeSym}</> : null}

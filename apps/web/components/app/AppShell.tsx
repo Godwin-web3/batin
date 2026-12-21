@@ -4,7 +4,7 @@ import { useWallet } from "./WalletProvider";
 import { useViews } from "./op";
 import { RestoreFlow, Unlock } from "./Onboarding";
 import { StartFlow, type NewWalletHow } from "./Start";
-import { Home, PayHome, MoreHome, ChainDetail, Receive, Add, Send, Withdraw, ActivityScreen, Settings, type View, type ChainChoice } from "./Screens";
+import { Home, PayHome, MoreHome, ChainDetail, Receive, Add, Send, Withdraw, ActivityScreen, Settings, BUSINESS_VIEWS, type View, type ChainChoice, type Mode } from "./Screens";
 import { Payroll } from "./Payroll";
 import { Pos } from "./Pos";
 import { Checkout } from "./Checkout";
@@ -65,6 +65,13 @@ export function AppShell({ intent, onExit, initialView = "home" }: { intent: Int
   // the user was on; home and chain detail pass a chain explicitly.
   const [chain, setChain] = useState<ChainChoice>("sei");
   const [payTo, setPayTo] = useState("");
+  // business mode swaps the tabs; a till or checkout link opens straight into it
+  const [mode, setModeState] = useState<Mode>(BUSINESS_VIEWS.includes(initialView) ? "business" : "personal");
+  useEffect(() => {
+    if (initialView !== "home") return;
+    try { if (localStorage.getItem("batin.ui.mode") === "business") setModeState("business"); } catch {}
+  }, [initialView]);
+  const setMode = (m: Mode) => { setModeState(m); try { localStorage.setItem("batin.ui.mode", m); } catch {} };
   const goView = (v: View) => { go(v); };
   const goChain = (v: View, c: ChainChoice) => { setChain(c); go(v); };
   // unlocking always lands on the balance, not on whatever screen was open when it locked
@@ -90,29 +97,27 @@ export function AppShell({ intent, onExit, initialView = "home" }: { intent: Int
   else if (w.phase === "locked") body = <Unlock onRestoreDifferent={() => setOb("restore")} />;
   else {
     ready = true;
-    const toMore = () => goView("more");
-    const sub = (label: string, el: React.ReactNode) => (<>
-      <nav className="crumbs" aria-label="Breadcrumb"><button type="button" onClick={toMore}>More</button><span aria-hidden="true">/</span><span aria-current="page">{label}</span></nav>
-      {el}
-    </>);
-    body = view === "pos" ? sub("Till", <Pos back={toMore} />)
-      : view === "checkout" ? sub("Checkout", <Checkout back={toMore} />)
-      : view === "phone" ? sub("Pay by phone number", <PhoneClaim back={toMore} />)
-      : view === "handle" ? sub("Pay by $handle", <HandlePay back={toMore} />)
-      : view === "merchant" ? sub("Sales", <MerchantDashboard back={toMore} />)
+    const biz = mode === "business";
+    const toSettings = () => goView("settings");
+    body = view === "pos" ? <Pos back={biz ? undefined : back} />
+      : view === "checkout" ? <Checkout back={biz ? undefined : back} />
+      : view === "phone" ? <PhoneClaim back={toSettings} />
+      : view === "handle" ? <HandlePay back={toSettings} />
+      : view === "merchant" ? <MerchantDashboard back={biz ? undefined : back} />
       : view === "pay" ? <PayHome go={goView} payTo={(to) => { setPayTo(to); goView("send"); }} />
-      : view === "more" ? <MoreHome go={goView} />
+      : view === "more" ? <MoreHome go={goView} onBusiness={() => { setMode("business"); goView("pos"); }} />
       : view === "receive" ? <Receive back={back} go={goView} />
+      : view === "request" ? <Receive back={back} go={goView} initialTab="request" />
       : view === "add" ? <Add key={chain} back={back} initialChain={chain} goReceive={() => goView("receive")} />
       : view === "send" ? <Send key={chain + payTo} back={back} initialChain={chain} initialTo={payTo} />
       : view === "withdraw" ? <Withdraw key={chain} back={back} initialChain={chain} goChain={goChain} />
       : view === "chain" ? <ChainDetail chain={chain} back={back} go={goView} goChain={goChain} />
       : view === "activity" ? <ActivityScreen back={back} />
-      : view === "settings" ? <Settings back={back} />
-      : view === "payroll" ? <Payroll back={back} />
+      : view === "settings" ? <Settings back={back} go={goView} />
+      : view === "payroll" ? <Payroll back={biz ? undefined : back} />
       : view === "cash" ? <QrCash back={back} />
       : <Home go={goView} goChain={goChain} />;
   }
-  if (ready) return <WalletFrame view={view} go={goView} reset={reset}>{body}<UpdateBanner /></WalletFrame>;
+  if (ready) return <WalletFrame view={view} go={goView} reset={reset} mode={mode} onPersonal={() => { setMode("personal"); reset(); }}>{body}<UpdateBanner /></WalletFrame>;
   return <div className="app"><main id="main">{body}</main><UpdateBanner /></div>;
 }

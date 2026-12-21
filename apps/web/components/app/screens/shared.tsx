@@ -9,7 +9,11 @@ import type { Activity } from "@/lib/wallet/activity";
 import { Add } from "./Add";
 import { Send } from "./Send";
 
-export type View = "home" | "pay" | "more" | "chain" | "receive" | "add" | "send" | "withdraw" | "activity" | "settings" | "payroll" | "cash" | "pos" | "checkout" | "phone" | "handle" | "merchant";
+export type View = "home" | "pay" | "more" | "chain" | "receive" | "request" | "add" | "send" | "withdraw" | "activity" | "settings" | "payroll" | "cash" | "pos" | "checkout" | "phone" | "handle" | "merchant";
+
+/** Personal is the wallet; business swaps the tabs for the till, sales, checkout and payroll. */
+export type Mode = "personal" | "business";
+export const BUSINESS_VIEWS: View[] = ["pos", "merchant", "checkout", "payroll"];
 
 export type Go = (v: View) => void;
 
@@ -34,8 +38,8 @@ export function ChainSeg({ value, onChange, label, chains = ["sei", "base"] }: {
 
 
 export const KIND_LABEL: Record<Activity["kind"], string> = {
-  deposit: "Deposit", approval: "Approval", payment: "Private payment", link: "Payment link", claim: "Claimed link",
-  withdraw: "Withdrawal", refund: "Refund", combine: "Balance made ready", reclaim: "Took back a link", received: "Request paid",
+  deposit: "Money in", approval: "Now private", payment: "Paid", link: "Link sent", claim: "Link claimed",
+  withdraw: "Sent out", refund: "Refunded", combine: "Balance made ready", reclaim: "Link taken back", received: "Request paid",
 };
 
 
@@ -101,9 +105,9 @@ export const KIND_DIR: Record<Activity["kind"], "in" | "out" | "flat"> = {
 };
 
 export const KIND_STATUS: Record<Activity["kind"], [string, "ok" | "wait" | "mute"]> = {
-  deposit: ["Public deposit", "mute"], approval: ["Now private", "ok"], payment: ["Private", "ok"], link: ["Link made", "wait"],
-  claim: ["Claimed", "ok"], withdraw: ["Public", "mute"], refund: ["Refunded", "mute"], combine: ["Tidied", "mute"],
-  reclaim: ["Taken back", "mute"], received: ["Paid", "ok"],
+  deposit: ["", "mute"], approval: ["", "ok"], payment: ["", "ok"], link: ["", "wait"],
+  claim: ["", "ok"], withdraw: ["", "mute"], refund: ["", "mute"], combine: ["", "mute"],
+  reclaim: ["", "mute"], received: ["", "ok"],
 };
 
 
@@ -136,7 +140,7 @@ export function ActivityList({ items }: { items: Activity[] }) {
             <span className={`fi ${dir}`} aria-hidden="true"><AssetMark chain={a.chain ?? "sei"} sym={a.asset ? ASSETS[a.asset].symbol : "USDC"} size={38} /><span className="fi-dir"><Icon /></span></span>
             <span className="ft">
               <b>{KIND_LABEL[a.kind]}</b>
-              {a.note || a.to ? <small className="fsub">{a.note ? a.note.replace(/^automatic, from your (funding account|deposit address)$/, "Added automatically").replace(/^private (Base|Elysium|BNB|Celo) balance$/, "From your $1 balance").replace(/^payroll: /, "Team · ").replace(/^deposit:(sei|base|elysium|bnb|celo|stellar):(\d+)$/, (_m, c, id) => `Deposit #${id} · ${CHAIN_NAME[c as ChainChoice]}`) : `${dir === "in" ? "From" : "To"} ${a.to}`}</small> : null}
+              {a.note || a.to ? <small className="fsub">{a.note ? a.note.replace(/^automatic, from your (funding account|deposit address)$/, "Added automatically").replace(/^private (Base|Elysium|BNB|Celo) balance$/, "From your $1 balance").replace(/^payroll: /, "Team · ").replace(/^deposit:(sei|base|elysium|bnb|celo|stellar):(\d+)$/, (_m, c) => `On ${CHAIN_NAME[c as ChainChoice]}`) : `${dir === "in" ? "From" : "To"} ${a.to}`}</small> : null}
               <small>{when(a.at)}{a.hash ? (a.chain === "stellar"
                 ? <> · <a href={stellarTxUrl(a.hash)} rel="noreferrer">Stellar explorer</a></>
                 : a.chain === "elysium"
@@ -151,7 +155,7 @@ export function ActivityList({ items }: { items: Activity[] }) {
             </span>
             <span className="fv">
               {a.asset && a.amount ? <span className={`fa ${dir}`}>{dir === "in" ? "+" : dir === "out" ? "−" : ""}{fmt(BigInt(a.amount), a.asset)} <span className="sym">{ASSETS[a.asset].symbol}</span></span> : null}
-              <span className={`pill ${tone}`}>{st}</span>
+              {st ? <span className={`pill ${tone}`}>{st}</span> : <span className="fch">{CHAIN_NAME[(a.chain ?? "sei") as ChainChoice]}</span>}
             </span>
           </li>
         );

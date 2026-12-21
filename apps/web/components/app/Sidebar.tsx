@@ -6,8 +6,8 @@ import Link from "next/link";
 import { Wordmark, Mark } from "@/components/Brand";
 import { Drawer } from "@/components/Drawer";
 import { useWallet } from "./WalletProvider";
-import { IconHome, IconSend, IconReceive, IconList, IconBook, IconLock, IconPanel, IconClose, IconMore } from "./icons";
-import type { View } from "./Screens";
+import { IconHome, IconSend, IconReceive, IconList, IconBook, IconLock, IconPanel, IconClose, IconMore, IconTeam, IconLink, IconScan } from "./icons";
+import type { View, Mode } from "./Screens";
 
 const ITEMS: { v: View; label: string; Icon: (p: React.SVGProps<SVGSVGElement>) => React.ReactElement }[] = [
   { v: "home", label: "Home", Icon: IconHome },
@@ -16,10 +16,18 @@ const ITEMS: { v: View; label: string; Icon: (p: React.SVGProps<SVGSVGElement>) 
   { v: "activity", label: "Activity", Icon: IconList },
   { v: "more", label: "More", Icon: IconMore },
 ];
+const BUSINESS: { v: View; label: string; Icon: (p: React.SVGProps<SVGSVGElement>) => React.ReactElement }[] = [
+  { v: "pos", label: "Till", Icon: IconScan },
+  { v: "merchant", label: "Sales", Icon: IconList },
+  { v: "checkout", label: "Checkout", Icon: IconLink },
+  { v: "payroll", label: "Payroll", Icon: IconTeam },
+];
 const KEY = "batin.ui.side";
 /** Sub-screens light up the tab they belong to. */
-export const tabOf = (view: View): View =>
-  view === "send" || view === "withdraw" ? "pay"
+export const tabOf = (view: View, mode: Mode = "personal"): View =>
+  mode === "business" ? view
+  : view === "send" || view === "withdraw" ? "pay"
+  : view === "request" ? "receive"
   : view === "pos" || view === "checkout" || view === "merchant" || view === "payroll" || view === "cash" || view === "settings" || view === "handle" || view === "phone" ? "more"
   : view === "add" || view === "chain" ? "home"
   : view;
@@ -28,18 +36,23 @@ const MenuCtx = createContext<(() => void) | null>(null);
 /** The phone menu opener, for the screen header. Null outside the signed-in shell. */
 export const useMenu = () => useContext(MenuCtx);
 
-function NavList({ view, pick, mini }: { view: View; pick: (v: View) => void; mini?: boolean }) {
+function NavList({ view, pick, mini, mode, onPersonal }: { view: View; pick: (v: View) => void; mini?: boolean; mode: Mode; onPersonal: () => void }) {
   const w = useWallet();
+  const items = mode === "business" ? BUSINESS : ITEMS;
   return (
     <>
+      {mode === "business" ? <p className="side-mode">Business</p> : null}
       <ul className="side-list">
-        {ITEMS.map(({ v, label, Icon }) => (
+        {items.map(({ v, label, Icon }) => (
           <li key={v}>
-            <button type="button" className="side-item" aria-current={tabOf(view) === v ? "page" : undefined} title={mini ? label : undefined} onClick={() => pick(v)}>
+            <button type="button" className="side-item" aria-current={tabOf(view, mode) === v ? "page" : undefined} title={mini ? label : undefined} onClick={() => pick(v)}>
               <Icon className="ic" /><span className="lbl">{label}</span>
             </button>
           </li>
         ))}
+        {mode === "business" ? (
+          <li><button type="button" className="side-item" title={mini ? "Back to my wallet" : undefined} onClick={onPersonal}><IconHome className="ic" /><span className="lbl">Back to my wallet</span></button></li>
+        ) : null}
       </ul>
       <ul className="side-list side-foot">
         <li><Link href="/docs" className="side-item" title={mini ? "Docs" : undefined}><IconBook className="ic" /><span className="lbl">Docs</span></Link></li>
@@ -49,7 +62,7 @@ function NavList({ view, pick, mini }: { view: View; pick: (v: View) => void; mi
   );
 }
 
-export function WalletFrame({ view, go, reset, children }: { view: View; go: (v: View) => void; reset: () => void; children: React.ReactNode }) {
+export function WalletFrame({ view, go, reset, mode, onPersonal, children }: { view: View; go: (v: View) => void; reset: () => void; mode: Mode; onPersonal: () => void; children: React.ReactNode }) {
   // this shell only renders in the browser (the wallet bundle loads after hydration), so read storage directly
   const [mini, setMini] = useState(() => { try { return localStorage.getItem(KEY) === "mini"; } catch { return false; } });
   const [open, setOpen] = useState(false);
@@ -65,23 +78,24 @@ export function WalletFrame({ view, go, reset, children }: { view: View; go: (v:
             {mini ? <Mark className="side-mark" title="Batin" /> : <Wordmark className="side-wm" />}
             <button type="button" className="iconbtn side-toggle" aria-label={mini ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!mini} onClick={toggle}><IconPanel /></button>
           </div>
-          <nav aria-label="Wallet"><NavList view={view} pick={pick} mini={mini} /></nav>
+          <nav aria-label="Wallet"><NavList view={view} pick={pick} mini={mini} mode={mode} onPersonal={onPersonal} /></nav>
           {mini ? null : <p className="side-net"><span className="nq r" aria-hidden="true" /> Sei · Base · Stellar · Elysium · BNB · Celo testnets</p>}
         </aside>
         <main id="main">{children}</main>
-        <nav className="tabbar" aria-label="Wallet">
-          {ITEMS.map(({ v, label, Icon }) => (
-            <button key={v} type="button" aria-current={tabOf(view) === v ? "page" : undefined} onClick={() => pick(v)}>
+        <nav className={mode === "business" ? "tabbar biz" : "tabbar"} aria-label={mode === "business" ? "Business" : "Wallet"}>
+          {(mode === "business" ? BUSINESS : ITEMS).map(({ v, label, Icon }) => (
+            <button key={v} type="button" aria-current={tabOf(view, mode) === v ? "page" : undefined} onClick={() => pick(v)}>
               <Icon className="ic" /><span>{label}</span>
             </button>
           ))}
+          {mode === "business" ? <button type="button" onClick={() => { setOpen(false); onPersonal(); }}><IconHome className="ic" /><span>Wallet</span></button> : null}
         </nav>
         <Drawer open={open} onClose={close} label="Wallet menu">
           <div className="drawer-head">
             <Wordmark className="side-wm" />
             <button type="button" className="iconbtn" aria-label="Close menu" onClick={close}><IconClose /></button>
           </div>
-          <nav aria-label="Wallet"><NavList view={view} pick={pick} /></nav>
+          <nav aria-label="Wallet"><NavList view={view} pick={pick} mode={mode} onPersonal={() => { setOpen(false); onPersonal(); }} /></nav>
           <p className="side-net"><span className="nq r" aria-hidden="true" /> Sei · Base · Stellar · Elysium · BNB · Celo testnets. Not audited.</p>
         </Drawer>
       </div>

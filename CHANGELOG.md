@@ -2,6 +2,28 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-21 (preview) — Fewer ways in, one of each
+
+Same branch, `design/brand-app`. Godwin chose to cut before merging.
+
+- Receive has three tabs: Any wallet (one shield address per network, copy
+  and status only), Batin (batin1 address and @name), Request (one QR or
+  link for an amount). Address rotation, the backup address and faucets moved
+  to Settings, where they still work. Tag links can't be made any more; an
+  existing one stays shareable from Settings.
+- $handle and phone moved from More to Settings, under Experiments. Pay asks
+  for an @name or a batin1 address; it still reads a $handle or number.
+- Business mode: More has "Switch to business". The tabs become Till, Sales,
+  Checkout, Payroll and Wallet. /pos and /checkout open in it.
+- Payments and moves show "Working on it…" with one bar; the engine's steps
+  sit behind Details. Labels like "Public deposit" and "Deposit #13" are gone.
+- Activity is one list, with "Arriving" and "Links not claimed yet" above it
+  only when something needs you. The chain filter wraps instead of squeezing.
+- Home: quick actions Pay, Receive, Request, Scan. An empty balance shows the
+  faucet once, then goes away.
+- Wide screens: content is centred. The welcome is a split screen from 960px.
+- Not changed: contracts, circuits, SDK, keys, addresses or any money call.
+
 ## 2026-12-21 (preview) — The app takes the landing's brand
 
 Branch `design/brand-app`, built on `samy-redesign`. Preview only, not on main.

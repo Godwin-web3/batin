@@ -107,14 +107,11 @@ export function ActivityScreen({ back }: { back: () => void }) {
       <Top title="Activity" onBack={back} right={<button className="iconbtn" aria-label="Sync" onClick={() => w.sync()}><IconSync /></button>} />
       <div className="app-col"><div className="screen">
         {op.steps && op.running ? op.view : op.error ? op.view : null}
-        <div className="seg" role="group" aria-label="Filter by chain">
+        <div className="chainpick" role="group" aria-label="Filter by chain">
           {(["all", "sei", "base", "stellar", "elysium", "bnb", "celo"] as const).map((c) => (
-            <button key={c} type="button" aria-pressed={filter === c} onClick={() => setFilter(c)}>{c === "all" ? "All" : <><ChainMark chain={c} size={18} /> {CHAIN_NAME[c]}</>}</button>
+            <button key={c} type="button" aria-pressed={filter === c} onClick={() => setFilter(c)}>{c === "all" ? "All" : <><ChainMark chain={c} size={18} />{CHAIN_NAME[c]}</>}</button>
           ))}
         </div>
-        <div className="h-sec"><h3>Recent</h3></div>
-        <ActivityList items={feed} />
-        {filter === "all" ? <RequestList /> : null}
 
         {deposits.length ? <div className="h-sec"><h3>Waiting for approval</h3><span className="count">{deposits.length}</span></div> : null}
         {deposits.length ? <p className="tiny">The testnet approval service lets new money into the pool. It can delay a deposit, but it can&apos;t take it. You can refund any time.</p> : null}
@@ -126,7 +123,7 @@ export function ActivityScreen({ back }: { back: () => void }) {
               return (
                 <li key={chain + String(d.id)}>
                   <AssetMark chain={chain} sym={ASSETS[a].symbol} size={38} />
-                  <span className="t">Deposit #{String(d.id)} · {CHAIN_NAME[chain]}</span>
+                  <span className="t">Arriving on {CHAIN_NAME[chain]}</span>
                   <span className="v"><Amount v={d.amount} a={a} /></span>
                   <span className="s">
                     <span className={`pill ${d.state === "approved" ? "ok" : d.state === "pending" ? "wait" : ""}`}>{d.state === "approved" ? "Approved" : d.state === "pending" ? "Waiting" : d.state === "refunded" ? "Refunded" : d.state}</span>
@@ -146,7 +143,7 @@ export function ActivityScreen({ back }: { back: () => void }) {
           </ul>
         ) : null}
 
-        <div className="h-sec"><h3>Links you sent</h3>{linkCount ? <span className="count">{linkCount}</span> : null}</div>
+        {linkCount ? <div className="h-sec"><h3>Links not claimed yet</h3><span className="count">{linkCount}</span></div> : null}
         {linkCount ? (
           <ul className="list act-list">
             {[...links].reverse().map(({ chain, n }) => {
@@ -180,7 +177,11 @@ export function ActivityScreen({ back }: { back: () => void }) {
               </li>
             ))}
           </ul>
-        ) : <p className="empty">No open links. Links and cash notes you send wait here until claimed, and you can take them back.</p>}
+        ) : null}
+
+        {deposits.length || linkCount ? <div className="h-sec"><h3>Everything</h3></div> : null}
+        <ActivityList items={feed} />
+        {filter === "all" ? <RequestList /> : null}
 
         <details className="more">
         <summary>The sealed notes behind your balance{notes.length ? ` (${notes.length})` : ""}</summary>
