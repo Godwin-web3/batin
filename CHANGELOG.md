@@ -2,6 +2,18 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-21 — Stellar event archive actually persists
+
+- Cause of the frozen archive (stuck at ledger 6281462 since Dec 16):
+  production used the file store, whose writes on Vercel's read-only
+  filesystem went to a per-instance tmpdir and were lost, so the daily
+  extend cron looked fine and saved nothing.
+- File store now refuses that fallback on the production deployment (loud
+  500, not a quiet 200). Blob store starts from the bundled seed when empty
+  or older, so moving to Blob continues the history.
+- New `.github/workflows/stellar-archive.yml` keeps a git copy of the
+  archive daily, independent of Vercel. Details: `docs/stellar-event-archive.md`.
+
 ## 2026-12-18 — Permissionless relayer + escrow shield
 
 - Godwin's call: no required operator. New `EscrowShield` CREATE2 escrow

@@ -42,3 +42,21 @@ test("file store round-trips and reads null when absent", async () => {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("file store in production refuses the tmpdir fallback instead of losing writes", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "stellar-archive-"));
+  try {
+    // A path under a regular file cannot be created: the write to the real path fails.
+    const { writeFile } = await import("node:fs/promises");
+    await writeFile(join(dir, "blocker"), "x");
+    const path = join(dir, "blocker", "archive.json");
+    const archive = { v: 1, pool: "C", toLedger: 5, events: [] } as unknown as StellarArchive;
+    const prod = fileStellarArchiveStore(path, { allowTmpFallback: false });
+    await assert.rejects(prod.write(archive), /read-only on this deployment/);
+    const preview = fileStellarArchiveStore(path, { allowTmpFallback: true });
+    await preview.write(archive);
+    assert.equal((await preview.read())?.toLedger, 5);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

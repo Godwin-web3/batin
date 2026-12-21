@@ -1,0 +1,59 @@
+name: Stellar event archive
+# Keeps a durable copy of the Stellar pool's contract events in git, at
+# apps/web/.data/stellar-events/<pool>.json (the seed the web app bundles).
+# Soroban RPC keeps only ~7 days of events, so this must run well inside that
+# window. Public chain data only: no secrets are used or written.
+#
+# Commits go to the branch the run is on. A push made with GITHUB_TOKEN does
+# not start other workflows, so a commit from here never deploys production
+# by itself; the next normal deploy ships the fresher seed.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "41 5 * * *" # daily, before the 06:23 UTC Vercel extend cron
+  push:
+    branches: [fix/stellar-archive-durable]
+    paths: [.github/workflows/stellar-archive.yml]
+concurrency:
+  group: stellar-archive-${{ github.ref }}
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  extend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install SDK
+        working-directory: packages/sdk
+        run: npm ci
+      - name: Extend the archive from Stellar testnet RPC
+        id: run
+        working-directory: packages/sdk
+        env:
+          BATIN_STELLAR_ARCHIVE_FILE: ${{ github.workspace }}/apps/web/.data/stellar-events/CBS5ID4Y7X4GMMDOBPVRWV7AYHMALE5ZJ7ZIP75S4WQUO5BZYD4CP6K5.json
+        run: |
+          before=$(node -e 'const a=require(process.env.BATIN_STELLAR_ARCHIVE_FILE);console.log(a.toLedger)')
+          node scripts/stellar-archive.ts | tee "$RUNNER_TEMP/out.json"
+          node -e '
+            const o = require(process.argv[1]);
+            if (o.integrity.rootMatches !== true) { console.error("root mismatch"); process.exit(1); }
+            const stale = o.toLedger - Number(process.argv[2]) > 40000; // ~2.3 days
+            const commit = o.addedEvents > 0 || stale;
+            require("fs").appendFileSync(process.env.GITHUB_OUTPUT,
+              `commit=${commit}\nsummary=to ledger ${o.toLedger}, ${o.integrity.eventCount} events, ${o.integrity.leafCount} leaves, +${o.addedEvents}\n`);
+          ' "$RUNNER_TEMP/out.json" "$before"
+      - name: Commit the archive
+        if: steps.run.outputs.commit == 'true'
+        run: |
+          git config user.name "batin-archive-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apps/web/.data/stellar-events/
+          git commit -m "Stellar archive: ${{ steps.run.outputs.summary }}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
