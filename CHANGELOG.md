@@ -2,6 +2,12 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-21 — Repo presentation updated
+
+- README now leads with the settlement-layer positioning, batin.online,
+  six testnets, shield address/links/business/SDK, and depth-27 code
+  merged but pools not live. Removed Sei-only framing from the top.
+
 ## 2026-12-21 (preview) — Same vision inside the app
 
 Branch `feat/frontend-sell-batin`. Preview only, copy only.
