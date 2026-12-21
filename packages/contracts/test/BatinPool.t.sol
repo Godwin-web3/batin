@@ -3,7 +3,7 @@ pragma solidity ^0.8.24;
 
 import {console, Vm} from "forge-std/Test.sol";
 import {PoolBase} from "./PoolBase.sol";
-import {BatinPool} from "../src/BatinPool.sol";
+import {BatinPool, IJoinSplitVerifier} from "../src/BatinPool.sol";
 import {IncrementalMerkleTree} from "../src/IncrementalMerkleTree.sol";
 import {RejectingReceiver, ReentrantReceiver} from "./mocks/Mocks.sol";
 
@@ -53,6 +53,33 @@ contract BatinPoolTest is PoolBase {
         console.log("gas claim               ", gClaim);
         console.log("gas unshield USDC+fee   ", gUnshieldUsdc);
         console.log("gas unshield SEI        ", gUnshieldSei);
+    }
+
+    function test_leafFee_chargedExactlyAndLocked() public {
+        // Redeploy the same pool address with a leaf fee; proofs bind pool+chain, not fee.
+        deployCodeTo(
+            "BatinPool.sol:BatinPool",
+            abi.encode(IJoinSplitVerifier(address(verifier)), USDC, asp, uint256(27), _caps(), uint256(1000)),
+            TEST_POOL
+        );
+        pool = BatinPool(payable(TEST_POOL));
+        assertEq(pool.levels(), 27);
+        assertEq(pool.leafFeeWei(), 1000);
+        _shield("shieldSei", alice);
+        _shield("shieldUsdc", alice);
+        _approve01();
+        Step memory s = _step("transferUsdc");
+        vm.prank(alice);
+        vm.expectRevert(BatinPool.BadLeafFee.selector);
+        pool.transact(s.proof, s.args, s.ext); // no fee
+        vm.prank(alice);
+        vm.expectRevert(BatinPool.BadLeafFee.selector);
+        pool.transact{value: 999}(s.proof, s.args, s.ext); // underpaid
+        uint256 before = TEST_POOL.balance;
+        vm.deal(mallory, 1 ether);
+        vm.prank(mallory); // sponsor/relayer can pay for the user
+        pool.transact{value: 1000}(s.proof, s.args, s.ext);
+        assertEq(TEST_POOL.balance, before + 1000, "fee locked in pool, never paid out");
     }
 
     function test_batchApproveWritesOneRoot() public {
@@ -343,6 +370,6 @@ contract BatinPoolTest is PoolBase {
         assertEq(pool.aspPoster(), asp);
         assertEq(address(pool.verifier()), address(verifier));
         assertEq(pool.usdc(), USDC);
-        assertEq(pool.levels(), 20);
+        assertEq(pool.levels(), 27);
     }
 }

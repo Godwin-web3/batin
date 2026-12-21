@@ -8,7 +8,10 @@ include "merkle.circom";
 // Public inputs, in this exact declaration order (= snarkjs publicSignals order, = Solidity uint[11]):
 //   0 root, 1-2 inputNullifier[2], 3-4 outputCommitment[2], 5 extAmount (field-encoded),
 //   6 fee, 7 publicAssetId, 8 chainId, 9 pool, 10 extDataHash
-// aspRoot was removed: admission is gated insertion, and the second depth-20 path was ~10k constraints.
+// aspRoot was removed: admission is gated insertion, and the second membership path was ~10k constraints.
+// Mainnet-candidate depth is 27 (main_joinsplit.circom): 67,108,864 two-output
+// transactions per pool. Deployed testnet pools are depth 20 with their own
+// artifacts (packages/circuits/legacy-depth20/); depth is a pool property.
 template JoinSplit(levels) {
     // Domain tags = keccak256(label) mod r (Spec v2.1 section 3.3); checked against the SDK in tests.
     var TAG_OWNER      = 21318659001023873240846882023460882554361702498788135311902177173775272127572;
@@ -127,6 +130,19 @@ template JoinSplit(levels) {
     isNone.out * extAmount === 0;
     isNone.out * fee === 0;
     (1 - isNone.out) * (tokenId - publicAssetId) === 0;
+
+    // Anti-spam: a private transfer/claim (publicAssetId = 0) must spend real
+    // value. Without this, two dummy (amount 0) inputs prove fine and insert
+    // two leaves per transaction for gas only, so a stranger with no deposit
+    // can fill the tree and lock every note. Shield keeps dummy inputs (real
+    // money enters via extAmount > 0, enforced by the pool contract); unshield
+    // already needs real inputs by conservation + amount ranges. This ban
+    // alone does not stop dust recycling (spending one tiny note to yourself
+    // forever); that is priced by the pool's per-transact leaf fee. See
+    // docs/depth27-antispam.md.
+    component sumInsZero = IsZero();
+    sumInsZero.in <== sumIns;
+    isNone.out * sumInsZero.out === 0;
 
     // Bind context public inputs so they cannot be dropped by the optimiser.
     signal chainIdSq <== chainId * chainId;

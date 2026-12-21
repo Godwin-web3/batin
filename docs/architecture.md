@@ -7,7 +7,8 @@ version; marketing copy must not contradict it.
 
 - One shielded pool per chain (Sei, Base, Stellar, Elysium, BNB testnets). Each pool
   is a separate anonymity set; notes do not move between pools, value does.
-- Join-split notes, Poseidon Merkle tree (depth 20), Groth16 proofs generated
+- Join-split notes, Poseidon Merkle tree (depth 20 on deployed testnet pools;
+  depth-27 mainnet candidate in docs/depth27-antispam.md), Groth16 proofs generated
   on the user's device. Same seed/keys/`batin1…` address across EVM and Stellar.
 - Claim links are bearer cash: secret in the URL fragment, payload binds chain,
   pool, token, amount. Anyone with the link can claim until a claim proof lands;

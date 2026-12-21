@@ -2,6 +2,34 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-21 (preview) — Depth 27 + anti-spam, phase 1
+
+Branch `feat/depth27-antispam`, preview only. Not merged, no pool deployed,
+production untouched. Details: `docs/depth27-antispam.md`.
+
+- Mainnet-candidate circuit `JoinSplit(27)`: 67,108,864 two-output
+  transactions per pool (depth 20: 524,288), 15,997 constraints (was
+  12,606), same 11 public inputs. Deployed testnet pools stay depth 20;
+  their artifacts moved to `packages/circuits/legacy-depth20/` and the web
+  build keeps serving them to the live app.
+- Dummy-only private spends banned in-circuit (`publicAssetId = 0` requires
+  real input value) and refused by the SDK builders. Shield keeps dummy
+  inputs; unshield already needed real inputs.
+- `BatinPool.leafFeeWei`: immutable per-transact native anti-spam fee,
+  paid by submitter/relayer/sponsor, locked in the pool, identical for
+  every private transfer (leaks neither asset nor amount). Guidance:
+  at most ~0.001 USD equivalent; deploy scripts read `LEAF_FEE_WEI`
+  (default 0, testnet). Dust recycling now costs real money per leaf pair.
+- SDK depth plumbing (`LEGACY_TREE_DEPTH`/`MAINNET_TREE_DEPTH`, per-pool
+  `depth` options, deployment `treeDepth`). Depth-27 testnet artifacts and
+  verifier regenerated with the single-operator setup script; mainnet
+  still needs the ceremony.
+- Designed, not implemented: variable insertion (skip dummy-output leaves)
+  and a no-insertion emergency exit. Both need circuit/public-input
+  changes and must land before the ceremony freeze.
+- Phone proof time not measured yet: preview `/bench/prove` page added for
+  Godwin's low-end Android check.
+
 ## 2026-12-21 — Stellar event archive actually persists
 
 - Cause of the frozen archive (stuck at ledger 6281462 since Dec 16):

@@ -35,6 +35,17 @@ contract BatinPool is IncrementalMerkleTree {
 
     IJoinSplitVerifier public immutable verifier;
     address public immutable usdc;
+    /// @notice Anti-spam leaf fee, in native wei, paid by whoever submits a
+    ///         transact() (user, relayer, or sponsor) and locked in the pool.
+    /// @dev Every transact inserts two leaves. Without a per-transact cost, a
+    ///      dust note can be spent to oneself forever, filling the tree for
+    ///      gas only (the circuit ban stops dummy-only spends, not recycling).
+    ///      A fixed native fee leaks neither asset nor amount (same for every
+    ///      private transfer), and a sponsor/relayer can pay it for normal
+    ///      users. Set at deploy so it is <= ~0.001 USD equivalent on that
+    ///      chain; 0 disables it (testnet). Immutable: repricing means a new
+    ///      pool (migration), never an owner knob. See docs/depth27-antispam.md.
+    uint256 public immutable leafFeeWei;
     address public immutable aspPoster;
     uint256 public immutable maxDepositSei;
     uint256 public immutable maxDepositUsdc;
@@ -107,6 +118,7 @@ contract BatinPool is IncrementalMerkleTree {
     event NewCommitment(bytes32 indexed commitment, uint256 indexed leafIndex, bytes encryptedOutput);
     event NewNullifier(bytes32 indexed nullifier);
     event Unshield(address indexed recipient, uint256 assetId, uint256 amount, address relayer, uint256 fee);
+    event LeafFeePaid(address indexed payer, uint256 amount);
 
     // ---------------------------------------------------------------- errors
     error Reentrancy();
@@ -128,6 +140,7 @@ contract BatinPool is IncrementalMerkleTree {
     error CommitmentsMismatch();
     error TransferFailed();
     error LengthMismatch();
+    error BadLeafFee();
 
     modifier nonReentrant() {
         if (_lock != 1) revert Reentrancy();
@@ -141,10 +154,12 @@ contract BatinPool is IncrementalMerkleTree {
         address _usdc,
         address _aspPoster,
         uint256 _levels,
-        uint256[4] memory caps // [maxDepositSei, maxDepositUsdc, poolCapSei, poolCapUsdc]
+        uint256[4] memory caps, // [maxDepositSei, maxDepositUsdc, poolCapSei, poolCapUsdc]
+        uint256 _leafFeeWei // anti-spam fee per transact, native wei; 0 = off (testnet)
     ) IncrementalMerkleTree(_levels) {
         verifier = _verifier;
         usdc = _usdc;
+        leafFeeWei = _leafFeeWei;
         aspPoster = _aspPoster;
         maxDepositSei = caps[0];
         maxDepositUsdc = caps[1];
@@ -245,7 +260,18 @@ contract BatinPool is IncrementalMerkleTree {
     // ================================================================ transfer / claim / unshield
 
     /// @notice Private transfer or claim (publicAssetId = 0) or unshield (publicAssetId != 0, extAmount < 0).
-    function transact(Proof calldata proof, TxArgs calldata args, ExtData calldata ext) external nonReentrant {
+    /// @dev Payable only for the anti-spam leaf fee: msg.value must equal
+    ///      leafFeeWei exactly (0 on pools deployed without it). The fee stays
+    ///      locked in the pool; it is never paid out, so it cannot be farmed
+    ///      back by the spammer. Shield is not charged here: deposits bring
+    ///      real money and enter the tree only through ASP approval.
+    function transact(Proof calldata proof, TxArgs calldata args, ExtData calldata ext)
+        external
+        payable
+        nonReentrant
+    {
+        if (msg.value != leafFeeWei) revert BadLeafFee();
+        if (leafFeeWei != 0) emit LeafFeePaid(msg.sender, leafFeeWei);
         uint256 asset = args.publicAssetId;
         if (asset == ASSET_NONE) {
             if (args.extAmount != 0 || args.fee != 0 || ext.recipient != address(0)) revert BadKind();

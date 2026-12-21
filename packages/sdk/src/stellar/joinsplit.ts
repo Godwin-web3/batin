@@ -39,6 +39,9 @@ export interface StellarJoinSplitWitness {
 }
 
 export interface StellarJoinSplitParams {
+  /** Pool depth. Default LEGACY_TREE_DEPTH (20, deployed Stellar testnet pool).
+   *  Depth 27 needs a redeployed Soroban pool + depth-27 verifier. */
+  depth?: number;
   leaves: readonly bigint[];
   tokenId: bigint;
   inputs: [SpendableNote, SpendableNote];
@@ -53,8 +56,12 @@ export interface StellarJoinSplitParams {
 }
 
 export function buildStellarJoinSplit(p: StellarJoinSplitParams): StellarJoinSplitWitness {
-  const root = p.rootOverride ?? fullTreeRoot(p.leaves, TREE_DEPTH);
-  const zeros = computeZeros(TREE_DEPTH);
+  const depth = p.depth ?? TREE_DEPTH;
+  if (p.publicAssetId === 0n && p.inputs[0].note.amount + p.inputs[1].note.amount === 0n) {
+    throw new Error("private transfer must spend a real note (dummy-only spend banned)");
+  }
+  const root = p.rootOverride ?? fullTreeRoot(p.leaves, depth);
+  const zeros = computeZeros(depth);
   for (const n of [...p.inputs.map((i) => i.note), ...p.outputs]) assertAmount(n.amount);
   assertAmount(p.fee, "fee");
   assertField(p.publicAssetId, "publicAssetId");
@@ -70,7 +77,7 @@ export function buildStellarJoinSplit(p: StellarJoinSplitParams): StellarJoinSpl
   const nfs = p.inputs.map((i) => nullifier(noteCommitment(i.note), BigInt(i.leafIndex), i.spendKey)) as [bigint, bigint];
   const cms = p.outputs.map(noteCommitment) as [bigint, bigint];
   const paths = p.inputs.map((i) =>
-    i.note.amount === 0n ? zeros.slice(0, TREE_DEPTH) : merkleProof(p.leaves, i.leafIndex, TREE_DEPTH).pathElements);
+    i.note.amount === 0n ? zeros.slice(0, depth) : merkleProof(p.leaves, i.leafIndex, depth).pathElements);
   const s = (x: bigint | number): string => x.toString();
   const edh = stellarExtDataHash(p.extData);
   const ext = encodeExtAmount(p.extAmount);

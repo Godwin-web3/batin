@@ -1,0 +1,17 @@
+{
+  "depth27.wasm": {
+    "sha256": "5504a8935cc57425cd56dda0312313a2728457906eb7d7e792cd1a1e263ecf19",
+    "bytes": 3203205,
+    "parts": [
+      "depth27.wasm.b64"
+    ]
+  },
+  "depth27.zkey": {
+    "sha256": "70aca5a83bd4648716a6f52e635a7186b1caae87d610c509218417022ad1c9a8",
+    "bytes": 10583261,
+    "parts": [
+      "depth27.zkey.part1.b64",
+      "depth27.zkey.part2.b64"
+    ]
+  }
+}

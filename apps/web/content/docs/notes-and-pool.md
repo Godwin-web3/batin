@@ -18,7 +18,7 @@ All values are elements of the BN254 scalar field. The domain tags are derived c
 
 ## The tree
 
-Commitments are appended to an incremental Merkle tree of depth 20 (about one million leaves), hashed with Poseidon. Every root the tree has ever had stays valid forever, so a proof made against an older root still verifies ([Spec §7.1](/docs/spec#s7-1)). That costs a storage slot per insertion and reveals an upper bound on when a note was inserted.
+Commitments are appended to an incremental Merkle tree of depth 20 on the deployed testnet pools (about one million leaves; the mainnet candidate is depth 27, about 134 million leaves), hashed with Poseidon. Every root the tree has ever had stays valid forever, so a proof made against an older root still verifies ([Spec §7.1](/docs/spec#s7-1)). That costs a storage slot per insertion and reveals an upper bound on when a note was inserted.
 
 ## Spending
 

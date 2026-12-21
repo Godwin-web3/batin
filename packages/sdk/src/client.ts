@@ -2,6 +2,7 @@
 import type { PublicClient, Hex } from "viem";
 import { PoolEventCache, ARCHIVE_URL } from "./cache.ts";
 import { fetchPoolEvents, isKnownRoot, isSpent, DEPLOYMENT, RELAYER_URL } from "./chain.ts";
+import { LEGACY_TREE_DEPTH } from "./constants.ts";
 import { BATIN_POOL_ABI } from "./abi.ts";
 import { scanEvents, scanEventsAsync, leavesOfEvents, findLeaf, type ScanResult, type OwnedNote } from "./scan.ts";
 import { buildTx, proveTx, planShield, planShieldTo, planPay, planClaim, planUnshield, ZERO_ADDRESS, type Prover, type ProvedTx, type TxPlan } from "./tx.ts";
@@ -71,6 +72,9 @@ export interface WalletOptions {
   useArchive?: boolean;
   /** eth_getLogs block range per request (default 2000). Base Sepolia's public RPC caps it at 200. */
   logChunk?: bigint;
+  /** Pool Merkle depth. Default LEGACY_TREE_DEPTH (20, deployed testnet pools).
+   *  Set MAINNET_TREE_DEPTH (27) only for a depth-27 pool + matching prover. */
+  depth?: number;
 }
 
 function assertSharedPool(pool: string, chainId: bigint, allowOtherPool: boolean | undefined) {
@@ -96,6 +100,7 @@ export class BatinWallet {
   cache?: PoolEventCache;
   useArchive: boolean;
   logChunk?: bigint;
+  depth: number;
 
   constructor(keys: AccountKeys, o: WalletOptions) {
     this.keys = keys;
@@ -107,6 +112,7 @@ export class BatinWallet {
     this.cache = o.cache;
     this.useArchive = o.useArchive ?? (!o.allowOtherPool && o.fromBlock === undefined);
     this.logChunk = o.logChunk;
+    this.depth = o.depth ?? LEGACY_TREE_DEPTH;
     assertSharedPool(this.pool, this.chainId, o.allowOtherPool);
   }
 
@@ -153,7 +159,7 @@ export class BatinWallet {
 
   private async prove(plan: TxPlan): Promise<ProvedTx> {
     const st = this.state ?? (await this.sync());
-    const built = buildTx(plan, this.keys, st.leaves, this.chainId, this.pool);
+    const built = buildTx(plan, this.keys, st.leaves, this.chainId, this.pool, this.depth);
     if (!(await isKnownRoot(this.client, built.root, this.pool))) throw new Error("local tree root unknown on-chain: resync");
     return proveTx(built, this.prover);
   }

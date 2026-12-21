@@ -27,6 +27,11 @@ export const BATIN_POOL_ABI = [
     "name": "caps",
     "type": "uint256[4]",
     "internalType": "uint256[4]"
+   },
+   {
+    "name": "_leafFeeWei",
+    "type": "uint256",
+    "internalType": "uint256"
    }
   ],
   "stateMutability": "nonpayable"
@@ -278,6 +283,19 @@ export const BATIN_POOL_ABI = [
     "name": "",
     "type": "bool",
     "internalType": "bool"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "leafFeeWei",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
    }
   ],
   "stateMutability": "view"
@@ -616,7 +634,7 @@ export const BATIN_POOL_ABI = [
    }
   ],
   "outputs": [],
-  "stateMutability": "nonpayable"
+  "stateMutability": "payable"
  },
  {
   "type": "function",
@@ -751,6 +769,25 @@ export const BATIN_POOL_ABI = [
  },
  {
   "type": "event",
+  "name": "LeafFeePaid",
+  "inputs": [
+   {
+    "name": "payer",
+    "type": "address",
+    "indexed": true,
+    "internalType": "address"
+   },
+   {
+    "name": "amount",
+    "type": "uint256",
+    "indexed": false,
+    "internalType": "uint256"
+   }
+  ],
+  "anonymous": false
+ },
+ {
+  "type": "event",
   "name": "NewCommitment",
   "inputs": [
    {
@@ -866,6 +903,11 @@ export const BATIN_POOL_ABI = [
  {
   "type": "error",
   "name": "BadKind",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "BadLeafFee",
   "inputs": []
  },
  {

@@ -54,6 +54,7 @@ const C = {
   noneExt: () => at("isNone.out * extAmount === 0"),
   noneFee: () => at("isNone.out * fee === 0"),
   assetMatch: () => at("(1 - isNone.out) * (tokenId - publicAssetId) === 0"),
+  dummyBan: () => at("isNone.out * sumInsZero.out === 0"),
 };
 const s = (x: bigint) => x.toString();
 const clone = (x: Record<string, unknown>) => structuredClone(x) as any;
@@ -272,10 +273,28 @@ describe("constraint violations: witness generation must fail", () => {
     await rejects(buildJoinSplit({ ...un.params, publicAssetId: ASSET_SEI }).input, C.assetMatch());
   });
 
-  test("leafIndex >= 2^20 fails", async () => {
+  test("dummy-only private transfer fails (anti-spam ban)", async () => {
+    // Two dummy inputs, two zero outputs, publicAssetId = 0: conservation
+    // balances, so only the ban can reject it. Built by hand because the SDK
+    // builder now refuses to construct it.
+    const { poseidon } = await import("../../sdk/src/poseidon.ts");
+    const tr = sc("transfer");
+    const input = clone(tr.witness.input);
+    input.inAmount = ["0", "0"];
+    input.outAmount = ["0", "0"];
+    input.outputCommitment = tr.params.outputs.map((o) =>
+      s(poseidon([TAG_COMMITMENT, ASSET_USDC, 0n, o.ownerPub, o.blinding])));
+    input.inputNullifier = tr.params.inputs.map((i) =>
+      s(nullifier(noteCommitment({ ...i.note, amount: 0n }), BigInt(i.leafIndex), i.spendKey)));
+    await rejects(input, C.dummyBan());
+    // Shield shape (public asset, dummy inputs, real extAmount) stays valid:
+    assert.ok(await witnessOk(sc("shield").witness.input));
+  });
+
+  test("leafIndex >= 2^27 fails", async () => {
     const input = clone(sc("transfer").witness.input);
     const n = sc("transfer").params.inputs[0];
-    const big = 1n << 20n;
+    const big = 1n << 27n;
     input.inLeafIndex[0] = s(big);
     input.inputNullifier[0] = s(nullifier(noteCommitment(n.note), big, n.spendKey));
     await rejects(input, C.idxRange());

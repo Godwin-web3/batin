@@ -207,14 +207,14 @@ There are two inputs and two outputs, always [Established: Zcash Sprout, Tornado
   - Shield outputs and unshield change outputs **are** asset-labelled, because they come from transactions with a public asset.
   - So an unshield of USDC hides among every transfer output plus every USDC-labelled leaf. It does not hide among SEI-labelled leaves.
   - That is the exact claim. Section 12 lists everything else that leaks.
-- **[Open, moved to Gate 5]** Sponsor abuse. Valid zero-value transfers can be generated without funds, because both inputs can be dummies. The relayer needs off-chain rate limiting, or the circuit could require `in0 + in1 > 0` when `publicAssetId = 0`. Gate 3 did **not** add the `in0 + in1 > 0` constraint, so the circuit stays minimal. The relayer's rate limit is the planned answer, and the constraint can be added later at the cost of a new setup and verifier.
+- **Sponsor abuse / tree filling.** Valid zero-value transfers could be generated without funds, because both inputs can be dummies. Depth-20 testnet pools still allow this (relayer rate limiting only). The depth-27 mainnet candidate (`feat/depth27-antispam`, docs/depth27-antispam.md) adds the `in0 + in1 > 0` constraint when `publicAssetId = 0`, depth 27 (67,108,864 two-output transactions), and an immutable per-transact native leaf fee (`leafFeeWei`, sponsorable, locked in the pool) to price dust recycling. Variable insertion and a no-insertion emergency exit are designed there, not yet implemented; both must land before the ceremony freeze.
 
 ---
 
 ### 5.1 As built at Gate 3 [Design]
 
-`packages/circuits/circuits/joinsplit.circom`, `JoinSplit(20)`:
-- **Size:** 12,606 non-linear constraints and 11 public inputs. Gate 3 measured 22,292 and 12, before `aspRoot` was dropped.
+`packages/circuits/circuits/joinsplit.circom`, `JoinSplit(20)` as built at Gate 3 (mainnet candidate: `JoinSplit(27)`, 15,997 constraints, same 11 public inputs, plus the dummy-only ban):
+- **Size:** 12,606 non-linear constraints and 11 public inputs at depth 20. Gate 3 measured 22,292 and 12, before `aspRoot` was dropped.
 - **Private inputs:**
   - `tokenId`.
   - Per input: `amount`, `spendKey`, `blinding`, `leafIndex`, and one Merkle path.

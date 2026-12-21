@@ -53,7 +53,7 @@ export interface ProvedTx {
 }
 
 /** Encrypts every output, runs the Spec 8.2 self-check, then builds the witness. */
-export function buildTx(plan: TxPlan, me: AccountKeys, leaves: readonly bigint[], chainId: bigint, pool: string): BuiltTx {
+export function buildTx(plan: TxPlan, me: AccountKeys, leaves: readonly bigint[], chainId: bigint, pool: string, depth?: number): BuiltTx {
   const notes: Note[] = [];
   const cts: Uint8Array[] = [];
   for (const o of plan.outputs) {
@@ -82,7 +82,7 @@ export function buildTx(plan: TxPlan, me: AccountKeys, leaves: readonly bigint[]
     cts.push(enc.output);
   }
   const witness = buildJoinSplit({
-    leaves, tokenId: plan.tokenId, inputs: plan.inputs, outputs: [notes[0], notes[1]],
+    depth, leaves, tokenId: plan.tokenId, inputs: plan.inputs, outputs: [notes[0], notes[1]],
     extAmount: plan.extAmount, fee: plan.fee, publicAssetId: plan.publicAssetId, chainId, pool,
     extData: { recipient: plan.recipient, relayer: plan.relayer, encryptedOutput0: cts[0], encryptedOutput1: cts[1] },
   });

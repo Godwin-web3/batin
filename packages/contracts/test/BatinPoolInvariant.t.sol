@@ -251,7 +251,8 @@ contract BatinPoolInvariantTest is StdInvariant, Test {
             address(usdc),
             asp,
             20,
-            [uint256(100 ether), 500e6, 10_000 ether, 25_000e6]
+            [uint256(100 ether), 500e6, 10_000 ether, 25_000e6],
+            0 // leaf fee off in invariant harness
         );
         handler = new PoolHandler(pool, usdc, asp);
         targetContract(address(handler));
@@ -322,7 +323,8 @@ contract BatinFuzzTest is Test {
             address(u),
             address(this),
             20,
-            [uint256(100 ether), 500e6, 10_000 ether, 25_000e6]
+            [uint256(100 ether), 500e6, 10_000 ether, 25_000e6],
+            0 // leaf fee off in invariant harness
         );
         BatinPool.Proof memory pr;
         BatinPool.TxArgs memory a;
@@ -349,7 +351,8 @@ contract BatinFuzzTest is Test {
             address(u),
             address(this),
             20,
-            [uint256(100 ether), 500e6, 10_000 ether, 25_000e6]
+            [uint256(100 ether), 500e6, 10_000 ether, 25_000e6],
+            0 // leaf fee off in invariant harness
         );
         vm.assume(ext <= -int256(1 << 96));
         BatinPool.Proof memory pr;

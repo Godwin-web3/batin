@@ -2,11 +2,13 @@
 // and the extDataHash binding, exactly as Spec v2.1 sections 5-6 define them.
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
-import { FIELD, AMOUNT_BITS } from "./constants.ts";
+import { FIELD, AMOUNT_BITS, MAINNET_TREE_DEPTH } from "./constants.ts";
 import { noteCommitment, nullifier, ownerPub, assertField, assertAmount, type Note } from "./poseidon.ts";
 import { buildLayers, computeZeros } from "./merkle.ts";
 
-export const LEVELS = 20;
+/** Default witness depth: the mainnet-candidate circuit, JoinSplit(27).
+ *  Pass depth: LEGACY_TREE_DEPTH (20) explicitly for deployed testnet pools. */
+export const LEVELS = MAINNET_TREE_DEPTH;
 
 /** Uniform field element: 48 random bytes mod r (bias < 2^-128). */
 export function randomField(): bigint {
@@ -72,6 +74,10 @@ export function dummyInput(tokenId: bigint): SpendableNote {
 }
 
 export interface JoinSplitParams {
+  /** Merkle depth of the target pool. Default MAINNET_TREE_DEPTH (27);
+   *  deployed testnet pools are LEGACY_TREE_DEPTH (20). Must match the
+   *  pool contract's levels and the proving artifacts used. */
+  depth?: number;
   leaves: readonly bigint[]; // full current tree contents
   tokenId: bigint;
   inputs: [SpendableNote, SpendableNote];
@@ -97,12 +103,21 @@ export interface JoinSplitWitness {
 }
 
 export function buildJoinSplit(p: JoinSplitParams): JoinSplitWitness {
-  const zeros = computeZeros(LEVELS);
-  const layers = buildLayers(p.leaves, LEVELS);
-  const root = layers[LEVELS].length ? layers[LEVELS][0] : zeros[LEVELS];
+  const depth = p.depth ?? LEVELS;
+  if (!Number.isInteger(depth) || depth < 1 || depth > 32) throw new RangeError("bad depth");
+  // Anti-spam (circuit-enforced for depth-27 pools): a private transfer/claim
+  // (publicAssetId = 0) must spend real value. Dummy-only spends would insert
+  // two leaves for free. Shield (extAmount > 0, public asset) keeps dummy
+  // inputs; unshield already needs real inputs by conservation.
+  if (p.publicAssetId === 0n && p.inputs[0].note.amount + p.inputs[1].note.amount === 0n) {
+    throw new Error("private transfer must spend a real note (dummy-only spend banned)");
+  }
+  const zeros = computeZeros(depth);
+  const layers = buildLayers(p.leaves, depth);
+  const root = layers[depth].length ? layers[depth][0] : zeros[depth];
   const path = (idx: number, real: boolean): bigint[] => {
     const els: bigint[] = [];
-    for (let l = 0; l < LEVELS; l++) {
+    for (let l = 0; l < depth; l++) {
       const sib = (idx >> l) ^ 1;
       els.push(real && sib < layers[l].length ? layers[l][sib] : zeros[l]);
     }

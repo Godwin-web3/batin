@@ -23,8 +23,18 @@ export const TAG_NULLIFIER = deriveTag("sei-private-pay/v1/nullifier");
 /** Value of an empty leaf. Nothing-up-my-sleeve, and not a reachable commitment. */
 export const ZERO_LEAF = deriveTag("sei-private-pay/v1/zero-leaf");
 
-/** Production tree depth (2^20 = 1,048,576 leaves = 524,288 two-output transactions). */
-export const TREE_DEPTH = 20;
+/** Deployed testnet pools (all six chains, Dec 2026): depth 20.
+ *  2^20 = 1,048,576 leaves = 524,288 two-output transactions. Existing pools
+ *  and their proving artifacts stay at this depth; never silently repoint
+ *  clients at a different depth for an already-deployed pool. */
+export const LEGACY_TREE_DEPTH = 20;
+export const TREE_DEPTH = LEGACY_TREE_DEPTH;
+/** Mainnet-candidate pool depth (phase 1, feat/depth27-antispam).
+ *  2^27 = 134,217,728 leaves = 67,108,864 two-output transactions.
+ *  Chosen over 20 (fills too cheaply / too soon) and 28+ (proof-time jump
+ *  hurts low-end phones). New pools only, with the depth-27 circuit and a
+ *  ceremony verifier; see docs/depth27-antispam.md. */
+export const MAINNET_TREE_DEPTH = 27;
 /** Largest depth the generated Solidity zeros table supports. */
 export const MAX_DEPTH = 32;
 

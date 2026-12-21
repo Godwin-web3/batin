@@ -50,7 +50,7 @@ abstract contract PoolBase is Test {
     function _deployPool(uint256[4] memory caps) internal {
         deployCodeTo(
             "BatinPool.sol:BatinPool",
-            abi.encode(IJoinSplitVerifier(address(verifier)), USDC, asp, uint256(20), caps),
+            abi.encode(IJoinSplitVerifier(address(verifier)), USDC, asp, uint256(27), caps, uint256(0)),
             TEST_POOL
         );
         pool = BatinPool(payable(TEST_POOL));
