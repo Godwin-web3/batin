@@ -13,7 +13,7 @@ export const metadata: Metadata = {
     icon: [{ url: "/icons/favicon.svg", type: "image/svg+xml" }, { url: "/icons/favicon-32.png", sizes: "32x32", type: "image/png" }],
     apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180" }],
   },
-  openGraph: { type: "website", siteName: "Batin", images: [{ url: "/og/og-default.png", width: 1200, height: 630, alt: "Batin: money with an inner side." }] },
+  openGraph: { type: "website", siteName: "Batin", images: [{ url: "/og/og-default.png", width: 1200, height: 630, alt: "Batin: paid in the open, kept out of sight." }] },
   twitter: { card: "summary_large_image", images: ["/og/og-default.png"] },
   appleWebApp: {
     capable: true, title: "Batin", statusBarStyle: "black-translucent",
@@ -28,8 +28,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#F4F1EA" },
-    { media: "(prefers-color-scheme: dark)", color: "#121110" },
+    { media: "(prefers-color-scheme: light)", color: "#B9CDD8" },
+    { media: "(prefers-color-scheme: dark)", color: "#130607" },
   ],
 };
 
@@ -37,8 +37,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en">
       <head>
-        <link rel="preload" href="/fonts/newsreader-400.woff2" as="font" type="font/woff2" crossOrigin="" />
-        <link rel="preload" href="/fonts/plex-sans-400.woff2" as="font" type="font/woff2" crossOrigin="" />
       </head>
       <body>{children}</body>
     </html>

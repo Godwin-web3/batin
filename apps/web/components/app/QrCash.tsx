@@ -162,7 +162,7 @@ export function QrCash({ back }: { back: () => void }) {
           <button className="btn block" onClick={() => window.print()}>Print / save as PDF</button>
           <button className="btn ghost block" onClick={async () => { try { await navigator.clipboard.writeText(note.url); say("Link copied. Clipboard history keeps copies; the printed note is safer."); } catch { say("Copy isn't allowed here."); } }}>Copy claim link instead</button>
           <ul className="ticks" style={{ fontSize: "0.9375rem" }}>
-            <li>Changed your mind, or note lost? Take it back from Activity while it&apos;s unclaimed. That voids the paper.</li>
+            <li>Lost it? Take it back from Activity while it&apos;s unclaimed.</li>
             <li>Hand it over in person. A photo of this note is the money.</li>
             <li>Small notes only, like cash. Print several instead of one big one.</li>
           </ul>
@@ -184,7 +184,7 @@ export function QrCash({ back }: { back: () => void }) {
         </div>
         {mode === "receive" ? (<>
         <div className="flow-head"><h2>Receive QR cash</h2>
-        <p className="intro">Scan the paper note. You choose where the money lands, private balance on any chain or a public address. No wallet needed first.</p></div>
+        <p className="intro">Scan a paper note to claim it.</p></div>
         <div className={scanning ? "scan-frame" : "scan-frame idle"}>
           <video ref={videoRef} playsInline muted hidden={!scanning} aria-label="Camera preview for scanning a QR cash note" />
           <span className="scan-reticle" aria-hidden="true" />
@@ -207,7 +207,7 @@ export function QrCash({ back }: { back: () => void }) {
         </>) : (<>
         <h2>Print money</h2>
 
-        <p className="intro">Turn private balance into a paper note. Hand it to anyone; they scan and choose where it lands, private balance or public address, no wallet needed first. It can&apos;t go to the wrong chain, and you can take it back from Activity until it&apos;s claimed.</p>
+        <p className="intro">Print money as a paper note. Whoever scans it first claims it.</p>
         <div className="field">
           <span className="lab">1. Choose which chain pays for the note</span>
           <ul className="asset-rows" role="group" aria-label="Choose which chain pays for the note">
@@ -234,7 +234,7 @@ export function QrCash({ back }: { back: () => void }) {
               );
             })}
           </ul>
-          <p className="help">The note holds {symbol} from your private {chainName} balance.{chain === "elysium" || chain === "bnb" ? " MockUSDC is test money with no value." : ""} Whoever scans it chooses where it lands on the claim screen.</p>
+          <p className="help">From your {chainName} balance.{chain === "elysium" || chain === "bnb" ? " MockUSDC is test money." : ""}</p>
         </div>
         <div className="field">
           <span className="lab">2. Denomination ({symbol} from {chainName}, testnet)</span>
@@ -254,7 +254,7 @@ export function QrCash({ back }: { back: () => void }) {
               <button key={d} type="button" aria-pressed={days === d} onClick={() => setDays(d)}>{d} days</button>
             ))}
           </div>
-          <p className="help">Printed on the note ({expiryText(days)}). After that, take it back from Activity to void the paper.</p>
+          <p className="help">Printed on the note ({expiryText(days)}).</p>
         </div>
         {op.steps ? op.view : null}
         {err ? <p className="field err" role="alert">{err}</p> : null}
@@ -262,7 +262,7 @@ export function QrCash({ back }: { back: () => void }) {
           ? `No spendable ${symbol} on ${chainName}. Pick a funded chain above, or Add money first.`
           : `A ${denom} ${symbol} note is more than your spendable ${chainName} balance (${fmt(max, 2)}). Pick a smaller denomination or another chain.`}</p> : null}
         <button className="btn block" onClick={start} disabled={op.running || amount > max}>Make {denom} {symbol} note from {chainName}</button>
-        <p className="tiny">Bearer instrument: whoever holds the note can claim it, first claim wins. Testnet only, unaudited, not real money.</p>
+        <p className="tiny">A note is cash. Whoever claims it first gets it.</p>
         </>)}
       </div></div>
       {toast}

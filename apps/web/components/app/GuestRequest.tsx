@@ -31,11 +31,11 @@ export function GuestRequest() {
     return (
       <div className="app"><Top title="Request payment" /><div className="app-col"><main id="main"><div className="screen">
         <h2>Get paid, privately.</h2>
-        <p className="intro">Share the link, or show its QR in person. They pay from any wallet, and it moves into your private balance by itself. Withdraw to your usual wallet whenever you like.</p>
+        <p className="intro">Share the link, or show its QR in person. They pay from any wallet.</p>
         <MerchantRequestCard initial={draft} autoCreate={!!draft.amount || !!draft.purpose || !!draft.name} linkFirst />
         <RequestList />
         <Link href="/app" className="btn ghost block">Open your wallet</Link>
-        <p className="tiny">Testnet only. Use test funds. Not audited. Your passkey is your wallet, so the same passkey restores it on another device.</p>
+        <p className="tiny">Testnet only. Not audited. Your passkey is your wallet.</p>
       </div></main></div></div>
     );
   }
@@ -47,8 +47,7 @@ export function GuestRequest() {
           lead={<>
             <h2>{draft.amount ? `${draft.amount} USDC` : "Get paid privately"}</h2>
             <p className="intro" style={{ maxWidth: "26rem" }}>
-              One passkey tap creates your claim identity on this phone. No seed phrase, no balance needed.
-              Your payment link appears right after, and money paid to it lands in your private balance.
+              One passkey tap and your payment link is ready. No seed phrase.
             </p>
           </>}
           onWallet={(how) => w.create(how)}

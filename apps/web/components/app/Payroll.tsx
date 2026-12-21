@@ -362,7 +362,7 @@ function PayrollInner({ back, lite = false }: { back?: () => void; lite?: boolea
     <>
       <Top title={lite ? "Pay several people" : "Pay a team"} onBack={back} />
       <div className="app-col"><div className="screen pay">
-        {lite ? <p className="intro">Pay a few people in one go: split a bill, pay helpers, send gifts. Each one is a private payment, so nobody sees what the others got. Leave the address blank to make a claim link.</p> : <p className="intro">Pay your team privately. Each salary lands in that person\u2019s private balance with their own payslip. Staff cannot see each other\u2019s pay, and the chain shows no names or amounts. Reach people by $handle, verified phone, batin1 address, or leave blank for a claim link they can claim with no wallet first.</p>}
+        {lite ? <p className="intro">Split a bill or pay helpers in one go. Nobody sees what the others got.</p> : <p className="intro">Pay your team privately. Each person gets a payslip, and nobody sees anyone else\u2019s pay.</p>}
         <div className="seg" role="group" aria-label="Payroll chain">
           {PAYROLL_CHAINS.map((c) => (
             <button key={c.id} type="button" aria-pressed={chain === c.id} onClick={() => { setChain(c.id); setResolved({}); }}><ChainMark chain={c.id} size={18} /> {c.label}</button>
@@ -392,7 +392,7 @@ function PayrollInner({ back, lite = false }: { back?: () => void; lite?: boolea
               ) : <button type="button" className="tool" onClick={() => setLines(editorLines(EXAMPLE))}>Example</button>}
             </div>
           </div>
-          {pub ? <p className="pay-pubnote" role="status">This is what anyone sees on-chain: a private transfer for each person. No names, no amounts.</p> : null}
+          {pub ? <p className="pay-pubnote" role="status">What the chain sees: one private transfer each. No names, no amounts.</p> : null}
           <PayTable
             lines={lines}
             rows={rows}
@@ -405,7 +405,7 @@ function PayrollInner({ back, lite = false }: { back?: () => void; lite?: boolea
             })}
             onAdd={() => setLines((prev) => prev.length >= PAYROLL_CAP ? prev : [...prev, { name: "", address: "", amount: "" }])}
           />
-          {lite ? <p className="help">An address can be $handle, +phone, batin1… or blank for a claim link.</p> : <p className="help">CSV columns: name, address, amount. Address can be $handle, +phone (verified numbers only), batin1\u2026, or blank for a claim link. One chain per run.</p>}
+          {lite ? <p className="help">An address can be $handle, +phone, batin1… or blank for a claim link.</p> : <p className="help">CSV columns: name, address, amount. Address can be $handle, +phone, batin1\u2026 or blank for a claim link.</p>}
         </section>
 
         <section className="pay-sum" aria-label="Summary">
@@ -455,7 +455,6 @@ function PayrollInner({ back, lite = false }: { back?: () => void; lite?: boolea
             {w.payroll.runs.slice(1, 4).map((r) => <RunCard key={r.id} run={r} say={say} />)}
           </details>
         ) : null}
-        <p className="tiny">What stays public is the deposit that filled this balance, and any amount someone later withdraws. Paying from a balance you already hold hides the total too. There is no fee on a private payment. A desktop proof takes about a second; a phone is slower. Each paid person gets a payslip showing only their own pay. Share it with them for rent or loan proof. It is your issued record; the amount stays hidden on-chain. Testnet only, unaudited.</p>
       </div></div>
       {toast}
     </>
@@ -488,7 +487,7 @@ function Payday({ schedule, onChange }: { schedule: PayrollSchedule | null; onCh
           <option value="month">Every month</option>
           <option value="once">Once, on a date</option>
         </select>
-        <p className="help">Saved on this device only. Batin never pays by itself, because the key never leaves this device. A missed payday stays here until you pay it or skip it.</p>
+        <p className="help">Saved on this phone. Batin reminds you, but never pays by itself.</p>
         {schedule?.every === "week" || schedule?.every === "two-weeks" ? (
           <select className="input" aria-label="Weekday" value={schedule.weekday} onChange={(e) => onChange({ ...schedule, settledOn: "", weekday: Number(e.target.value) })}>
             {["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map((d, i) => <option key={d} value={i}>{d}</option>)}
@@ -667,7 +666,7 @@ function RunCard({ run, onResume, say }: { run: PayrollRun; onResume?: () => voi
       </div>
       {run.stopped ? <p className="rc-stop"><IconWarn width={16} height={16} aria-hidden="true" /> {run.stopped}</p> : null}
       <People lines={run.lines} asset={run.asset} pub={false} active={-1} prove={null} say={say} run={run} />
-      {run.lines.some((l) => l.url) ? <p className="tiny">Unclaimed links in this run are still cash. Share each one only with that person, or take it back from Activity.</p> : null}
+      {run.lines.some((l) => l.url) ? <p className="tiny">Unclaimed links are cash. Share each one only with its person.</p> : null}
       <div className="rc-actions">
         {rest && onResume ? <button className="btn sm" type="button" onClick={onResume}>Pay the rest</button> : null}
         <button className="btn ghost sm" type="button" onClick={() => { download(`batin-payroll-${run.id.slice(0, 8)}.csv`, resultsCsv(run)); say("Saved on this device. Links in that file can be claimed by anyone who reads it."); }}><IconDownload width={16} height={16} aria-hidden="true" /> Results file</button>

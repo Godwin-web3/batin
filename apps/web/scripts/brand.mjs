@@ -11,8 +11,9 @@ const PUB = new URL("../public/", import.meta.url).pathname;
 for (const d of [ROOT + "svg", ROOT + "png", ROOT + "og", PUB + "brand", PUB + "icons", PUB + "og"]) mkdirSync(d, { recursive: true });
 
 export const C = {
-  paper: "#F4F1EA", paper2: "#EAE6DC", rule: "#D6D0C3", stone: "#6B665C", ink: "#14130F", rubric: "#A8361C",
-  night: "#121110", night2: "#1B1A17", nightRule: "#34312B", nightStone: "#A39D90", bone: "#ECE7DC", ember: "#E06A48",
+  // sky above the line, oxblood below it: the palette documented on /brand
+  paper: "#DFE9EC", paper2: "#B9CDD8", rule: "#B4C6CE", stone: "#574144", ink: "#241113", rubric: "#A8361C",
+  night: "#3A171A", night2: "#130607", nightRule: "#5A2A2C", nightStone: "#C3A19D", bone: "#F5E6E2", ember: "#F0835F",
   // the app's ground since the sky/oxblood redesign: icons, favicons and splash sit on oxblood
   ox: "#3A171A", lit: "#F5E6E2", coral: "#F0835F",
 };
@@ -25,6 +26,9 @@ const fonts = {
   sans: loadFont(FS + "ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff"),
   sans5: loadFont(FS + "ibm-plex-sans/files/ibm-plex-sans-latin-500-normal.woff"),
   mono: loadFont(FS + "ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff"),
+  // the brand face since the sky/oxblood redesign (OFL, converted from the landing's woff2)
+  alegreya: loadFont(new URL("./fonts/alegreya-sans-400.ttf", import.meta.url).pathname),
+  alegreya5: loadFont(new URL("./fonts/alegreya-sans-500.ttf", import.meta.url).pathname),
 };
 
 // ------------------------------------------------------------------ mark
@@ -179,15 +183,32 @@ for (const [w, h] of [[1170, 2532], [1179, 2556], [1284, 2778], [1290, 2796], [7
 }
 
 // ------------------------------------------------------------------ OG images (1200 x 630), text outlined
-function og({ kicker, title, lines = [], dark = true }) {
-  const bg = dark ? C.night : C.paper, fg = dark ? C.bone : C.ink, mut = dark ? C.nightStone : C.stone, ac = dark ? C.ember : C.rubric, rule = dark ? C.nightRule : C.rule;
-  const k = textPath(fonts.mono, kicker.toUpperCase(), 80, 120, 22, { track: 2.2 });
-  const t = title.map((l, i) => textPath(fonts.serif4, l, 76, 250 + i * 92, 84, { track: -1.2 }).d).join("");
-  const sub = lines.map((l, i) => textPath(fonts.sans, l, 80, 250 + title.length * 92 + 20 + i * 40, 28).d).join("");
-  // the surface line and a nuqta beneath it, bottom band
+// The sky/oxblood brand: Alegreya Sans, sky for what everyone sees, oxblood for what only you see.
+// `split` draws the landing's two grounds: the first title line on sky, the second on oxblood.
+function og({ kicker, title, lines = [], dark = true, split = false }) {
+  const SKY = "#B9CDD8", SKY2 = "#DFE9EC", INK = "#241113", INK2 = "#574144", OX = "#3A171A", OX2 = "#130607", LIT = "#F5E6E2", LIT2 = "#C3A19D", CORAL = "#F0835F", RUB = "#A8361C";
+  const onDark = dark || split;
+  const grad = `<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${SKY}"/><stop offset="1" stop-color="${SKY2}"/></linearGradient><linearGradient id="ox" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${OX}"/><stop offset="1" stop-color="${OX2}"/></linearGradient></defs>`;
+  const cut = 300;
+  const ground = split
+    ? `<rect width="1200" height="${cut}" fill="url(#sky)"/><rect y="${cut}" width="1200" height="${630 - cut}" fill="url(#ox)"/>`
+    : `<rect width="1200" height="630" fill="url(#${dark ? "ox" : "sky"})"/>`;
+  const fg = dark ? LIT : INK, mut = onDark ? LIT2 : INK2, ac = dark ? CORAL : RUB, rule = onDark ? "rgba(245,230,226,0.2)" : "rgba(36,17,19,0.18)";
+  const k = textPath(fonts.alegreya5, kicker, 80, 112, 28);
+  const lineH = 104, size = 96;
+  const t = title.map((l, i) => {
+    const y = split ? (i === 0 ? 250 : 410) : 240 + i * lineH;
+    const col = split ? (i === 0 ? INK : LIT) : fg;
+    return `<path d="${textPath(fonts.alegreya, l, 76, y, size, { track: -1.5 }).d}" fill="${col}"/>`;
+  }).join("");
+  const subTop = split ? 470 : 240 + title.length * lineH - 24;
+  const sub = lines.map((l, i) => textPath(fonts.alegreya, l, 80, subTop + i * 40, 32).d).join("");
   const lineY = 540;
-  const lock = lockupInline(80, 586, 34, fg, ac);
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630"><rect width="1200" height="630" fill="${bg}"/><path d="${k.d}" fill="${ac}"/><path d="${t}" fill="${fg}"/><path d="${sub}" fill="${mut}"/><rect x="80" y="${lineY}" width="1040" height="1.5" fill="${rule}"/>${lock}<path d="${textPath(fonts.mono, "TESTNET · SIX CHAINS · NOT AUDITED", 1120 - textPath(fonts.mono, "TESTNET · SIX CHAINS · NOT AUDITED", 0, 0, 18, { track: 1.6 }).width, 588, 18, { track: 1.6 }).d}" fill="${mut}"/></svg>`;
+  const lock = lockupInline(80, 590, 34, onDark ? LIT : INK, onDark ? CORAL : RUB);
+  const kickCol = split ? RUB : ac;
+  const note = "Testnet · six chains · not audited";
+  const noteW = textPath(fonts.alegreya, note, 0, 0, 22).width;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">${grad}${ground}<path d="${k.d}" fill="${kickCol}"/>${t}<path d="${sub}" fill="${mut}"/><rect x="80" y="${lineY}" width="1040" height="1.5" fill="${rule}"/>${lock}<path d="${textPath(fonts.alegreya, note, 1120 - noteW, 588, 22).d}" fill="${mut}"/></svg>`;
 }
 function lockupInline(x, baseline, h, fg, ac) {
   // wordmark scaled so its x-height = h * 0.5
@@ -195,9 +216,9 @@ function lockupInline(x, baseline, h, fg, ac) {
   return `<g transform="matrix(${f3(s)} 0 0 ${f3(s)} ${x} ${f3(baseline - W.base * s)})"><path d="${W.letters}" fill="${fg}"/><path d="${W.nuqta}" fill="${ac}"/></g>`;
 }
 const ogs = {
-  "og-default.png": og({ kicker: "Batin · private payments", title: ["Send normal.", "Receive private."], lines: ["Anyone pays your shield address. It lands private. Claim anywhere."] }),
+  "og-default.png": og({ kicker: "Batin · private payments", title: ["Paid in the open.", "Kept out of sight."], lines: ["Private USDC on six testnets. Pay anyone with a link."], split: true }),
   "og-docs.png": og({ kicker: "Batin documentation", title: ["What is private,", "what is public."], lines: ["Concepts, threat model, protocol spec, SDK and contracts."] }),
-  "og-app.png": og({ kicker: "Batin app · testnet", title: ["Your private balance,", "in your browser."], lines: ["Passkey unlock. Proofs made on your phone."] }),
+  "og-app.png": og({ kicker: "Batin app · testnet", title: ["Your private balance,", "in your browser."], lines: ["Unlock with a passkey. Payments are proved on your phone."] }),
   "og-claim.png": og({ kicker: "Batin · payment link", title: ["Someone sent you", "a private payment."], lines: ["Open the link on your phone to claim it. Testnet funds only."] }),
   "og-brand.png": og({ kicker: "Batin brand", title: ["The line, and", "the point beneath it."], lines: ["Marks, colour, type and voice."], dark: false }),
 };

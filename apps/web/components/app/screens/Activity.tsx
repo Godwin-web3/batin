@@ -117,7 +117,7 @@ export function ActivityScreen({ back }: { back: () => void }) {
         </div>
 
         {unconfirmed.length ? <div className="h-sec"><h3>Not confirmed yet</h3><span className="count">{unconfirmed.length}</span></div> : null}
-        {unconfirmed.length ? <p className="tiny">These started on this phone but never got a confirmed answer. Some may have gone. Check your balance before you send the same payment again, then clear the ones that didn&apos;t go.</p> : null}
+        {unconfirmed.length ? <p className="tiny">Some may have gone. Check your balance before you send one again.</p> : null}
         {unconfirmed.length ? (
           <ul className="list act-list">
             {unconfirmed.map((r) => (
@@ -137,7 +137,6 @@ export function ActivityScreen({ back }: { back: () => void }) {
         ) : null}
 
         {deposits.length ? <div className="h-sec"><h3>Waiting for approval</h3><span className="count">{deposits.length}</span></div> : null}
-        {deposits.length ? <p className="tiny">The testnet approval service lets new money into the pool. It can delay a deposit, but it can&apos;t take it. You can refund any time.</p> : null}
         {deposits.length ? (
           <ul className="list act-list">
             {[...deposits].reverse().map(({ chain, d }) => {
@@ -219,7 +218,6 @@ export function ActivityScreen({ back }: { back: () => void }) {
             ))}
           </ul>
         ) : <p className="empty">No notes yet.</p>}
-        <p className="tiny">Your balance is a set of sealed notes. Only your key can read them. The list above is sealed with a key from your seed and isn&apos;t in the backup file. After a restore, these notes are the full record.</p>
         </details>
       </div></div>
       {toast}

@@ -1324,3 +1324,12 @@ details.more .field { margin-top: var(--s3); }
 .app .view-in { animation: view-in .14s ease-out; }
 @keyframes view-in { from { opacity: .4; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .app .view-in { animation: none; } }
+
+/* Info tap: explanations folded away from the screen's own copy */
+.app details.info { font-size: 0.875rem; color: var(--muted); }
+.app details.info > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; color: var(--muted); font-weight: 500; }
+.app details.info > summary::-webkit-details-marker { display: none; }
+.app details.info > summary::before { content: "i"; display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 0 0 1.25px currentColor; font-size: 0.6875rem; font-weight: 700; font-style: italic; }
+.app details.info[open] > summary { color: var(--text); }
+.app details.info .info-body { display: grid; gap: 8px; padding: 4px 0 8px; line-height: 1.5; }
+.app details.info .info-body p { margin: 0; }

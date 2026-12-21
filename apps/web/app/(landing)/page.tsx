@@ -6,6 +6,8 @@ import { WaveEdge } from "@/components/landing/WaveEdge";
 import { LinkDemo } from "@/components/landing/LinkDemo";
 import { Till } from "@/components/landing/Till";
 import { CopyLine } from "@/components/landing/CopyLine";
+import { Kick } from "@/components/landing/Kick";
+import { Reveal } from "@/components/landing/Reveal";
 
 const trust = [
   ["The test setup", "One operator ran it, and could forge proofs and drain the pool. Mainnet needs a public ceremony."],
@@ -24,6 +26,7 @@ const foot = [
 export default function Home() {
   return (
     <main id="main">
+      <Reveal />
       <Hero />
       <Follow />
 
@@ -31,48 +34,57 @@ export default function Home() {
         <div className="sf-sky-bg" aria-hidden="true" />
         <WaveEdge to="#dfe9ec" />
         <section className="sf-sec" aria-labelledby="link-h">
-          <div className="sf-head">
+          <div className="sf-head sf-reveal">
+            <Kick>Links</Kick>
             <h2 id="link-h">Send a link. They pick where it lands.</h2>
-            <p>The link holds the money, like cash. Whoever opens it first can claim it.</p>
+            <p>A link is cash. Whoever opens it first claims it.</p>
           </div>
-          <LinkDemo />
+          <div className="sf-reveal"><LinkDemo /></div>
         </section>
 
-        <section className="sf-sec" id="features" aria-labelledby="work-h">
-          <div className="sf-head">
+        <section className="sf-sec sf-dk" id="features" aria-labelledby="work-h">
+          <div className="sf-head sf-reveal">
+            <Kick mark>Business</Kick>
             <h2 id="work-h">Pay a team. Run a till.</h2>
             <p>The same private balance, put to work.</p>
           </div>
-          <div className="sf-work">
-            <div><h3>Payslips</h3><p>Pay everyone from one list. Each person sees only their own pay.</p></div>
+          <div className="sf-work sf-reveal">
+            <div className="sf-item">
+            <div><h3>Payslips</h3><p>Each person sees only their own pay.</p></div>
             <div className="sf-hung"><dl className="sf-slip sf-pay">
               <div className="sf-sum"><dt>Net pay</dt><dd>1,500.00 <small>USDC</small></dd></div>
               <div><dt>Employee</dt><dd>Ada Okafor</dd></div>
               <div><dt>Employer</dt><dd>Lantern Studio</dd></div>
               <div><dt>Period</dt><dd>December 2026</dd></div>
-              <div><dt>Date</dt><dd>18 Dec 2026</dd></div>
+              <div className="sf-wide"><dt>Date</dt><dd>18 Dec 2026</dd></div>
               <div><dt>Status</dt><dd>Paid to private balance</dd></div>
             </dl></div>
-            <div><h3>Till</h3><p>Type an amount, show the QR. Customers pay from any wallet.</p></div>
+            </div>
+            <div className="sf-item">
+            <div><h3>Till</h3><p>Customers pay from any wallet.</p></div>
             <div className="sf-hung"><div className="sf-slip"><Till /></div></div>
-            <div><h3>Checkout</h3><p>Send shoppers to a hosted page. The sale lands in your private balance.</p></div>
+            </div>
+            <div className="sf-item">
+            <div><h3>Checkout</h3><p>The sale lands in your private balance.</p></div>
             <div className="sf-hung"><dl className="sf-slip sf-pay">
               <div className="sf-sum"><dt>Odeya Books</dt><dd>18.00 <small>USDC</small></dd></div>
               <div><dt>Order</dt><dd>INV-204</dd></div>
               <div><dt>Pay with</dt><dd>Batin or any wallet</dd></div>
             </dl></div>
+            </div>
           </div>
           <p className="sf-fine">Names and amounts are examples.</p>
         </section>
 
         <section className="sf-sec sf-dev" id="developers" aria-labelledby="dev-h">
-          <div>
+          <div className="sf-reveal">
+            <Kick>Developers</Kick>
             <h2 id="dev-h">Build on the same pools.</h2>
-            <p>The TypeScript library behind the app: keys, deposits, private payments, links and recovery. You bring the prover.</p>
+            <p>The TypeScript library behind the app. You bring the prover.</p>
             <CopyLine text="npm install batin-sdk" />
             <p className="sf-links"><Link href="/docs/sdk-quickstart">Read the quickstart</Link><a href={NPM_URL} rel="noreferrer">View on npm</a></p>
           </div>
-          <pre tabIndex={0} aria-label="Example: make a payment link"><code>{`const wallet = new BatinWallet(
+          <pre className="sf-reveal" tabIndex={0} aria-label="Example: make a payment link"><code>{`const wallet = new BatinWallet(
   deriveKeys(generateSeed()),
   { client: publicClient(), prover },
 );
@@ -86,13 +98,14 @@ const { url, tx } = await wallet.createPaymentLink(
 await batinSubmitter()(tx);`}</code></pre>
         </section>
 
-        <section className="sf-sec sf-limits" id="security" aria-labelledby="sec-h">
-          <div>
+        <section className="sf-sec sf-limits sf-dk" id="security" aria-labelledby="sec-h">
+          <div className="sf-reveal">
+            <Kick>Limits</Kick>
             <h2 id="sec-h">Not ready for real money.</h2>
-            <p>Batin runs on testnets and nobody has audited it. Before mainnet it needs an independent audit and a public setup ceremony.</p>
+            <p>Testnet only, and nobody has audited it.</p>
             <p className="sf-links"><Link href="/docs/threat-model">Read the threat model</Link><Link href="/status">See live status</Link></p>
           </div>
-          <div>
+          <div className="sf-reveal">
             <h3>Until then, you are trusting</h3>
             <dl>{trust.map(([t, p]) => <div key={t}><dt>{t}</dt><dd>{p}</dd></div>)}</dl>
             <p>There is no Batin token. Anything trading under the name isn&apos;t us.</p>

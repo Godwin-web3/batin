@@ -2,6 +2,7 @@
 // One payment followed along the line. Reads as a plain list without JavaScript, on phones, and with reduced motion.
 import { useEffect, useRef, useState } from "react";
 import { GEMS, clamp, lerp } from "./wave";
+import { Kick } from "./Kick";
 
 const STEPS = [
   { t: "Receive", p: "Share one address. USDC sent to it shields itself, even while your phone is off.", shows: "who sent it, the asset, the exact amount and the time.", hides: "which note is now yours." },
@@ -61,6 +62,7 @@ export function Follow() {
   return (
     <section className="sf-follow" id="how" ref={root} data-pinned={pinned} data-ground="dark" aria-labelledby="how-h">
       <div className="sf-stage">
+        {pinned ? null : <Kick>How it works</Kick>}
         <h2 id="how-h">Follow one payment.</h2>
         <div className="sf-track">
           <div className="sf-rule" />
@@ -74,6 +76,7 @@ export function Follow() {
         <ol>
           {STEPS.map((s, i) => (
             <li key={s.t} data-on={on === i}>
+              <span className="sf-n" aria-hidden="true">{i + 1} of {STEPS.length}</span>
               <h3>{s.t}</h3>
               <p className="sf-does">{s.p}</p>
               <p className="sf-shows"><span>The chain shows</span> {s.shows}</p>

@@ -112,10 +112,7 @@ export function ShieldRotation({ chain, say, hook }: { chain: DepositChain | "se
     <details>
       <summary className="tiny">Rotating addresses (optional, more private)</summary>
       <p className="tiny">
-        The address above is your <strong>standing address</strong> , keep it for people who pay you often.
-        Payments to it can be linked to each other publicly. For a new sender or a one-off payment,
-        make a <strong>fresh address</strong> instead. Expired or rotated addresses keep forwarding into
-        your private balance, so money sent to an old one is never lost. Just stop sharing it.
+        Payments to one address can be linked. Give a new payer a <strong>fresh address</strong>. Old ones keep working.
       </p>
       <div className="row2">
         <input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={48}
@@ -223,8 +220,8 @@ export function DepositCard({ chain, say, compact, minimal }: {
       {hasShield ? (
         <>
           <p className="muted" style={{ margin: 0 }}>
-            Send {TOKEN[chain]} on {name} testnet from any exchange or wallet. It turns private by itself, even with Batin closed.
-            {compact ? null : <> From 0.5 {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"} up. Another network or token won&apos;t arrive.</>}
+            Send {TOKEN[chain]} on {name} testnet. It turns private by itself.
+            {compact ? null : <> 0.5 {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"} or more. Another network or token won&apos;t arrive.</>}
           </p>
           {shield
             ? <p className="addr evm" style={{ wordBreak: "break-all" }}>{shield}</p>
@@ -235,8 +232,7 @@ export function DepositCard({ chain, say, compact, minimal }: {
           {minimal ? null : <ShieldRotation chain={chain} say={say} hook={shieldHook} />}
           {minimal ? null : <details>
             <summary className="tiny">How it works, and a backup address</summary>
-            <p className="tiny">The chain sees the arrival: who sent it, the amount and the time. After it moves into the pool, what you do with it is private. Anyone can sweep it in for a small capped fee. On testnet Batin&apos;s watcher does it free. The address comes from your keys on this device, so it works even if our servers are down.</p>
-            <p className="tiny"><strong>Backup address.</strong> Use it only if the shield address fails. Batin must be open to move money from it.</p>
+            <p className="tiny"><strong>Backup address.</strong> Only if the main one fails. Batin must be open.</p>
             {address
               ? <p className="addr evm" style={{ wordBreak: "break-all" }}>{address}</p>
               : <p className="tiny">Unlock the wallet to see your deposit address.</p>}
@@ -250,9 +246,7 @@ export function DepositCard({ chain, say, compact, minimal }: {
         <>
           {!compact ? (
             <p className="muted" style={{ margin: 0 }}>
-              You don&apos;t send money to Batin. Send {TOKEN[chain]} on {name} testnet to your own address below
-              {a.enabled ? " and it shields itself into your private balance." : ", then shield it below."}
-              {" "}Until it shields, the arrival is public: anyone can see it landed. After shielding and approval, what you do with it is private.
+              Send {TOKEN[chain]} on {name} testnet to your address below{a.enabled ? ". It turns private by itself." : ", then move it in below."}
             </p>
           ) : null}
           {address
@@ -282,9 +276,9 @@ export function DepositCard({ chain, say, compact, minimal }: {
           progress={w.prove} />
       ) : null}
       {d.status === "private" ? (
-        <div className="notice ok" role="status"><p><strong>{fmt(d.amount ?? 0n, 2, 2)} {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"} is now private on {name}.</strong> The deposit itself was public; what you do with it from here isn&apos;t.</p></div>
+        <div className="notice ok" role="status"><p><strong>{fmt(d.amount ?? 0n, 2, 2)} {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"} is now private on {name}.</strong></p></div>
       ) : null}
-      {d.status === "small" ? <p className="tiny">Batin shields automatically from 0.5 USDC up, so the gas is worth it. This stays public on the address until then. It is not lost.</p> : null}
+      {d.status === "small" ? <p className="tiny">It moves in from 0.5 USDC up. It isn&apos;t lost.</p> : null}
       {d.status === "stuck" ? (
         <div className="notice rubric" role="alert">
           <p><strong>{d.message ?? "Auto-shield didn't finish."}</strong></p>
@@ -293,13 +287,13 @@ export function DepositCard({ chain, say, compact, minimal }: {
       ) : null}
       {d.status === "paused" ? (
         <div className="notice" role="status">
-          <p><strong>{fmt(d.amount ?? 0n, 2, 2)} {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"} refunded here. Auto-shield is paused for this amount</strong> so it doesn&apos;t loop back in.</p>
+          <p><strong>{fmt(d.amount ?? 0n, 2, 2)} {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"} refunded here.</strong></p>
           <div className="row"><button className="btn ghost" onClick={() => a.retryChain(chain)}>Shield it now</button></div>
         </div>
       ) : null}
       {d.status === "off" ? <p className="tiny">Automatic deposits are off (Settings). Shield manually below.</p> : null}
-      {d.status === "unavailable" ? <p className="tiny">{name} deposits aren&apos;t available in this build right now. Nothing sent here is private until it shields.</p> : null}
-      {chain === "stellar" ? <p className="tiny">XLM on this address stays public and is never auto-shielded. The account needs its reserve. Shield XLM manually in Add if you want it private.</p> : null}
+      {d.status === "unavailable" ? <p className="tiny">{name} deposits aren&apos;t available right now.</p> : null}
+      {chain === "stellar" ? <p className="tiny">XLM here stays public. Move it in from Add.</p> : null}
     </section>
   );
 }

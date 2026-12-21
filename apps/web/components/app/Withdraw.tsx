@@ -270,7 +270,6 @@ export function WithdrawFlow({ chain, back, seg }: { chain: WithdrawChain; back:
           </div>
         ) : op.error && !op.running ? (
           <>
-            <p className="help">Nothing was taken from your private {m.name} balance unless the transaction landed. Check Activity before retrying the same amount.</p>
             {split && canCombine ? <button className="btn block" onClick={combineNotes}>Combine notes</button> : null}
             <button className="btn ghost block" onClick={() => op.reset()}>Back to the form</button>
           </>
@@ -306,9 +305,8 @@ export function WithdrawFlow({ chain, back, seg }: { chain: WithdrawChain; back:
               <button type="button" aria-pressed={feeMode === "deducted"} onClick={() => setFeeMode("deducted")}>Fee from amount</button>
             </div>
           ) : null}
-          {fee > 0n ? <p className="help">The relayer fee is bound into your proof. Whoever submits it cannot change the recipient, amount, or fee. Anyone can relay; Batin&apos;s relayer is optional.</p> : null}
-          <p className="help">A withdrawal to the wrong address or network cannot be pulled back. Check the address against the wallet or exchange account that should receive it{asset.symbol === "MockUSDC" ? ". MockUSDC is test money with no value" : ""}.</p>
-          {isFunding ? <p className="help" style={{ color: "var(--amber)" }}>This is your Sei backup address. It made your deposits, so sending here links them in public. A fresh address keeps them apart.</p> : null}
+          <p className="help">Check the address. A withdrawal to the wrong address or network can&apos;t be undone.</p>
+          {isFunding ? <p className="help" style={{ color: "var(--amber)" }}>This is your backup address, which made your deposits. Sending here links them in public.</p> : null}
           {err ? <p className="field err" role="alert">{err}</p> : null}
           <button className="btn block" onClick={confirm}>Confirm withdrawal</button>
           <button className="btn ghost block" onClick={() => { setPhase("form"); setQuote(null); }}>Back</button>
@@ -324,7 +322,7 @@ export function WithdrawFlow({ chain, back, seg }: { chain: WithdrawChain; back:
       <Top title="Withdraw" onBack={back} />
       <div className="app-col"><div className="screen">
         {seg}
-        <p className="intro">Move {asset.symbol} out of your private {m.name} balance to any {m.name} address. An exchange, a public wallet, anywhere. The withdrawal is public: recipient and amount. Use a fresh address and a round amount, and leave time after your deposit.</p>
+        <p className="intro">Send to any {m.name} address, like an exchange. This part is public.</p>
         {m.assets.length > 1 ? (
           <div className="seg" role="group" aria-label="Asset">
             {m.assets.map((a) => (
@@ -363,7 +361,7 @@ export function WithdrawFlow({ chain, back, seg }: { chain: WithdrawChain; back:
         {split && canCombine
           ? <button className="btn block" onClick={combineNotes}>Combine notes first</button>
           : <button className="btn block" onClick={toReview} disabled={busy || !ready || !amount.trim() || !to.trim()}>{busy ? "Checking the fee…" : "Review withdrawal"}</button>}
-        {ready && bal === 0n ? <p className="tiny">Nothing to withdraw on {m.name} yet. Add {asset.symbol} to your shield address, or claim a link privately on {m.name}, and it will show here.</p> : null}
+        {ready && bal === 0n ? <p className="tiny">Nothing to withdraw on {m.name} yet.</p> : null}
       </div></div>
       {toast}
     </>

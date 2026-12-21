@@ -20,7 +20,7 @@ import {
 import { useWallet } from "./WalletProvider";
 import { ChainMark } from "./ui";
 import { useOp } from "./op";
-import { Success, short } from "./ui";
+import { Success, short, Info } from "./ui";
 import { claimLinkForSolver, explain } from "@/lib/wallet/engine";
 import { SOLVER_URL } from "@/lib/config";
 import { evmAddressProblem } from "@/lib/wallet/address";
@@ -130,9 +130,7 @@ export function SolverUnavailable({ amount, checking, reason, onRetry, onSei, on
       <div className="notice rubric withicon" role="alert">
         <IconWarn width={20} height={20} aria-hidden="true" />
         <p>
-          Cross-chain claim couldn&apos;t be reached right now, so this {usdc(amount)} link
-          has <strong>not</strong> been claimed yet. Nothing has moved. You can try the
-          cross-chain check again, or claim into your private Sei balance instead.
+          Cross-chain claim isn&apos;t reachable. Nothing was claimed. Try again, or claim on Sei.
         </p>
         {reason ? <p>{reason}</p> : null}
       </div>
@@ -173,10 +171,6 @@ export function SolverDestinationChoice({ chains, amount, onSei, onChain, onPriv
     <div style={{ display: "grid", gap: 16 }}>
       <div className="field">
         <p className="label">Where should it land?</p>
-        <p className="help">
-          Nothing has been claimed yet. Pick where this {usdc(amount)} goes. You will see the
-          exact fee before you confirm anything.
-        </p>
       </div>
       <button className="btn block" onClick={onSei}><ChainMark chain="sei" size={20} />Claim into my Sei balance</button>
       {privateBase ? (() => {
@@ -192,7 +186,7 @@ export function SolverDestinationChoice({ chains, amount, onSei, onChain, onPriv
               {blocked
                 ? tooSmall ? `Private Base claims start at ${usdc(privateBase.minClaim)}.`
                   : `Private Base claims are capped at ${usdc(privateBase.maxClaim)} for now.`
-                : "Lands in your private Batin balance on Base Sepolia. Same wallet, no Base address or ETH needed. Small network fee only."}
+                : "Private, no gas needed. Small fee."}
             </p>
           </div>
         );
@@ -203,8 +197,7 @@ export function SolverDestinationChoice({ chains, amount, onSei, onChain, onPriv
             <ChainMark chain="elysium" size={20} />Claim privately on Elysium
           </button>
           <p className="tiny">
-            Lands in your private Batin balance on Elysium testnet. Same wallet, no Elysium address or HYPE needed.
-            Elysium has no real USDC yet, so you receive MockUSDC (no value) from Batin&apos;s solver inventory. No fee on testnet.
+            Private, no gas needed. Pays MockUSDC, which has no value.
           </p>
         </div>
       ) : null}
@@ -214,8 +207,7 @@ export function SolverDestinationChoice({ chains, amount, onSei, onChain, onPriv
             <ChainMark chain="bnb" size={20} />Claim privately on BNB
           </button>
           <p className="tiny">
-            Lands in your private Batin balance on BNB testnet. Same wallet, no BNB address or tBNB needed.
-            BNB has no real USDC yet, so you receive MockUSDC (no value) from Batin&apos;s solver inventory. No fee on testnet.
+            Private, no gas needed. Pays MockUSDC, which has no value.
           </p>
         </div>
       ) : null}
@@ -225,8 +217,7 @@ export function SolverDestinationChoice({ chains, amount, onSei, onChain, onPriv
             <ChainMark chain="celo" size={20} />Claim privately on Celo
           </button>
           <p className="tiny">
-            Lands in your private Batin balance on Celo Sepolia. Same wallet, no Celo address or CELO needed.
-            You receive real testnet USDC from Batin&apos;s solver inventory. You will see the exact fee before you confirm.
+            Private, no gas needed. You see the fee first.
           </p>
         </div>
       ) : null}
@@ -237,8 +228,8 @@ export function SolverDestinationChoice({ chains, amount, onSei, onChain, onPriv
           </button>
           <p className="tiny">
             {stellarNotWired
-              ? "Preview: the Stellar pool is live on testnet, but claiming there from this app isn't connected yet. Tap to see exactly where it stands. Nothing will be claimed into Sei instead."
-              : "Lands in your private Batin balance on Stellar testnet. Same wallet, no Stellar address or XLM needed. Small network fee only; you will see it exactly before you confirm."}
+              ? "Not connected yet. Tap to see where it stands."
+              : "Private, no gas needed. You see the fee first."}
           </p>
         </div>
       ) : null}
@@ -259,12 +250,11 @@ export function SolverDestinationChoice({ chains, amount, onSei, onChain, onPriv
                   : `The solver does not hold enough USDC on ${c.name} for this claim right now.`}
               </p>
             ) : (
-              <p className="tiny">Paid out publicly to an address you enter. Anyone can see that payment on {c.name}.</p>
+              <p className="tiny">Public payout to an address you enter.</p>
             )}
           </div>
         );
       })}
-      <p className="tiny">Testnet only. Claiming on another chain means trusting Batin&apos;s solver for part of the journey. You will see exactly what that means, and the exact fee, before you confirm.</p>
     </div>
   );
 }
@@ -450,53 +440,36 @@ export function SolverClaimPanel({ link, chain, mode = "public", onBack, onUseSe
 
   const trustCopy = quote ? (celo ? (
     <div className="notice" role="note">
-      <p><strong>Before you confirm, plainly:</strong> Batin runs this solver. When you confirm, your {usdc(quote.amount)} is
-        claimed privately on Sei into Batin&apos;s solver address, and the solver shields {usdc(quote.payoutAmount)} of real
-        Celo Sepolia USDC from its own inventory into your private Batin balance on Celo. This leg is the solver&apos;s own
-        move, not a bridge. For it you trust Batin&apos;s solver, and there is no automatic refund if it does not happen.
-        Testnet only, so no real money is at stake.</p>
-      <p>What stays private: the shielded deposit on Celo shows the amount publicly, but the note itself hides
-        that it is yours. Only your wallet can see and spend it. The solver learns the amount, your Batin address and the timing.
-        It does not learn who sent this link, and the sender does not learn you claimed on Celo. The Celo pool is small on
-        testnet, so this hides you among few people for now.</p>
+      <p><strong>You trust Batin&apos;s solver for this.</strong> It takes {usdc(quote.amount)} on Sei and pays {usdc(quote.payoutAmount)} into your private Celo balance. There is no automatic refund if it fails.</p>
+      <Info label="What the solver sees">
+        <p>The solver&apos;s payout is its own move, not a bridge. The shielded deposit on Celo shows the amount, but the note hides that it is yours.</p>
+        <p>The solver learns the amount, your Batin address and the timing. It does not learn who sent the link. The Celo pool is small on testnet, so it hides you among few people.</p>
+      </Info>
       {quote.trustDisclosure ? <p>{quote.trustDisclosure}</p> : null}
     </div>
   ) : mock ? (
     <div className="notice" role="note">
-      <p><strong>Before you confirm, plainly:</strong> {mockName} testnet has no real USDC, so you will receive
-        MockUSDC, which has <strong>no value</strong>. Batin runs this solver. When you confirm, your {usdc(quote.amount)} is
-        claimed privately on Sei into Batin&apos;s solver address, and the solver shields {formatUsdcAmount(quote.payoutAmount)} MockUSDC
-        from its own testnet inventory into your private Batin balance on {mockName}. {mockName} is not connected to Circle,
-        so this leg is the solver&apos;s own move, not a bridge. For it you trust Batin&apos;s solver, and there is no
-        automatic refund if it does not happen. Testnet only, so no real money is at stake.</p>
-      <p>What stays private: the shielded deposit on {mockName} shows the amount publicly, but the note itself hides
-        that it is yours. The solver learns the amount, your Batin address and the timing. It does not learn who sent
-        this link, and the sender does not learn you claimed on {mockName}. The {mockName} pool is small on testnet, so
-        this hides you among few people for now.</p>
+      <p><strong>You trust Batin&apos;s solver for this.</strong> It takes {usdc(quote.amount)} on Sei and pays {formatUsdcAmount(quote.payoutAmount)} MockUSDC, which has <strong>no value</strong>, into your private {mockName} balance. There is no automatic refund if it fails.</p>
+      <Info label="What the solver sees">
+        <p>{mockName} has no real USDC and no Circle link, so the payout is the solver&apos;s own move. The shielded deposit shows the amount, but the note hides that it is yours.</p>
+        <p>The solver learns the amount, your Batin address and the timing. It does not learn who sent the link. The {mockName} pool is small on testnet.</p>
+      </Info>
       {quote.trustDisclosure ? <p>{quote.trustDisclosure}</p> : null}
     </div>
   ) : base ? (
     <div className="notice" role="note">
-      <p><strong>Before you confirm, plainly:</strong> Batin runs this solver. When you confirm, your {usdc(quote.amount)} is
-        claimed privately on Sei into Batin&apos;s solver address. The solver then moves it to Base through Circle
-        (USDC&apos;s issuer) and shields {usdc(quote.payoutAmount)} into your private Batin balance on Base Sepolia.
-        For that middle leg you trust Batin&apos;s solver to do it correctly. This is not trustless, and there is no
-        automatic refund if it does not. Testnet only, so no real money is at stake.</p>
-      <p>What stays private: the shielded deposit on Base shows the amount publicly, but the note itself hides
-        that it is yours. Only your wallet can see and spend it. Circle sees the amount and timing of the move
-        to Base, and the solver learns the amount, your Batin address and the timing. Neither learns who sent
-        this link, and the sender does not learn you claimed on Base. The Base pool is small on testnet, so
-        this hides you among few people for now.</p>
+      <p><strong>You trust Batin&apos;s solver for this.</strong> It takes {usdc(quote.amount)} on Sei and pays {usdc(quote.payoutAmount)} into your private Base balance. There is no automatic refund if it fails.</p>
+      <Info label="What the solver sees">
+        <p>The solver moves the USDC to Base through Circle, USDC&apos;s issuer, then shields it for you. The shielded deposit shows the amount, but the note hides that it is yours.</p>
+        <p>Circle sees the amount and timing. The solver learns the amount, your Batin address and the timing. Neither learns who sent the link. The Base pool is small on testnet.</p>
+      </Info>
     </div>
   ) : (
     <div className="notice" role="note">
-      <p><strong>Before you confirm, plainly:</strong> Batin runs this solver. When you confirm, your {usdc(quote.amount)} is
-        claimed privately on Sei into Batin&apos;s solver address, and from that moment you trust Batin to send {usdc(quote.payoutAmount)} to
-        your address on {chain.name}. This is not trustless, and there is no automatic refund if the payout does not happen.
-        Testnet only, so no real money is at stake.</p>
-      <p>The solver learns the amount, the destination chain and address, and the timing. It does not learn who sent
-        this link, and the sender does not learn your destination. The payout on {chain.name} is a normal public USDC
-        transfer, so a fresh address there keeps it harder to link back to you.</p>
+      <p><strong>You trust Batin&apos;s solver for this.</strong> It takes {usdc(quote.amount)} on Sei and sends {usdc(quote.payoutAmount)} to your {chain.name} address. There is no automatic refund if it fails.</p>
+      <Info label="What the solver sees">
+        <p>The solver learns the amount, the destination and the timing. It does not learn who sent the link. The payout on {chain.name} is a normal public transfer.</p>
+      </Info>
     </div>
   )) : null;
 
@@ -516,12 +489,12 @@ export function SolverClaimPanel({ link, chain, mode = "public", onBack, onUseSe
           : `${usdc(quote.payoutAmount)} landed on ${chain.name}.`}</p>
         <p className="muted">
           {celo
-            ? "Same wallet, Celo side. Open your wallet to see it under USDC · Celo. You can send from there or withdraw it to a public Celo address."
+            ? "It shows on Home under USDC · Celo."
             : mock
-            ? `Same wallet, ${mockName} side. MockUSDC has no value. Open your wallet to see it under Private ${mockName} balance. You can send from there or withdraw to a public ${mockName} address.`
+            ? `MockUSDC has no value. It shows on Home.`
             : base
-            ? "Same wallet, Base side. Open your wallet to see it under Private Base balance. You can withdraw it to a public Base address from there."
-            : `Sent to ${short(quote.destinationAddress)}. The Sei side stayed private; this payout is public on ${chain.name}.`}
+            ? "It shows on Home."
+            : `Sent to ${short(quote.destinationAddress)}.`}
           {txLink ? <> <a href={txLink} target="_blank" rel="noreferrer">View the {celo ? "Celo" : mock ? mockName : base ? "Base" : "payout"} transaction</a></> : null}
         </p>
         <Link href="/app" className="btn block">Open your wallet</Link>
@@ -533,7 +506,7 @@ export function SolverClaimPanel({ link, chain, mode = "public", onBack, onUseSe
     return (
       <div className="result">
         <p className="big">Already claimed.</p>
-        <p className="muted">Someone opened this link first, or the sender took it back. The solver was not paid anything, and no payout is coming.</p>
+        <p className="muted">Someone opened it first, or the sender took it back. Nothing was paid.</p>
         <Link href="/app" className="btn ghost block">Go to the wallet</Link>
       </div>
     );
@@ -543,7 +516,7 @@ export function SolverClaimPanel({ link, chain, mode = "public", onBack, onUseSe
     return (
       <div className="result">
         <p className="big">Not in the pool yet.</p>
-        <p className="muted">The payment behind this link hasn&apos;t landed, or the pool view is behind. Nothing was claimed. Wait a moment, then try again. You may need a fresh quote.</p>
+        <p className="muted">Nothing was claimed. Wait a moment and try again.</p>
         <button className="btn block" onClick={() => { setClaimStatus(null); setPhase("form"); setQuote(null); }}>Try again</button>
         <button className="btn ghost block" onClick={onUseSei}>Claim into my Sei balance instead</button>
       </div>
@@ -570,26 +543,19 @@ export function SolverClaimPanel({ link, chain, mode = "public", onBack, onUseSe
         <p className="label">{celo ? "Claim privately on Celo" : mock ? `Claim privately on ${mockName}` : base ? "Claim privately on Base" : `Claim on ${chain.name}`}</p>
         {celo ? (
           <p className="help">
-            This lands in your private Batin balance on Celo Sepolia. The same wallet you are using now.
-            No Celo address, no CELO, nothing to enter. You receive real testnet USDC from Batin&apos;s solver
-            inventory; you will see the exact fee before you confirm.
+            Lands in your private Celo balance. Nothing to enter.
           </p>
         ) : mock ? (
           <p className="help">
-            This lands in your private Batin balance on {mockName} testnet. The same wallet you are using now.
-            No {mockName} address, no gas token, nothing to enter. {mockName} has no real USDC yet, so you receive MockUSDC,
-            which has no value. No fee on testnet; you will see the exact amounts before you confirm.
+            Lands in your private {mockName} balance as MockUSDC, which has no value. Nothing to enter.
           </p>
         ) : base ? (
           <p className="help">
-            This lands in your private Batin balance on Base Sepolia. The same wallet you are using now.
-            No Base address, no ETH, nothing to enter. The only fee is Circle&apos;s actual cost of moving
-            the USDC to Base (about 0.06 USDC); you will see the exact fee before you confirm.
+            Lands in your private Base balance. Nothing to enter. The fee is Circle&apos;s cost, about 0.06 USDC.
           </p>
         ) : (
         <p className="help">
-          Enter the {chain.name} address that should receive the USDC. Use a fresh address you control. One you have not used for anything that names you. Because the payout there is public.
-          Double-check it: a payout to the wrong address cannot be pulled back.
+          The payout is public, so use a fresh address. Check it: a payout to the wrong address can&apos;t be pulled back.
         </p>
         )}
         {!priv ? <input
@@ -655,7 +621,7 @@ export function SolverClaimPanel({ link, chain, mode = "public", onBack, onUseSe
           ) : phase === "done" ? (
             // Proving or submitting failed before anything landed (see op.view).
             <div style={{ display: "grid", gap: 8 }}>
-              <p className="help">Nothing was claimed, and the solver was not paid. You can try again. You may need a fresh quote. Or claim into your Sei balance instead.</p>
+              <p className="help">Nothing was claimed. Try again, or claim on Sei.</p>
               <button className="btn block" onClick={() => { setPhase("form"); setQuote(null); setClaimStatus(null); }}>Try again</button>
               <button className="btn ghost block" onClick={onUseSei}>Claim into my Sei balance instead</button>
             </div>

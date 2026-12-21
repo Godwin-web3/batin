@@ -30,7 +30,7 @@ export function RequestLead({ tokenId, amount, label }: { tokenId: bigint; amoun
       <p className="intro" style={{ maxWidth: "26rem" }}>
         {label ? label : "Tap Start and confirm with Face ID or your fingerprint. That makes your wallet on this phone. Nothing moves until you pay."}
       </p>
-      {label ? <p className="tiny">That note is theirs. Anyone can write one into a link, and Batin doesn&apos;t check it.</p> : null}
+      {label ? <p className="tiny">That note is theirs. Batin doesn&apos;t check it.</p> : null}
     </>
   );
 }
@@ -111,7 +111,7 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }
       <div style={{ display: "grid", gap: 24 }}>
         <Mark className="mark" />
         <h2>One more tap.</h2>
-        <p className="intro">Your passkey is ready. Your phone asks once more so it can lock the wallet. After this, every unlock is one tap.</p>
+        <p className="intro">Your phone asks once more to lock the wallet. After this, unlocking is one tap.</p>
       </div>
       <div className="bottom-actions">
         <button className="btn block" onClick={secondTap}><IconLock className="ic" /> Finish with passkey</button>
@@ -149,7 +149,7 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }
         </button>
         {phase === "asking" ? (
           <div className="pk-wait" role="status">
-            {slow ? <p className="tiny">No prompt? Some computers and browsers can&apos;t make a passkey. You can use a passphrase instead.</p> : null}
+            {slow ? <p className="tiny">No prompt? Use a passphrase instead.</p> : null}
             <div className="row2">
               <button className="btn ghost" type="button" onClick={() => stopAsking("welcome")}>Cancel</button>
               <button className="btn ghost" type="button" onClick={() => stopAsking("pass")}>Use a passphrase</button>
@@ -179,7 +179,7 @@ function PassphraseStart({ why, busy, onBack, onDone }: { why: string | null; bu
       setErr(null); onDone(p1);
     }}>
       <h2>Lock it with a passphrase.</h2>
-      <div className="notice"><p>{why ? <>{why} </> : null}A passphrase locks the wallet on this phone instead. It also seals your backup file later.</p></div>
+      <div className="notice"><p>{why ? <>{why} </> : null}A passphrase locks the wallet on this phone instead.</p></div>
       <p className="intro">Batin can&apos;t reset it. Keep it in your password manager.</p>
       <div className="field">
         <label htmlFor="p1">Passphrase</label>

@@ -332,3 +332,13 @@ export function Seen({ chain, you, compact }: { chain: React.ReactNode; you: Rea
     </dl>
   );
 }
+
+/** A small tap that folds away how something works. Labels and warnings stay outside it. */
+export function Info({ label = "How this works", children }: { label?: string; children: React.ReactNode }) {
+  return (
+    <details className="info">
+      <summary>{label}</summary>
+      <div className="info-body">{children}</div>
+    </details>
+  );
+}
