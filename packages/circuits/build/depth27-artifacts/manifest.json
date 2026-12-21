@@ -11,7 +11,9 @@
     "bytes": 10583261,
     "parts": [
       "depth27.zkey.part1.b64",
-      "depth27.zkey.part2.b64"
+      "depth27.zkey.part2.b64",
+      "depth27.zkey.part3.b64",
+      "depth27.zkey.part4.b64"
     ]
   }
 }
