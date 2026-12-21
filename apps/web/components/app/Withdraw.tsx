@@ -14,6 +14,7 @@
 // the exact fee in a quote at review time. Sponsored submission goes
 // through the solver relay (EVM) / stellar relayer; the proof binds
 // recipient and amount, so a sponsor can only submit what was proved.
+import { sameUnresolved } from "@/lib/wallet/inflight-rules";
 import { useState } from "react";
 import type { Hex } from "viem";
 import { useWallet } from "./WalletProvider";
@@ -232,7 +233,12 @@ export function WithdrawFlow({ chain, back, seg }: { chain: WithdrawChain; back:
       const fn = chain === "base" ? withdrawBase : chain === "elysium" ? withdrawElysium : chain === "bnb" ? withdrawBnb : withdrawCelo;
       return fn(wallet, v, dest as Hex, rep);
     };
-    const r = await op.run(steps, execute);
+    const track = { kind: "withdraw" as const, chain, asset: asset.logAsset, amount: v.toString(), to: dest };
+    const same = sameUnresolved(w.inflight, track);
+    if (same) {
+      return setErr(`A withdrawal just like this one, started ${new Date(same.at).toLocaleString()}, never got a confirmed answer. Check your balance and Activity first. If it didn't go, clear it in Activity and try again.`);
+    }
+    const r = await op.run(steps, execute, track);
     if (r) {
       const logAmount = chain === "stellar"
         ? (asset.key === "USDC" ? stellar7ToUsdc6(v)?.toString() : undefined)

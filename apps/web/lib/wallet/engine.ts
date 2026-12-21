@@ -10,6 +10,7 @@ import {
   type ScanResult, type ProvedTx, type Link, type OwnedNote, type SolverQuote, type AccountKeys,
 } from "@batin/sdk";
 import { depositIdFromLogs } from "./deposit-log";
+import { readAmount } from "./amount-text";
 import { syncPoolEvents, type SyncInfo } from "./events";
 import { workerProver, type ProveProgress } from "./prover";
 import { CONTRACTS, NETWORK, BASE_CONTRACTS, BASE_NETWORK, ELYSIUM_CONTRACTS, ELYSIUM_NETWORK, BNB_CONTRACTS, BNB_NETWORK, CELO_CONTRACTS, CELO_NETWORK, CELO_SEPOLIA, ASSETS, type AssetId } from "@/lib/config";
@@ -369,14 +370,10 @@ export const combineCelo = celoOps.combine;
 
 // ------------------------------------------------------------------ amounts
 export function parseAmount(s: string, asset: AssetId): bigint {
-  const d = ASSETS[asset].decimals;
-  const t = s.trim().replace(/,/g, "");
-  if (!/^\d*(\.\d*)?$/.test(t) || t === "" || t === ".") throw new OpError("Enter an amount like 1.5");
-  const [i, f = ""] = t.split(".");
-  if (f.length > d) throw new OpError(`${ASSETS[asset].symbol} has ${d} decimal places at most.`);
-  const v = BigInt(i || "0") * 10n ** BigInt(d) + BigInt((f + "0".repeat(d)).slice(0, d) || "0");
-  if (v <= 0n) throw new OpError("Enter an amount above zero.");
-  return v;
+  // Strict: "1,25" is refused, never read as 125 (lib/wallet/amount-text).
+  const r = readAmount(s, ASSETS[asset].decimals, ASSETS[asset].symbol);
+  if (!r.ok) throw new OpError(r.error);
+  return r.units;
 }
 export function fmt(v: bigint, asset: AssetId, max = 4): string {
   const s = formatUnits(v, ASSETS[asset].decimals);

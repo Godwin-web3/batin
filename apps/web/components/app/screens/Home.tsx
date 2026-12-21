@@ -141,6 +141,7 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
             <button className="btn block" type="button" onClick={act("receive")}>Show my address</button>
           </section>
         ) : null}
+        {w.inflight.some((r) => r.phase === "unknown") ? <div className="notice rubric" role="status"><p><strong>{w.inflight.filter((r) => r.phase === "unknown").length === 1 ? "A payment isn't confirmed yet." : `${w.inflight.filter((r) => r.phase === "unknown").length} payments aren't confirmed yet.`}</strong> Check it in Activity before you send it again.</p><div className="row"><button className="btn ghost" onClick={act("activity")}>Open Activity</button></div></div> : null}
         {payday ? <div className="notice" role="status"><p><strong>Payday is due.</strong> Your team&apos;s pay is ready to send.</p><div className="row"><button className="btn ghost" onClick={act("payroll")}>Open payroll</button></div></div> : null}
         <div className="h-sec"><h3>By network</h3></div>
         <ul className="asset-rows">

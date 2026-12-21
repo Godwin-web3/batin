@@ -46,6 +46,7 @@ import type { AccountKeys, SolverQuote, BatinStellarWallet } from "@batin/sdk";
 // without the tsconfig @batin/sdk alias.
 const sdk = () => import("@batin/sdk");
 import * as StellarSdk from "@stellar/stellar-sdk";
+import { readAmount } from "./amount-text.ts";
 import { evmAddressProblem, stellarAddressProblem, isValidEvmAddress, isValidStellarAddress } from "./address.ts";
 
 /** Assets the Stellar pool holds. Pool asset ids: XLM = 1, USDC = 2 (same numbering as Sei). */
@@ -74,13 +75,10 @@ export function fmtStellar(v: bigint, max = 4): string {
 
 /** Parse a typed Stellar amount into 7dp base units. Throws a user-safe sentence. */
 export function parseStellarAmount(s: string, asset: StellarAsset): bigint {
-  const t = s.trim().replace(/,/g, "");
-  if (!/^\d*(\.\d*)?$/.test(t) || t === "" || t === ".") throw new Error("Enter an amount like 1.5");
-  const [i, f = ""] = t.split(".");
-  if (f.length > STELLAR_DECIMALS) throw new Error(`${asset} has ${STELLAR_DECIMALS} decimal places at most.`);
-  const v = BigInt(i || "0") * 10n ** BigInt(STELLAR_DECIMALS) + BigInt((f + "0".repeat(STELLAR_DECIMALS)).slice(0, STELLAR_DECIMALS) || "0");
-  if (v <= 0n) throw new Error("Enter an amount above zero.");
-  return v;
+  // Strict: "1,25" is refused, never read as 125 (lib/wallet/amount-text).
+  const r = readAmount(s, STELLAR_DECIMALS, asset);
+  if (!r.ok) throw new Error(r.error);
+  return r.units;
 }
 
 // ------------------------------------------------------------------ addresses

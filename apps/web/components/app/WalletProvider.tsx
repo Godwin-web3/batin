@@ -9,6 +9,7 @@ import { rememberMine } from "@/lib/wallet/tags";
 import { makeClient, openWallet, openBaseWallet, openElysiumWallet, openBnbWallet, openCeloWallet, relayerInfo, explain, type AppWallet, type RelayerInfo } from "@/lib/wallet/engine";
 import { readActivity, appendActivity, writeActivity, backfillDepositEntries, type Activity } from "@/lib/wallet/activity";
 import { syncActivity } from "@/lib/wallet/activity-sync";
+import { readInflight, readInflightRaw, writeInflight, newInflightId, type Inflight } from "@/lib/wallet/inflight";
 import { readAsks, writeAsks, applyMatch, ownNotes, leafHigh, type PaymentAsk, type AmbiguousPayment } from "@/lib/wallet/asks";
 import { readPayroll, writePayroll, EMPTY_PAYROLL } from "@/lib/wallet/payroll-store";
 import type { PayrollBook } from "@/lib/wallet/payroll";
@@ -34,6 +35,14 @@ interface Ctx {
   relayer: RelayerInfo | null;
   relayerError: string | null;
   activity: Activity[];
+  /** Payments that may have left this phone without a confirmed outcome (lib/wallet/inflight). This device only. */
+  inflight: Inflight[];
+  /** Records a payment the moment money may move. Returns its id. */
+  startInflight: (a: Omit<Inflight, "id" | "at" | "phase">) => Promise<string | null>;
+  /** Confirmed (the caller logs it to Activity), or the owner checked: the row goes. */
+  clearInflight: (id: string) => Promise<void>;
+  /** Stopped without an answer: the row stays, marked unknown. */
+  markInflightUnknown: (id: string) => Promise<void>;
   asks: PaymentAsk[];
   payroll: PayrollBook;
   ambiguous: AmbiguousPayment[];
@@ -148,6 +157,19 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [relayer, setRelayer] = useState<RelayerInfo | null>(null);
   const [relayerError, setRelayerError] = useState<string | null>(null);
   const [activity, setActivity] = useState<Activity[]>([]);
+  const [inflight, setInflight] = useState<Inflight[]>([]);
+  const inflightQ = useRef<Promise<unknown>>(Promise.resolve());
+  /** One write at a time, each from the latest saved list, so two quick changes can't drop a row. */
+  const editInflight = useCallback((f: (all: Inflight[]) => Inflight[]) => {
+    const key = lk.current;
+    if (!key) return Promise.resolve();
+    const run = inflightQ.current.then(async () => {
+      const now = await readInflightRaw(key);
+      setInflight(await writeInflight(key, f(now)));
+    });
+    inflightQ.current = run.then(() => {}, () => {});
+    return run;
+  }, []);
   const [asks, setAsks] = useState<PaymentAsk[]>([]);
   const [payroll, setPayroll] = useState<PayrollBook>(EMPTY_PAYROLL);
   const [ambiguous, setAmbiguous] = useState<AmbiguousPayment[]>([]);
@@ -335,6 +357,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setVault(v); setWallet(w); setAddress(a); setEntry(entryAccount(seed));
     const localLog = await readActivity(lk.current);
     setActivity(localLog);
+    setInflight(await writeInflight(lk.current, await readInflight(lk.current)));
     syncLog(seed, localLog);
     setAsks(await readAsks(lk.current));
     setPayroll(await readPayroll(lk.current));
@@ -354,7 +377,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   }, [client, onProve, doSync, doSyncBase, doSyncElysium, doSyncBnb, doSyncCelo, doSyncStellar, getRelayer, syncLog]);
 
   const lock = useCallback(() => {
-    setWallet(null); setAddress(null); setEntry(null); setState(null); setActivity([]); setAsks([]); setPayroll(EMPTY_PAYROLL); setAmbiguous([]);
+    setWallet(null); setAddress(null); setEntry(null); setState(null); setActivity([]); setInflight([]); setAsks([]); setPayroll(EMPTY_PAYROLL); setAmbiguous([]);
     setBaseWallet(null); setBaseState(null); setBaseSyncError(null); baseWalletRef.current = null;
     setElysiumWallet(null); setElysiumState(null); setElysiumSyncError(null); elysiumWalletRef.current = null;
     setBnbWallet(null); setBnbState(null); setBnbSyncError(null); bnbWalletRef.current = null;
@@ -415,7 +438,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   }, [phase, doSync, doSyncBase, doSyncElysium, doSyncBnb, doSyncCelo, doSyncStellar]);
 
   const ctx: Ctx = {
-    phase, vault, wallet, address, entry, state, info, syncing, syncProgress, syncError, relayer, relayerError, activity, asks, payroll, ambiguous, prove, conceal, client,
+    phase, vault, wallet, address, entry, state, info, syncing, syncProgress, syncError, relayer, relayerError, activity, inflight, asks, payroll, ambiguous, prove, conceal, client,
     setConceal: (b) => { setConcealS(b); localStorage.setItem("batin.v1.conceal", b ? "1" : "0"); },
     isNew,
     create: async (how) => {
@@ -492,6 +515,14 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     stellarBalance, stellarSyncing, stellarSyncError, stellarNotWired,
     syncStellar: async () => { if (address) await doSyncStellar(address); },
     refreshStellar: () => { if (address) void doSyncStellar(address); setTick((t) => t + 1); },
+    startInflight: async (a) => {
+      if (!lk.current) return null;
+      const id = newInflightId();
+      await editInflight((all) => [{ ...a, id, at: new Date().toISOString(), phase: "sending" }, ...all]);
+      return id;
+    },
+    clearInflight: (id) => editInflight((all) => all.filter((r) => r.id !== id)),
+    markInflightUnknown: (id) => editInflight((all) => all.map((r) => (r.id === id ? { ...r, phase: "unknown" } : r))),
     log: async (a) => {
       if (!lk.current) return;
       const all = await appendActivity(lk.current, { ...a, at: new Date().toISOString() });

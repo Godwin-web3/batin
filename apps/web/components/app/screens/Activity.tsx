@@ -10,7 +10,7 @@ import { RequestList } from "../Merchant";
 import { deposit, refund, claimLink, requestApproval, linkUrlForChain, requestBaseApproval, requestElysiumApproval, requestBnbApproval, requestCeloApproval, explain, OpError, claimBaseLink, claimElysiumLink, claimBnbLink, claimCeloLink } from "@/lib/wallet/engine";
 import { txIndex, depositCommitments } from "@/lib/wallet/events";
 import { ASSETS, CONTRACTS, txUrl, BASE_CONTRACTS, ELYSIUM_CONTRACTS, BNB_CONTRACTS, CELO_CONTRACTS, type AssetId } from "@/lib/config";
-import { getStellarAdapter } from "@/lib/wallet/stellar-adapter";
+import { getStellarAdapter, fmtStellar } from "@/lib/wallet/stellar-adapter";
 import type { Activity } from "@/lib/wallet/activity";
 import { parseLink } from "@batin/sdk";
 import { Amount, CHAIN_NAME, when, ActivityList } from "./shared";
@@ -102,6 +102,9 @@ export function ActivityScreen({ back }: { back: () => void }) {
     setBusy(null);
   };
 
+  const unconfirmed = w.inflight.filter((r) => filter === "all" || r.chain === filter);
+  const shortTo = (t: string) => (t.length > 14 ? `${t.slice(0, 8)}…${t.slice(-4)}` : t);
+
   return (
     <>
       <Top title="Activity" onBack={back} right={<button className="iconbtn" aria-label="Sync" onClick={() => w.sync()}><IconSync /></button>} />
@@ -112,6 +115,26 @@ export function ActivityScreen({ back }: { back: () => void }) {
             <button key={c} type="button" aria-pressed={filter === c} onClick={() => setFilter(c)}>{c === "all" ? "All" : <><ChainMark chain={c} size={18} />{CHAIN_NAME[c]}</>}</button>
           ))}
         </div>
+
+        {unconfirmed.length ? <div className="h-sec"><h3>Not confirmed yet</h3><span className="count">{unconfirmed.length}</span></div> : null}
+        {unconfirmed.length ? <p className="tiny">These started on this phone but never got a confirmed answer. Some may have gone. Check your balance before you send the same payment again, then clear the ones that didn&apos;t go.</p> : null}
+        {unconfirmed.length ? (
+          <ul className="list act-list">
+            {unconfirmed.map((r) => (
+              <li key={r.id}>
+                <AssetMark chain={r.chain} sym={ASSETS[(r.asset ?? 2) as AssetId].symbol} size={38} />
+                <span className="t">{r.kind === "link" ? "Payment link" : r.kind === "withdraw" ? "Withdrawal" : "Payment"}{r.to ? <> to {r.to.startsWith("@") ? r.to : shortTo(r.to)}</> : null}</span>
+                <span className="v">{r.chain === "stellar" ? `${fmtStellar(BigInt(r.amount))} ${ASSETS[(r.asset ?? 2) as AssetId].symbol}` : <Amount v={BigInt(r.amount)} a={(r.asset ?? 2) as AssetId} />}</span>
+                <span className="s"><span className="pill wait">{r.phase === "sending" ? "Sending" : "Unknown"}</span> · {CHAIN_NAME[r.chain]} · {when(r.at)}</span>
+                {r.phase === "unknown" ? (
+                  <span className="x">
+                    <button className="btn ghost sm" type="button" onClick={async () => { await w.clearInflight(r.id); say("Cleared."); }}>I&apos;ve checked. Clear it</button>
+                  </span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        ) : null}
 
         {deposits.length ? <div className="h-sec"><h3>Waiting for approval</h3><span className="count">{deposits.length}</span></div> : null}
         {deposits.length ? <p className="tiny">The testnet approval service lets new money into the pool. It can delay a deposit, but it can&apos;t take it. You can refund any time.</p> : null}

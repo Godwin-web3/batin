@@ -109,7 +109,7 @@ export function AppShell({ intent, onExit, initialView = "home" }: { intent: Int
       : view === "receive" ? <Receive back={back} go={goView} />
       : view === "request" ? <Receive back={back} go={goView} initialTab="request" />
       : view === "add" ? <Add key={chain} back={back} initialChain={chain} goReceive={() => goView("receive")} />
-      : view === "send" ? <Send key={chain + payTo} back={back} initialChain={chain} initialTo={payTo} />
+      : view === "send" ? <Send key={chain + payTo} back={back} initialChain={chain} initialTo={payTo} onActivity={() => goView("activity")} />
       : view === "withdraw" ? <Withdraw key={chain} back={back} initialChain={chain} goChain={goChain} />
       : view === "chain" ? <ChainDetail chain={chain} back={back} go={goView} goChain={goChain} />
       : view === "activity" ? <ActivityScreen back={back} />

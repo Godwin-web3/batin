@@ -11,12 +11,15 @@ import { ASSETS, txUrl, baseTxUrl, elysiumTxUrl, bnbTxUrl, celoTxUrl, SOLVER_URL
 import { StellarSendForm } from "../Stellar";
 import type { Activity } from "@/lib/wallet/activity";
 import { resolvePayee } from "@/lib/names";
+import { sameUnresolved, type Inflight } from "@/lib/wallet/inflight-rules";
 import { ChainSeg, CHAIN_NAME } from "./shared";
 import type { View, ChainChoice } from "./shared";
 import { Add } from "./Add";
 
 // ------------------------------------------------------------------ send (address or link)
-export function Send({ back, initialChain = "sei", initialTo = "", initialMode }: { back: () => void; initialChain?: ChainChoice; initialTo?: string; initialMode?: "address" | "link" }) {
+export function Send({ back, initialChain = "sei", initialTo = "", initialMode, onActivity }: { back: () => void; initialChain?: ChainChoice; initialTo?: string; initialMode?: "address" | "link"; onActivity?: () => void }) {
+  // an earlier payment just like this one that never got a confirmed answer
+  const [held, setHeld] = useState<Inflight | null>(null);
   const w = useWallet();
   const op = useOp();
   const [toast, say] = useToast();
@@ -78,8 +81,17 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode }
     if (r) { await w.log({ kind: "combine", asset, hash: r.hash }); w.refresh(); op.reset(); say("Ready. Now send."); }
   };
 
+  useEffect(() => { setHeld(null); }, [amount, to, chain, mode]);
+
+  /** True when an unconfirmed payment just like this one is still on the list: show it instead of paying twice. */
+  const holdIfRepeat = (t: Omit<Inflight, "id" | "at" | "phase">) => {
+    const same = sameUnresolved(w.inflight, t);
+    if (same) setHeld(same);
+    return !!same;
+  };
+
   const start = async () => {
-    setErr(null);
+    setErr(null); setHeld(null);
     let v: bigint;
     try { v = parseAmount(amount, effAsset); } catch (e) { return setErr(explain(e).message); }
     if (v > max) {
@@ -97,10 +109,14 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode }
       const logChain = chain === "elysium" ? "elysium" as const : chain === "bnb" ? "bnb" as const : chain === "celo" ? "celo" as const : "base" as const;
       const refresh = () => { if (chain === "elysium") w.refreshElysium(); else if (chain === "bnb") w.refreshBnb(); else if (chain === "celo") w.refreshCelo(); else w.refreshBase(); };
       if (mode === "address") {
-        const r = await op.run(defs, (rep) => (chain === "elysium" ? sendElysium(evmWallet!, v, to, rep) : chain === "bnb" ? sendBnb(evmWallet!, v, to, rep) : chain === "celo" ? sendCelo(evmWallet!, v, to, rep) : sendBase(evmWallet!, v, to, rep)));
+        const track = { kind: "payment" as const, chain: logChain, asset: 2 as const, amount: v.toString(), to: to.trim() };
+        if (holdIfRepeat(track)) return;
+        const r = await op.run(defs, (rep) => (chain === "elysium" ? sendElysium(evmWallet!, v, to, rep) : chain === "bnb" ? sendBnb(evmWallet!, v, to, rep) : chain === "celo" ? sendCelo(evmWallet!, v, to, rep) : sendBase(evmWallet!, v, to, rep)), track);
         if (r) { await w.log({ kind: "payment", asset: 2, amount: v.toString(), hash: r.hash, to: short(to.trim(), 5), note: `private ${evmName} balance`, chain: logChain }); refresh(); setResult({ hash: r.hash, chain }); }
       } else {
-        const r = await op.run(defs, (rep) => (chain === "elysium" ? createLinkElysium(evmWallet!, v, rep) : chain === "bnb" ? createLinkBnb(evmWallet!, v, rep) : chain === "celo" ? createLinkCelo(evmWallet!, v, rep) : createLinkBase(evmWallet!, v, rep)));
+        const track = { kind: "link" as const, chain: logChain, asset: 2 as const, amount: v.toString() };
+        if (holdIfRepeat(track)) return;
+        const r = await op.run(defs, (rep) => (chain === "elysium" ? createLinkElysium(evmWallet!, v, rep) : chain === "bnb" ? createLinkBnb(evmWallet!, v, rep) : chain === "celo" ? createLinkCelo(evmWallet!, v, rep) : createLinkBase(evmWallet!, v, rep)), track);
         if (r) { await w.log({ kind: "link", asset: 2, amount: v.toString(), hash: r.hash, note: `private ${evmName} balance`, chain: logChain }); refresh(); setResult({ hash: r.hash, url: r.url, chain }); }
       }
       return;
@@ -111,10 +127,14 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode }
     if (mode === "address") {
       let payee;
       try { payee = await resolvePayee(w.client, to); } catch (e) { return setErr(explain(e).message); }
-      const r = await op.run(defs, (rep) => payAddress(w.wallet!, relayer, asset, v, payee.address, rep));
+      const track = { kind: "payment" as const, chain: "sei" as const, asset, amount: v.toString(), to: payee.name ? `@${payee.name}` : payee.address };
+      if (holdIfRepeat(track)) return;
+      const r = await op.run(defs, (rep) => payAddress(w.wallet!, relayer, asset, v, payee.address, rep), track);
       if (r) { await w.log({ kind: "payment", asset, amount: v.toString(), hash: r.hash, to: payee.name ? `@${payee.name}` : short(payee.address, 5) }); w.refresh(); setResult({ hash: r.hash, chain }); }
     } else {
-      const r = await op.run(defs, (rep) => createLink(w.wallet!, relayer, asset, v, rep));
+      const track = { kind: "link" as const, chain: "sei" as const, asset, amount: v.toString() };
+      if (holdIfRepeat(track)) return;
+      const r = await op.run(defs, (rep) => createLink(w.wallet!, relayer, asset, v, rep), track);
       if (r) { await w.log({ kind: "link", asset, amount: v.toString(), hash: r.hash }); w.refresh(); setResult({ hash: r.hash, url: r.url, chain }); }
     }
   };
@@ -127,7 +147,7 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode }
     <>
       <Top title="Send" onBack={op.running ? undefined : () => { op.reset(); setResult(null); }} />
       <div className="app-col"><div className="screen">
-        <h2>{result ? (result.url ? "Your link is ready." : "Paid. Privately.") : op.error ? "Payment stopped." : mode === "link" ? "Making your link…" : "Paying…"}</h2>
+        <h2>{result ? (result.url ? "Your link is ready." : "Paid. Privately.") : op.error ? (op.outcome === "nothing" ? "Payment stopped." : "Not confirmed yet.") : mode === "link" ? "Making your link…" : "Paying…"}</h2>
         {op.view}
         {result ? (
           <div className="result">
@@ -197,6 +217,16 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode }
           </div>
         ) : null}
         {suggested ? <p className="help" role="status">Your private {CHAIN_NAME[chain]} balance can&apos;t cover this, but your private {CHAIN_NAME[suggested]} balance can. <button className="textbtn" type="button" onClick={() => { setChain(suggested); setErr(null); }}>Send from {CHAIN_NAME[suggested]} instead</button></p> : null}
+        {held ? (
+          <div className="notice rubric" role="alert">
+            <p><strong>A payment just like this one may already have gone.</strong></p>
+            <p>{fmt(BigInt(held.amount), held.asset ?? 2)} {ASSETS[held.asset ?? 2].symbol}{held.to ? <> to {held.to.startsWith("@") ? held.to : short(held.to, 6)}</> : " as a link"}, started {new Date(held.at).toLocaleString()}. It never got a confirmed answer. Check your balance and Activity before you pay again.</p>
+            <div className="row2">
+              {onActivity ? <button className="btn ghost" type="button" onClick={onActivity}>Open Activity</button> : null}
+              <button className="btn ghost" type="button" onClick={async () => { await w.clearInflight(held.id); setHeld(null); say("Cleared. You can pay now."); }}>It didn&apos;t go. Clear it</button>
+            </div>
+          </div>
+        ) : null}
         {blocked ? <p className="field err" role="alert">Your balance needs one quick step before this payment. Tap Get it ready, then send. A large amount may need it twice.</p> : err ? <p className="field err" role="alert">{err}</p> : null}
         <Seen compact chain={<>That a private payment happened, and when.{evm ? <> The {evmName} pool is small, so fewer payments hide yours.</> : null}</>} you={mode === "link" ? "The amount, and when it's claimed." : "The amount, and who you paid."} />
         {blocked
