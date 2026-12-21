@@ -45,10 +45,13 @@ export async function createPasskey(signal?: AbortSignal): Promise<PasskeyResult
         user: { id: rand(16), name, displayName: name },
         challenge: rand(32),
         pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
-        authenticatorSelection: { residentKey: "required", userVerification: "required", authenticatorAttachment: "platform" },
+        authenticatorSelection: { residentKey: "required", userVerification: "required" },
+        // No platform-only restriction: on a PC the browser can offer Google Password Manager,
+        // Windows Hello, or a phone. PRF is still checked below before anything is sealed.
+        hints: ["client-device", "hybrid"],
         timeout: 120_000,
         extensions: { prf: { eval: { first: PRF_SALT } } } as any,
-      },
+      } as any,
       signal,
     });
   } catch (e: any) {
@@ -106,8 +109,9 @@ export async function discoverPasskey(): Promise<
     a = await navigator.credentials.get({
       publicKey: {
         rpId, challenge: rand(32), userVerification: "required", timeout: 120_000,
+        hints: ["client-device", "hybrid"],
         extensions: { prf: { eval: { first: PRF_SALT } } } as any,
-      },
+      } as any,
     });
   } catch (e: any) {
     if (e?.name === "NotAllowedError" || e?.name === "AbortError") return { kind: "cancelled" };

@@ -7,6 +7,23 @@ import { createPasskey, passkeySecret, discoverPasskey } from "@/lib/wallet/quic
 import { explain } from "@/lib/wallet/engine";
 import { IconLock } from "./icons";
 
+
+export function PasskeyPcHelp() {
+  return (
+    <details className="notice">
+      <summary><strong>On a PC and only seeing a phone QR code?</strong></summary>
+      <p>That QR/Bluetooth option is Chrome asking your phone to approve. It does not mean your Google passkey is gone.</p>
+      <ol>
+        <li>Use Chrome on the PC and sign in to the same Google account used on your phone.</li>
+        <li>Turn on Chrome sync / Google Password Manager, wait a minute, then tap Restore with passkey again.</li>
+        <li>In the passkey window, choose the Batin passkey from Google Password Manager if shown. Windows Hello only works if the passkey was created/saved there.</li>
+        <li>If only “iPhone, iPad, or Android device” appears, scan the QR with your phone and approve with Face ID/fingerprint. Keep Bluetooth on for that flow.</li>
+        <li>If no passkey appears anywhere, restore from your encrypted backup file and passphrase below. Batin cannot reset a lost passkey or passphrase.</li>
+      </ol>
+    </details>
+  );
+}
+
 export function RestoreFlow({ onDone, onBack }: { onDone: () => void; onBack: () => void }) {
   const w = useWallet();
   const [file, setFile] = useState<any>(null);
@@ -22,7 +39,7 @@ export function RestoreFlow({ onDone, onBack }: { onDone: () => void; onBack: ()
     try {
       const r = await discoverPasskey();
       if (r.kind === "cancelled") setErr("That didn't go through. Tap once more, or restore from your backup file below.");
-      else if (r.kind === "missing") setErr("No Batin passkey found on this device. It may not have synced here yet. Restore from your backup file below.");
+      else if (r.kind === "missing") setErr("No Batin passkey was offered here. On a PC, check Chrome is signed in to the same Google account and sync is on, or use the phone QR option. Otherwise restore from your backup file below.");
       else if (r.kind === "no-prf") setErr("This browser doesn't hand Batin the passkey secret it needs (WebAuthn PRF). Restore from your backup file below.");
       else { setPkStep("Passkey confirmed. Looking for your backup…"); await w.restorePasskeyBackup(r); onDone(); }
     } catch (e2) { setErr(explain(e2).message); } finally { setPkBusy(false); setPkStep(null); }
@@ -34,7 +51,8 @@ export function RestoreFlow({ onDone, onBack }: { onDone: () => void; onBack: ()
       <div className="screen" style={{ paddingBottom: 0 }}>
         <h2>Restore with your passkey</h2>
         {w.phase === "locked" ? <p className="notice" role="note">Another wallet is locked on this device. Restoring replaces it here, so make sure you have its backup first.</p> : null}
-        <p className="intro">If passkey backup was on, confirm with Face ID or your fingerprint to bring your wallet back.</p>
+        <p className="intro">If passkey backup was on, choose your Batin passkey from Google Password Manager, Windows Hello, iCloud Keychain, or your phone to bring your wallet back.</p>
+        <PasskeyPcHelp />
         <button className="btn block" onClick={viaPasskey} disabled={pkBusy}><IconLock className="ic" /> {pkBusy ? (pkStep ?? "Waiting for your passkey…") : "Restore with passkey"}</button>
         {err ? <p className="restore-err" role="alert">{err}</p> : null}
       </div>
@@ -84,7 +102,7 @@ export function Unlock({ onRestoreDifferent }: { onRestoreDifferent?: () => void
       const m = e instanceof PasskeyProblem ? e.message : explain(e).message;
       setErr({
         title: m,
-        next: canPass ? "Unlock with your backup passphrase below. Once you're in, Settings can set up a passkey on this phone."
+        next: canPass ? "Unlock with your backup passphrase below. Once you're in, Settings can set up a passkey on this device."
           : "Try again. This wallet has no backup passphrase yet, so the passkey is the only way in on this phone.",
       });
       if (canPass) { setUsePass(true); setTimeout(() => passRef.current?.focus(), 50); }
@@ -144,7 +162,7 @@ export function AddPasskeyButton({ say, primary }: { say: (m: string) => void; p
   };
   return (
     <>
-      <button className={primary ? "btn" : "btn ghost block"} onClick={go} disabled={busy}><IconLock className="ic" /> {pending ? "One more tap to finish" : "Set up a passkey on this phone"}</button>
+      <button className={primary ? "btn" : "btn ghost block"} onClick={go} disabled={busy}><IconLock className="ic" /> {pending ? "One more tap to finish" : "Set up a passkey on this device"}</button>
       {err ? <p className="field err" role="alert">{err}</p> : null}
     </>
   );
@@ -157,7 +175,7 @@ export function AddPasskeyNotice({ say }: { say: (m: string) => void }) {
   if (hide || !w.vault || w.vault.passkey?.madeHere || !w.vault.passWrapped) return null;
   return (
     <div className="notice">
-      <p><strong>Unlock with Face ID or your fingerprint?</strong></p>
+      <p><strong>Unlock with a passkey on this device?</strong></p>
       <div className="row"><AddPasskeyButton say={say} primary /><button className="btn ghost" onClick={() => setHide(true)}>Not now</button></div>
     </div>
   );
