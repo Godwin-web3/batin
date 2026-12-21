@@ -24,11 +24,19 @@ export { stellarArchiveServingEnabled } from "./stellar-archive-core";
 export type { StellarArchive };
 
 function blobStore(token: string): StellarArchiveStore {
+  // Read-only view of the seed bundled with the deployment (.data/stellar-events,
+  // traced in next.config.ts). Used when the blob holds an older archive or none
+  // yet, so switching to Blob never restarts from the deploy ledger.
+  const seed = fileStellarArchiveStore(stellarArchiveFilePath(), { allowTmpFallback: false });
   return {
     async read() {
       const r = await get(STELLAR_ARCHIVE_BLOB_PATH, { access: "private", token, useCache: false });
-      if (!r || r.statusCode !== 200) return null;
-      return JSON.parse(await new Response(r.stream).text()) as StellarArchive;
+      const stored =
+        r && r.statusCode === 200 ? (JSON.parse(await new Response(r.stream).text()) as StellarArchive) : null;
+      const bundled = await seed.read();
+      if (!stored) return bundled;
+      if (!bundled) return stored;
+      return bundled.toLedger > stored.toLedger ? bundled : stored;
     },
     async write(archive) {
       await put(STELLAR_ARCHIVE_BLOB_PATH, JSON.stringify(archive), {
