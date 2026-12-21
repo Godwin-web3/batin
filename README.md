@@ -1,15 +1,20 @@
 # Batin
 
-**Send normal. Receive private. Claim anywhere.**
+**Money moves publicly. Batin gives it a private destination.**
 
-Batin (Arabic *bātin*, "the hidden, inner side") is a phone-first private
-payments network with shielded pools on six testnets: Sei, Base, Stellar,
-Elysium, BNB and Celo. Anyone can pay a shield address with ordinary USDC and
-it lands in the receiver's private balance automatically. Payment requests can
-be paid by a non-user from a public wallet. Claim links and QR cash land on
-the chain the receiver chooses, and the sender can take them back until
-claimed. Businesses get private payroll with payslips, a phone point of sale,
-and hosted checkout. Keys are self-custodied behind a passkey.
+Batin (Arabic *bātin*, "the hidden, inner side") is a private payment and
+settlement layer for people, businesses, and applications. Send normal.
+Receive private. Claim anywhere.
+
+Live app: **https://batin.online**
+
+Shielded pools are live on six testnets: Sei, Base, Stellar, Elysium, BNB
+and Celo. Anyone can pay a shield address with ordinary USDC and it lands in
+the receiver's private balance automatically. Payment requests and claim
+links can be paid by a non-user from a public wallet, and the receiver
+chooses the chain to claim on. Businesses get a till/POS, hosted checkout,
+payment requests, payroll and payslips. Developers get a checkout SDK.
+Keys are self-custodied behind a passkey, with no seed phrase to write down.
 
 > **Testnet only. Not audited. Not for real funds.** Every pool below is a
 > testnet deployment. The Groth16 verifier comes from a single-party
@@ -20,6 +25,10 @@ and hosted checkout. Keys are self-custodied behind a passkey.
 > delay or refuse a step and are not trustless. Sei, Base, Stellar and Celo
 > use testnet USDC; Elysium and BNB use MockUSDC. See
 > [docs/architecture.md](docs/architecture.md) for trust and privacy limits.
+
+Depth-27 circuit, emergency-exit and variable-insertion code is merged in
+this repo, but depth-27 pools are **not live yet**; the live testnet pools
+below remain depth 20. No Batin token has launched.
 
 Spec: [`spec/Spec-v2.1.md`](spec/Spec-v2.1.md). Build log: [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -61,8 +70,8 @@ payment requests, claim links, QR cash, passkey backup. Testnet only.
 - **Activity**: unified, encrypted cross-device sync, deposits backfilled
   on sync including shield-address arrivals credited while away.
 
-- **Business tools**: private payroll with payslips (Sei-only today,
-  labelled in the app), phone point of sale, hosted checkout + SDK embed.
+- **Business tools**: private payroll with payslips, phone point of sale,
+  hosted checkout + SDK embed, payment requests.
 - **Shield / private transfer / claim link / unshield** across the six
   testnet pools in the table above, each a separate anonymity set.
 - **Cross-chain public payout** (solver): claim a Sei note into a one-time solver
@@ -120,8 +129,11 @@ the repo, never from the command line or git.
 
 ## Roadmap / gates
 
-- Private beta (testnet) next; stable solver hosting before mainnet (today: VM +
-  tunnel rotating ~35–40 min with short safe gaps, manual redeploy).
+- Next: attacker audit fixes, depth-27 testnet pools + exit UI, ceremony and
+  focused audit, then a capped invite-only mainnet private beta phased
+  1–2 chains first (Base, then Sei), expanding chain by chain. Stable
+  solver hosting before mainnet (today: VM + tunnel rotating ~35–40 min
+  with short safe gaps, manual redeploy).
 - Hackathons: BNB Chain Privacy (to 15 Jan 2027), Elysium Precompiles (~2 weeks),
   Codegeist 2026 (Disclosure Desk candidate, due 22 Dec 2026).
 - Mainnet gates: **NO-GO today.** Audit, trusted-setup ceremony, ASP/relayer
@@ -131,8 +143,8 @@ the repo, never from the command line or git.
   [docs/threat-model.md](docs/threat-model.md),
   [docs/trusted-setup-ceremony-plan.md](docs/trusted-setup-ceremony-plan.md) and
   [docs/audit-scope.md](docs/audit-scope.md). No audit or ceremony has started.
-  USDC only; CCTP for Sei routes, Relay later for pool-to-pool routes on
-  Relay-supported chains.
+  USDC only; Relay-first hybrid routing planned for cross-chain arrival,
+  with CCTP where native settlement matters.
 
 ## Licence
 
