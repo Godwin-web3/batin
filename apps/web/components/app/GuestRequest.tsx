@@ -30,12 +30,12 @@ export function GuestRequest() {
   if (w.phase === "ready") {
     return (
       <div className="app"><Top title="Request payment" /><div className="app-col"><main id="main"><div className="screen">
-        <h2>Get paid privately</h2>
-        <p className="intro">Show the QR or share the link. They pay from any chain&apos;s private balance; it lands in yours automatically. Withdraw to your usual wallet any time after.</p>
+        <h2>Get paid, privately.</h2>
+        <p className="intro">Show the QR or share the link. They pay from any wallet, and it moves into your private balance by itself. Withdraw to your usual wallet whenever you like.</p>
         <MerchantRequestCard initial={draft} autoCreate={!!draft.amount || !!draft.purpose || !!draft.name} />
         <RequestList />
         <Link href="/app" className="btn ghost block">Open your wallet</Link>
-        <p className="tiny">Testnet only, test funds only. Unaudited. Your passkey is your wallet. Restore on another device with the same passkey.</p>
+        <p className="tiny">Testnet only. Use test funds. Not audited. Your passkey is your wallet, so the same passkey restores it on another device.</p>
       </div></main></div></div>
     );
   }
@@ -60,8 +60,8 @@ export function GuestRequest() {
   const set = (k: keyof MerchantDraft) => (e: React.ChangeEvent<HTMLInputElement>) => setDraft((d) => ({ ...d, [k]: e.target.value }));
   return (
     <div className="app"><Top title="Request payment" /><div className="app-col"><main id="main"><div className="screen">
-      <h2>Get paid, no wallet needed first</h2>
-      <p className="intro">For shops, freelancers, anyone. Fill this in, tap once with your passkey, show the QR. Customers pay privately; the money is yours in your private balance, withdraw when you like.</p>
+      <h2>Get paid. No wallet needed first.</h2>
+      <p className="intro">Fill this in, tap once with your passkey and show the QR. Customers pay from any wallet. The money lands in a balance only you can see.</p>
       <div className="field">
         <label htmlFor="g-amount">Amount (USDC)</label>
         <input id="g-amount" className="input amount" inputMode="decimal" placeholder="0" value={draft.amount} onChange={set("amount")} />
@@ -90,7 +90,7 @@ export function GuestRequest() {
         setErr(null); setStep("passkey");
       }}>Make my payment QR</button>
       <button className="btn ghost block" type="button" onClick={() => setStep("restore")}>I already have a Batin wallet</button>
-      <p className="tiny">Testnet only, test funds only. Unaudited. The QR holds no secret: anyone can pay it, only you can spend what arrives.</p>
+      <p className="tiny">Testnet only. Use test funds. Not audited. The QR holds no secret. Anyone can pay it, and only you can spend what arrives.</p>
     </div></main></div></div>
   );
 }

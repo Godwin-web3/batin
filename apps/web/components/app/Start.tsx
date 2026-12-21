@@ -52,6 +52,7 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }
   const [pending, setPending] = useState<{ rpId: string; credentialId: Uint8Array } | null>(null);
   // a passkey prompt can hang where the device has no screen lock to offer: after a while, say so and offer a way out
   const [slow, setSlow] = useState(false);
+  const [offerPass, setOfferPass] = useState(false);
   const ask = useRef<AbortController | null>(null);
   useEffect(() => {
     if (phase !== "asking") { setSlow(false); return; }
@@ -80,7 +81,15 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }
     if (!webauthnAvailable()) { setWhy("This browser can't make passkeys."); setPhase("pass"); return; }
     setPhase("asking");
     const ac = new AbortController(); ask.current = ac;
+    // some browsers never show a prompt and never answer: stop after a minute and offer the passphrase
+    const quit = setTimeout(() => {
+      if (ask.current !== ac) return;
+      ac.abort(); ask.current = null;
+      setPhase("welcome"); setOfferPass(true);
+      setMsg("No passkey prompt came up on this device. Try again, or use a passphrase.");
+    }, 60_000);
     const r = await createPasskey(ac.signal);
+    clearTimeout(quit);
     if (ask.current !== ac) return; // the person stopped waiting; this answer is stale
     ask.current = null;
     handle(r);
@@ -146,7 +155,10 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }
               <button className="btn ghost" type="button" onClick={() => stopAsking("pass")}>Use a passphrase</button>
             </div>
           </div>
-        ) : <button className="btn ghost block" onPointerDown={onWarm} onClick={onRestore} disabled={busy}>Restore a wallet</button>}
+        ) : <>
+          {offerPass ? <button className="btn ghost block" type="button" onClick={() => { setWhy("No passkey prompt came up on this device."); setPhase("pass"); }}>Use a passphrase instead</button> : null}
+          <button className="btn ghost block" onPointerDown={onWarm} onClick={onRestore} disabled={busy}>Restore a wallet</button>
+        </>}
         {msg ? <p className="field err" role="alert">{msg}</p> : null}
         <p className="tiny" style={{ marginTop: 8 }}>Testnet only. Use test funds. Not audited. <Link href="/docs/threat-model">What you trust</Link></p>
       </div>

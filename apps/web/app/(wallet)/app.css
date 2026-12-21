@@ -1227,3 +1227,4 @@ details.more .field { margin-top: var(--s3); }
 .till-keys button:active { background: var(--sky); }
 .till-keys button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
 .ft small.fsub { white-space: normal; overflow: visible; }
+.app .welcome h2 { max-width: 14ch; }
