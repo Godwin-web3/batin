@@ -12,38 +12,38 @@ export const metadata: Metadata = {
 };
 
 const LIGHT = [
-  { name: "Paper", hex: "#F4F1EA", use: "Page ground", cr: null },
-  { name: "Ink", hex: "#14130F", use: "Text, the mark", cr: "16.5" },
-  { name: "Rubric", hex: "#A8361C", use: "The nuqta, one emphasis per view", cr: "5.8" },
-  { name: "Stone", hex: "#6B665C", use: "Secondary text, labels", cr: "5.1" },
-  { name: "Verdigris", hex: "#2E6B5E", use: "Done, approved", cr: "5.5" },
-  { name: "Amber", hex: "#8A5A00", use: "Pending, caution", cr: "5.3" },
-  { name: "Rule", hex: "#D6D0C3", use: "Hairlines only, never text", cr: "1.4" },
+  { name: "Sky", hex: "#DFE9EC", use: "Page ground, above the line", cr: null },
+  { name: "Ink", hex: "#241113", use: "Text, the mark", cr: "14.6" },
+  { name: "Ink 2", hex: "#574144", use: "Secondary text, labels", cr: "7.6" },
+  { name: "Rubric", hex: "#A8361C", use: "The nuqta, one emphasis per view", cr: "5.3" },
+  { name: "Verdigris", hex: "#2E6B5E", use: "Done, approved", cr: "5.0" },
+  { name: "Amber", hex: "#8A5A00", use: "Pending, caution", cr: "4.8" },
+  { name: "Rule", hex: "#B4C6CE", use: "Hairlines only, never text", cr: "1.4" },
 ];
 const DARK = [
-  { name: "Night", hex: "#121110", use: "Page ground", cr: null },
-  { name: "Bone", hex: "#ECE7DC", use: "Text, the mark", cr: "15.3" },
-  { name: "Ember", hex: "#E06A48", use: "The nuqta, one emphasis per view", cr: "5.7" },
-  { name: "Stone", hex: "#A39D90", use: "Secondary text, labels", cr: "7.0" },
-  { name: "Verdigris", hex: "#6FB8A5", use: "Done, approved", cr: "8.2" },
-  { name: "Amber", hex: "#E0A84A", use: "Pending, caution", cr: "8.9" },
-  { name: "Rule", hex: "#34312B", use: "Hairlines only, never text", cr: "1.5" },
+  { name: "Oxblood", hex: "#3A171A", use: "Page ground, below the line", cr: null },
+  { name: "Lit", hex: "#F5E6E2", use: "Text, the mark", cr: "13.1" },
+  { name: "Lit 2", hex: "#C3A19D", use: "Secondary text, labels", cr: "6.8" },
+  { name: "Coral", hex: "#F0835F", use: "The nuqta, one emphasis per view", cr: "6.2" },
+  { name: "Verdigris", hex: "#6FB8A5", use: "Done, approved", cr: "6.9" },
+  { name: "Amber", hex: "#E0A84A", use: "Pending, caution", cr: "7.5" },
+  { name: "Seal", hex: "#5A2A2C", use: "Hairlines and pressed states, never text", cr: "1.4" },
 ];
 
-const APP: [string, string, string, string, string][] = [
-  ["Vault", "#1C1915", "#F6F1E7", "15.6", "The balance and name cards: the side the chain can't see"],
-  ["Surface", "#FBFAF6", "#16140F", "17.6", "Cards, sheets and lists on paper"],
-  ["Verdigris wash", "#E0EFE8", "#23715D", "4.9", "Money in, a name that checks out"],
-  ["Rubric wash", "#F6E5DC", "#A8361C", "5.3", "Warnings, one per view"],
+const SURFACES: [string, string, string, string, string][] = [
+  ["Sky, deep", "#B9CDD8", "#241113", "11.0", "The top of the sky gradient, where the page begins"],
+  ["Slip", "#F7FBFC", "#241113", "17.3", "Receipts, payslips, the link card: anything that hangs from the line"],
+  ["Oxblood, deep", "#130607", "#F5E6E2", "16.4", "The bottom of the oxblood gradient"],
+  ["Lit wash", "#F5E6E2", "#A8361C", "5.4", "Warnings, one per view"],
 ];
 
 const DOWNLOADS: [string, string, string][] = [
   ["Wordmark", "SVG", "/brand/batin-wordmark.svg"],
-  ["Wordmark, on night", "SVG", "/brand/batin-wordmark-on-night.svg"],
+  ["Wordmark, on oxblood", "SVG", "/brand/batin-wordmark-on-night.svg"],
   ["Wordmark, one colour (ink)", "SVG", "/brand/batin-wordmark-mono-ink.svg"],
   ["Wordmark", "PNG 2000", "/brand/batin-wordmark-2000.png"],
   ["Mark", "SVG", "/brand/batin-mark.svg"],
-  ["Mark, on night", "SVG", "/brand/batin-mark-on-night.svg"],
+  ["Mark, on oxblood", "SVG", "/brand/batin-mark-on-night.svg"],
   ["Mark, one colour (ink)", "SVG", "/brand/batin-mark-mono-ink.svg"],
   ["Mark", "PNG 1024", "/brand/batin-mark-1024.png"],
   ["Lockup", "SVG", "/brand/batin-lockup.svg"],
@@ -86,8 +86,8 @@ function Swatches({ set, dark }: { set: typeof LIGHT; dark?: boolean }) {
     <div className="swatches">
       {set.map((s) => (
         <div className="swatch" key={s.name + s.hex}>
-          <div className="chip" style={{ background: s.hex, borderBottom: `1px solid var(--rule)`, display: "flex", alignItems: "flex-end", padding: 10, color: s.cr ? ground : (dark ? "#ECE7DC" : "#14130F"), fontFamily: "var(--mono)", fontSize: 12 }}>
-            {s.cr && Number(s.cr) < 3 ? <span style={{ background: ground, color: dark ? "#ECE7DC" : "#14130F", padding: "2px 6px" }}>{s.cr}:1 · lines only</span> : s.cr ? <span style={{ background: ground, color: s.hex, padding: "2px 6px" }}>Aa {s.cr}:1</span> : <span style={{ color: dark ? "#A39D90" : "#6B665C" }}>ground</span>}
+          <div className="chip" style={{ background: s.hex, borderBottom: `1px solid var(--rule)`, display: "flex", alignItems: "flex-end", padding: 10, color: s.cr ? ground : (dark ? "#F5E6E2" : "#241113"), fontFamily: "var(--mono)", fontSize: 12 }}>
+            {s.cr && Number(s.cr) < 3 ? <span style={{ background: ground, color: dark ? "#F5E6E2" : "#241113", padding: "2px 6px" }}>{s.cr}:1 · lines only</span> : s.cr ? <span style={{ background: ground, color: s.hex, padding: "2px 6px" }}>Aa {s.cr}:1</span> : <span style={{ color: dark ? "#C3A19D" : "#574144" }}>ground</span>}
           </div>
           <div className="meta"><b>{s.name}</b>{s.hex}<br /><span style={{ color: "var(--stone)" }}>{s.use}</span></div>
         </div>
@@ -115,15 +115,15 @@ export default function BrandPage() {
           <div className="line" />
           <h2 style={{ marginTop: 32 }}>The marks</h2>
           <div className="plates" style={{ marginTop: 24 }}>
-            <div className="plate paper" style={{ color: "#14130F" }}><Wordmark className="brand-wm" /></div>
-            <div className="plate night" style={{ color: "#ECE7DC", ["--rubric" as any]: "#E06A48" }}><Wordmark className="brand-wm" /></div>
-            <div className="plate paper" style={{ color: "#14130F" }}><Mark className="brand-mk" title="Batin mark" /></div>
-            <div className="plate night" style={{ color: "#ECE7DC", ["--rubric" as any]: "#E06A48" }}><Mark className="brand-mk" title="Batin mark on night" /></div>
+            <div className="plate paper" style={{ color: "#241113", ["--rubric" as any]: "#A8361C" }}><Wordmark className="brand-wm" /></div>
+            <div className="plate night" style={{ color: "#F5E6E2", ["--rubric" as any]: "#F0835F" }}><Wordmark className="brand-wm" /></div>
+            <div className="plate paper" style={{ color: "#241113", ["--rubric" as any]: "#A8361C" }}><Mark className="brand-mk" title="Batin mark" /></div>
+            <div className="plate night" style={{ color: "#F5E6E2", ["--rubric" as any]: "#F0835F" }}><Mark className="brand-mk" title="Batin mark on oxblood" /></div>
           </div>
           <div className="three" style={{ marginTop: 32 }}>
             <div><h3>Wordmark</h3><p>Lowercase <em>batin</em> drawn from Newsreader Medium outlines. The dot of the <em>i</em> is taken off the top and set below the baseline as a rhombus: the inner side, out of sight of the surface.</p></div>
             <div><h3>Mark</h3><p>The bowl of <span lang="ar" style={{ fontFamily: "var(--arabic)" }}>ب</span>, bā&rsquo;, the first letter of bāṭin, with its single dot beneath. The stroke is the line of the surface. The dot is the only colour.</p></div>
-            <div><h3>The nuqta</h3><p>The rhombus is the brand&rsquo;s only ornament. It appears in the marks, as the bullet in lists, and at the end of hairline rules. Nowhere else.</p></div>
+            <div><h3>The nuqta</h3><p>The rhombus stands for money out of sight. It sits in the marks, anchors each section, bullets lists, and becomes the cut gem when money drops below the line.</p></div>
           </div>
         </section>
 
@@ -144,15 +144,15 @@ export default function BrandPage() {
         <section className="section">
           <div className="line" />
           <h2 style={{ marginTop: 32 }}>Colour</h2>
-          <p style={{ maxWidth: "38rem" }}>Two grounds, one accent. Rubric is the ink medieval scribes kept for what mattered; it marks the nuqta and at most one other thing per view. Every text colour meets WCAG AA (4.5:1) on its ground; the ratio is printed on each chip.</p>
-          <h3 style={{ marginTop: 24 }}>Paper (light)</h3>
-          <div style={{ background: "#F4F1EA", padding: 16, border: "1px solid var(--rule)" }}><Swatches set={LIGHT} /></div>
-          <h3 style={{ marginTop: 32 }}>Night (dark)</h3>
-          <div style={{ background: "#121110", padding: 16, ["--rule" as any]: "#34312B", ["--stone" as any]: "#A39D90" }}><div style={{ color: "#ECE7DC" }}><Swatches set={DARK} dark /></div></div>
-          <h3 style={{ marginTop: 32 }}>In the app</h3>
-          <p style={{ maxWidth: "38rem" }}>The wallet adds a few surfaces to the same palette. Corners round only where a thumb presses: 10 px on fields, 14 px on buttons and rows, 22 px on cards. The marks stay square.</p>
+          <p style={{ maxWidth: "38rem" }}>Two grounds split by one line. Sky is the surface: what the chain shows. Oxblood is underneath: what only you see. Each ground has one accent for the nuqta, Rubric above and Coral below, and at most one other use per view. Every text colour meets WCAG AA (4.5:1) on its ground; the ratio is printed on each chip.</p>
+          <h3 style={{ marginTop: 24 }}>Sky (above the line)</h3>
+          <div style={{ background: "#DFE9EC", padding: 16, border: "1px solid var(--rule)", ["--rule" as any]: "#B4C6CE", ["--stone" as any]: "#574144" }}><div style={{ color: "#241113" }}><Swatches set={LIGHT} /></div></div>
+          <h3 style={{ marginTop: 32 }}>Oxblood (below the line)</h3>
+          <div style={{ background: "#3A171A", padding: 16, ["--rule" as any]: "#5A2A2C", ["--stone" as any]: "#C3A19D" }}><div style={{ color: "#F5E6E2" }}><Swatches set={DARK} dark /></div></div>
+          <h3 style={{ marginTop: 32 }}>Surfaces</h3>
+          <p style={{ maxWidth: "38rem" }}>Each ground runs as a gradient from its lighter tone to its deeper one. Slips are the paper things that hang from the line: their bottom edge comes to a point, and so do primary buttons. Corners round only where a thumb presses in the app.</p>
           <div className="swatches">
-            {APP.map(([name, bg, fg, cr, use]) => (
+            {SURFACES.map(([name, bg, fg, cr, use]) => (
               <div className="swatch" key={name}>
                 <div className="chip" style={{ background: bg, borderRadius: 14, border: "1px solid var(--rule)", display: "flex", alignItems: "flex-end", padding: 10, fontFamily: "var(--mono)", fontSize: 12, color: fg }}>Aa {cr}:1</div>
                 <div className="meta"><b>{name}</b>{bg}<br /><span style={{ color: "var(--stone)" }}>{use}</span></div>
@@ -167,18 +167,14 @@ export default function BrandPage() {
         <section className="section">
           <div className="line" />
           <h2 style={{ marginTop: 32 }}>Type</h2>
-          <p style={{ maxWidth: "38rem" }}>Three families, all under the SIL Open Font License and self-hosted. No other faces.</p>
+          <p style={{ maxWidth: "38rem" }}>One family for everything you read, plus a mono for data and an Arabic face for the name. All under the SIL Open Font License and self-hosted. No other faces.</p>
           <div className="type-spec">
-            <div><b>Newsreader</b><p className="label" style={{ marginTop: 4 }}>Display · 400, 500</p></div>
-            <div><p style={{ fontFamily: "var(--serif)", fontSize: "var(--step-4)", lineHeight: 1.05, margin: 0 }}>Money with an inner side.</p><p style={{ color: "var(--stone)", marginTop: 8 }}>Headlines and amounts. Tight leading, sentence case, no letterspacing.</p></div>
-          </div>
-          <div className="type-spec">
-            <div><b>IBM Plex Sans</b><p className="label" style={{ marginTop: 4 }}>Text · 400, 500, 600</p></div>
-            <div><p style={{ fontSize: "var(--step-1)", margin: 0, maxWidth: "34rem" }}>A deposit waits until it is approved. If it never is, only you can take it back.</p><p style={{ color: "var(--stone)", marginTop: 8 }}>Body, interface and buttons. 17 px base on phones.</p></div>
+            <div><b>Alegreya Sans</b><p className="label" style={{ marginTop: 4 }}>Display and text · 400, 500</p></div>
+            <div><p style={{ fontFamily: "var(--sans)", fontSize: "var(--step-4)", lineHeight: 1.02, letterSpacing: "-0.035em", margin: 0 }}>Paid in the open. Kept out of sight.</p><p style={{ fontSize: "var(--step-1)", margin: "16px 0 0", maxWidth: "34rem" }}>A deposit waits until it is approved. If it never is, only you can take it back.</p><p style={{ color: "var(--stone)", marginTop: 8 }}>Headlines at 400 with tight negative tracking, sentence case. Body, interface and buttons at 17 px on phones; 500 for labels and buttons.</p></div>
           </div>
           <div className="type-spec">
             <div><b>IBM Plex Mono</b><p className="label" style={{ marginTop: 4 }}>Data · 400, 500</p></div>
-            <div><p style={{ fontFamily: "var(--mono)", margin: 0, wordBreak: "break-all" }}>0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D</p><p style={{ color: "var(--stone)", marginTop: 8 }}>Addresses, hashes, labels in capitals with 0.09em tracking.</p></div>
+            <div><p style={{ fontFamily: "var(--mono)", margin: 0, wordBreak: "break-all" }}>0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D</p><p style={{ color: "var(--stone)", marginTop: 8 }}>Addresses, hashes and code. Never for prose.</p></div>
           </div>
           <div className="type-spec">
             <div><b>IBM Plex Sans Arabic</b><p className="label" style={{ marginTop: 4 }}>The name · 400</p></div>
@@ -234,11 +230,11 @@ export default function BrandPage() {
           <div className="line" />
           <h2 style={{ marginTop: 32 }}>Don&rsquo;t</h2>
           <ul className="ticks" style={{ maxWidth: "38rem" }}>
-            <li>Recolour the nuqta in anything but Rubric (light) or Ember (dark), except in one-colour versions.</li>
-            <li>Put the marks on photographs, gradients or translucent panels.</li>
+            <li>Recolour the nuqta in anything but Rubric (on sky) or Coral (on oxblood), except in one-colour versions.</li>
+            <li>Put the marks on photographs or translucent panels. The two brand gradients are the only gradients they sit on.</li>
             <li>Stretch, outline, shadow or animate the marks.</li>
             <li>Put the dot back on the <em>i</em>.</li>
-            <li>Use the rhombus as a decorative pattern or background.</li>
+            <li>Repeat the rhombus as a pattern or background.</li>
             <li>Use purple, neon, or crypto-genre gradients anywhere.</li>
           </ul>
         </section>

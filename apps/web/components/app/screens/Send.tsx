@@ -155,24 +155,18 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode, 
             {result.url ? (
               <>
                 <p className="big">{amount} {ASSETS[effAsset].symbol}, waiting for whoever opens the link.</p>
-                <p className="intro">Paying in person? Show this QR. They scan it with their camera and the money lands in a private balance made for them. No app to install.</p>
+                <p className="intro">In person? They scan this QR with their camera.</p>
                 <div style={{ textAlign: "center" }}><RequestQr url={result.url} alt="QR code holding this payment link. Whoever scans it can claim the money." /></div>
                 <ShareCopy value={result.url} label="Share link" shareTitle="A private payment for you" toast={say} copyWarning="Copied. Clipboard history keeps copies. The share sheet is safer." />
                 <ul className="ticks" style={{ fontSize: "0.9375rem" }}>
                   <li>A link is cash. Anyone who reads it can claim it, until it&apos;s claimed.</li>
-                  <li>Chats keep links in backups. Ask them to open it soon.</li>
-                  {result.chain === "base" || result.chain === "elysium" || result.chain === "bnb" || result.chain === "celo" ? (
-                    <>
-                      <li>This is a {result.chain === "elysium" ? "Elysium" : result.chain === "bnb" ? "BNB" : result.chain === "celo" ? "Celo" : "Base"} link: they can claim it into a private {result.chain === "elysium" ? "Elysium" : result.chain === "bnb" ? "BNB" : result.chain === "celo" ? "Celo" : "Base"} balance, or out to a public {result.chain === "elysium" ? "Elysium" : result.chain === "bnb" ? "BNB" : result.chain === "celo" ? "Celo" : "Base"} address. It can&apos;t land on Sei yet.{result.chain === "elysium" || result.chain === "bnb" ? " MockUSDC has no value." : ""}</li>
-                      <li>Changed your mind? Open the link yourself and claim it back into your private {result.chain === "elysium" ? "Elysium" : result.chain === "bnb" ? "BNB" : result.chain === "celo" ? "Celo" : "Base"} balance while it&apos;s unclaimed.</li>
-                    </>
-                  ) : <li>Changed your mind? Take it back from Activity while it&apos;s unclaimed.</li>}
+                  <li>{result.chain === "sei" ? "You can take it back from Activity until it's claimed." : "You can take it back by opening the link yourself until it's claimed."}</li>
                 </ul>
               </>
-            ) : <p className="big">{amount} {result.chain === "elysium" || result.chain === "bnb" ? "MockUSDC" : ASSETS[effAsset].symbol} paid{result.chain === "base" || result.chain === "elysium" || result.chain === "bnb" || result.chain === "celo" ? ` into their private ${result.chain === "elysium" ? "Elysium" : result.chain === "bnb" ? "BNB" : result.chain === "celo" ? "Celo" : "Base"} balance` : ""}. The chain shows only that a payment happened.</p>}
+            ) : <p className="big">{amount} {result.chain === "elysium" || result.chain === "bnb" ? "MockUSDC" : ASSETS[effAsset].symbol} paid{result.chain === "base" || result.chain === "elysium" || result.chain === "bnb" || result.chain === "celo" ? ` into their private ${result.chain === "elysium" ? "Elysium" : result.chain === "bnb" ? "BNB" : result.chain === "celo" ? "Celo" : "Base"} balance` : ""}.</p>}
             <p className="tiny">{result.chain === "base" || result.chain === "elysium" || result.chain === "bnb" || result.chain === "celo"
-              ? <><a href={result.chain === "elysium" ? elysiumTxUrl(result.hash) : result.chain === "bnb" ? bnbTxUrl(result.hash) : result.chain === "celo" ? celoTxUrl(result.hash) : baseTxUrl(result.hash)}>View the {result.chain === "elysium" ? "Elysium" : result.chain === "bnb" ? "BNB" : result.chain === "celo" ? "Celo" : "Base"} transaction</a>: you&apos;ll see no amount and no recipient. The pool is small for now, so this hides you among few people.</>
-              : <><a href={txUrl(result.hash)}>View the transaction</a>: you&apos;ll see no amount and no asset.</>}</p>
+              ? <><a href={result.chain === "elysium" ? elysiumTxUrl(result.hash) : result.chain === "bnb" ? bnbTxUrl(result.hash) : result.chain === "celo" ? celoTxUrl(result.hash) : baseTxUrl(result.hash)}>View the {result.chain === "elysium" ? "Elysium" : result.chain === "bnb" ? "BNB" : result.chain === "celo" ? "Celo" : "Base"} transaction</a></>
+              : <><a href={txUrl(result.hash)}>View the transaction</a></>}</p>
             <button className="btn ghost block" onClick={back}>Done</button>
           </div>
         ) : op.error && !op.running ? (
@@ -195,10 +189,7 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode, 
           <button type="button" aria-pressed={mode === "link"} onClick={() => setMode("link")}>As a link</button>
           <button type="button" aria-pressed={mode === "address"} onClick={() => setMode("address")}>To an address</button>
         </div>
-        <p className="intro">{mode === "link"
-          ? `A link holds the money, like cash. Send it anywhere. Whoever opens it first claims it, and they don't need a wallet first.${evm ? ` It lands on ${evmName}, in a private balance or a public address they pick.` : ""}${chain === "elysium" || chain === "bnb" ? " MockUSDC has no value." : ""}`
-          : evm ? `Pay a batin1 address from your ${evmName} balance. It lands in their private ${evmName} balance. Names don't work on ${evmName} yet, so paste the address.`
-          : "Pay an @name or a batin1 address. It lands in their private balance."}</p>
+        {mode === "link" || evm ? <p className="intro">{mode === "link" ? "A link is cash: whoever opens it first claims it." : `Paste their batin1 address. Names don't work on ${evmName} yet.`}</p> : null}
         {!evm ? <AssetSeg value={asset} onChange={(a) => { setAsset(a); setAmount(""); }} /> : null}
         <AmountField asset={effAsset} value={amount} onChange={setAmount} max={notes > 2 ? hiddenBalance(st ?? undefined, effAsset) : max} help={evm
           ? <>You have {evmState ? `${fmt(evmState.balances["2"] ?? 0n, 2)} ${evmSymbol}` : "…"} on {evmName}. No fee on testnet.</>
@@ -210,7 +201,7 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode, 
             <textarea id="to" className="textarea" placeholder={evm ? "batin1…" : "batin1… or @ada"} value={to} onChange={(e) => setTo(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
             <div className="chips"><button className="chip" type="button" onClick={async () => { try { setTo(await navigator.clipboard.readText()); } catch { say("Paste isn't allowed here. Long-press the box instead."); } }}>Paste</button></div>
             {publicAddr
-              ? <p className="field err" role="alert">That&apos;s a public wallet address. Private payments go to a batin1 address or an @name. To send to a public wallet, use Withdraw.</p>
+              ? <p className="field err" role="alert">That&apos;s a public wallet address. Use Withdraw to send there.</p>
               : evm
               ? (to.trim().startsWith("@") ? <p className="field err">@names aren&apos;t resolved on {evmName} yet. Paste their batin1 address instead.</p> : null)
               : (to.trim() ? <PayeeLine input={to} client={w.client} /> : null)}
@@ -227,7 +218,7 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode, 
             </div>
           </div>
         ) : null}
-        {blocked ? <p className="field err" role="alert">Your balance needs one quick step before this payment. Tap Get it ready, then send. A large amount may need it twice.</p> : err ? <p className="field err" role="alert">{err}</p> : null}
+        {blocked ? <p className="field err" role="alert">Tap Get it ready first. A large amount may need it twice.</p> : err ? <p className="field err" role="alert">{err}</p> : null}
         <Seen compact chain={<>That a private payment happened, and when.{evm ? <> The {evmName} pool is small, so fewer payments hide yours.</> : null}</>} you={mode === "link" ? "The amount, and when it's claimed." : "The amount, and who you paid."} />
         {blocked
           ? <button className="btn block" onClick={doCombine}>Get it ready</button>

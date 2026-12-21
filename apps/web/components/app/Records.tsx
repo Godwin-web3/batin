@@ -98,13 +98,13 @@ export function Records({ say }: { say: (m: string) => void }) {
         <div className="field"><label htmlFor="rec-from">From</label><input id="rec-from" className="input" type="date" value={from} max={to} onChange={(e) => { setFrom(e.target.value); setView(null); }} /></div>
         <div className="field"><label htmlFor="rec-to">To</label><input id="rec-to" className="input" type="date" value={to} min={from} onChange={(e) => { setTo(e.target.value); setView(null); }} /></div>
       </div>
-      <p className="help">Dates are UTC. A statement lists what this device did and the payments it received. It is your record, not a proof.</p>
+      <p className="help">Dates are UTC.</p>
       <div className="row2">
         <button className="btn ghost" type="button" disabled={!ready || !!busy} onClick={() => statement("csv")}>{busy === "csv" ? "Making…" : "Statement (CSV)"}</button>
         <button className="btn ghost" type="button" disabled={!ready || !!busy} onClick={() => statement("pdf")}>{busy === "pdf" ? "Making…" : "Statement (PDF)"}</button>
       </div>
       <div className="h-sec" style={{ marginTop: 8 }}><h4>For your accountant</h4></div>
-      <p className="help">A read-only link to the Sei payments you received in these dates. Records cover Sei for now, not Base, Stellar, Elysium, BNB or Celo. Anyone with it can check each one on Sei. It can&apos;t move money and doesn&apos;t show anything outside the dates. It also can&apos;t prove you left nothing out, and it names your Batin address.</p>
+      <p className="help">A read-only link to your Sei payments in these dates. It can&apos;t move money, and it shows your Batin address.</p>
       {view ? (
         view.link ? <>
           <ShareCopy value={view.link} label={`Share read-only link (${view.count} payment${view.count === 1 ? "" : "s"})`} shareTitle="Batin payments, read-only" toast={say} copyWarning="Copied. Whoever has this link can see these payments, not spend them." />

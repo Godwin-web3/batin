@@ -33,8 +33,8 @@ export function RestoreFlow({ onDone, onBack }: { onDone: () => void; onBack: ()
       <div className="app-col">
       <div className="screen" style={{ paddingBottom: 0 }}>
         <h2>Restore with your passkey</h2>
-        {w.phase === "locked" ? <p className="notice" role="note">A different wallet is locked on this device. Restoring replaces it here. The locked wallet stays safe only if you have its own passkey backup or backup file. Nothing on-chain moves.</p> : null}
-        <p className="intro">If passkey backup was on, your wallet is sealed with your passkey and stored where Batin can&apos;t read it. Confirm with Face ID or your fingerprint and it comes back on this device.</p>
+        {w.phase === "locked" ? <p className="notice" role="note">Another wallet is locked on this device. Restoring replaces it here, so make sure you have its backup first.</p> : null}
+        <p className="intro">If passkey backup was on, confirm with Face ID or your fingerprint to bring your wallet back.</p>
         <button className="btn block" onClick={viaPasskey} disabled={pkBusy}><IconLock className="ic" /> {pkBusy ? (pkStep ?? "Waiting for your passkey…") : "Restore with passkey"}</button>
         {err ? <p className="restore-err" role="alert">{err}</p> : null}
       </div>
@@ -45,7 +45,7 @@ export function RestoreFlow({ onDone, onBack }: { onDone: () => void; onBack: ()
         try { await w.restore(file, pass); onDone(); } catch (e2) { setErr(explain(e2).message); } finally { setBusy(false); }
       }}>
         <h2>Or restore from a backup file</h2>
-        <p className="intro">Your balance isn&apos;t in the file. After unlocking, the app rescans the pool and finds every note your keys can open.</p>
+        <p className="intro">Your balance comes back after unlocking.</p>
         <div className="field">
           <span className="lab">Backup file</span>
           <input ref={input} type="file" accept="application/json,.json" className="visually-hidden" id="bf" onChange={async (e) => {
@@ -157,7 +157,7 @@ export function AddPasskeyNotice({ say }: { say: (m: string) => void }) {
   if (hide || !w.vault || w.vault.passkey?.madeHere || !w.vault.passWrapped) return null;
   return (
     <div className="notice">
-      <p><strong>Unlock with Face ID or your fingerprint?</strong> This wallet came from a backup, so this phone doesn&apos;t have its own passkey for it yet.</p>
+      <p><strong>Unlock with Face ID or your fingerprint?</strong></p>
       <div className="row"><AddPasskeyButton say={say} primary /><button className="btn ghost" onClick={() => setHide(true)}>Not now</button></div>
     </div>
   );

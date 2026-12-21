@@ -39,7 +39,7 @@ export function Settings({ back, go }: { back: () => void; go?: Go }) {
         <section className="field">
           <div className="h-sec"><h3>Backup</h3></div>
           <PasskeyBackupFlow say={say} />
-          <p className="help">{w.vault?.backupSavedAt ? `Backup file last saved ${new Date(w.vault.backupSavedAt).toLocaleString()}.` : "Backup file not saved yet."} The file holds your seed, sealed with your backup passphrase{w.vault?.passkey ? " (and your passkey)" : ""}. Keep it too: it is the way back if every passkey device is lost.</p>
+          <p className="help">{w.vault?.backupSavedAt ? `Backup file last saved ${new Date(w.vault.backupSavedAt).toLocaleString()}.` : "Backup file not saved yet."} Keep it: it&apos;s the way back if you lose every passkey device.</p>
           <BackupFlow onSaved={() => { w.markBackupSaved(); say("Backup saved"); }} say={say} />
         </section>
         <section className="field">
@@ -53,7 +53,7 @@ export function Settings({ back, go }: { back: () => void; go?: Go }) {
         </section>
         <section className="field">
           <div className="h-sec"><h3>Shield addresses</h3></div>
-          <p className="help">One per network. Money sent to them from any wallet turns private by itself. Until then it stays public, and it never counts in your private balance. This is also where you rotate an address or use the backup address.</p>
+          <p className="help">One per network. Rotate an address or use the backup address here.</p>
           <label className="check"><input type="checkbox" checked={auto.enabled} onChange={(e) => auto.setEnabled(e.target.checked)} /> Move money that arrives on any chain into my private balance automatically</label>
           <FundingCard compact say={say} />
           {SOLVER_URL ? <DepositCard chain="base" say={say} compact /> : null}
@@ -65,7 +65,7 @@ export function Settings({ back, go }: { back: () => void; go?: Go }) {
         {([1, 2] as AssetId[]).some((a) => noteCount(w.state ?? undefined, a) > 2) ? (
           <section className="field">
             <div className="h-sec"><h3>Tidy your balance</h3></div>
-            <p className="help">Your balance is in several sealed pieces, and one payment can draw from two. This merges the two largest, privately, so bigger payments go through in one step.</p>
+            <p className="help">Lets a bigger payment go through in one step.</p>
             {([1, 2] as AssetId[]).filter((a) => noteCount(w.state ?? undefined, a) > 2).map((a) => (
               <button key={a} className="btn ghost block" disabled={op.running} onClick={() => doCombine(a)}>Tidy {ASSETS[a].symbol} ({noteCount(w.state ?? undefined, a)} pieces)</button>
             ))}
@@ -77,7 +77,7 @@ export function Settings({ back, go }: { back: () => void; go?: Go }) {
           return t && t.address === w.address ? (
             <section className="field">
               <div className="h-sec"><h3>Your old name link</h3></div>
-              <p className="help">You made the name link @{t.name} on this phone. It still works for people who opened it. New people should use your @name from Receive.</p>
+              <p className="help">@{t.name} still works. New people should use your @name.</p>
               <ShareCopy value={formatTag(t, location.origin)} label="Share name link" shareTitle={`Pay @${t.name} on Batin`} toast={say} />
             </section>
           ) : null;
@@ -85,7 +85,7 @@ export function Settings({ back, go }: { back: () => void; go?: Go }) {
         {go ? (
           <section className="field">
             <div className="h-sec"><h3>Experiments</h3></div>
-            <p className="help">Other ways to be paid that we&apos;re still testing. Your @name is the one most people need.</p>
+            <p className="help">Still being tested.</p>
             <button type="button" className="btn ghost block" onClick={() => go("handle")}>Pay by $handle</button>
             <button type="button" className="btn ghost block" onClick={() => go("phone")}>Pay by phone number</button>
           </section>
@@ -103,12 +103,12 @@ export function Settings({ back, go }: { back: () => void; go?: Go }) {
         </section>
         <section className="field danger-zone">
           <div className="h-sec"><h3>Remove from this device</h3></div>
-          <p className="help">Deletes the sealed seed and local caches from this browser. Your money stays in the pool; you can restore it with your passkey backup, or your backup file and passphrase. Type <strong>remove</strong> to confirm.</p>
+          <p className="help">Your money stays safe and can be restored with your passkey or backup file. Type <strong>remove</strong> to confirm.</p>
           <input className="input" value={confirm} onChange={(e) => setConfirm(e.target.value)} aria-label="Type remove to confirm" autoCapitalize="off" />
           <button className="btn danger block" disabled={confirm.trim().toLowerCase() !== "remove"} onClick={() => w.forget()}>Remove wallet</button>
         </section>
         <p className="tiny">Batin testnet app. Unaudited. The proving key comes from a single-operator test setup. <Link href="/docs">Docs</Link> · <Link href="/docs/licences">Licences</Link></p>
-        <p className="tiny">Chain and token logos belong to their respective projects and issuers. Batin uses them only to name chains and assets; none of them endorses Batin.</p>
+        <p className="tiny">Logos belong to their owners. None of them endorses Batin.</p>
       </div></div>
       {toast}
     </>

@@ -10,7 +10,7 @@ import type { Link as BLink } from "@batin/sdk";
 import { useWallet } from "./WalletProvider";
 import { DepositCard } from "./Deposit";
 import { useOp } from "./op";
-import { Top, ShareCopy, Success, short, haptic, useToast } from "./ui";
+import { Top, ShareCopy, Success, short, haptic, useToast, Info } from "./ui";
 import { IconWarn } from "./icons";
 import { fmt, explain, claimLinkToBatinAddress } from "@/lib/wallet/engine";
 import { STELLAR_NETWORK, stellarTxUrl } from "@/lib/config";
@@ -32,20 +32,11 @@ const CHAIN_NAME: Record<StellarDestChain, string> = { stellar: "Stellar", sei: 
 export function StellarClaimTrustCopy({ quote }: { quote?: StellarClaimQuote | null }) {
   return (
     <div className="notice" role="note">
-      <p><strong>Before you confirm, plainly:</strong> Batin runs the solver and relayer for this.
-        When you confirm, your {quote ? usdc6(quote.linkAmount) : "link"} is claimed privately on Sei
-        into Batin&apos;s one-time solver address. The link secret never leaves this device. The solver
-        then moves the USDC to Stellar through Circle (USDC&apos;s issuer); it lands with Batin&apos;s
-        relayer first, who shields {quote ? stellarAmt(quote.payoutAmount, "USDC") : "it"} into your
-        private Stellar balance. Between the money reaching Stellar and it being shielded, you trust
-        Batin&apos;s relayer to finish the job. This is not trustless, and there is no automatic refund
-        if it does not. Testnet only, so no real money is at stake.</p>
-      <p>What stays private: the shielded deposit on Stellar shows the amount publicly, but the note
-        hides that it is yours. Only your wallet can see and spend it. Circle and the solver learn the
-        amount and timing; the solver also learns your Batin address. Neither learns who sent this link,
-        and the sender does not learn you claimed on Stellar. The Stellar pool is brand new and small,
-        so this hides you among very few people for now. Nothing is claimed into your Sei balance unless
-        you tap that choice yourself.</p>
+      <p><strong>You trust Batin&apos;s solver and relayer for this.</strong> They take {quote ? usdc6(quote.linkAmount) : "the link"} on Sei and shield {quote ? stellarAmt(quote.payoutAmount, "USDC") : "it"} into your private Stellar balance. There is no automatic refund if it fails.</p>
+      <Info label="What they see">
+        <p>The link secret never leaves this device. The USDC moves to Stellar through Circle, USDC&apos;s issuer, and Batin&apos;s relayer shields it for you.</p>
+        <p>Circle and the solver learn the amount and timing. The solver also learns your Batin address. Neither learns who sent the link. The Stellar pool is new and small.</p>
+      </Info>
     </div>
   );
 }
@@ -57,16 +48,19 @@ function StellarSendTrustCopy({ quote }: { quote: StellarSendQuote }) {
     <div className="notice" role="note">
       <p><strong>Before you confirm, plainly:</strong>{" "}
         {d.kind === "link"
-          ? <>This spends {stellarAmt(quote.amount, quote.asset)} from your private Stellar balance into a claim link. A link is cash: anyone who reads it can claim it, until it&apos;s claimed. Chats keep links in backups, so ask the recipient to open it soon.</>
+          ? <>A link is cash: whoever opens it first claims the {stellarAmt(quote.amount, quote.asset)}.</>
           : d.kind === "private" && !cross
-            ? <>This pays {stellarAmt(quote.payoutAmount, quote.asset)} into their private Stellar balance. On-chain it reads as tags and hashes; the amount and recipient stay hidden, in a pool that is still very small.</>
+            ? <>This pays {stellarAmt(quote.payoutAmount, quote.asset)} into their private Stellar balance.</>
             : d.kind === "private"
-              ? <>Batin runs the solver and relayer for the cross-chain leg. Your {stellarAmt(quote.amount, quote.asset)} leaves the Stellar pool, moves to {CHAIN_NAME[d.chain]} through Circle (USDC&apos;s issuer), lands with Batin&apos;s relayer there, and is shielded into their private {CHAIN_NAME[d.chain]} balance. For that middle leg you trust Batin to finish the job. This is not trustless, and there is no automatic refund if it does not.</>
+              ? <>You trust Batin&apos;s solver and relayer to move {stellarAmt(quote.amount, quote.asset)} to their private {CHAIN_NAME[d.chain]} balance. There is no automatic refund if it fails.</>
               : cross
-                ? <>Batin runs the solver for the cross-chain leg: your {stellarAmt(quote.amount, quote.asset)} leaves the Stellar pool and {stellarAmt(quote.payoutAmount, quote.asset)} is paid out publicly on {CHAIN_NAME[d.chain]}. For that leg you trust Batin to pay out. This is not trustless, and there is no automatic refund if it does not. The payout itself is public: recipient and amount.</>
-                : <>This withdraws {stellarAmt(quote.payoutAmount, quote.asset)} to a public Stellar address. The withdrawal is public. Recipient and amount. So use a fresh address. Which notes paid for it stays hidden.</>}
-        {" "}Testnet only, unaudited, and the proving key comes from a single-operator test setup.</p>
-      {cross ? <p>The solver learns the amount, the destination chain and timing{d.kind === "private" ? ", and their Batin address" : " and address"}. It does not learn your balance or who paid you.</p> : null}
+                ? <>You trust Batin&apos;s solver to pay {stellarAmt(quote.payoutAmount, quote.asset)} publicly on {CHAIN_NAME[d.chain]}. There is no automatic refund if it fails.</>
+                : <>This withdraws {stellarAmt(quote.payoutAmount, quote.asset)} publicly. Use a fresh address.</>}
+</p>
+      <Info>
+        <p>Testnet only and unaudited. The proving key comes from a single-operator test setup.</p>
+        {cross ? <p>The solver learns the amount, the destination chain and timing{d.kind === "private" ? ", and their Batin address" : " and address"}. It does not learn your balance or who paid you.</p> : null}
+      </Info>
     </div>
   );
 }
@@ -96,9 +90,9 @@ export function StellarBalanceCard({ onSend, onAdd, onWithdraw }: { onSend: () =
       ) : null}
       <p className="tiny">
         {bal
-          ? <>On {STELLAR_NETWORK.name}, same wallet. Links claimed privately on Stellar land here; you can send from here to a link, another private balance, or a public address. Testnet only; the Stellar pool is brand new{bal.poolLeaves !== null ? <> , hidden among {bal.poolLeaves.toLocaleString("en-US")} notes</> : null}, so this hides you among very few people for now.</>
+          ? <>On {STELLAR_NETWORK.name}, same wallet.</>
           : w.stellarNotWired
-            ? <>On {STELLAR_NETWORK.name}, same wallet. The Stellar pool is live on testnet, but this app can&apos;t read or move a Stellar balance yet. So this shows no number rather than a wrong one. Nothing of yours is in there through this app, and claiming a link here is not connected yet either.</>
+            ? <>Stellar isn&apos;t connected in this app yet.</>
             : w.stellarSyncError
               ? "Couldn't read the Stellar pool just now. Your money is safe. Tap Sync to retry."
               : "Reading the Stellar pool…"}
@@ -207,11 +201,11 @@ export function StellarSendForm({ back, header, withdraw = false }: { back: () =
                 <ShareCopy value={result.linkUrl} label="Share link" shareTitle="A private payment for you" toast={say} copyWarning="Copied. Clipboard history keeps copies; share sheet is safer." />
                 <ul className="ticks" style={{ fontSize: "0.9375rem" }}>
                   <li>A link is cash. Anyone who reads it can claim it, until it&apos;s claimed.</li>
-                  <li>This is a Stellar link: it claims into a private Stellar balance. It does not land on Sei by itself.</li>
+                  <li>It claims into a private Stellar balance, not Sei.</li>
                 </ul>
               </>
             ) : <p className="big">{quote ? stellarAmt(quote.payoutAmount, asset) : ""} sent{quote?.destination.kind === "private" ? ` into their private ${CHAIN_NAME[quote.destination.chain]} balance` : ""}.</p>}
-            {result.stellarTxHash ? <p className="tiny"><a href={stellarTxUrl(result.stellarTxHash)} target="_blank" rel="noreferrer">View the Stellar transaction</a>: you&apos;ll see no amount and no recipient for the private leg. The Stellar pool is small for now, so this hides you among few people.</p> : null}
+            {result.stellarTxHash ? <p className="tiny"><a href={stellarTxUrl(result.stellarTxHash)} target="_blank" rel="noreferrer">View the Stellar transaction</a></p> : null}
             <button className="btn ghost block" onClick={back}>Done</button>
           </div>
         ) : result ? (
@@ -234,9 +228,9 @@ export function StellarSendForm({ back, header, withdraw = false }: { back: () =
         {header}
         {withdraw ? (
           <div className="flow-head"><h2>Withdraw to an external wallet</h2>
-          <p className="intro">Move money out of your private Stellar balance to a public Stellar address you control. The payout is public: recipient and amount. You&apos;ll see the exact fee and confirm before anything moves.</p></div>
+          <p className="intro">To a public Stellar address. This part is public.</p></div>
         ) : null}
-        <p className="intro" hidden={withdraw}>Send from your private Stellar balance. As a claim link, into someone&apos;s private Stellar balance, or out to a public Stellar address. Sending from Stellar to Sei or Base isn&apos;t available yet. Nothing moves without your confirm, and you&apos;ll see the exact fee first.</p>
+        
         {w.stellarNotWired ? (
           <div className="notice rubric withicon" role="note">
             <IconWarn width={20} height={20} aria-hidden="true" />
@@ -282,13 +276,13 @@ export function StellarSendForm({ back, header, withdraw = false }: { back: () =
               <div className="chips"><button className="chip" type="button" onClick={async () => { try { setAddress((await navigator.clipboard.readText()).trim()); resetQuote(); } catch { say("Paste isn't allowed here. Long-press the box instead."); } }}>Paste</button></div>
               <p className="help">{kind === "private"
                 ? chain === "stellar"
-                  ? "Lands in their private Stellar balance, not their Sei or Base one. @names aren't resolved for Stellar sends yet, so you need the address itself."
-                  : `Crosses to ${CHAIN_NAME[chain]} and lands in their private ${CHAIN_NAME[chain]} balance. They need no ${CHAIN_NAME[chain]} wallet or gas money to receive it.`
-                : "The payout is public. Recipient and amount. So use a fresh address they control, and double-check it: a payout to the wrong address cannot be pulled back."}</p>
+                  ? "Lands in their private Stellar balance. Paste the address; @names don't work here yet."
+                  : `Lands in their private ${CHAIN_NAME[chain]} balance.`
+                : "Public payout. Check the address: a payout to the wrong one can't be pulled back."}</p>
             </div>
           </>
         ) : (
-          <p className="help">Make a link that holds {asset} from your private Stellar balance. Whoever opens it claims into their private Stellar balance. It does not land on Sei by itself, and they don&apos;t need a wallet first.</p>
+          <p className="help">A link is cash: whoever opens it first claims it.</p>
         )}
         {err ? <p className="field err" role="alert">{err}</p> : null}
         {quote ? (
@@ -309,7 +303,6 @@ export function StellarSendForm({ back, header, withdraw = false }: { back: () =
             <button className="btn block" disabled={busy || !amount.trim() || (kind !== "link" && !address.trim())} onClick={getQuote}>
               {busy ? "Asking for a quote…" : withdraw ? "Review withdrawal" : "Get a quote"}
             </button>
-            <p className="tiny">Getting a quote sends nothing. You will see the exact fee and decide before anything moves.</p>
           </>
         )}
       </div></div>
@@ -388,22 +381,21 @@ export function StellarClaimPanel({ link, onBack, onUseSei }: {
     <div className="result">
       <Success />
       <p className="big">{quote ? stellarAmt(quote.payoutAmount, "USDC") : ""} is in your private Stellar balance.</p>
-      <p className="muted">Same wallet, Stellar side. Open your wallet to see it under Private Stellar balance. You can send from there to a link, another private balance, or a public address.
-        {result.stellarTxHash ? <> <a href={stellarTxUrl(result.stellarTxHash)} target="_blank" rel="noreferrer">View the Stellar transaction</a></> : null}</p>
+      <p className="muted">It shows on Home.        {result.stellarTxHash ? <> <a href={stellarTxUrl(result.stellarTxHash)} target="_blank" rel="noreferrer">View the Stellar transaction</a></> : null}</p>
       <Link href="/app" className="btn block">Open your wallet</Link>
     </div>
   );
   if (result?.status === "already-claimed") return (
     <div className="result">
       <p className="big">Already claimed.</p>
-      <p className="muted">Someone opened this link first, or the sender took it back. The solver was not paid anything, and no payout is coming.</p>
+      <p className="muted">Someone opened it first, or the sender took it back. Nothing was paid.</p>
       <Link href="/app" className="btn ghost block">Go to the wallet</Link>
     </div>
   );
   if (result?.status === "not-found") return (
     <div className="result">
       <p className="big">Not in the pool yet.</p>
-      <p className="muted">The payment behind this link hasn&apos;t landed, or the pool view is behind. Nothing was claimed. And nothing was claimed into Sei either. Wait a moment, then try again; you may need a fresh quote.</p>
+      <p className="muted">Nothing was claimed. Wait a moment and try again.</p>
       <button className="btn block" onClick={() => { setResult(null); setQuote(null); }}>Try again</button>
       <button className="btn ghost block" onClick={onUseSei}>Claim into my Sei balance instead</button>
     </div>
@@ -411,7 +403,7 @@ export function StellarClaimPanel({ link, onBack, onUseSei }: {
   if (result && (result.status === "failed" || result.status === "expired")) return (
     <div className="result">
       <p className="big">{result.status === "failed" ? "The move to Stellar failed." : "This quote expired."}</p>
-      <p className="muted">If your Sei claim already landed, the money is with the solver, not lost in the link. Keep this quote reference and contact Batin: {result.quoteId}. It has <strong>not</strong> been claimed into your Sei balance.</p>
+      <p className="muted">If your Sei claim landed, the money is with the solver, not lost. Keep this reference and contact Batin: {result.quoteId}.</p>
       <Link href="/app" className="btn ghost block">Go to the wallet</Link>
     </div>
   );
@@ -421,10 +413,7 @@ export function StellarClaimPanel({ link, onBack, onUseSei }: {
       <div className="field">
         <p className="label">Claim privately on Stellar</p>
         <p className="help">
-          This lands in your private Batin balance on {STELLAR_NETWORK.name} , the same wallet you are
-          using now. No Stellar address, no XLM, nothing to enter. Nothing has been claimed yet, and
-          nothing will be claimed into Sei unless you tap that choice yourself. You will see the exact
-          fee before you confirm.
+          Lands in your private Stellar balance. Nothing to enter.
         </p>
       </div>
       {err ? (
@@ -462,7 +451,7 @@ export function StellarClaimPanel({ link, onBack, onUseSei }: {
             </>
           )}
           {op.error && !op.running ? (
-            <p className="help">Nothing was claimed into Sei, and the solver was not paid unless the steps above say the Sei claim landed. You can try again. You may need a fresh quote. Or claim into your Sei balance instead, only if you choose to.</p>
+            <p className="help">Nothing was paid unless the steps above say the Sei claim landed. Try again, or claim on Sei.</p>
           ) : null}
         </>
       )}
@@ -525,7 +514,7 @@ export function StellarAddForm({ back, header }: { back: () => void; header?: Re
           <div className="result">
             <Success />
             <p className="big">{amount} {asset} {done.pending ? "is pending approval." : "is now private on Stellar."}</p>
-            <p className="muted">The deposit itself is public on Stellar testnet. What you do with it from here is not. <a href={stellarTxUrl(done.hash)} target="_blank" rel="noreferrer">View the Stellar transaction</a></p>
+            <p className="muted"><a href={stellarTxUrl(done.hash)} target="_blank" rel="noreferrer">View the Stellar transaction</a></p>
             <button className="btn block" onClick={back}>Done</button>
           </div>
         ) : op.error && !op.running ? <button className="btn block" onClick={() => op.reset()}>Back to the form</button> : null}
@@ -538,14 +527,14 @@ export function StellarAddForm({ back, header }: { back: () => void; header?: Re
       <Top title="Add money" onBack={back} />
       <div className="app-col"><div className="screen">
         {header}
-        <div className="flow-head"><h2>Add money on Stellar</h2><p className="intro">Send USDC to your own Stellar deposit address and it shields itself. The arrival is public; everything after shielding is private.</p></div>
+        <div className="flow-head"><h2>Add money on Stellar</h2><p className="intro">Send USDC to your Stellar deposit address. It shields itself.</p></div>
         <div className="field"><span className="step-label"><span className="step-n" aria-hidden="true">1</span>Send to your Stellar deposit address</span></div>
         <DepositCard chain="stellar" say={say} />
-        <p className="intro">Shield public Stellar testnet USDC or XLM into your private Stellar balance. Your deposit account below is derived from your Batin seed. Same account on every device, no separate Stellar wallet to back up. The deposit is public; everything after is private. Testnet only, unaudited.</p>
+        <Info><p>Your deposit account comes from your Batin seed, so it&apos;s the same on every device. The deposit is public. Everything after it is private. Testnet only, unaudited.</p></Info>
         <div className="field">
           <span className="lab">Your Stellar deposit address</span>
-          {prep === "preparing" ? <p className="help" role="status">Setting up your Stellar deposit account. Creating it and adding the USDC trustline, so payments can actually land…</p> : null}
-          {prep === "failed" ? <><p className="help" role="alert">Setup didn't finish, so don't send funds to this address yet. A payment could fail. Nothing has moved.</p><div className="chips"><button className="chip" type="button" onClick={prepare}>Retry setup</button></div></> : null}
+          {prep === "preparing" ? <p className="help" role="status">Setting up your Stellar deposit account…</p> : null}
+          {prep === "failed" ? <><p className="help" role="alert">Setup didn't finish. Don't send to this address yet.</p><div className="chips"><button className="chip" type="button" onClick={prepare}>Retry setup</button></div></> : null}
           {acct && prep === "ready" ? (
             <>
               <p className="mono" style={{ wordBreak: "break-all" }}>{acct.address}</p>
@@ -553,7 +542,7 @@ export function StellarAddForm({ back, header }: { back: () => void; header?: Re
                 <button className="chip" type="button" onClick={async () => { try { await navigator.clipboard.writeText(acct.address); say("Address copied"); } catch { say("Copy isn't allowed here. Select the address instead."); } }}>Copy</button>
               </div>
               <p className="help">
-                <>Ready to receive. On it: {fmtStellar(acct.xlm)} XLM · {fmtStellar(acct.usdc)} USDC. Send testnet USDC here from Circle&apos;s faucet (Stellar testnet), then shield it below.</>
+                <>On it: {fmtStellar(acct.xlm)} XLM · {fmtStellar(acct.usdc)} USDC.</>
               </p>
             </>
           ) : null}
@@ -567,7 +556,7 @@ export function StellarAddForm({ back, header }: { back: () => void; header?: Re
           <label htmlFor="stellar-add-amt">Amount</label>
           <input id="stellar-add-amt" className="input amount" inputMode="decimal" autoComplete="off" placeholder="0" value={amount}
             onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ""))} />
-          <p className="help">Only {asset} already on your deposit address above can be shielded. USDC on Sei or Base can&apos;t be shielded here. Claim a Sei link privately on Stellar instead.</p>
+          <p className="help">Only {asset} already on the address above can be shielded.</p>
         </div>
         {err ? <p className="field err" role="alert">{err}</p> : null}
         <button className="btn block" disabled={!amount.trim() || prep !== "ready"} onClick={start}>Shield {amount || ""} {asset} on Stellar</button>
@@ -606,18 +595,18 @@ export function StellarLinkClaimPanel({ linkUrl, amountLabel }: { linkUrl: strin
     </div>
   );
   if (result?.status === "already-claimed") return (
-    <div className="result"><p className="big">Already claimed.</p><p className="muted">Someone opened this link first, or the sender took it back. Nothing was added to your balance.</p><Link href="/app" className="btn ghost block">Go to the wallet</Link></div>
+    <div className="result"><p className="big">Already claimed.</p><p className="muted">Someone opened it first, or the sender took it back.</p><Link href="/app" className="btn ghost block">Go to the wallet</Link></div>
   );
   if (result?.status === "not-found") return (
-    <div className="result"><p className="big">Not in the Stellar pool yet.</p><p className="muted">The payment behind this link hasn&apos;t landed, or the pool view is behind. Nothing was claimed. And nothing was claimed into Sei either.</p>
+    <div className="result"><p className="big">Not in the Stellar pool yet.</p><p className="muted">Nothing was claimed. Wait a moment and try again.</p>
       <button className="btn block" onClick={() => { setResult(null); op.reset(); }}>Try again</button></div>
   );
   return (
     <div style={{ display: "grid", gap: 16 }}>
-      <p className="intro">This is a Stellar link holding {amountLabel} in Batin&apos;s Stellar testnet pool. Claiming lands in your private Stellar balance, same wallet. It never lands on Sei by itself, and you need no Stellar address or XLM (Batin sponsors the testnet fee). Nothing is claimed until you tap.</p>
+      <p className="intro">{amountLabel} on Stellar. It lands in your private Stellar balance, not Sei.</p>
       {op.view}
       <button className="btn block" disabled={op.running || !w.address} onClick={start}>Claim into my private Stellar balance</button>
-      <p className="tiny">Testnet only, unaudited. The Stellar pool is small, so this hides you among few people for now.</p>
+      <p className="tiny">Testnet only, unaudited.</p>
     </div>
   );
 }

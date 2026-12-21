@@ -124,12 +124,12 @@ export function when(at: number | string) {
 export function ActivityList({ items, hasMoney }: { items: Activity[]; hasMoney?: boolean }) {
   // a restored wallet can hold money while this list is still empty: say why, so it doesn't read as a bug
   if (!items.length && hasMoney) return (
-    <p className="empty">Your balance is right: it comes from the chain. This list only shows what this wallet recorded and synced, so payments from before a restore may not appear.</p>
+    <p className="empty">Your balance is right. Payments from before a restore may not show here.</p>
   );
   if (!items.length) return (
     <div className="empty-art">
       <img src="/art/empty.webp" width={240} height={240} alt="" loading="lazy" decoding="async" />
-      <p><b>Nothing here yet.</b>Add USDC or open a link someone sent you, and it shows up here. This list syncs between your devices, sealed so Batin can&apos;t read it.</p>
+      <p><b>Nothing here yet.</b>Add money or open a link someone sent you.</p>
       <span className="empty-chains" aria-hidden="true">{(["sei", "base", "stellar", "elysium", "bnb", "celo"] as const).map((c) => <ChainMark key={c} chain={c} size={26} />)}</span>
     </div>
   );

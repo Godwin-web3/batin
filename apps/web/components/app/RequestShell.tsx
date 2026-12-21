@@ -11,7 +11,7 @@ import { useWallet } from "./WalletProvider";
 import { RestoreFlow, Unlock } from "./Onboarding";
 import { StartFlow, RequestLead } from "./Start";
 import { useOp } from "./op";
-import { Top, AssetSeg, AmountField, short, Success, ChainMark, ShareCopy, useToast } from "./ui";
+import { Top, AssetSeg, AmountField, short, Success, ChainMark, ShareCopy, useToast, Info } from "./ui";
 import { RequestQr } from "./Merchant";
 import { Busy } from "./chrome";
 import { explain, fmt, maxSpendable, noteCount, splitBlocks, hiddenBalance, parseAmount, payAddress, combine, sendBase, sendElysium, sendBnb, sendCelo } from "@/lib/wallet/engine";
@@ -161,7 +161,7 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
     <div className="app"><Top title="Payment request" /><div className="app-col"><main id="main"><div className="screen">
       <h2>{gone ? "Open the request again" : "Can't use this request"}</h2>
       {gone
-        ? <p className="intro">The app takes the request out of the address bar as soon as it opens, so reloading this page loses it. Open the original link from your message.</p>
+        ? <p className="intro">The request leaves the address bar once it opens. Open the original link again.</p>
         : <div className="notice rubric withicon" role="alert"><IconWarn width={20} height={20} aria-hidden="true" /><p>{bad}</p></div>}
       <Link href="/app" className="btn ghost block">Go to the wallet</Link>
     </div></main></div></div>
@@ -213,7 +213,7 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
         <div className="result">
           <Success />
           <p className="big">{done.amount} is on its way into their private balance.</p>
-          <p className="muted">On-chain this is two tags and two hashes. No amount, no asset, no recipient. They see it the next time their app syncs. That is their receipt. <a href={merchant && chain === "base" ? baseTxUrl(done.hash) : merchant && chain === "elysium" ? elysiumTxUrl(done.hash) : merchant && chain === "bnb" ? bnbTxUrl(done.hash) : merchant && chain === "celo" ? celoTxUrl(done.hash) : txUrl(done.hash)}>View the transaction</a>.</p>
+          <p className="muted">They see it next time their app syncs. <a href={merchant && chain === "base" ? baseTxUrl(done.hash) : merchant && chain === "elysium" ? elysiumTxUrl(done.hash) : merchant && chain === "bnb" ? bnbTxUrl(done.hash) : merchant && chain === "celo" ? celoTxUrl(done.hash) : txUrl(done.hash)}>View the transaction</a>.</p>
           <Link href="/app" className="btn block">Open your wallet</Link>
         </div>
       ) : op.error && !op.running ? (
@@ -236,7 +236,7 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
       {merchant ? <MerchantSummary m={merchant} /> : <RequestSummary req={req} />}
       {merchant && (merchant.evmDeposit || merchant.stellarDeposit) ? <PayModeSeg mode={mode} setMode={setMode} /> : null}
       {merchant && !merchant.evmDeposit && !merchant.stellarDeposit ? (
-        <p className="tiny">This is an older request QR: private Batin payment only. Ask them for a new QR to pay normal USDC from any wallet.</p>
+        <p className="tiny">Older request: Batin payment only. Ask for a new one to pay from any wallet.</p>
       ) : null}
       {merchant ? (
         <>
@@ -248,7 +248,7 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
               </button>
             ))}
           </div>
-          <p className="tiny">It lands in their private {chain === "sei" ? "Sei" : chain === "base" ? "Base" : chain === "elysium" ? "Elysium (test MockUSDC)" : chain === "celo" ? "Celo" : "BNB (test MockUSDC)"} balance. Same wallet, every chain. Stellar requests: pay from Send within Stellar.</p>
+          <p className="tiny">It lands in their private {chain === "sei" ? "Sei" : chain === "base" ? "Base" : chain === "elysium" ? "Elysium (test MockUSDC)" : chain === "celo" ? "Celo" : "BNB (test MockUSDC)"} balance.</p>
         </>
       ) : null}
       {self ? <div className="notice"><p>This request pays your own address. The money stays yours, in a new note.</p></div> : null}
@@ -266,15 +266,14 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
       {fixedAmount ? <button className="chip" type="button" style={{ justifySelf: "start" }} onClick={() => setUnlockAmount(true)}>Pay a different amount</button> : null}
       {max === 0n && w.state ? (
         <div className="notice">
-          <p>Your hidden {ASSETS[asset].symbol} balance is empty. Add funds in the wallet, then open this request again. It stays in this tab.</p>
+          <p>Your private {ASSETS[asset].symbol} balance is empty. Add money, then come back to this tab.</p>
           <div className="row"><Link href="/app" className="btn ghost">Add funds</Link></div>
         </div>
       ) : null}
-      {blocked ? <p className="field err" role="alert">This amount is split across {notes} notes. One payment can spend two. Combine the largest two, then pay.</p> : err ? <p className="field err" role="alert">{err}</p> : null}
+      {blocked ? <p className="field err" role="alert">This amount is spread across {notes} notes. Combine the largest two, then pay.</p> : err ? <p className="field err" role="alert">{err}</p> : null}
       {blocked
         ? <button className="btn block" onClick={doCombine}>Combine notes</button>
         : <button className="btn block" onClick={start} disabled={!w.state}>Pay {amount || ""} {ASSETS[asset].symbol} privately</button>}
-      <p className="tiny">Testnet funds only. Paying does not reveal you or the amount on-chain. The person who sent the request already knows their own address.</p>
     </div>
   );
 
@@ -296,7 +295,7 @@ function RequestSummary({ req }: { req: PaymentRequest }) {
           {iv.due ? <><dt>Due</dt><dd>{dueText(iv.due)}{invoiceStatus(iv).late ? <span className="late"> · {invoiceStatus(iv).text.toLowerCase()}</span> : null}</dd></> : null}
         </dl>
       ) : req.label ? <p className="intro" style={{ marginTop: 0 }}>{req.label}</p> : null}
-      {req.label ? <p className="tiny">That note is theirs, written into the link. Sei never sees it, and the app doesn't check that they really wrote it.</p> : null}
+      {req.label ? <p className="tiny">Batin doesn't check this note.</p> : null}
       <p className="tiny">Paying <span className="mono">{short(encodeAddress(req.address), 8)}</span>. A request holds no money. Only they can spend what you send.</p>
     </>
   );
@@ -312,7 +311,7 @@ function MerchantSummary({ m }: { m: MerchantRequest }) {
         {m.reference ? <><dt>Reference</dt><dd className="mono">{m.reference}</dd></> : null}
         {m.expiry > 0 ? <><dt>Expires</dt><dd>{new Date(m.expiry * 1000).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</dd></> : null}
       </dl>
-      <p className="tiny">That name and note are written into the QR by whoever made it; Batin does not verify them. A request holds no money and no secret. Only they can spend what you send, into their private balance.</p>
+      <p className="tiny">Batin doesn't check this name or note.</p>
     </>
   );
 }
@@ -511,14 +510,14 @@ function ExternalPay({ m }: { m: MerchantRequest }) {
           <button type="button" className="btn primary block" disabled={paying || want === null || want <= 0n} onClick={() => void connectAndPay()}>
             {paying ? "Confirm in your wallet…" : connected ? `Pay ${amount || "…"} ${cfg.token} on ${cfg.label}` : `Connect wallet and pay on ${cfg.label}`}
           </button>
-          {connected ? <p className="tiny">Connected: <span className="mono">{short(connected)}</span> , your wallet approves, then shields exactly {amount} {cfg.token} straight into their private balance. They don't need to be online. You pay the {cfg.label} gas.</p> : null}
-          {!hasInjected ? <p className="tiny">No browser wallet detected on this page. Open this link inside your wallet app's browser to connect, or send manually to the address below.</p> : null}
+          {connected ? <p className="tiny">Connected: <span className="mono">{short(connected)}</span> . You pay the {cfg.label} gas.</p> : null}
+          {!hasInjected ? <p className="tiny">No wallet found. Open this link in your wallet app's browser, or send to the address below.</p> : null}
           {payErr ? <p className="field err" role="alert">{payErr}</p> : null}
           {payTx ? <p className="tiny">Sent: <a href={`${cfg.explorer}/tx/${payTx}`} target="_blank" rel="noreferrer">{short(payTx)}</a> , status below updates when it arrives, then shields when they open Batin.</p> : null}
           <p className="label">Or send manually</p>
         </>
       ) : (
-        <p className="tiny">Stellar wallets can't connect here yet. Send manually to the address below from your Stellar wallet or exchange. It auto-shields the same way.</p>
+        <p className="tiny">Send to the address below from your Stellar wallet or exchange.</p>
       )}
       <div style={{ textAlign: "center", display: "grid", gap: 8, justifyItems: "center" }}>
         <RequestQr url={address} alt={`QR code of the receiver's ${cfg.label} deposit address`} />
@@ -528,7 +527,7 @@ function ExternalPay({ m }: { m: MerchantRequest }) {
         copyWarning={`Copied. Send ${cfg.token} on ${cfg.network} only. The same address on a different network is a different place, and Batin cannot pull it back.`} />
       <div className="notice">
         <p><strong>Check the network: {cfg.network}.</strong> Send {cfg.token} only{m.reference ? <> , reference <span className="mono">{m.reference}</span> is for their records; most wallets can't attach it, the amount is what matches</> : null}.</p>
-        <p><strong>Connect wallet</strong> shields straight into their private balance. They don't need to be online, and it shows on their next sync. The amount is public on-chain (like any deposit); who it belongs to and what they do next is private.</p><p><strong>Manual send</strong> to the address below is public until it shields: it moves into their private balance when they next open Batin. If they never open Batin, it stays public on their address. It is theirs, not lost.</p>
+        <Info><p>Connect wallet shields straight into their private balance. The amount is public on-chain, like any deposit.</p><p>A manual send stays public on their address until they next open Batin. It is theirs, not lost.</p></Info>
       </div>
       <p className="tiny" aria-live="polite">
         {status === "waiting" ? `Waiting for your ${cfg.token} to arrive on ${cfg.label}… keep this page open, it checks every few seconds.`

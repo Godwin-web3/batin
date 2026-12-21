@@ -16,7 +16,7 @@ export function PhoneClaim({ back }: { back?: () => void } = {}){
   const find=async()=>{ setErr(""); setPayUrl(""); try{ const id=await phoneLookupId(lookup); const j=await call({action:"lookup",id}); const req=merchantRequestFor(j.address,{purpose:"Phone payment"}); setPayUrl(formatMerchantRequest(req,location.origin)); }catch(e:any){setErr(e.message);} };
   return <div className="app"><Top title="Pay by phone number" onBack={back} /><div className="app-col"><main id="main"><div className="screen">
     <h2>Phone-number payments</h2>
-    <p className="intro">Register your number once. People pay your number; money lands in your private balance. Your number is hashed, never on-chain and never in the payment link.</p>
+    <p className="intro">Let people pay your phone number. It&apos;s never on-chain.</p>
     <div className="field"><label htmlFor="ph-1">Your phone number, international format</label><input id="ph-1" className="input" placeholder="+2348012345678" value={phone} onChange={e=>setPhone(e.target.value)}/></div>
     {step==="idle"&&<button className="btn block" onClick={start}>Send verification code</button>}
     {step==="otp"&&(<> <div className="field"><label htmlFor="ph-2">Verification code</label><input id="ph-2" className="input" inputMode="numeric" value={code} onChange={e=>setCode(e.target.value)}/></div>
@@ -27,7 +27,7 @@ export function PhoneClaim({ back }: { back?: () => void } = {}){
     <button className="btn block" onClick={find}>Get payment link</button>
     {payUrl&&<ShareCopy value={payUrl} label="Share payment link" shareTitle="Pay privately on Batin" toast={say} copyWarning="Copied payment link."/>}
     {err?<p className="field err" role="alert">{err}</p>:null}
-    <p className="tiny">Registration is off until SMS verification is available. Directory stores only a hashed number and your batin address. Lookup is rate-limited.</p>
+    <p className="tiny">Off until SMS checks are ready.</p>
     {toast}
   </div></main></div></div>;
 }

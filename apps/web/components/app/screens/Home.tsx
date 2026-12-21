@@ -122,8 +122,8 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
           </div>
           <p className="tiny" style={{ color: "var(--vault-muted)", margin: 0 }}>
             {!totalKnown && w.lastSeen ? `Last seen ${when(w.lastSeen.at).replace(/^(Just|Today)/, (m) => m.toLowerCase())}. Updating every chain now. ` : null}
-            {totalKnown ? `USDC on Sei, Base${STELLAR_ENABLED ? ", Stellar" : ""}${CELO_ENABLED ? " and Celo" : ""}. MockUSDC on Elysium and BNB is test money, so it's left out.` : "Reading every chain first, so the total is never partial."}
-            {arrivingUsdc > 0n && !w.conceal ? <> <strong>{fmt(arrivingUsdc, 2, 2)} USDC on its way.</strong> It joins the total once approved.</> : null}
+            {totalKnown ? null : "Reading every network…"}
+            {arrivingUsdc > 0n && !w.conceal ? <> <strong>{fmt(arrivingUsdc, 2, 2)} USDC on its way.</strong></> : null}
           </p>
           <SyncLine />
         </section>
@@ -141,7 +141,7 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
         {empty ? (
           <section className="slip empty-home" aria-label="Get test money">
             <b>Your balance is empty.</b>
-            <p className="tiny">Get free test USDC from <a href="https://faucet.circle.com" rel="noreferrer">Circle&apos;s faucet</a>. Pick a test network, then paste your address for that network from Receive.</p>
+            <p className="tiny">Get free test USDC from <a href="https://faucet.circle.com" rel="noreferrer">Circle&apos;s faucet</a>, sent to your address.</p>
             <button className="btn block" type="button" onClick={act("receive")}>Show my address</button>
           </section>
         ) : null}
@@ -162,21 +162,21 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
         </ul>
         {hiddenCount > 0 ? <button type="button" className="textbtn" onClick={() => setShowEmpty(true)}>Show empty chains ({hiddenCount})</button> : null}
         {showEmpty && !empty ? <button type="button" className="textbtn" onClick={() => setShowEmpty(false)}>Hide empty chains</button> : null}
-        <p className="tiny">Adding money and withdrawing show on the chain, like any transfer. What you hold and who you pay stay private. <Link href="/docs/privacy-limits">What stays private</Link></p>
+        <p className="tiny"><Link href="/docs/privacy-limits">What stays private</Link></p>
         <BackupStatus onSettings={() => go("settings")} />
         <BackupNudge say={say} />
         {w.ambiguous.map((a) => (
           <div className="notice" role="status" key={`${a.asset}:${a.amount}`}>
-            <p><strong>{a.notes === 1 ? "A payment" : `${a.notes} payments`} of {fmt(BigInt(a.amount), a.asset)} {ASSETS[a.asset].symbol} arrived</strong>, but {a.requests} open requests ask for that amount. Batin will not guess which one. Cancel the request that was not paid, under Receive.</p>
+            <p><strong>{a.notes === 1 ? "A payment" : `${a.notes} payments`} of {fmt(BigInt(a.amount), a.asset)} {ASSETS[a.asset].symbol} arrived</strong>, matching {a.requests} open requests. Cancel the one that wasn&apos;t paid, under Receive.</p>
           </div>
         ))}
         <AddPasskeyNotice say={say} />
         {pending.length ? (
-          <div className="notice"><p><strong>{pending.length === 1 ? "A deposit is" : `${pending.length} deposits are`} waiting for approval.</strong> It becomes spendable once the approval service admits it. You can refund it any time.</p>
+          <div className="notice"><p><strong>{pending.length === 1 ? "A deposit is" : `${pending.length} deposits are`} waiting for approval.</strong></p>
             <div className="row"><button className="btn ghost" onClick={() => go("activity")}>See deposits</button></div></div>
         ) : null}
         {openLinks.length ? (
-          <div className="notice"><p><strong>{openLinks.length === 1 ? "One link you sent hasn't" : `${openLinks.length} links you sent haven't`} been claimed.</strong> Whoever holds the link can still claim it, and so can you.</p>
+          <div className="notice"><p><strong>{openLinks.length === 1 ? "One link you sent hasn't" : `${openLinks.length} links you sent haven't`} been claimed.</strong></p>
             <div className="row"><button className="btn ghost" onClick={() => go("activity")}>Manage links</button></div></div>
         ) : null}
         </div>
@@ -239,12 +239,11 @@ export function PayHome({ go, payTo, payLink }: { go: Go; payTo: (to: string) =>
           <input id="pay-to" className="input" placeholder="@name or batin1…" value={input}
             onChange={(e) => { setInput(e.target.value); setFound(null); }} autoCapitalize="off" autoCorrect="off" spellCheck={false}
             onKeyDown={(e) => { if (e.key === "Enter") void submit(); }} />
-          <p className="help">Money lands in their private balance. You confirm the name before anything sends.</p>
         </div>
         {err ? <p className="field err" role="alert">{err}</p> : null}
         {found ? (
           <div className="notice"><p>Pay <strong>{found.name}</strong>?</p>
-            <p className="tiny">Check this is the right person. The next screen sets the amount and confirms again.</p>
+            <p className="tiny">Check it&apos;s the right person.</p>
             <button className="btn block" type="button" onClick={() => location.assign(found.url)}>Yes, pay {found.name}</button></div>
         ) : <button className="btn block" type="button" onClick={() => void submit()} disabled={busy}>{busy ? "Looking up…" : "Continue"}</button>}
         <button className="btn ghost block" type="button" onClick={() => go("cash")}><IconScan width={18} height={18} /> Scan QR code</button>
@@ -327,12 +326,12 @@ export function ChainDetail({ chain, back, go, goChain }: { chain: ChainChoice; 
             <div className="vault-head"><p className="label">Private balance · Sei</p>
               <button type="button" className="textbtn" onClick={() => w.sync()} disabled={w.syncing}>{w.syncing ? "Syncing…" : "Sync"}</button></div>
             <div className="row"><span className="amt">{w.conceal ? <span className="concealed" aria-label="hidden" /> : w.state ? fmt(w.state.balances["2"] ?? 0n, 2) : "…"}</span><span className="sym">USDC</span></div>
-            {(w.state?.balances["1"] ?? 0n) > 0n ? <p className="tiny">Plus {w.conceal ? "•••" : fmt(w.state!.balances["1"] ?? 0n, 1)} SEI private. Native token, kept out of the USDC home list.</p> : null}
+            {(w.state?.balances["1"] ?? 0n) > 0n ? <p className="tiny">Plus {w.conceal ? "•••" : fmt(w.state!.balances["1"] ?? 0n, 1)} SEI private. </p> : null}
             {(w.state?.deposits ?? []).filter((d) => d.mine && d.state === "pending" && Number(d.assetId) === 2).reduce((s, d) => s + d.amount, 0n) > 0n
-              ? <p className="tiny" role="status"><strong>{fmt((w.state?.deposits ?? []).filter((d) => d.mine && d.state === "pending" && Number(d.assetId) === 2).reduce((s, d) => s + d.amount, 0n), 2, 2)} USDC arriving</strong> , waiting for approval, not spendable yet. Manage it in Activity.</p>
+              ? <p className="tiny" role="status"><strong>{fmt((w.state?.deposits ?? []).filter((d) => d.mine && d.state === "pending" && Number(d.assetId) === 2).reduce((s, d) => s + d.amount, 0n), 2, 2)} USDC arriving</strong>, waiting for approval.</p>
               : null}
             <p className="tiny">{w.syncError ? "Couldn't read the Sei pool just now. Your money is safe. Tap Sync to retry."
-              : w.info ? <>Hidden among {w.info.leaves.toLocaleString("en-US")} notes in the Sei pool. Links you sent and deposits waiting for approval are managed in Activity.</>
+              : w.info ? null
               : "Reading the Sei pool…"}</p>
             <button className="btn ghost block" onClick={() => go("activity")}>Links, deposits and take-back</button>
           </section>

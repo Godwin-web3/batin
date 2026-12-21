@@ -135,7 +135,7 @@ export function MerchantRequestCard({ initial, autoCreate = false, linkFirst = f
         ) : null}
         {err ? <p className="field err" role="alert">{err}</p> : null}
         <button className="btn block" type="button" onClick={make} disabled={!w.address || making}>{making ? (linkFirst ? "Creating your link…" : "Preparing your deposit addresses…") : linkFirst ? "Create link" : "Make payment QR"}</button>
-        <p className="tiny">{linkFirst ? "The link holds no money and no secret." : "The QR holds no money and no secret."} Anyone who scans it can pay you; only you can spend what arrives. Testnet only.</p>
+        <p className="tiny">Anyone can pay it. Only you can spend what arrives.</p>
       </>) : (<>
         <div style={{ textAlign: "center", display: "grid", gap: 8, justifyItems: "center" }}>
           <p className="label">{name.trim() ? `Pay ${name.trim()}` : linkFirst ? "Your payment link" : "Scan to pay"}</p>
@@ -152,9 +152,8 @@ export function MerchantRequestCard({ initial, autoCreate = false, linkFirst = f
           )}
           <p className="tiny">
             {made && made.expiry > 0
-              ? `Expires ${new Date(made.expiry * 1000).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}. After that the payer app refuses it.`
+              ? `Expires ${new Date(made.expiry * 1000).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}.`
               : "No expiry."}
-            {" "}Money lands in your private balance automatically. Withdraw to an external wallet any time after.
           </p>
           <p className="tiny" aria-hidden="true">
             {(["sei", "base", "stellar", "elysium", "bnb", "celo"] as const).map((c) => <ChainMark key={c} chain={c} size={20} />)}
@@ -200,7 +199,7 @@ export function RequestList() {
           );
         })}
       </ul>
-      <p className="tiny">Cancelling removes the request from this device. It cannot stop someone paying an old QR. Expiry does that in the payer app. Money already paid is yours; send it back from Send if it was a mistake.</p>
+      <p className="tiny">Cancelling doesn&apos;t stop someone paying an old link. Expiry does.</p>
     </>
   );
 }

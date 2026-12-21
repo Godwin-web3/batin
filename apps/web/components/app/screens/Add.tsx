@@ -72,7 +72,7 @@ export function BaseAddForm({ back, header }: { back: () => void; header?: React
         <div className="result">
           <Success />
           <p className="big">{amount} USDC is now private on Base.</p>
-          <p className="muted">The deposit itself is public: anyone can see that {short(done.from)} put {amount} USDC into the Base pool. What you do with it from here is not, though the Base pool is small for now, so it hides you among few people. <a href={baseTxUrl(done.hash)}>View the deposit on Basescan</a>.</p>
+          <p className="muted">The deposit is public. What you do next is private. <a href={baseTxUrl(done.hash)}>View on Basescan</a></p>
           <button className="btn block" onClick={back}>Done</button>
         </div>
       ) : op.error && !op.running ? <button className="btn block" onClick={() => op.reset()}>Back to the form</button> : null}
@@ -85,15 +85,15 @@ export function BaseAddForm({ back, header }: { back: () => void; header?: React
     <Top title="Add funds" onBack={back} />
     <div className="app-col"><div className="screen">
       {header}
-      <p className="intro">Shield public USDC on Base Sepolia into your private Base balance. The deposit itself is public on Base. Everything you do with it afterwards is private, in a pool that is still small.</p>
+      <p className="intro">Move USDC from a Base wallet into your private balance.</p>
       <DepositCard chain="base" say={() => {}} />
       <div className="field">
         <span className="lab">Or from a wallet app (optional)</span>
-        {connected ? <p className="help">Connected: <span className="mono">{short(connected)}</span> on Base Sepolia. Refunds, if ever needed, go back to this account.</p> : (
+        {connected ? <p className="help">Connected: <span className="mono">{short(connected)}</span> on Base Sepolia.</p> : (
           <>
             <p className="help">{hasInjected
-              ? "Uses the wallet built into this browser (for example MetaMask). It switches to Base Sepolia; you approve the deposit there and pay the Base gas yourself. The sponsor only pays for private sends and claims."
-              : "No wallet app on this page. You don't need one. Send USDC to your deposit address above and it shields by itself."}</p>
+              ? "Uses your browser's wallet, like MetaMask. You pay the Base gas."
+              : "No wallet app here. Send USDC to your address above instead."}</p>
             <button className="btn ghost block" disabled={!hasInjected} onClick={connect}>Connect wallet app</button>
           </>
         )}
@@ -201,7 +201,7 @@ export function Add({ back, initialChain = "sei", goReceive }: { back: () => voi
           <div className="result">
             <Success tone={done.held ? "wait" : "ok"} />
             <p className="big">{amount} {ASSETS[asset].symbol} {done.held ? "is pending, held for your refund test." : "is now private."}</p>
-            <p className="muted">The deposit itself is public: anyone can see that {short(from ?? "")} put {amount} {ASSETS[asset].symbol} in. What you do with it from here is not. <a href={txUrl(done.hash)}>View the deposit</a>.</p>
+            <p className="muted">The deposit is public. What you do next is private. <a href={txUrl(done.hash)}>View the deposit</a></p>
             <button className="btn block" onClick={back}>Done</button>
           </div>
         ) : op.error && !op.running ? <button className="btn block" onClick={() => op.reset()}>Back to the form</button> : null}
@@ -214,7 +214,7 @@ export function Add({ back, initialChain = "sei", goReceive }: { back: () => voi
       <Top title="Add funds" onBack={back} />
       <div className="app-col"><div className="screen">
         <ChainSeg value={chain} onChange={setChain} label="Add to" chains={["sei", "base", "stellar", "elysium", "bnb", "celo"]} />
-        <p className="intro">Money comes in from an ordinary Sei account into your private Sei balance. Pick another chain above to add there instead. The deposit itself is public. Everything you do with it afterwards is private.</p>
+        <p className="intro">Move money from a Sei wallet into your private balance.</p>
         <div className="field">
           <span className="lab">From</span>
           <div className="seg" role="group" aria-label="Funding source">
@@ -232,9 +232,9 @@ export function Add({ back, initialChain = "sei", goReceive }: { back: () => voi
           </>
         ) : (
           <div className="field">
-            {injected?.kind === "injected" ? <p className="help">Connected: <span className="mono">{short(injected.address)}</span>. Refunds go back to this account.</p> : (
+            {injected?.kind === "injected" ? <p className="help">Connected: <span className="mono">{short(injected.address)}</span>.</p> : (
               <>
-                <p className="help">{hasInjected ? "Uses the wallet built into this browser (for example MetaMask's or Compass's in-app browser). You approve the deposit there." : "No wallet app on this page. Open Batin inside your wallet app's browser, or send to your Sei address instead: it moves in by itself."}</p>
+                <p className="help">{hasInjected ? "Uses your browser's wallet, like MetaMask or Compass." : "No wallet app here. Send to your Sei address instead."}</p>
                 <button className="btn ghost block" disabled={!hasInjected} onClick={async () => { try { setInjected(await connectInjected()); } catch (e) { setErr(explain(e).message); } }}>Connect wallet app</button>
               </>
             )}

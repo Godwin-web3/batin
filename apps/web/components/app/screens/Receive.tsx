@@ -140,7 +140,7 @@ export function Receive({ back, go, initialTab = "deposit" }: { back: () => void
         {tab === "deposit" ? (
           <>
             <h2>Get paid from anywhere.</h2>
-            <p className="intro">Share your shield address. Money sent to it from an exchange or any wallet turns private by itself, even with Batin closed.</p>
+            <p className="intro">Get paid from any wallet or exchange. It turns private by itself.</p>
             <Seen chain="Who sent it, the amount and the time it arrived." you="That it joined your balance, and everything you do with it next." />
             <div className="field">
               <span className="lab">Which network will they send on?</span>
@@ -151,7 +151,7 @@ export function Receive({ back, go, initialTab = "deposit" }: { back: () => void
                   </button>
                 ))}
               </div>
-              <p className="help">Each network has its own address. Money sent on another network won&apos;t arrive.{mock ? ` ${CHAIN_NAME[on]} uses MockUSDC, a test token with no value.` : ""}</p>
+              <p className="help">Only send on {CHAIN_NAME[on]}. Money sent on another network won&apos;t arrive.{mock ? " MockUSDC is test money." : ""}</p>
             </div>
             {on === "sei" ? <FundingCard compact say={say} minimal />
               : on === "base" && SOLVER_URL ? <DepositCard chain="base" say={say} compact minimal />
@@ -160,11 +160,11 @@ export function Receive({ back, go, initialTab = "deposit" }: { back: () => void
               : on === "bnb" && BNB_ENABLED ? <DepositCard chain="bnb" say={say} compact minimal />
               : on === "celo" && CELO_ENABLED ? <DepositCard chain="celo" say={say} compact minimal />
               : null}
-            <p className="tiny">Paid by someone who uses Batin? Give them your Batin address instead, under <button type="button" className="textbtn" onClick={() => setTab("private")}>Batin</button>. Nothing about that payment shows on the chain.</p>
+            <p className="tiny">Payer uses Batin? Give them your <button type="button" className="textbtn" onClick={() => setTab("private")}>Batin address</button> instead.</p>
           </>
         ) : tab === "private" ? (<>
         <h2>Anyone can pay you. Only you can see it.</h2>
-        <p className="intro">Your Batin address is safe to share. Payments to it come from other Batin wallets.</p>
+        <p className="intro">For payments from other Batin wallets.</p>
         <Seen chain="That a private payment happened, and when." you="Who paid, the amount and your balance." />
         {w.address ? <div style={{ textAlign: "center" }}><RequestQr url={formatRequest(requestFor(w.address, BigInt(NETWORK.chainId), CONTRACTS.pool, {}), location.origin)} alt="QR code to pay your Batin address privately" /></div> : null}
         {w.address ? <Address value={w.address} /> : null}
@@ -184,18 +184,18 @@ export function Receive({ back, go, initialTab = "deposit" }: { back: () => void
               </div>
               <ShareCopy value={`@${shown}`} label="Share name" shareTitle={`Pay @${shown} on Batin`} toast={say} tone="vault" />
             </div>
-            <p className="tiny">Anyone can type @{shown} in Pay to pay you. This address keeps this one name.{listed?.hash ? <> <a href={txUrl(listed.hash)}>See the record</a></> : null}</p>
+            <p className="tiny">People pay you by typing @{shown}.{listed?.hash ? <> <a href={txUrl(listed.hash)}>See the record</a></> : null}</p>
           </>
         ) : (
           <>
-            <p className="intro">Pick a short name. People type it in Pay instead of your address. It&apos;s free, and you get one.</p>
+            <p className="intro">Pick a short name people can pay instead of your address.</p>
             <div className="field">
               <label htmlFor="tag-name" className="visually-hidden">Name</label>
               <div className="input-at">
                 <span aria-hidden="true">@</span>
                 <input id="tag-name" className="input" maxLength={16} placeholder="ada" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={tagName} onChange={(e) => setTagName(e.target.value)} />
               </div>
-              <p className="help">3 to 16 letters or numbers, starting with a letter. The name and your Batin address are public. Your balance is not.</p>
+              <p className="help">3 to 16 letters or numbers, starting with a letter. The name is public.</p>
             </div>
             {tagErr ? <p className="field err" role="alert">{tagErr}</p> : null}
             <button className="btn block" type="button" onClick={listName} disabled={!w.address || !tagName.trim() || tagBusy}>{tagBusy ? "Saving your name…" : "Take this name"}</button>
@@ -204,7 +204,7 @@ export function Receive({ back, go, initialTab = "deposit" }: { back: () => void
 
         </>) : (<>
         <h2>Ask for an amount.</h2>
-        <p className="intro">For a shop, a job or a split bill. Set the amount and what it&apos;s for. Share the link. They open it and pay from any wallet, or scan its QR in person. It lands in your private balance, and they don&apos;t need Batin first.</p>
+
         <MerchantRequestCard linkFirst />
         <RequestList />
         {w.asks.length ? (
