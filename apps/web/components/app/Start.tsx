@@ -124,14 +124,14 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }
   const busy = phase === "asking" || phase === "making";
   const head = context === "claim" ? "Someone sent you money, privately."
     : context === "request" ? "Someone asked you to pay them."
-    : context === "pos" ? "Take payments. Keep the till private."
-    : context === "checkout" ? "Get paid at checkout, privately."
-    : "Paid in the open. Kept out of sight.";
+    : context === "pos" ? "Collect publicly. Settle privately."
+    : context === "checkout" ? "Checkout that settles privately."
+    : "Money moves publicly. Batin gives it a private destination.";
   const body = context === "claim" ? "Tap Start and confirm with Face ID or your fingerprint. That makes your wallet on this phone. Then the payment moves in."
     : context === "request" ? "Tap Start and confirm with Face ID or your fingerprint. That makes your wallet on this phone. Nothing moves until you choose to pay."
-    : context === "pos" ? "Make your wallet with one tap and the till opens next. Customers pay from any wallet. Only you see what you take in."
+    : context === "pos" ? "Make your wallet with one tap and the till opens next. Customers pay from any wallet. Sales settle in your private balance."
     : context === "checkout" ? "Make your wallet with one tap and your checkout opens next. Shoppers pay from any wallet. Sales land in your private balance."
-    : "Share one address and get paid from any wallet. The chain sees money arrive. Only you see what you hold and who you pay.";
+    : "A private payment and settlement layer for people, businesses, and applications. Share your shield address, get paid from any wallet, and hold what arrives privately.";
   return (
     <div className="welcome start-ssr">
       <div style={{ display: "grid", gap: 20 }}>
@@ -140,6 +140,7 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }
           <>
             <h2>{head}</h2>
             <p className="intro" style={{ maxWidth: "26rem" }}>{body}</p>
+            <p className="tiny chains-line">USDC on six testnets: Sei, Base, Stellar, Elysium, BNB and Celo. MockUSDC on Elysium and BNB.</p>
           </>
         )}
       </div>

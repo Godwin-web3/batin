@@ -4,7 +4,7 @@ import { useState } from "react";
 
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "del"];
 export function Till() {
-  const [v, setV] = useState("4.50");
+  const [v, setV] = useState("");
   const press = (k: string) => setV((a) => {
     if (k === "del") return a.slice(0, -1);
     if (k === ".") return a.includes(".") ? a : (a || "0") + ".";

@@ -17,7 +17,7 @@ export function Checkout({ back }: { back?: () => void } = {}){
     <StartFlow context="checkout" onWallet={(how:any)=>w.create(how)} onRestore={()=>{}}/>
   </div></main></div></div>;
   return <div className="app"><Top title="Checkout" onBack={back} /><div className="app-col"><main id="main"><div className="screen">
-    <h2>{p.amount?`${p.amount} USDC`:"Checkout"}</h2><p className="intro">Share the link, or show its QR at the counter. Shoppers pay from any wallet.</p>
+    <h2>{p.amount?`${p.amount} USDC`:"Checkout"}</h2><p className="intro">Share the link, or show its QR at the counter. Shoppers pay from any wallet; sales settle privately.</p>
     <MerchantRequestCard initial={{amount:p.amount||"",name:p.name||"",purpose:p.purpose||"",reference:p.reference||"",expirySecs:86400}} autoCreate={!!p.amount} linkFirst/>
     <RequestList/>
     {p.successUrl?<a className="btn ghost block" href={p.successUrl}>Return to shop</a>:null}
