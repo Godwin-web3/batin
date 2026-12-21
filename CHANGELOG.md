@@ -2,6 +2,21 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-21 (preview) — Same vision inside the app
+
+Branch `feat/frontend-sell-batin`. Preview only, copy only.
+
+- First screen now leads with "Money moves publicly. Batin gives it a
+  private destination." and names Batin a private payment and settlement
+  layer for people, businesses, and applications; shield address named.
+- Home balance is the "Private settlement balance"; networks are
+  "Settled by network"; empty state points at the shield address.
+- Receive tabs name the shield address directly; request tab is
+  "Collect with a link or QR."
+- Till, checkout, sales and settings copy uses settlement language:
+  customers pay from any wallet, sales settle in the private balance.
+- Not changed: contracts, SDK, keys, addresses, or any money flow.
+
 ## 2026-12-21 (preview) — Landing sells the facts
 
 Branch `feat/frontend-sell-batin`, from `fix/hero-app-screen`. Preview only.

@@ -108,11 +108,11 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
       </header>
       <OfflineBar />
       <div className="app-col"><div className="screen home">
-        <h1 className="visually-hidden">Your Batin wallet</h1>
+        <h1 className="visually-hidden">Your private Batin balance</h1>
         <div className="home-main">
         <section className="balance vault" aria-label="Unified private balance">
           <div className="vault-head">
-            <p className="label">Private balance <span className="only-you">Only you</span></p>
+            <p className="label">Private settlement balance <span className="only-you">Only you</span></p>
             <button type="button" className="vault-eye" aria-label={w.conceal ? "Show balances" : "Hide balances"} aria-pressed={w.conceal} onClick={() => { haptic(); w.setConceal(!w.conceal); }}>{w.conceal ? <IconEye /> : <IconConceal />}</button>
           </div>
           <div className="row lead">
@@ -141,14 +141,14 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
         {empty ? (
           <section className="slip empty-home" aria-label="Get test money">
             <b>Your balance is empty.</b>
-            <p className="tiny">Get free test USDC from <a href="https://faucet.circle.com" rel="noreferrer">Circle&apos;s faucet</a>, sent to your address.</p>
-            <button className="btn block" type="button" onClick={act("receive")}>Show my address</button>
+            <p className="tiny">Get free test USDC from <a href="https://faucet.circle.com" rel="noreferrer">Circle&apos;s faucet</a>, sent to your shield address.</p>
+            <button className="btn block" type="button" onClick={act("receive")}>Show my shield address</button>
           </section>
         ) : null}
         {w.inflight.some((r) => r.phase === "sending") ? <p className="sending-line" role="status"><span className="sync-dot" aria-hidden="true" /> Sending {w.inflight.filter((r) => r.phase === "sending").length === 1 ? "a payment" : `${w.inflight.filter((r) => r.phase === "sending").length} payments`}. <button type="button" className="textbtn" onClick={act("activity")}>See it in Activity</button></p> : null}
         {w.inflight.some((r) => r.phase === "unknown") ? <div className="notice rubric" role="status"><p><strong>{w.inflight.filter((r) => r.phase === "unknown").length === 1 ? "A payment isn't confirmed yet." : `${w.inflight.filter((r) => r.phase === "unknown").length} payments aren't confirmed yet.`}</strong> Check it in Activity before you send it again.</p><div className="row"><button className="btn ghost" onClick={act("activity")}>Open Activity</button></div></div> : null}
         {payday ? <div className="notice" role="status"><p><strong>Payday is due.</strong> Your team&apos;s pay is ready to send.</p><div className="row"><button className="btn ghost" onClick={act("payroll")}>Open payroll</button></div></div> : null}
-        <div className="h-sec"><h3>By network</h3></div>
+        <div className="h-sec"><h3>Settled by network</h3></div>
         <ul className="asset-rows">
           {visibleRows.map((r) => (
             <li key={r.key}>
@@ -285,7 +285,7 @@ export function MoreHome({ go, onBusiness }: { go: Go; onBusiness?: () => void }
       <Top title="More" />
       <div className="app-col"><div className="screen">
         {row("cash", IconScan, "Cash notes", "Print or show a QR note. Whoever holds it can claim it.")}
-        <button type="button" className="rowlink" onClick={() => { haptic(); onBusiness?.(); }}><span className="rl-i"><IconTeam /></span><span className="rl-t"><b>Switch to business</b><small>Till, sales, checkout and payroll, in their own tabs.</small></span><IconChevron className="rl-c" /></button>
+        <button type="button" className="rowlink" onClick={() => { haptic(); onBusiness?.(); }}><span className="rl-i"><IconTeam /></span><span className="rl-t"><b>Switch to business</b><small>Collect and pay out from one private balance: till, checkout and payroll.</small></span><IconChevron className="rl-c" /></button>
         {row("settings", IconGear, "Backup and settings", "Passkey backup, restore and wallet settings.")}
         <Link href="/docs" className="rowlink" style={{ textDecoration: "none" }}><span className="rl-i"><IconBook /></span><span className="rl-t"><b>Help and docs</b><small>How Batin works, its limits and testnet status.</small></span><IconChevron className="rl-c" /></Link>
         <button type="button" className="rowlink" onClick={() => w.lock()}><span className="rl-i"><IconLock /></span><span className="rl-t"><b>Lock</b><small>Lock Batin on this phone.</small></span><IconChevron className="rl-c" /></button>

@@ -27,7 +27,7 @@ export function MerchantDashboard({ back }: { back?: () => void } = {}) {
   };
   return <div className="app"><Top title="Merchant dashboard" onBack={back} /><div className="app-col"><main id="main"><div className="screen">
     <h2>Merchant dashboard</h2>
-    <p className="intro">Today&apos;s sales from the till, checkout and requests.</p>
+    <p className="intro">Today&apos;s sales from the till, checkout and requests, settled in your private balance.</p>
     <label className="check"><input type="checkbox" checked={staff} onChange={e => setStaff(e.target.checked)} /> Staff view (hide totals)</label>
     {!staff && <div className="notice"><p><strong>{totalToday.toFixed(2)} USDC</strong> paid today · {paidToday.length} payments · {pending} pending</p></div>}
     {staff && <p className="intro">{pending} pending · latest payments below. Totals and balance hidden.</p>}

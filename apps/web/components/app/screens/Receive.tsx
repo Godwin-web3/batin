@@ -133,14 +133,14 @@ export function Receive({ back, go, initialTab = "deposit" }: { back: () => void
       <Top title={tab === "request" ? "Request" : "Receive"} onBack={back} />
       <div className="app-col"><div className="screen">
         <div className="seg" role="group" aria-label="Who is paying you">
-          <button type="button" aria-pressed={tab === "deposit"} onClick={() => setTab("deposit")}>Any wallet</button>
+          <button type="button" aria-pressed={tab === "deposit"} onClick={() => setTab("deposit")}>Shield address</button>
           <button type="button" aria-pressed={tab === "private"} onClick={() => setTab("private")}>Batin</button>
           <button type="button" aria-pressed={tab === "request"} onClick={() => setTab("request")}>Request</button>
         </div>
         {tab === "deposit" ? (
           <>
-            <h2>Get paid from anywhere.</h2>
-            <p className="intro">Get paid from any wallet or exchange. It turns private by itself.</p>
+            <h2>Your shield address.</h2>
+            <p className="intro">Share it and get paid from any wallet or exchange. The arrival is public; it settles in your private balance.</p>
             <Seen chain="Who sent it, the amount and the time it arrived." you="That it joined your balance, and everything you do with it next." />
             <div className="field">
               <span className="lab">Which network will they send on?</span>
@@ -163,13 +163,13 @@ export function Receive({ back, go, initialTab = "deposit" }: { back: () => void
             <p className="tiny">Payer uses Batin? Give them your <button type="button" className="textbtn" onClick={() => setTab("private")}>Batin address</button> instead.</p>
           </>
         ) : tab === "private" ? (<>
-        <h2>Anyone can pay you. Only you can see it.</h2>
+        <h2>Paid privately, wallet to wallet.</h2>
         <p className="intro">For payments from other Batin wallets.</p>
         <Seen chain="That a private payment happened, and when." you="Who paid, the amount and your balance." />
         {w.address ? <div style={{ textAlign: "center" }}><RequestQr url={formatRequest(requestFor(w.address, BigInt(NETWORK.chainId), CONTRACTS.pool, {}), location.origin)} alt="QR code to pay your Batin address privately" /></div> : null}
         {w.address ? <Address value={w.address} /> : null}
         {w.address ? <ShareCopy value={w.address} label="Share address" shareTitle="My Batin address" toast={say} /> : null}
-        <p className="tiny">Exchanges can&apos;t send to a batin1 address. For those, use <button type="button" className="textbtn" onClick={() => setTab("deposit")}>Any wallet</button>.</p>
+        <p className="tiny">Exchanges can&apos;t send to a batin1 address. For those, use your <button type="button" className="textbtn" onClick={() => setTab("deposit")}>shield address</button>.</p>
 
         <div className="h-sec"><h3>Your name</h3></div>
         {shown ? (
@@ -203,7 +203,7 @@ export function Receive({ back, go, initialTab = "deposit" }: { back: () => void
         )}
 
         </>) : (<>
-        <h2>Ask for an amount.</h2>
+        <h2>Collect with a link or QR.</h2>
 
         <MerchantRequestCard linkFirst />
         <RequestList />

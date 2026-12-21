@@ -53,7 +53,7 @@ export function Settings({ back, go }: { back: () => void; go?: Go }) {
         </section>
         <section className="field">
           <div className="h-sec"><h3>Shield addresses</h3></div>
-          <p className="help">One per network. Rotate an address or use the backup address here.</p>
+          <p className="help">Your public door into Batin, one per network. Payments to it settle in your private balance. Rotate an address or use the backup address here.</p>
           <label className="check"><input type="checkbox" checked={auto.enabled} onChange={(e) => auto.setEnabled(e.target.checked)} /> Move money that arrives on any chain into my private balance automatically</label>
           <FundingCard compact say={say} />
           {SOLVER_URL ? <DepositCard chain="base" say={say} compact /> : null}
