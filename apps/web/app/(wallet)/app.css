@@ -1069,7 +1069,7 @@ details.more .field { margin-top: var(--s3); }
    ====================================================================================== */
 @font-face { font-family: "Alegreya Sans"; src: url("../(landing)/fonts/alegreya-sans-400.woff2") format("woff2"); font-weight: 400; font-display: swap; size-adjust: 110%; }
 @font-face { font-family: "Alegreya Sans"; src: url("../(landing)/fonts/alegreya-sans-500.woff2") format("woff2"); font-weight: 500 700; font-display: swap; size-adjust: 110%; }
-@font-face { font-family: "Alegreya Sans"; src: url("../(landing)/fonts/alegreya-sans-ext-400.woff2") format("woff2"); font-weight: 400 700; font-display: swap; size-adjust: 110%; unicode-range: U+0100-02FF, U+1E00-1EFF; }
+@font-face { font-family: "Alegreya Sans"; src: url("../(landing)/fonts/alegreya-sans-ext-400.woff2") format("woff2"); font-weight: 400; font-display: swap; size-adjust: 110%; unicode-range: U+0100-02FF, U+1E00-1EFF; }
 
 .app, .bt {
   --sans: "Alegreya Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
