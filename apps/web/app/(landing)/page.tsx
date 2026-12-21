@@ -117,9 +117,10 @@ export default function Home() {
 
       <section className="sf-proof" data-ground="dark" aria-labelledby="proof-h">
         <div className="sf-reveal">
-          <Kick>What Batin is</Kick>
-          <h2 id="proof-h">A private payments app, live on six testnets.</h2>
-          <p className="sf-proof-lede">Send normal. Receive private. Claim anywhere. The arrival is public; what you hold, and who you pay next, is not.</p>
+          <Kick>What Batin does</Kick>
+          <h2 id="proof-h">Money moves publicly. Batin gives it a private destination.</h2>
+          <p className="sf-proof-lede">Batin is a private payment and settlement layer for people, businesses, and applications.</p>
+          <p className="sf-proof-live">Live across six testnets.</p>
         </div>
         <ul className="sf-chains sf-reveal" aria-label="The six testnet networks">
           {chains.map(([id, n, asset]) => (
@@ -162,7 +163,7 @@ export default function Home() {
           <div className="sf-head sf-reveal">
             <Kick mark>For businesses</Kick>
             <h2 id="work-h">Pay a team. Run a till.</h2>
-            <p>The same private balance, put to work: a phone till, hosted checkout, and payroll where nobody sees anyone else&apos;s pay.</p>
+            <p>Collect and pay out from one private balance: a phone till, hosted checkout, and payroll where nobody sees anyone else&apos;s pay.</p>
           </div>
           <div className="sf-work sf-reveal">
             <div className="sf-item">
@@ -193,8 +194,8 @@ export default function Home() {
         <section className="sf-sec sf-dev" id="developers" aria-labelledby="dev-h">
           <div className="sf-reveal">
             <Kick>For developers</Kick>
-            <h2 id="dev-h">Build on the same pools.</h2>
-            <p>The TypeScript library behind the app: payment links, payment requests and checkout, on the same six testnets. You bring the prover.</p>
+            <h2 id="dev-h">Add private settlement to your app.</h2>
+            <p>The TypeScript library behind Batin: payment links, payment requests and checkout on the same six testnets. You bring the prover.</p>
             <CopyLine text="npm install batin-sdk" />
             <p className="sf-links"><Link href="/docs/sdk-quickstart">Read the quickstart</Link><a href={NPM_URL} rel="noreferrer">View on npm</a><Link href="/docs/contracts">Contracts</Link><Link href="/status">Live status</Link></p>
           </div>

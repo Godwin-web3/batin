@@ -260,8 +260,9 @@ html.sf-bar { scrollbar-width: none; } html.sf-bar::-webkit-scrollbar { display:
 .sf-proof { background: var(--dn-b); color: var(--lit); padding: clamp(64px, 8vw, 120px) var(--pad); }
 .sf-proof > * { max-width: 1520px; margin-inline: auto; }
 .sf-proof .sf-kick { color: var(--lit-2); margin-bottom: 18px; } .sf-proof .sf-kick i { background: var(--dot); }
-.sf-proof h2 { max-width: 17ch; }
-.sf-proof-lede { margin-top: 20px; font-size: 19px; color: var(--lit-2); max-width: 52ch; }
+.sf-proof h2 { max-width: 22ch; }
+.sf-proof-lede { margin-top: 20px; font-size: 19px; color: var(--lit-2); max-width: 62ch; }
+.sf-proof-live { margin-top: 26px; font-weight: 500; color: var(--lit); }
 .sf-chains { list-style: none; margin-top: clamp(36px, 5vw, 64px); padding: 22px 0; display: grid; grid-template-columns: repeat(6, 1fr); gap: 18px; border-top: 1px solid rgba(245, 230, 226, .16); border-bottom: 1px solid rgba(245, 230, 226, .16); }
 .sf-chains li { display: flex; align-items: center; gap: 12px; font: 400 20px/1.15 var(--display); min-width: 0; }
 .sf-chains img { border-radius: 50%; flex: none; }

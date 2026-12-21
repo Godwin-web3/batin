@@ -199,7 +199,7 @@ export function Hero() {
       <span className="sf-l sf-l1 sf-dip" ref={lit} aria-hidden="true">Paid in the open.</span>
       <canvas className="sf-lane" ref={lane} aria-hidden="true" />
       <div className="sf-say">
-        <p>Receive USDC privately from any wallet. Send a payment link anyone can claim, on the chain they choose. No seed phrase: your passkey is the wallet.</p>
+        <p>A private payment and settlement layer. Money arrives in the open, then settles where only you can see it.</p>
         <div className="sf-hero-acts">
           <Link href="/app" className="sf-cta">Try the testnet app</Link>
           <Link href="#how" className="sf-hero-how">How it works</Link>

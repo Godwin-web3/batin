@@ -10,6 +10,10 @@ Branch `feat/frontend-sell-batin`, from `fix/hero-app-screen`. Preview only.
   receive USDC privately, payment links anyone can claim on their chosen
   chain, passkey instead of a seed phrase, live on six testnets. Two clear
   actions: Try the testnet app, and How it works.
+- "What Batin does" section in Godwin's words: money moves publicly,
+  Batin gives it a private destination; a private payment and settlement
+  layer for people, businesses and applications, live across six
+  testnets.
 - Proof strip straight after the hero: the six chain logos and names
   (MockUSDC named on Elysium and BNB), shield address first (share one
   address, USDC from any wallet shields into the private balance), then
