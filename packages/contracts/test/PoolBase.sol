@@ -50,7 +50,7 @@ abstract contract PoolBase is Test {
     function _deployPool(uint256[4] memory caps) internal {
         deployCodeTo(
             "BatinPool.sol:BatinPool",
-            abi.encode(IJoinSplitVerifier(address(verifier)), USDC, asp, uint256(27), caps, uint256(0)),
+            abi.encode(IJoinSplitVerifier(address(verifier)), USDC, asp, uint256(27), caps, uint256(0), uint256(0)),
             TEST_POOL
         );
         pool = BatinPool(payable(TEST_POOL));
@@ -86,7 +86,8 @@ abstract contract PoolBase is Test {
     // ------------------------------------------------------------ flow helpers
     function _shield(string memory name, address who) internal returns (uint256 id, uint256 gasUsed) {
         Step memory s = _step(name);
-        uint256 value = s.args.publicAssetId == 1 ? uint256(s.args.extAmount) : 0;
+        // Shield charges the leaf fee too: SEI amount + fee, USDC fee only.
+        uint256 value = pool.leafFeeWei() + (s.args.publicAssetId == 1 ? uint256(s.args.extAmount) : 0);
         vm.prank(who);
         uint256 g = gasleft();
         id = pool.shield{value: value}(s.proof, s.args, s.ext);

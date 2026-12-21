@@ -267,6 +267,7 @@ export async function paidFetch(d: Deps, agent: Agent, o: { url: string; method?
 const escrows=()=>readJson<Escrow[]>("escrows.json",()=>[]);
 export function escrowCreate(d:Deps,agent:Agent,o:{to:string;asset:Asset;amount:string;proofHash:string;hours?:number}){
   assertAssetAllowed(d.chain,o.asset);
+  decodeAddress(o.to.trim()); // refuse an escrow that could never be paid
   const p=d.policy(); const why=check(p,agent,{kind:"pay",asset:o.asset,amount:parseAmount(o.amount,o.asset),to:o.to.trim(),chainId:Number(d.chainId)});
   if(why) throw new Error(why);
   const list=escrows(); const e=createEscrow(list,{agentId:agent.id,to:o.to.trim(),asset:o.asset,amount:o.amount,proofHash:o.proofHash,chainId:Number(d.chainId),hours:o.hours});
@@ -275,8 +276,19 @@ export function escrowCreate(d:Deps,agent:Agent,o:{to:string;asset:Asset;amount:
 export async function escrowRelease(d:Deps,agent:Agent,o:{id:string;deliverable:string}){
   const list=escrows(); const e=checkRelease(list,o.id,o.deliverable,Number(d.chainId));
   if(e.agentId!==agent.id) throw new Error("escrow belongs to another agent");
-  const r=await pay(d,agent,{to:e.to,asset:e.asset,amount:e.amount});
-  e.status="released"; e.tx=r.hash; writeJson("escrows.json",list); return e;
+  // Claim the escrow BEFORE paying, and persist the claim synchronously.
+  // Two concurrent releases used to both pass checkRelease on separate
+  // copies of the list and both pay. The second now reads "released".
+  // If the payment fails, the escrow goes back to held for a retry.
+  e.status="released"; writeJson("escrows.json",list);
+  try {
+    const r=await pay(d,agent,{to:e.to,asset:e.asset,amount:e.amount});
+    e.tx=r.hash; writeJson("escrows.json",list); return e;
+  } catch (err) {
+    const fresh=escrows(); const row=fresh.find(x=>x.id===e.id);
+    if(row && row.status==="released" && !row.tx){ row.status="held"; writeJson("escrows.json",fresh); }
+    throw err;
+  }
 }
 /** All of the agent's escrows, each tagged with its chain (old rows = Sei),
  *  so an escrow held on the other chain is visible, not silently missing. */

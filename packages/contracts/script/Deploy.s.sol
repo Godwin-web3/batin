@@ -26,7 +26,8 @@ contract Deploy is Script {
             deployer, // testnet ASP poster = deployer
             LEVELS,
             [uint256(100 ether), 500e6, 10_000 ether, 25_000e6],
-        vm.envOr("LEAF_FEE_WEI", uint256(0)) // anti-spam; set <= ~0.001 USD equiv.
+        vm.envOr("LEAF_FEE_WEI", uint256(0)), // anti-spam; set <= ~0.001 USD equiv.
+            vm.envOr("DEPOSITS_CLOSE_AT", uint256(0)) // beta sunset; 0 = never
         );
         vm.stopBroadcast();
         console.log("Groth16Verifier", address(verifier));

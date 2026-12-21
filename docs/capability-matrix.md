@@ -14,8 +14,8 @@ has been verified, so private claiming into Celo is solver-carried.
 |---|---|---|---|---|---|---|
 | Asset | USDC (+SEI) | USDC | USDC (+XLM) | MockUSDC | MockUSDC | USDC (real testnet) |
 | Private balance in unified total | yes | yes | yes | no (test) | no (test) | yes |
-| Add: shield address (public in, private out, receiver offline) | yes | yes | yes (auto account+trustline) | yes | yes | yes |
-| Add: optional rotating/fresh shield addresses (old keep forwarding) | yes | yes | yes | yes | yes | yes |
+| Add: shield address (public in, private out, receiver offline) | **paused — old escrow vulnerable, not published** | **paused** | yes (auto account+trustline) | **paused** | **paused** | **paused** |
+| Add: optional rotating/fresh shield addresses | **paused — old slots equally vulnerable, not published** | **paused** | yes | **paused** | **paused** | **paused** |
 | Add: fallback deposit address + auto-shield (app open) | yes | yes | yes | yes | yes | yes |
 | Address validation (format/checksum/cross-format block) | yes | yes | yes | yes | yes | yes |
 | Send private to batin1/@name | yes | yes | yes (within Stellar) | yes | yes | yes |
@@ -34,6 +34,12 @@ Withdraw is one canonical flow on every chain: balance + sync state, amount with
 | Payroll + payslips (chain logos in selector/review) | yes | yes | yes | yes (MockUSDC) | yes (MockUSDC) | yes |
 | Records | yes | — Sei-only, labelled | — | — | — | — Sei-only, labelled |
 | Agent payments (MCP, per-agent limits/escrow) | yes (SEI+USDC) | — | — | — | — | yes (USDC only, `BATIN_CHAIN=celo-sepolia`) |
+
+EVM shield-address pause: old escrow addresses (standing/fresh/rotated) can
+be drained via the sweep/refund fee loop, so the app shows the backup
+address instead and warns against reusing saved/shared old addresses;
+rotating within the old factories does not help. Fixed factories are not
+deployed yet. Stellar is operator-swept, not escrow, and unaffected.
 
 Trust notes that stay in the UI copy: cross-chain legs are solver-carried
 (not trustless); shield-address sweep is operator-carried on testnet;

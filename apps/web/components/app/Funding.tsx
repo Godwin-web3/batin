@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useWallet } from "./WalletProvider";
 import { useAuto } from "./AutoShield";
 import { shareText } from "./ui";
-import { DepositTracker, ShieldRotation, useShieldAddress } from "./Deposit";
+import { DepositTracker, OldEscrowWarning, ShieldRotation, useShieldAddress } from "./Deposit";
 import { IconCopy, IconShare, IconLock } from "./icons";
 import { fmt } from "@/lib/wallet/engine";
 import { shareBackup, loadVault } from "@/lib/wallet/vault";
@@ -22,33 +22,20 @@ export function FundingCard({ compact, minimal, say }: { compact?: boolean; mini
   if (!w.entry) return null;
   const address = w.entry.address;
   const st = a.auto;
+  // Still registers with the watcher so arrivals at the old escrow address
+  // keep being swept; the old address itself is no longer published here.
   const shieldHook = useShieldAddress("sei");
-  const { shield, error: shieldError, retry: retryShield } = shieldHook;
   return (
     <section className="fund" aria-label="Add money">
-      <div className="h-sec"><h3>{compact ? "Sei" : "Your shield address on Sei"}</h3>{a.pub && (a.pub.sei > 0n || a.pub.usdc > 0n) ? <span className="tiny">{fmt(a.pub.sei, 1, 3)} SEI and {fmt(a.pub.usdc, 2, 2)} USDC on your backup address{minimal ? ". See Settings" : ""}</span> : null}</div>
-      <p className="muted" style={{ margin: 0 }}>Send USDC on Sei testnet. It turns private by itself.{compact ? null : <> 0.5 USDC or more. Another network or token won&apos;t arrive.</>}</p>
-      {shield
-        ? <p className="addr evm" style={{ wordBreak: "break-all" }}>{shield}</p>
-        : shieldError
-          ? <><p className="field err" role="alert">{shieldError}</p><button className="btn ghost" type="button" onClick={retryShield}>Retry</button></>
-          : <p className="tiny">Loading your shield address…</p>}
-      {shield ? (
-        <div className="row2">
-          <button className="btn ghost" onClick={async () => { try { await navigator.clipboard.writeText(shield); say("Address copied"); } catch { say("Copy isn't allowed here. Select the address instead."); } }}><IconCopy className="ic" /> Copy</button>
-          <button className="btn ghost" onClick={async () => { const r = await shareText({ text: shield, title: "My Sei address for Batin" }); if (r === "copied") say("Address copied"); }}><IconShare className="ic" /> Share</button>
-        </div>
-      ) : null}
+      <div className="h-sec"><h3>{compact ? "Sei" : "Your backup address on Sei"}</h3>{a.pub && (a.pub.sei > 0n || a.pub.usdc > 0n) ? <span className="tiny">{fmt(a.pub.sei, 1, 3)} SEI and {fmt(a.pub.usdc, 2, 2)} USDC on your backup address{minimal ? ". See Settings" : ""}</span> : null}</div>
+      <OldEscrowWarning chainName="Sei" short={compact} />
+      <p className="muted" style={{ margin: 0 }}>For now, send USDC on Sei testnet to your backup address below, with Batin open. It stays public until Batin moves it into your private balance.{compact ? null : <> 0.5 USDC or more. Another network or token won&apos;t arrive.</>}</p>
+      <p className="addr evm" data-testid="funding-address" style={{ wordBreak: "break-all" }}>{address}</p>
+      <div className="row2">
+        <button className="btn ghost" onClick={async () => { try { await navigator.clipboard.writeText(address); say("Address copied"); } catch { say("Copy isn't allowed here. Select the address instead."); } }}><IconCopy className="ic" /> Copy</button>
+        <button className="btn ghost" onClick={async () => { const r = await shareText({ text: address, title: "My Sei testnet backup address for Batin" }); if (r === "copied") say("Address copied"); }}><IconShare className="ic" /> Share</button>
+      </div>
       {minimal ? null : <ShieldRotation chain="sei" say={say} hook={shieldHook} />}
-      {minimal ? null : <details>
-        <summary className="tiny">Backup address, for SEI or if the shield address fails</summary>
-        <p className="tiny">Batin must be open to move money from it.</p>
-        <p className="addr evm" data-testid="funding-address">{address}</p>
-        <div className="row2">
-          <button className="btn ghost" onClick={async () => { try { await navigator.clipboard.writeText(address); say("Address copied"); } catch { say("Copy isn't allowed here. Select the address instead."); } }}><IconCopy className="ic" /> Copy</button>
-          <button className="btn ghost" onClick={async () => { const r = await shareText({ text: address, title: "My Sei testnet address" }); if (r === "copied") say("Address copied"); }}><IconShare className="ic" /> Share</button>
-        </div>
-      </details>}
 
       {st.s === "moving" ? <DepositTracker chainName="Sei" amountLabel={`${fmt(st.amount, st.asset)} ${sym(st.asset)}`} stage={st.stage} detail={st.detail} progress={w.prove} /> : null}
       {st.s === "gas" ? <DepositTracker chainName="Sei" amountLabel={`${fmt(st.amount, 2)} USDC`} stage="received" detail="No SEI for gas. The testnet sponsor is sending a little" /> : null}

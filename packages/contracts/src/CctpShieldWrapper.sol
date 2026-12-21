@@ -44,6 +44,8 @@ interface IBatinPoolShield {
         external
         payable
         returns (uint256 id);
+
+    function leafFeeWei() external view returns (uint256);
 }
 
 /// @title CctpShieldWrapper: CCTP V2 forwarding wrapper that shields minted USDC into Batin.
@@ -120,6 +122,11 @@ contract CctpShieldWrapper {
     uint32[] public sourceDomains;
 
     uint256 private _lock = 1;
+    /// @notice USDC minted here but not shielded (skipped/failed). Owner rescue
+    ///         is capped at this: the owner key cannot sweep arbitrary balances
+    ///         (e.g. a mint in flight or funds sent here by mistake are NOT
+    ///         rescuable -- documented, senders must not plain-transfer here).
+    uint256 public heldUsdc;
 
     event Shielded(uint256 indexed depositId, uint256 amount, bytes32 commitment0, bytes32 commitment1);
     /// @notice Mint landed but was not shielded; funds are held for owner rescue + re-issue.
@@ -213,18 +220,25 @@ contract CctpShieldWrapper {
             return true;
         }
         if (minted != shieldAmount) {
+            heldUsdc += minted;
             emit ShieldSkipped(minted, args.extAmount, "minted!=shieldAmount");
             return true;
         }
         if (!usdc.approve(address(pool), shieldAmount)) {
+            heldUsdc += minted;
             emit ShieldSkipped(minted, args.extAmount, "approveFailed");
             return true;
         }
-        try pool.shield(proof, args, ext) returns (uint256 depositId) {
+        // Pool charges its anti-spam leaf fee on shield too; the Forwarding
+        // Service sends no native value, so the wrapper fronts it from its
+        // own native float (owner-funded, owner-rescuable). An empty float
+        // makes the shield revert into ShieldFailed below, funds held.
+        try pool.shield{value: pool.leafFeeWei()}(proof, args, ext) returns (uint256 depositId) {
             emit Shielded(depositId, shieldAmount, args.commitments[0], args.commitments[1]);
         } catch (bytes memory err) {
             // Do not leave a live allowance behind for a deposit that never happened.
             usdc.approve(address(pool), 0);
+            heldUsdc += shieldAmount;
             emit ShieldFailed(shieldAmount, err);
         }
         return true;
@@ -235,9 +249,15 @@ contract CctpShieldWrapper {
     ///         there. Native ETH rescue is the same call with token = address(0).
     function rescue(address token, uint256 amount) external nonReentrant {
         if (msg.sender != owner) revert NotOwner();
+        if (token == address(usdc)) {
+            if (amount > heldUsdc) revert TransferFailed();
+            heldUsdc -= amount;
+        }
         if (token == address(0)) {
             (bool ok,) = owner.call{value: amount}("");
             if (!ok) revert TransferFailed();
+        } else if (token != address(usdc)) {
+            revert TransferFailed();
         } else if (!IERC20Wrapper(token).transfer(owner, amount)) {
             revert TransferFailed();
         }

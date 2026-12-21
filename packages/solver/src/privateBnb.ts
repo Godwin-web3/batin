@@ -22,6 +22,7 @@ import {
   type Prover,
 } from "../../sdk/src/index.ts";
 import { approveDeposits } from "./aspApprove.ts";
+import { readLeafFeeWei, shieldValue } from "./leafFee.ts";
 import { bnbChain, BNB_POOL } from "./baseRelay.ts";
 import type { BnbState, PrivateBnbAdapter, Quote } from "./types.ts";
 
@@ -124,6 +125,9 @@ export class PrivateBnbExecutor implements PrivateBnbAdapter {
         const arc = await this.#pub.waitForTransactionReceipt({ hash: ah, timeout: 120_000 });
         if (arc.status !== "success") throw new Error(`MockUSDC approve reverted: ${ah}`);
       }
+      // Leaf fee read from the pool before the shielding intent is
+      // recorded, so a failed read stays cleanly retryable.
+      const leafFeeWei = await readLeafFeeWei(this.#pub, BNB_POOL);
       // Prove shieldTo(receiver) with the solver seed wallet on Bnb.
       const keys = deriveKeys(this.#o.seed);
       const w = new BatinWallet(keys, {
@@ -141,7 +145,7 @@ export class PrivateBnbExecutor implements PrivateBnbAdapter {
       });
       const hash = await walletClient.writeContract({
         address: BNB_POOL, abi: BATIN_POOL_ABI, functionName: "shield",
-        args: callArgs(tx) as any, value: 0n,
+        args: callArgs(tx) as any, value: shieldValue(2n, amount, leafFeeWei),
       });
       const rc = await this.#pub.waitForTransactionReceipt({ hash, timeout: 120_000 });
       if (rc.status !== "success") {

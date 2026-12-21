@@ -19,11 +19,17 @@ contract BatinPoolTest is PoolBase {
         assertEq(usdc.balanceOf(TEST_POOL), 10e6);
         assertEq(pool.pendingTotal(1), 1 ether);
         assertEq(pool.pendingTotal(2), 10e6);
+        assertEq(pool.backingTotal(1), 1 ether);
+        assertEq(pool.backingTotal(2), 10e6);
+        assertEq(uint256(pool.depositState(id0)), 1, "pending");
+        assertEq(uint256(pool.depositState(999)), 0, "none");
         assertEq(pool.nextIndex(), 0, "nothing in the tree before approval");
 
         uint256 gApprove = _approve01();
         assertEq(pool.nextIndex(), 2, "variable insertion: one leaf per shield");
         assertEq(pool.pendingTotal(1), 0);
+        assertEq(pool.backingTotal(1), 1 ether, "approval keeps backing");
+        assertEq(uint256(pool.depositState(id0)), 2, "approved");
         assertEq(pool.currentRoot(), _step("transferUsdc").args.root, "on-chain root == TS model root");
 
         uint256 gTransferUsdc = _transact("transferUsdc", alice);
@@ -52,6 +58,8 @@ contract BatinPoolTest is PoolBase {
         // Remaining: alice's 0.7 SEI change + 4 USDC change.
         assertEq(TEST_POOL.balance, 0.7 ether);
         assertEq(usdc.balanceOf(TEST_POOL), 4e6);
+        assertEq(pool.backingTotal(1), 0.7 ether);
+        assertEq(pool.backingTotal(2), 4e6);
 
         console.log("gas shield SEI          ", gShieldSei);
         console.log("gas shield USDC         ", gShieldUsdc);
@@ -68,14 +76,29 @@ contract BatinPoolTest is PoolBase {
         // Redeploy the same pool address with a leaf fee; proofs bind pool+chain, not fee.
         deployCodeTo(
             "BatinPool.sol:BatinPool",
-            abi.encode(IJoinSplitVerifier(address(verifier)), USDC, asp, uint256(27), _caps(), uint256(1000)),
+            abi.encode(IJoinSplitVerifier(address(verifier)), USDC, asp, uint256(27), _caps(), uint256(1000), uint256(0)),
             TEST_POOL
         );
         pool = BatinPool(payable(TEST_POOL));
         assertEq(pool.levels(), 27);
         assertEq(pool.leafFeeWei(), 1000);
+        // Shield charges the leaf fee too (approval inserts leaves): exact
+        // msg.value is amount+fee for SEI, fee only for USDC.
+        Step memory shSei = _step("shieldSei");
+        vm.prank(alice);
+        vm.expectRevert(BatinPool.BadLeafFee.selector);
+        pool.shield{value: 1 ether}(shSei.proof, shSei.args, shSei.ext); // amount, no fee
+        Step memory shUsdc = _step("shieldUsdc");
+        vm.prank(alice);
+        vm.expectRevert(BatinPool.BadLeafFee.selector);
+        pool.shield(shUsdc.proof, shUsdc.args, shUsdc.ext); // no fee
+        vm.prank(alice);
+        vm.expectRevert(BatinPool.BadLeafFee.selector);
+        pool.shield{value: 1001}(shUsdc.proof, shUsdc.args, shUsdc.ext); // overpaid
         _shield("shieldSei", alice);
         _shield("shieldUsdc", alice);
+        assertEq(TEST_POOL.balance, 1 ether + 2000, "both shield leaf fees locked");
+        assertEq(pool.backingTotal(1), 1 ether, "leaf fees are not backing");
         _approve01();
         Step memory s = _step("transferUsdc");
         vm.prank(alice);
@@ -160,6 +183,8 @@ contract BatinPoolTest is PoolBase {
         assertEq(usdc.balanceOf(alice), balBefore + 2e6);
         assertEq(usdc.balanceOf(TEST_POOL), 0);
         assertEq(pool.pendingTotal(2), 0);
+        assertEq(pool.backingTotal(2), 0);
+        assertEq(uint256(pool.depositState(id)), 3, "refunded");
 
         vm.prank(alice);
         vm.expectRevert(BatinPool.NotPending.selector);
@@ -281,13 +306,13 @@ contract BatinPoolTest is PoolBase {
     function test_shieldValidation() public {
         Step memory s = _step("shieldSei");
         vm.startPrank(alice);
-        vm.expectRevert(BatinPool.BadMsgValue.selector);
+        vm.expectRevert(BatinPool.BadLeafFee.selector);
         pool.shield{value: 0.5 ether}(s.proof, s.args, s.ext);
         vm.expectRevert(BatinPool.BadKind.selector);
         pool.transact(s.proof, s.args, s.ext); // a shield proof can't go through transact
         Step memory t = _step("shieldUsdc");
-        vm.expectRevert(BatinPool.BadMsgValue.selector);
-        pool.shield{value: 1}(t.proof, t.args, t.ext);
+        vm.expectRevert(BatinPool.BadLeafFee.selector);
+        pool.shield{value: 1}(t.proof, t.args, t.ext); // leafFeeWei is 0 here
         Step memory x = _step("transferUsdc");
         vm.expectRevert(BatinPool.BadAsset.selector);
         pool.shield(x.proof, x.args, x.ext);
@@ -348,6 +373,49 @@ contract BatinPoolTest is PoolBase {
         vm.prank(alice);
         vm.expectRevert(BatinPool.CapExceeded.selector);
         pool.shield(s.proof, s.args, s.ext);
+    }
+
+    /// Caps measure internal backing, not raw balance: donations (and locked
+    /// leaf fees) must not consume cap headroom or block shields.
+    function test_poolCap_ignoresDonationsAndLeafFees() public {
+        // Caps exactly fit the two shields below; leaf fee on.
+        deployCodeTo(
+            "BatinPool.sol:BatinPool",
+            abi.encode(
+                IJoinSplitVerifier(address(verifier)),
+                USDC,
+                asp,
+                uint256(27),
+                [uint256(100 ether), 500e6, 1 ether, 10e6],
+                uint256(1000),
+                uint256(0)
+            ),
+            TEST_POOL
+        );
+        pool = BatinPool(payable(TEST_POOL));
+        // Donate far beyond both caps: USDC transfer + forced native.
+        usdc.mint(mallory, 100e6);
+        vm.prank(mallory);
+        usdc.transfer(TEST_POOL, 100e6);
+        vm.deal(TEST_POOL, 50 ether);
+        // Both shields still land; backing hits the caps exactly while raw
+        // balances are far above them (donations + leaf fees included).
+        _shield("shieldSei", alice);
+        _shield("shieldUsdc", alice);
+        assertEq(pool.backingTotal(1), 1 ether);
+        assertEq(pool.backingTotal(2), 10e6);
+        assertEq(TEST_POOL.balance, 51 ether + 2000);
+        assertEq(usdc.balanceOf(TEST_POOL), 110e6);
+        // But real backing over the cap is still rejected.
+        Step memory s = _step("shieldUsdcRefund");
+        vm.prank(alice);
+        vm.expectRevert(BatinPool.CapExceeded.selector);
+        pool.shield{value: 1000}(s.proof, s.args, s.ext);
+        // Refund frees backing headroom again (donations untouched).
+        vm.prank(alice);
+        pool.refund(1);
+        assertEq(pool.backingTotal(2), 0);
+        assertEq(usdc.balanceOf(TEST_POOL), 100e6, "only the donation remains");
     }
 
     // ============================================================ transfers out

@@ -5,24 +5,47 @@ redirect funds; Batin's own relayer/sweeper is optional convenience.
 
 ## Escrow shield address (receive from any wallet/exchange)
 
+> **Paused on EVM chains — do not use the deployed factories below.** Every
+> escrow derived from them (standing slot 0, fresh, and rotated slots alike)
+> carries the vulnerable sweep/refund fee-drain code
+> (docs/escrow-drain-audit-fix.md): part of a payment can be drained as
+> sweeper fees before it becomes private. The app no longer publishes,
+> copies, or shares old EVM shield addresses, and nobody should send to a
+> saved/shared old address. Rotating to another old slot does not help.
+> The sweep/refund behaviour described in this section is the **fixed**
+> design on branch `fix/escrow-drain-audit`; it is **not deployed** on the
+> factories in the table. Those addresses are kept only so the retired
+> factories can be identified. Rotation that counts: once fixed factories
+> are deployed and the SDK/app/solver are updated, re-derive and share the
+> new addresses and tell old payers to stop using the old ones. Until then
+> use the backup address (app open), a payment request, or a `batin1`
+> address. Stellar has no CREATE2 escrow and is unaffected.
+
 - Per receiver and slot, a CREATE2 escrow contract
   (`packages/contracts/src/EscrowShield.sol`). The address is derived
   client-side from `(factory, pool, usdc, poseidon5, ownerPub, slot)` —
   zero server calls, works offline, funds can arrive before deployment.
   Slot 0 is the standing address; higher slots are rotating/fresh.
-- Anyone can call `sweep(proof, args, ext, blinding, fee)`. The escrow
-  checks on-chain that output commitment 0 equals
+- Anyone can call `sweep(proof, args, ext, blinding, fee)` (payable:
+  `msg.value` is the pool leaf fee, forwarded). The escrow checks on-chain
+  that output commitment 0 equals
   `Poseidon(TAG_COMMITMENT, 2, netAmount, ownerPub, blinding)`, so the
-  shielded note can only ever belong to the receiver. The sweeper earns
-  `fee`, capped on-chain at 2% of gross and 1 USDC.
-- `refund(depositId)` is permissionless: if the ASP never approves, funds
-  return to the escrow for a re-sweep.
+  shielded note can only ever belong to the receiver. The sweeper's `fee`
+  (capped on-chain at 2% of gross and 1 USDC) is reserved in the escrow
+  and claimable via `claimFee(depositId)` only after the pool approves
+  the deposit — paying it at sweep time allowed a sweep/refund drain
+  (docs/escrow-drain-audit-fix.md).
+- `refund(depositId)` is permissionless after a 7-day timelock: if the ASP
+  never approves, funds return gross to the escrow (fee forfeited) for a
+  re-sweep. This is also the receiver recovery path; there is no EVM
+  payout address bound to an escrow.
 - Limits: USDC/MockUSDC only; wrong-token sends are not rescuable in v1;
   the pool ASP poster must still approve pending deposits (delay-only,
   cannot steal; plural ASP + ragequit is the mainnet step). Stellar has no
   CREATE2 escrow yet — its shield address remains operator-swept testnet.
 
-Factories (Poseidon5 = circomlib generated contract):
+Retired factories — vulnerable code, do not derive, share, or send to
+addresses from them (Poseidon5 = circomlib generated contract):
 
 | Chain | EscrowShieldFactory | Poseidon5 |
 |---|---|---|
@@ -32,7 +55,8 @@ Factories (Poseidon5 = circomlib generated contract):
 | BNB testnet | `0xd6fcd7ecd8b59039746d7c2c2e8168ba07577f0f` | `0x2ef273470de68ca8642112b82c61e61dbf8eccf4` |
 | Celo Sepolia | `0xfa9fb7bc847068e5edf177152a6c7c51c1c1ed5a` | `0xbca5205e087f3e7187a13e9c38ae8cf9faafa47f` |
 
-Proof (Base Sepolia, fresh non-Batin sweeper/relayer key):
+Historical proof (Base Sepolia, fresh non-Batin sweeper/relayer key;
+pre-dates the drain fix, do not reuse that escrow):
 client-derived escrow matched factory view; plain transfer in; sweeper
 deployed escrow `0x823557e5…`, swept `0xef5c6e02…` earning the capped fee,
 receiver private balance verified by scan, then the same fresh key relayed

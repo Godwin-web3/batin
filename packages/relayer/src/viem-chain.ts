@@ -1,6 +1,6 @@
 // RelayerChain backed by viem + a local key (testnet). The key is read from a file and never logged.
 import { readFileSync } from "node:fs";
-import { createWalletClient, http, type Hex, type PublicClient } from "viem";
+import { createWalletClient, http, parseAbi, type Hex, type PublicClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { ATLANTIC_2, isKnownRoot, isSpent, callArgs, fetchPoolEvents, poolAbiFor, poolFunctionName } from "../../sdk/src/chain.ts";
 import { BATIN_POOL_ABI, BATIN_POOL_ABI_V2 } from "../../sdk/src/abi.ts";
@@ -15,20 +15,34 @@ export function loadAccount(keyFile: string) {
 export function viemChain(client: PublicClient, keyFile: string, pool: Hex): { chain: RelayerChain; address: Hex; approvePending: (max?: number, minBlock?: bigint) => Promise<{ hash?: Hex; ids: bigint[] }> } {
   const account = loadAccount(keyFile);
   const wallet = createWalletClient({ chain: ATLANTIC_2, transport: http(ATLANTIC_2.rpcUrls.default.http[0]), account });
+  // transact charges the pool leaf fee as msg.value (emergencyExit inserts
+  // no leaves and must send 0); the relayer fronts it. leafFeeWei is
+  // immutable per pool, so read once and cache.
+  const LEAF_FEE_ABI = parseAbi(["function leafFeeWei() view returns (uint256)"]);
+  let leafFee: Promise<bigint> | null = null;
+  const readLeafFee = () => (leafFee ??= (client.readContract({
+    address: pool, abi: LEAF_FEE_ABI, functionName: "leafFeeWei",
+  }) as Promise<bigint>).catch((e) => { leafFee = null; throw e; }));
   // Route by circuit generation: exit txs go to emergencyExit on 12-input pools.
-  const req = (tx: ProvedTx) => ({ address: pool, abi: poolAbiFor(tx), functionName: poolFunctionName(tx), args: callArgs(tx) as any, account });
+  const req = async (tx: ProvedTx) => ({
+    address: pool, abi: poolAbiFor(tx), functionName: poolFunctionName(tx),
+    args: callArgs(tx) as any, account,
+    value: poolFunctionName(tx) === "emergencyExit" ? 0n : await readLeafFee(),
+  });
   const chain: RelayerChain = {
     isSpent: (nf) => isSpent(client, nf, pool),
     isKnownRoot: (r) => isKnownRoot(client, r, pool),
     simulate: async (tx) => {
-      await client.simulateContract(req(tx));
+      await client.simulateContract(await req(tx));
     },
     send: async (tx) => {
-      const { request } = await client.simulateContract(req(tx));
+      const r = await req(tx);
+      const { request } = await client.simulateContract(r);
       const hash = await wallet.writeContract(request as any);
       const rc = await client.waitForTransactionReceipt({ hash });
       if (rc.status !== "success") throw new Error(`reverted ${hash}`);
-      return { hash, costWei: rc.gasUsed * rc.effectiveGasPrice };
+      // Sponsor cost includes the leaf fee fronted, not just gas.
+      return { hash, costWei: rc.gasUsed * rc.effectiveGasPrice + r.value };
     },
   };
   /** Testnet ASP poster: approves every PENDING deposit (Spec 7.2 "approval script approves everything"). */

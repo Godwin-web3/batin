@@ -61,6 +61,7 @@ import {
 import { invoiceKeys } from "../../sdk/src/invoice.ts";
 import { quoteRef } from "./seiWatcher.ts";
 import { approveBaseSepoliaDeposits, baseSepoliaChain } from "./aspApprove.ts";
+import { readLeafFeeWei, transactValue } from "./leafFee.ts";
 import type { CctpState, PrivateBaseAdapter, Quote } from "./types.ts";
 
 export const SEI_DOMAIN = 16;
@@ -477,13 +478,15 @@ export class CctpPrivateBaseExecutor implements PrivateBaseAdapter {
     if (seiBal >= 42_000_000_000_000_000n) {
       const tx = await wallet.unshield(ASSET_USDC, amountIn, this.#account.address);
       const w = createWalletClient({ account: this.#account, chain: ATLANTIC_2, transport: http(this.#o.seiRpcUrl) });
+      // transact charges the pool leaf fee as msg.value; front it + gas.
+      const leafFeeWei = transactValue("transact", await readLeafFeeWei(sei as never, DEPLOYMENT.pool));
       const { request } = await sei.simulateContract({
         address: DEPLOYMENT.pool, abi: BATIN_POOL_ABI, functionName: "transact",
-        args: callArgs(tx) as any, account: this.#account,
+        args: callArgs(tx) as any, account: this.#account, value: leafFeeWei,
       });
       const gas = await sei.estimateContractGas({ ...(request as any), account: this.#account });
       const feeParams = await this.#seiFeeParams((gas * 115n) / 100n);
-      if (feeParams.gas * feeParams.maxFeePerGas <= seiBal) {
+      if (feeParams.gas * feeParams.maxFeePerGas + leafFeeWei <= seiBal) {
         hash = await w.writeContract({ ...request, ...feeParams } as any);
       } else {
         this.#o.log(`cctp ${quote.id}: direct unshield gas estimate exceeds SEI float ${seiBal}; using relayer fallback`);

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { NPM_URL } from "@/components/nav-links";
 import { Hero } from "@/components/landing/Hero";
 import { Follow } from "@/components/landing/Follow";
@@ -15,7 +16,7 @@ const chains = [
 ] as const;
 
 const proof = [
-  ["Shield address", "Share one address. USDC from any wallet shields into your private balance, even while your phone is off."],
+  ["Shield address", "Paused on EVM chains: the old addresses can be drained, so they are no longer shared. Payment requests and the backup address work meanwhile; Stellar is unaffected."],
   ["Passkey wallet", "Face ID or fingerprint. No seed phrase to write down."],
   ["Payment links and QR", "Anyone can claim. The receiver picks the chain."],
   ["Business till / POS", "Customers pay from any wallet. Takings stay private."],
@@ -25,7 +26,7 @@ const proof = [
 
 const live = [
   "Six testnet pools: Sei, Base, Stellar, Elysium, BNB and Celo",
-  "Shield addresses that move arrivals into your private balance",
+  "Stellar shield address; EVM shield addresses paused until fixed ones are deployed",
   "Payment links and QR cash, with take-back until claimed",
   "Payment requests anyone can pay, wallet or no wallet first",
   "Passkey wallet with encrypted backup and restore",
@@ -33,6 +34,7 @@ const live = [
 ];
 
 const notReady = [
+  "EVM shield addresses: the old ones can be drained before a payment becomes private, so do not send to a saved or shared old address. Fixed ones are not deployed yet; rotating to another old address does not help",
   "Mainnet. The deeper depth-27 pools are not live either",
   "An audit, and a public setup ceremony. Neither has happened",
   "Real value on Elysium and BNB: both use MockUSDC, a test token",
@@ -45,7 +47,7 @@ const trust = [
   ["The test setup", "One operator ran it, and could forge proofs and drain the pool. Mainnet needs a public ceremony."],
   ["The approval service", "It can refuse or delay a deposit. It can't move your money or block a refund."],
   ["The relayer and solver", "They see timing. When money changes chain, they see the amount and where it goes. They can delay or refuse."],
-  ["The shield address service", "We run the watcher that moves arrivals into your private balance."],
+  ["The shield address service", "We run the watcher that moves arrivals into your private balance. Old EVM shield addresses are paused because they can be drained; do not reuse one."],
   ["Circle", "It can freeze the USDC a pool holds."],
   ["Your phone", "Malware on an unlocked phone can spend."],
 ];
@@ -55,11 +57,31 @@ const foot = [
   ["/metrics", "Metrics"], ["/status", "Status"], ["/docs/spec", "Spec"], ["/docs/licences", "Licences"], ["/brand", "Brand"],
 ];
 
+function Device({ children }: { children: ReactNode }) {
+  return (
+    <div className="sf-device" aria-hidden="true">
+      <div className="sf-screen">
+        <div className="sf-statusbar">
+          <span className="sf-status-time">19:59</span>
+          <span className="sf-camera" />
+          <span className="sf-status-icons">
+            <svg viewBox="0 0 18 12" width="17" height="11"><path d="M1 11h2.6V7H1v4Zm4.4 0H8V5H5.4v6Zm4.4 0h2.6V3H9.8v8Zm4.4 0H17V1h-2.8v10Z" fill="currentColor"/></svg>
+            <svg viewBox="0 0 16 12" width="15" height="11"><path d="M8 10.6 1.2 4.1a10 10 0 0 1 13.6 0L8 10.6Zm0-3.1a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z" fill="currentColor" transform="translate(0 -1.4)"/></svg>
+            <span className="sf-battery"><i /></span>
+          </span>
+        </div>
+        {children}
+        <div className="sf-gesture" />
+      </div>
+    </div>
+  );
+}
+
 function Screens() {
   return (
     <div className="sf-screens">
       <figure>
-        <div className="sf-phone" aria-hidden="true">
+        <Device><div className="sf-phone">
           <div className="sf-phone-top"><span>batin</span><span>Testnet</span></div>
           <div className="sf-phone-body">
             <p className="sf-phone-h">Paid in the open. Kept out of sight.</p>
@@ -67,11 +89,11 @@ function Screens() {
             <p className="sf-phone-fine">USDC on six testnets: Sei, Base, Stellar, Elysium, BNB and Celo. MockUSDC on Elysium and BNB.</p>
           </div>
           <div className="sf-phone-acts"><span className="sf-phone-btn">Start</span><span className="sf-phone-btn ghost">Restore a wallet</span></div>
-        </div>
+        </div></Device>
         <figcaption><b>Welcome.</b> One tap and a passkey makes the wallet.</figcaption>
       </figure>
       <figure>
-        <div className="sf-phone" aria-hidden="true">
+        <Device><div className="sf-phone">
           <div className="sf-phone-top"><span>batin</span><span>Testnet</span></div>
           <div className="sf-phone-body">
             <div className="sf-vault">
@@ -87,23 +109,23 @@ function Screens() {
               ))}
             </ul>
           </div>
-        </div>
+        </div></Device>
         <figcaption><b>Home.</b> One private balance, broken down by network.</figcaption>
       </figure>
       <figure>
-        <div className="sf-phone" aria-hidden="true">
+        <Device><div className="sf-phone">
           <div className="sf-phone-top"><span>batin</span><span>Testnet</span></div>
           <div className="sf-phone-body">
             <p className="sf-phone-h sm">Receive</p>
             <div className="sf-phone-tabs"><span data-on="true">Any wallet</span><span>Batin</span><span>Request</span></div>
-            <p>From any wallet: one shield address per network. USDC sent to it shields itself, even while your phone is off.</p>
+            <p>From any wallet: EVM shield addresses are paused, so use the backup address or a payment request. Stellar shield address still works.</p>
             <div className="sf-phone-nets pick">
               {chains.map(([id, n]) => <span key={id}><img src={`/chains/${id}.svg`} alt="" width={22} height={22} />{n}</span>)}
             </div>
-            <div className="sf-phone-addr"><span>Your shield address</span><b>Copy</b></div>
+            <div className="sf-phone-addr"><span>Your backup address</span><b>Copy</b></div>
           </div>
-        </div>
-        <figcaption><b>Receive.</b> One address to share, on the network they use.</figcaption>
+        </div></Device>
+        <figcaption><b>Receive.</b> The address to share on their network, with EVM shield addresses paused.</figcaption>
       </figure>
     </div>
   );
@@ -153,7 +175,7 @@ export default function Home() {
           </div>
           <div className="sf-reveal"><LinkDemo /></div>
           <ul className="sf-points sf-reveal">
-            <li><b>Get paid without exposing your balance.</b><span>Share a shield address or a payment request. Arrivals shield themselves.</span></li>
+            <li><b>Get paid without exposing your balance.</b><span>Share a payment request, or the backup address while EVM shield addresses are paused. Do not reuse an old shield address.</span></li>
             <li><b>Pay without publishing your life.</b><span>The chain sees a private payment happened, not who paid whom, or how much.</span></li>
             <li><b>No wallet needed to receive.</b><span>A link or QR code is enough to claim. A passkey makes their wallet on the spot.</span></li>
           </ul>

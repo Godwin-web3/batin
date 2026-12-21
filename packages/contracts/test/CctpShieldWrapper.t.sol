@@ -44,6 +44,12 @@ contract MockShieldPool {
     uint256 public nextId = 7;
     uint256 public lastAmount;
     bytes32 public lastC0;
+    uint256 public leafFeeWei;
+    uint256 public lastLeafFeePaid;
+
+    function setLeafFeeWei(uint256 v) external {
+        leafFeeWei = v;
+    }
 
     constructor(MockUSDC _usdc) {
         usdc = _usdc;
@@ -64,6 +70,8 @@ contract MockShieldPool {
         IBatinPoolShield.ExtData calldata
     ) external payable returns (uint256) {
         require(!revertNext, "pool says no");
+        require(msg.value == leafFeeWei, "leaf fee");
+        lastLeafFeePaid = msg.value;
         if (reenter) {
             // Must hit the wrapper's reentrancy guard; swallow so the shield can proceed.
             try wrapper.execute(new bytes(400), "") {} catch {}
@@ -193,6 +201,26 @@ contract CctpShieldWrapperTest is Test {
         assertEq(usdc.balanceOf(address(pool)), AMOUNT);
         assertEq(pool.lastAmount(), AMOUNT);
         assertEq(pool.lastC0(), bytes32(uint256(0xdd)));
+        assertEq(usdc.allowance(address(wrapper), address(pool)), 0);
+    }
+
+    function test_execute_forwardsLeafFeeFromWrapperFloat() public {
+        pool.setLeafFeeWei(1000);
+        vm.deal(address(wrapper), 1000); // owner-funded native float
+        vm.prank(anyone);
+        assertTrue(wrapper.execute(_goodMessage(), "attestation"));
+        assertEq(pool.lastLeafFeePaid(), 1000);
+        assertEq(address(wrapper).balance, 0);
+        assertEq(usdc.balanceOf(address(pool)), AMOUNT);
+    }
+
+    function test_execute_emptyLeafFeeFloatHoldsFundsForRescue() public {
+        pool.setLeafFeeWei(1000); // wrapper has no native float
+        vm.expectEmit(false, false, false, false, address(wrapper));
+        emit ShieldFailed(AMOUNT, bytes(""));
+        vm.prank(anyone);
+        assertTrue(wrapper.execute(_goodMessage(), "attestation")); // never reverts post-mint
+        assertEq(usdc.balanceOf(address(wrapper)), AMOUNT, "held for owner rescue");
         assertEq(usdc.allowance(address(wrapper), address(pool)), 0);
     }
 

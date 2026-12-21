@@ -54,9 +54,11 @@ export function useShieldAddress(chain: DepositChain | "sei"): { shield: string 
       if (!derived && c.receiver === receiver && c.vaults?.[chain]) setShield(c.vaults[chain]);
     } catch {}
     let live = true;
+    let auth: unknown;
+    try { auth = w.signShield("standing"); } catch { /* locked: derived escrow still shows */ }
     fetch("/api/solver/shield-address", {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ receiver }),
+      body: JSON.stringify({ receiver, auth }),
     }).then(async (r) => {
       const j = await r.json().catch(() => ({}));
       if (!live) return;
@@ -76,9 +78,11 @@ export function useShieldAddress(chain: DepositChain | "sei"): { shield: string 
   }, [receiver, chain, attempt]);
   const act = async (body: Record<string, unknown>): Promise<string | null> => {
     try {
+      const action = String(body.action ?? "standing");
+      const auth = w.signShield(action, String(body.slotId ?? ""));
       const r = await fetch("/api/solver/shield-address", {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ receiver, ...body }),
+        body: JSON.stringify({ receiver, ...body, auth }),
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) return j.error ?? "That didn't work. Try again.";
@@ -92,10 +96,39 @@ export function useShieldAddress(chain: DepositChain | "sei"): { shield: string 
 }
 
 
+/** Old EVM escrow shield addresses are vulnerable to the sweep/refund fee
+ *  drain (docs/escrow-drain-audit-fix.md) and the fixed escrow is not
+ *  deployed yet, so the app must not publish them: no standing, fresh, or
+ *  rotated old address is shown, copied, or shared here. Rotating to
+ *  another old slot does not help — it carries the same vulnerable code.
+ *  The rotation that counts is sharing the new address once fixed
+ *  factories are deployed. Stellar has no CREATE2 escrow (operator-swept
+ *  account), so it is not paused. The shield hook still registers with
+ *  the watcher, so money already sent to an old address keeps being
+ *  swept as before; this only stops new payments being directed there. */
+export function OldEscrowWarning({ chainName, short }: { chainName: string; short?: boolean }) {
+  return (
+    <div className="notice rubric" role="alert">
+      <p><strong>Shield address paused on {chainName}.</strong> The old shield
+      addresses have a flaw that can drain part of a payment before it becomes
+      private, so Batin no longer shows or shares them. Do not send to an old
+      shield address you saved or shared earlier, and tell anyone who has one
+      to stop using it. A fresh or rotated address from the old system has the
+      same flaw.{short ? null : <> Use the backup address here, a payment
+      request, or your Batin address for now. When fixed shield addresses are
+      deployed, share the new address instead — that is the rotation that
+      counts.</>}</p>
+    </div>
+  );
+}
+
 /** Optional rotating shield addresses: standing address above is for
  *  long-term senders (payments to it are linkable to each other); a fresh
  *  address per sender/request breaks that link. Expired/rotated addresses
- *  keep forwarding, so money sent to an old one still shields. */
+ *  keep forwarding, so money sent to an old one still shields.
+ *  EVM chains: paused — every old slot is a vulnerable escrow, so no slot
+ *  address is published and no fresh/rotated old address can be made here
+ *  until fixed factories are deployed. Stellar is unaffected. */
 export function ShieldRotation({ chain, say, hook }: { chain: DepositChain | "sei"; say: (m: string) => void; hook?: ReturnType<typeof useShieldAddress> }) {
   const own = useShieldAddress(chain);
   const { slots, act } = hook ?? own;
@@ -108,6 +141,20 @@ export function ShieldRotation({ chain, say, hook }: { chain: DepositChain | "se
     say(err ?? ok);
     if (!err) setLabel("");
   };
+  if (chain !== "stellar") {
+    return (
+      <details>
+        <summary className="tiny">Rotating addresses paused on EVM chains</summary>
+        <p className="tiny">
+          Fresh and rotated addresses from the old system are old escrows with
+          the same drain flaw, so they are not shown here and new ones cannot
+          be made in the app. Rotating now would not make you safer. Once fixed
+          shield addresses are deployed, rotate by sharing the new address and
+          telling old payers to stop using the old one.
+        </p>
+      </details>
+    );
+  }
   return (
     <details>
       <summary className="tiny">Rotating addresses (optional, more private)</summary>
@@ -205,23 +252,41 @@ export function DepositCard({ chain, say, compact, minimal }: {
   const name = NAME[chain];
   const shieldHook = useShieldAddress(chain);
   const { shield, error: shieldError, retry: retryShield } = shieldHook;
+  // EVM shield address is an old vulnerable escrow: never publish it.
+  // Stellar's operator-swept shield address is unaffected.
+  const oldEscrow = chain !== "stellar";
   const hasShield = true;
   const native = d.publicNative === null ? null
     : chain === "stellar" ? fmtStellar(d.publicNative)
     : (Number(d.publicNative) / 1e18).toFixed(6).replace(/0+$/, "").replace(/\.$/, ".0");
   return (
-    <section className="fund" aria-label={hasShield ? `Shield address on ${name}` : `Deposit address on ${name}`}>
+    <section className="fund" aria-label={oldEscrow ? `Backup address on ${name}, shield address paused` : hasShield ? `Shield address on ${name}` : `Deposit address on ${name}`}>
       <div className="h-sec">
-        <h3>{compact ? `${name}` : `Your shield address on ${name}`}</h3>
+        <h3>{compact ? `${name}` : oldEscrow ? `Your backup address on ${name}` : `Your shield address on ${name}`}</h3>
         {d.publicUsdc !== null && d.publicUsdc > 0n
           ? <span className="tiny">{fmt(d.publicUsdc, 2, 2)} {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"} on your backup address{minimal ? ". See Settings" : ""}</span>
           : null}
       </div>
-      {hasShield ? (
+      {oldEscrow ? (
+        <>
+          <OldEscrowWarning chainName={name} short={compact} />
+          <p className="muted" style={{ margin: 0 }}>
+            For now, send {TOKEN[chain]} on {name} testnet to your backup
+            address below, with Batin open. It stays public until Batin moves
+            it into your private balance.
+            {compact ? null : <> 0.5 {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"} or more. Another network or token won&apos;t arrive. Same address as Sei on another network, so check the network first.</>}
+          </p>
+          {address
+            ? <p className="addr evm" style={{ wordBreak: "break-all" }}>{address}</p>
+            : <p className="tiny">Unlock the wallet to see your backup address.</p>}
+          {address ? <ShareCopy value={address} toast={say} label={`Copy ${name} backup address`} /> : null}
+          {minimal ? null : <ShieldRotation chain={chain} say={say} hook={shieldHook} />}
+        </>
+      ) : hasShield ? (
         <>
           <p className="muted" style={{ margin: 0 }}>
             Send {TOKEN[chain]} on {name} testnet. It turns private by itself.
-            {compact ? null : <> 0.5 {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"} or more. Another network or token won&apos;t arrive.</>}
+            {compact ? null : <> 0.5 USDC or more. Another network or token won&apos;t arrive.</>}
           </p>
           {shield
             ? <p className="addr evm" style={{ wordBreak: "break-all" }}>{shield}</p>
@@ -237,9 +302,7 @@ export function DepositCard({ chain, say, compact, minimal }: {
               ? <p className="addr evm" style={{ wordBreak: "break-all" }}>{address}</p>
               : <p className="tiny">Unlock the wallet to see your deposit address.</p>}
             {address ? <ShareCopy value={address} toast={say} label={`Copy ${name} backup address`} /> : null}
-            <p className="tiny">{chain === "stellar"
-              ? "Your own Stellar account with its USDC trustline. Money here stays public until Batin moves it with the app open."
-              : "Same address as Sei on another network, so check the network first. Money here stays public until Batin moves it. If you switch tabs midway, it picks up when you return."}</p>
+            <p className="tiny">Your own Stellar account with its USDC trustline. Money here stays public until Batin moves it with the app open.</p>
           </details>}
         </>
       ) : (

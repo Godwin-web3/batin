@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { decodeAddress } from "@batin/sdk";
 import { handleStore } from "@/lib/server/backup-store";
 import { limits, clientKey } from "@/lib/server/limits";
 export const dynamic = "force-dynamic";
@@ -27,7 +28,8 @@ export async function POST(req: Request) {
     return j(200, { handle, displayName: existing.blob.displayName, address: existing.blob.address });
   }
   if (b.action === "claim") {
-    if (!/^batin1[A-Za-z0-9_-]+$/.test(b.address || "")) return j(400, { error: "Unlock/create your Batin wallet first." });
+    try { decodeAddress(String(b.address || "")); }
+    catch { return j(400, { error: "Unlock/create your Batin wallet first." }); }
     const displayName = String(b.displayName || "").trim().slice(0, 40);
     if (!displayName) return j(400, { error: "Add the name payers should see." });
     if (existing?.blob?.address) {
@@ -40,9 +42,16 @@ export async function POST(req: Request) {
   }
   if (b.action === "update") {
     if (!existing?.blob?.address) return j(404, { error: "That handle is not registered." });
-    if (hash(String(b.secret || "")) !== existing.writeTokenHash) return j(403, { error: "Bad claim secret." });
+    const presented = Buffer.from(hash(String(b.secret || "")));
+    const stored = Buffer.from(String(existing.writeTokenHash || ""));
+    if (presented.length !== stored.length || !timingSafeEqual(presented, stored))
+      return j(403, { error: "Bad claim secret." });
     const displayName = String(b.displayName || existing.blob.displayName).trim().slice(0, 40);
-    const address = /^batin1[A-Za-z0-9_-]+$/.test(b.address || "") ? b.address : existing.blob.address;
+    let address = existing.blob.address;
+    if (b.address) {
+      try { decodeAddress(String(b.address)); address = String(b.address); }
+      catch { return j(400, { error: "Bad Batin address." }); }
+    }
     await store.put(id, { blob: { handle, displayName, address }, writeTokenHash: existing.writeTokenHash, updatedAt: new Date().toISOString() });
     return j(200, { ok: true, handle, displayName });
   }

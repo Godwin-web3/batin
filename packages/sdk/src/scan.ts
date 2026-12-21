@@ -59,14 +59,20 @@ function* scanGen(
   fromLeafIndex: number, toLeafIndex: number,
 ): Generator<{ done: number; total: number }, ScanResult> {
   const leaves: bigint[] = [];
-  const encByCm = new Map<bigint, Uint8Array>();
-  for (const d of ev.deposits) {
-    encByCm.set(d.c0, d.enc0);
-    encByCm.set(d.c1, d.enc1);
-  }
+  // Ciphertext candidates per commitment: a duplicate commitment carrying
+  // garbage ciphertext must not hide the legitimate note, so keep EVERY
+  // candidate and try them all (never last-write-wins by commitment).
+  const encByCm = new Map<bigint, Uint8Array[]>();
+  const addEnc = (cm: bigint, enc: Uint8Array) => {
+    if (!enc.length) return;
+    const list = encByCm.get(cm) ?? [];
+    if (!list.some((e) => e.length === enc.length && e.every((b, i) => b === enc[i]))) list.push(enc);
+    encByCm.set(cm, list);
+  };
+  for (const d of ev.deposits) { addEnc(d.c0, d.enc0); addEnc(d.c1, d.enc1); }
   for (const c of ev.commitments) {
     leaves[c.leafIndex] = c.cm;
-    if (c.enc.length) encByCm.set(c.cm, c.enc);
+    addEnc(c.cm, c.enc);
   }
   for (let i = 0; i < leaves.length; i++) if (leaves[i] === undefined) throw new Error(`missing leaf ${i}: incomplete event range`);
   const spentSet = new Set(ev.nullifiers);
@@ -75,7 +81,10 @@ function* scanGen(
   const memoPrefix = `${chainId}:${pool.toLowerCase()}:${keys.ownerPub}:`;
   const tryOpen = (cm: bigint, enc: Uint8Array | undefined) => {
     if (!enc) return null;
-    const mk = memoPrefix + cm;
+    // Memo key includes the ciphertext: same commitment + different enc is a
+    // different trial (garbage duplicate must not poison the legit one).
+    let h = 0; for (const b of enc) h = ((h * 31) + b) >>> 0;
+    const mk = memoPrefix + cm + ":" + enc.length + ":" + h;
     const hit = openMemo.get(mk);
     if (hit !== undefined) return hit;
     scanned++;
@@ -91,7 +100,7 @@ function* scanGen(
   for (let i = lo; i < hi; i++) {
     if (i > lo && (i - lo) % 16 === 0) yield { done: i - lo, total: hi - lo };
     const cm = leaves[i];
-    const pt = tryOpen(cm, encByCm.get(cm));
+    let pt: Plaintext | null = null; for (const enc of encByCm.get(cm) ?? []) { pt = tryOpen(cm, enc); if (pt) break; }
     if (!pt) continue;
     const isLink = pt.kind === KIND_LINK;
     const linkSecret = isLink ? toBE(pt.secret, 32) : undefined;

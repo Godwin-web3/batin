@@ -260,14 +260,15 @@ Contract-side validity by transaction kind:
 
 | Kind | publicAssetId | extAmount | fee | recipient | relayer | msg.value |
 |---|---|---|---|---|---|---|
-| Shield | 1 or 2 | > 0 | 0 | 0 | 0 | `extAmount` if SEI, else 0 |
+| Shield | 1 or 2 | > 0 | 0 | 0 | 0 | `extAmount + leafFeeWei` if SEI, else `leafFeeWei` (candidate pools) |
 | Transfer or claim | 0 | 0 | 0 | 0 | any | `leafFeeWei` (depth-27 candidate; 0 on deployed testnet pools) |
 | Unshield | 1 or 2 | < 0 | ≥ 0 | ≠ 0 | any (must be ≠ 0 if fee > 0) | `leafFeeWei` (same) |
 
 The `leafFeeWei` column is the depth-27 anti-spam candidate
 (`docs/depth27-antispam.md`): `transact()` requires `msg.value ==
 leafFeeWei` exactly, paid by the submitter/relayer/sponsor and locked in
-the pool. Shield is not charged. Deployed depth-20 testnet pools predate
+the pool. Shield charges the same fee (approval inserts its leaves; see
+docs/escrow-drain-audit-fix.md). Deployed depth-20 testnet pools predate
 the fee and take `msg.value = 0` on transfer/unshield.
 
 Candidate pools add `outputCount` to `TxArgs` and one kind: **emergency exit** (`emergencyExit`, publicAssetId 1 or 2, `extAmount < 0`, `outputCount = 0`, recipient ≠ 0, `msg.value = 0`, no leaf fee, inserts no leaves, works from a full tree). Shield requires count 1 or 2 (SDK uses 1); `transact` requires count 1 or 2 and charges the leaf fee; exact unshields (no change) use the exit path. See docs/emergency-exit-variable-insertion.md.

@@ -5,7 +5,7 @@ import { GEMS, clamp, lerp } from "./wave";
 import { Kick } from "./Kick";
 
 const STEPS = [
-  { t: "Receive", p: "Share your shield address. USDC sent to it shields itself, even while your phone is off.", shows: "who sent it, the asset, the exact amount and the time.", hides: "which note is now yours." },
+  { t: "Receive", p: "Share a payment request, or your backup address while EVM shield addresses are paused. Old shield addresses can be drained, so never reuse one.", shows: "who sent it, the asset, the exact amount and the time.", hides: "which note is now yours." },
   { t: "Hold", p: "Your balance is a set of sealed notes. Only your key can read them.", shows: "a growing list of hashes.", hides: "your total." },
   { t: "Pay", p: "Your phone proves the payment adds up without saying what it was.", shows: "that a private payment happened, and when.", hides: "the sender, the recipient or the amount." },
   { t: "Claim", p: "Whoever opens your link picks where it lands. Until then you can take it back.", shows: "another private payment. If the money changes chain, an amount too.", hides: "that it began as your link." },

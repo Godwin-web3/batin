@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { asInvoice, invoiceStatus, dueText } from "@/lib/wallet/invoice";
 import Link from "next/link";
-import type { Hex } from "viem";
+import { keccak256, toBytes, type Hex } from "viem";
 import { encodeAddress, parseRequest, parseMerchantRequest, isMerchantRequest, merchantRequestExpired, type PaymentRequest, type MerchantRequest } from "@batin/sdk";
 import { useWallet } from "./WalletProvider";
 import { RestoreFlow, Unlock } from "./Onboarding";
@@ -13,6 +13,7 @@ import { StartFlow, RequestLead } from "./Start";
 import { useOp } from "./op";
 import { Top, AssetSeg, AmountField, short, Success, ChainMark, ShareCopy, useToast, Info } from "./ui";
 import { RequestQr } from "./Merchant";
+import { derivedEscrowAddress } from "./Deposit";
 import { Busy } from "./chrome";
 import { explain, fmt, maxSpendable, noteCount, splitBlocks, hiddenBalance, parseAmount, payAddress, combine, sendBase, sendElysium, sendBnb, sendCelo } from "@/lib/wallet/engine";
 import { ASSETS, NETWORK, CONTRACTS, txUrl, baseTxUrl, elysiumTxUrl, bnbTxUrl, celoTxUrl, SOLVER_URL, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, STELLAR_ENABLED, BASE_NETWORK, BASE_CONTRACTS, ELYSIUM_NETWORK, ELYSIUM_CONTRACTS, BNB_NETWORK, BNB_CONTRACTS, CELO_NETWORK, CELO_CONTRACTS, type AssetId } from "@/lib/config";
@@ -364,6 +365,19 @@ async function publicUsdc(chain: ExtChain, address: string): Promise<bigint | nu
   } catch { return null; }
 }
 
+/** Pool leaf fee (BatinPool.leafFeeWei) read straight from the pool: a
+ *  USDC shield must send exactly this as msg.value or it reverts. */
+async function poolLeafFeeWei(cfg: { rpc?: string; pool?: string }): Promise<bigint> {
+  const data = keccak256(toBytes("leafFeeWei()")).slice(0, 10);
+  const r = await fetch(cfg.rpc!, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_call", params: [{ to: cfg.pool, data }, "latest"] }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (typeof j.result !== "string") throw new Error("Could not read the pool leaf fee. Nothing was sent.");
+  return BigInt(j.result);
+}
+
 async function waitReceipt(rpc: string, hash: string): Promise<any> {
   for (let i = 0; i < 60; i++) {
     const r = await fetch(rpc, { method: "POST", headers: { "content-type": "application/json" },
@@ -397,7 +411,14 @@ function ExternalPay({ m }: { m: MerchantRequest }) {
   const hasInjected = typeof window !== "undefined" && !!(window as any).ethereum;
   const baseline = useRef<bigint | null>(null);
   const arrivedAt = useRef<bigint | null>(null);
-  const address = chain === "stellar" ? (m.stellarDeposit ?? "") : (m.evmDeposit ?? "");
+  // Manual-send address: derive the permissionless escrow from the
+  // receiver's ownerPub on THIS device. The link's evmDeposit field is
+  // unsigned — anyone re-sharing the request could swap in their own
+  // address and collect manual payments under the merchant's name. The
+  // escrow is bound to the receiver on-chain; nobody can redirect it.
+  const escrowAddress = chain === "stellar" ? null
+    : derivedEscrowAddress(chain, encodeAddress(m.address));
+  const address = chain === "stellar" ? (m.stellarDeposit ?? "") : (escrowAddress ?? "");
   let want: bigint | null = null;
   try { want = amount.trim() ? parseAmount(amount, 2) : null; } catch { want = null; }
   const expired = merchantRequestExpired(m);
@@ -458,10 +479,17 @@ function ExternalPay({ m }: { m: MerchantRequest }) {
         || proof.amount !== want.toString() || proof.chainId !== cfg.chainId) {
         throw new Error("Shield proof did not match this request (chain/token/amount). Nothing was sent.");
       }
+      // Shield msg.value is the pool leaf fee (USDC). Read it from the pool
+      // itself and cross-check the solver's figure before approving.
+      const leafFeeWei = await poolLeafFeeWei(cfg);
+      if ((proof.leafFeeWei !== undefined && String(proof.leafFeeWei) !== leafFeeWei.toString())
+        || (proof.value !== undefined && String(proof.value) !== leafFeeWei.toString())) {
+        throw new Error("Shield proof leaf fee did not match the pool. Nothing was sent.");
+      }
       const approveData = "0x095ea7b3" + cfg.pool!.slice(2).toLowerCase().padStart(64, "0") + want.toString(16).padStart(64, "0");
       const ah: string = await eth.request({ method: "eth_sendTransaction", params: [{ from, to: cfg.usdc, data: approveData }] });
       await waitReceipt(cfg.rpc!, ah);
-      const hash: string = await eth.request({ method: "eth_sendTransaction", params: [{ from, to: cfg.pool, data: proof.calldata }] });
+      const hash: string = await eth.request({ method: "eth_sendTransaction", params: [{ from, to: cfg.pool, data: proof.calldata, value: "0x" + leafFeeWei.toString(16) }] });
       setPayTx(hash);
       const rc = await waitReceipt(cfg.rpc!, hash);
       // DepositPending(uint256 indexed id, ...) from the pool.
@@ -517,7 +545,7 @@ function ExternalPay({ m }: { m: MerchantRequest }) {
           <p className="label">Or send manually</p>
         </>
       ) : (
-        <p className="tiny">Send to the address below from your Stellar wallet or exchange.</p>
+        <p className="tiny">Send to the address below from your Stellar wallet or exchange. This Stellar address comes from the request link and is not verified against the receiver — only use a link you got from them directly.</p>
       )}
       <div style={{ textAlign: "center", display: "grid", gap: 8, justifyItems: "center" }}>
         <RequestQr url={address} alt={`QR code of the receiver's ${cfg.label} deposit address`} />

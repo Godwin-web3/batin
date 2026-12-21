@@ -44,8 +44,10 @@ depth; new pools are deployed at 27 and clients cut over per pool.
    Deploy-time guidance: set it to at most ~0.001 USD equivalent on that
    chain (deploy scripts read `LEAF_FEE_WEI`, default 0 = off for testnet).
    At 0.001 USD, filling a depth-27 pool costs ~67,000 USD in leaf fees
-   alone, before gas and ~67M proofs. Shield is not charged: deposits bring
-   real money and enter the tree only through ASP approval.
+   alone, before gas and ~67M proofs. Shield charges the same fee (USDC:
+   `msg.value == leafFeeWei`; native: `amount + leafFeeWei`): approval
+   inserts its leaves, so an uncharged shield was a free insertion path
+   (docs/escrow-drain-audit-fix.md).
    Limits, honestly: the fee is immutable, so a large native-price move
    means migration to a new pool, not an owner knob. A dynamic fee needs an
    oracle or governance, both trust additions; that is a deliberate

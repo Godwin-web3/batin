@@ -3,11 +3,12 @@
 // Shows only this employee's pay. Checksum makes edits show as invalid.
 import { useEffect, useState } from "react";
 import { decodePayslip, payslipText, type Payslip } from "@/lib/wallet/payroll";
+import { verifyAuth } from "@batin/sdk";
 import { txUrl, baseTxUrl, elysiumTxUrl, bnbTxUrl, celoTxUrl, stellarTxUrl } from "@/lib/config";
 
 export default function Page() {
   const [slip, setSlip] = useState<Payslip | null | undefined>(undefined);
-  useEffect(() => { setSlip(decodePayslip(location.hash)); }, []);
+  useEffect(() => { setSlip(decodePayslip(location.hash, verifyAuth)); }, []);
   if (slip === undefined) return <main className="app-col"><div className="screen"><p className="intro">Opening payslip…</p></div></main>;
   if (!slip) return (
     <main className="app-col"><div className="screen">
@@ -32,6 +33,9 @@ export default function Page() {
         <div><dt>Chain</dt><dd>{slip.chain}</dd></div>
         <div><dt>Status</dt><dd>{slip.status === "link" ? "Claim link issued" : "Paid to private balance"}</dd></div>
       </dl>
+      {slip.verified
+        ? <p className="tiny">Signed by the employer's Batin wallet — the amount and details cannot be edited without breaking the signature.</p>
+        : <p className="notice rubric" role="alert">Unsigned payslip: anyone could have made or edited this link. Do not rely on it as proof of pay — ask your employer to share a signed one from Batin.</p>}
       <p className="tiny">Only your pay is on this payslip. Nobody else's salary, and no balance. The amount is hidden on-chain; this is your employer's issued record{explorer ? <> and the private transfer is <a href={explorer}>on the explorer</a></> : null}. Testnet only, unaudited.</p>
       <button className="btn block" type="button" onClick={() => window.print()}>Print or save PDF</button>
       <button className="btn ghost block" type="button" onClick={() => navigator.clipboard?.writeText(payslipText(slip))}>Copy payslip text</button>

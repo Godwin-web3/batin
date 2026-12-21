@@ -398,7 +398,9 @@ export function linesToCsv(rows: readonly EditorLine[]): string {
 }
 
 function csvEscape(s: string): string {
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  // Spreadsheet formula injection: a name like "=cmd|..." must open as text.
+  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
 export function resultsCsv(run: PayrollRun): string {
@@ -424,6 +426,13 @@ export function runTotal(lines: readonly { base: string; status: LineStatus }[])
  *  transfer happened; the amount stays hidden on-chain by design. */
 export interface Payslip {
   v: 1;
+  /** Employer's batin1 address + view-key signature over payslipMessage().
+   *  Without these anyone can forge a payslip (the checksum is public);
+   *  the viewer must label unsigned slips as unverified. */
+  employerAddress?: string;
+  sig?: string;
+  /** Set by decodePayslip after checking sig. Never trusted from the link. */
+  verified?: boolean;
   employer: string;
   employee: string;
   period: string;
@@ -466,18 +475,33 @@ export function payslipFor(run: PayrollRun, line: StoredLine, symbol: string): P
   };
 }
 
+/** Canonical bytes the employer's view key signs (domain batin-payslip-v1). */
+export function payslipMessage(p: Payslip): string {
+  return ["batin-payslip-v1", p.employerAddress ?? "", p.employer, p.employee,
+    p.period, p.amount, p.symbol, p.chain, p.date, p.status, p.tx ?? "", p.ref].join("\n");
+}
+
 export function encodePayslip(p: Payslip): string {
   const body = btoa(unescape(encodeURIComponent(JSON.stringify(p)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   return `${body}.${checksum(body)}`;
 }
 
-export function decodePayslip(raw: string): Payslip | null {
+/** `verify` checks the employer signature (SDK verifyAuth, passed in by the
+ *  page so this module stays dependency-free and unit-testable). Without a
+ *  verifier, or without a valid signature, the slip is unverified. */
+export function decodePayslip(
+  raw: string,
+  verify?: (address: string, domain: string, message: string, sig: string) => boolean,
+): Payslip | null {
   try {
     const [body, sum] = raw.trim().replace(/^#/, "").split(".");
     if (!body || !sum || checksum(body) !== sum) return null;
     const p = JSON.parse(decodeURIComponent(escape(atob(body.replace(/-/g, "+").replace(/_/g, "/")))));
     if (p?.v !== 1 || typeof p.employee !== "string" || typeof p.amount !== "string") return null;
-    return p as Payslip;
+    const slip = p as Payslip;
+    slip.verified = Boolean(verify && slip.employerAddress && slip.sig
+      && verify(slip.employerAddress, "batin-payslip-v1", payslipMessage(slip), slip.sig));
+    return slip;
   } catch { return null; }
 }
 

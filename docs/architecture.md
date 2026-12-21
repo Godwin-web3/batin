@@ -17,15 +17,19 @@ version; marketing copy must not contradict it.
   pending deposits can ragequit-refund. Relayer/sponsor pays gas for private ops.
 - Shield address: per-user receiving address per chain (permissionless
   CREATE2 escrow on the EVM chains, operator account on Stellar testnet;
-  see docs/permissionless-relayer-escrow.md). A plain USDC
-  transfer in is swept by a watcher into a private note for the receiver and
-  ASP-approved, receiver offline. Failed approvals persist and retry.
-  Fallback public deposit address shields while the app is open.
+  see docs/permissionless-relayer-escrow.md). **EVM shield addresses are
+  paused**: the deployed escrows are vulnerable to a sweep/refund fee drain,
+  so the app does not publish old standing/fresh/rotated addresses and they
+  must not be reused; rotating within the old factories does not help. The
+  fixed escrow is not deployed yet. Stellar's operator-swept address still
+  works. Fallback public deposit address shields while the app is open and
+  is the EVM plain-send path meanwhile, alongside payment requests.
 - Payment requests: QR/link (amount/purpose/reference/expiry, no secret, no
   money). Payer pays privately from Batin, or connects an injected wallet and
   pays public USDC against a Batin-proven receiver note (proof binds
   chain/token/amount/receiver; payer approves and submits), or plain-sends
-  to the shield address. WalletConnect deferred.
+  to the backup address (EVM shield addresses paused; Stellar shield address
+  still works). WalletConnect deferred.
 - Address validation: strict per-chain format + checksum (EIP-55, Stellar
   StrKey), exact length, zero-address and cross-format rejection, QR/paste
   URI parsing, blocked before proving/sending with a plain error.
