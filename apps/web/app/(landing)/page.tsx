@@ -15,6 +15,7 @@ const chains = [
 ] as const;
 
 const proof = [
+  ["Shield address", "Share one address. USDC from any wallet shields into your private balance, even while your phone is off."],
   ["Passkey wallet", "Face ID or fingerprint. No seed phrase to write down."],
   ["Payment links and QR", "Anyone can claim. The receiver picks the chain."],
   ["Business till / POS", "Customers pay from any wallet. Takings stay private."],

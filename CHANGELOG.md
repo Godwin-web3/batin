@@ -11,8 +11,10 @@ Branch `feat/frontend-sell-batin`, from `fix/hero-app-screen`. Preview only.
   chain, passkey instead of a seed phrase, live on six testnets. Two clear
   actions: Try the testnet app, and How it works.
 - Proof strip straight after the hero: the six chain logos and names
-  (MockUSDC named on Elysium and BNB), passkey wallet, payment links/QR,
-  till/POS, checkout SDK, payroll/payslips.
+  (MockUSDC named on Elysium and BNB), shield address first (share one
+  address, USDC from any wallet shields into the private balance), then
+  passkey wallet, payment links/QR, till/POS, checkout SDK,
+  payroll/payslips.
 - The real welcome, home and receive screens shown early, redrawn from the
   app with balances hidden. No invented balances, names or amounts; the
   link and till demos are labelled as demos, and the till starts empty.
