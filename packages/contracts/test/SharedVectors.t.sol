@@ -184,6 +184,15 @@ contract SharedVectorsTest is Test {
         }
     }
 
+    function test_gas_insertPair_depth27() public {
+        TreeHarness t = new TreeHarness(27);
+        assertEq(t.currentRoot(), MerkleZeros.zeros(27));
+        t.insertPair(bytes32(uint256(1)), bytes32(uint256(2)));
+        uint256 g = gasleft();
+        t.insertPair(bytes32(uint256(3)), bytes32(uint256(4)));
+        console.log("insertPair gas (2nd pair, depth 27, Ethereum schedule):", g - gasleft());
+    }
+
     function test_gas_insertPair_depth20() public {
         TreeHarness t = new TreeHarness(20);
         t.insertPair(bytes32(uint256(1)), bytes32(uint256(2)));

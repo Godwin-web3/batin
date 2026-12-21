@@ -33,6 +33,8 @@ export const baseSepoliaChain = defineChain({
 
 export const POOL_ASP_ABI = parseAbi([
   "function approve(uint256[] ids, bytes32[2][] commitments)",
+  // 12-input pools (variable insertion): count bound into commitmentsHash.
+  "function approve(uint256[] ids, bytes32[2][] commitments, uint256[] outputCounts)",
   "function deposits(uint256 id) view returns (bytes32 commitmentsHash, address depositor, uint8 assetId, uint8 state, uint80 amount)",
   "function aspPoster() view returns (address)",
 ]);
@@ -52,15 +54,23 @@ export interface ApprovalItem {
   id: bigint;
   c0: Hex;
   c1: Hex;
+  /** Leaves to insert (1 or 2) on 12-input pools; omit for legacy pools. */
+  outputCount?: bigint;
 }
 
 export type ApprovalCheck =
   | { ok: true }
   | { ok: false; code: "AlreadyApproved" | "NotPending" | "CommitmentsMismatch"; error: string };
 
-/** keccak256(abi.encode(c0, c1)) — exactly what BatinPool stores per deposit. */
-export function commitmentsHash(c0: Hex, c1: Hex): Hex {
-  return keccak256(encodeAbiParameters([{ type: "bytes32" }, { type: "bytes32" }], [c0, c1]));
+/** keccak256(abi.encode(c0, c1)) on legacy pools; 12-input pools bind the
+ *  outputCount too: keccak256(abi.encode(c0, c1, outputCount)). */
+export function commitmentsHash(c0: Hex, c1: Hex, outputCount?: bigint): Hex {
+  if (outputCount === undefined) {
+    return keccak256(encodeAbiParameters([{ type: "bytes32" }, { type: "bytes32" }], [c0, c1]));
+  }
+  return keccak256(encodeAbiParameters(
+    [{ type: "bytes32" }, { type: "bytes32" }, { type: "uint256" }], [c0, c1, outputCount],
+  ));
 }
 
 /** Same gate as the Sei /api/asp route, as a pure function so it is unit-testable. */
@@ -76,7 +86,7 @@ export function checkApproval(deposit: DepositRecord, item: ApprovalItem): Appro
         : `deposit ${item.id} does not exist`,
     };
   }
-  if (commitmentsHash(item.c0, item.c1).toLowerCase() !== deposit.commitmentsHash.toLowerCase()) {
+  if (commitmentsHash(item.c0, item.c1, item.outputCount).toLowerCase() !== deposit.commitmentsHash.toLowerCase()) {
     return { ok: false, code: "CommitmentsMismatch", error: `commitments do not match deposit ${item.id}` };
   }
   return { ok: true };
@@ -154,9 +164,13 @@ export async function approveDeposits(opts: ApproveOptions): Promise<Hex> {
     if (!check.ok) throw new Error(`${check.code}: ${check.error}`);
   }
   const wallet = createWalletClient({ chain, transport: http(rpcUrl), account });
+  const variable = opts.items.some((i) => i.outputCount !== undefined);
   const { request } = await pub.simulateContract({
     address: opts.pool, abi: POOL_ASP_ABI, functionName: "approve", account,
-    args: [opts.items.map((i) => i.id), opts.items.map((i) => [i.c0, i.c1] as [Hex, Hex])],
+    args: (variable
+      ? [opts.items.map((i) => i.id), opts.items.map((i) => [i.c0, i.c1] as [Hex, Hex]),
+         opts.items.map((i) => i.outputCount ?? 2n)]
+      : [opts.items.map((i) => i.id), opts.items.map((i) => [i.c0, i.c1] as [Hex, Hex])]) as never,
   });
   const hash = await wallet.writeContract(request);
   const receipt = await pub.waitForTransactionReceipt({ hash, timeout: 120_000 });

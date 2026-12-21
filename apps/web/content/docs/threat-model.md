@@ -17,6 +17,8 @@ Batin's guarantees hold only if three things hold: the proof system is sound, th
 | Anyone who reads a payment request | Pay that address, and see the address, amount and note written into the link | Spend the recipient's notes, or see their balance |
 | The relayer / sponsor | Refuse or delay; see your IP address, timing, and withdrawal recipients | Redirect funds, change outputs, take a fee from a private transfer |
 | The ASP poster | Refuse to approve a deposit | Move funds, change outputs, block a refund |
+| The solver (cross-chain inventory lanes) | Refuse, delay, or fail to pay out after you claim into its one-time address; see amount, destination and timing | Learn the sender or the claim-link secret. There is no on-chain refund on these lanes — payout is trusted on testnet |
+| An escrow sweeper (anyone) | Sweep your shield-address balance into your private note for a capped fee, or not sweep | Redirect the note to themselves or exceed the fee cap |
 | The setup operator (testnet) | **Forge proofs and drain the pool** | Read anyone's notes |
 | Circle | Freeze all USDC held by the vault | Touch SEI |
 | This website | Serve you modified JavaScript that steals your seed | Reach your seed if you never load a modified build |

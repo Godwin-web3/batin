@@ -2,8 +2,8 @@
 import { readFileSync } from "node:fs";
 import { createWalletClient, http, type Hex, type PublicClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { ATLANTIC_2, isKnownRoot, isSpent, callArgs, fetchPoolEvents } from "../../sdk/src/chain.ts";
-import { BATIN_POOL_ABI } from "../../sdk/src/abi.ts";
+import { ATLANTIC_2, isKnownRoot, isSpent, callArgs, fetchPoolEvents, poolAbiFor, poolFunctionName } from "../../sdk/src/chain.ts";
+import { BATIN_POOL_ABI, BATIN_POOL_ABI_V2 } from "../../sdk/src/abi.ts";
 import type { ProvedTx } from "../../sdk/src/tx.ts";
 import type { RelayerChain } from "./server.ts";
 
@@ -15,7 +15,8 @@ export function loadAccount(keyFile: string) {
 export function viemChain(client: PublicClient, keyFile: string, pool: Hex): { chain: RelayerChain; address: Hex; approvePending: (max?: number, minBlock?: bigint) => Promise<{ hash?: Hex; ids: bigint[] }> } {
   const account = loadAccount(keyFile);
   const wallet = createWalletClient({ chain: ATLANTIC_2, transport: http(ATLANTIC_2.rpcUrls.default.http[0]), account });
-  const req = (tx: ProvedTx) => ({ address: pool, abi: BATIN_POOL_ABI, functionName: "transact" as const, args: callArgs(tx) as any, account });
+  // Route by circuit generation: exit txs go to emergencyExit on 12-input pools.
+  const req = (tx: ProvedTx) => ({ address: pool, abi: poolAbiFor(tx), functionName: poolFunctionName(tx), args: callArgs(tx) as any, account });
   const chain: RelayerChain = {
     isSpent: (nf) => isSpent(client, nf, pool),
     isKnownRoot: (r) => isKnownRoot(client, r, pool),
@@ -37,9 +38,12 @@ export function viemChain(client: PublicClient, keyFile: string, pool: Hex): { c
     const pending = ev.deposits.filter((d) => !done.has(d.id)).slice(0, max);
     if (!pending.length) return { ids: [] };
     const h32 = (x: bigint) => ("0x" + x.toString(16).padStart(64, "0")) as Hex;
+    const variable = pending.some((p) => p.outputCount !== undefined);
     const { request } = await client.simulateContract({
-      address: pool, abi: BATIN_POOL_ABI, functionName: "approve", account,
-      args: [pending.map((p) => p.id), pending.map((p) => [h32(p.c0), h32(p.c1)])] as any,
+      address: pool, abi: variable ? BATIN_POOL_ABI_V2 : BATIN_POOL_ABI, functionName: "approve", account,
+      args: (variable
+        ? [pending.map((p) => p.id), pending.map((p) => [h32(p.c0), h32(p.c1)]), pending.map((p) => p.outputCount ?? 2n)]
+        : [pending.map((p) => p.id), pending.map((p) => [h32(p.c0), h32(p.c1)])]) as any,
     });
     const hash = await wallet.writeContract(request as any);
     const rc = await client.waitForTransactionReceipt({ hash });

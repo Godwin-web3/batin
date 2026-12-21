@@ -5,10 +5,23 @@ include "merkle.circom";
 
 // Batin join-split, Spec v2.1 sections 4-6. Two inputs, two outputs, one PRIVATE asset.
 //
-// Public inputs, in this exact declaration order (= snarkjs publicSignals order, = Solidity uint[11]):
+// Public inputs, in this exact declaration order (= snarkjs publicSignals order, = Solidity uint[12]):
 //   0 root, 1-2 inputNullifier[2], 3-4 outputCommitment[2], 5 extAmount (field-encoded),
-//   6 fee, 7 publicAssetId, 8 chainId, 9 pool, 10 extDataHash
-// aspRoot was removed: admission is gated insertion, and the second depth-20 path was ~10k constraints.
+//   6 fee, 7 publicAssetId, 8 chainId, 9 pool, 10 extDataHash, 11 outputCount
+// outputCount (0, 1 or 2) is how many output commitments the pool inserts as
+// leaves. Outputs past the count must be zero-amount, so the pool can safely
+// skip inserting them (variable insertion: no dummy leaves). Inserted outputs
+// MAY be zero (padding), so a private transfer can still choose the uniform
+// two-leaf shape. outputCount = 0 forces both outputs zero; with conservation
+// that only balances as an unshield-shaped exit (extAmount < 0), which is the
+// emergency-exit path: withdraw inserting no leaves, even from a full tree.
+// See docs/emergency-exit-variable-insertion.md. Deployed depth-20 pools use
+// the legacy 11-input circuit (packages/circuits/legacy-depth20/); this
+// 12-input circuit is for new pools only, like depth 27 itself.
+// aspRoot was removed: admission is gated insertion, and the second membership path was ~10k constraints.
+// Mainnet-candidate depth is 27 (main_joinsplit.circom): 67,108,864 two-output
+// transactions per pool. Deployed testnet pools are depth 20 with their own
+// artifacts (packages/circuits/legacy-depth20/); depth is a pool property.
 template JoinSplit(levels) {
     // Domain tags = keccak256(label) mod r (Spec v2.1 section 3.3); checked against the SDK in tests.
     var TAG_OWNER      = 21318659001023873240846882023460882554361702498788135311902177173775272127572;
@@ -26,6 +39,7 @@ template JoinSplit(levels) {
     signal input chainId;
     signal input pool;
     signal input extDataHash;
+    signal input outputCount;
 
     // ---- private ----
     signal input tokenId;
@@ -127,6 +141,33 @@ template JoinSplit(levels) {
     isNone.out * extAmount === 0;
     isNone.out * fee === 0;
     (1 - isNone.out) * (tokenId - publicAssetId) === 0;
+
+    // Anti-spam: a private transfer/claim (publicAssetId = 0) must spend real
+    // value. Without this, two dummy (amount 0) inputs prove fine and insert
+    // two leaves per transaction for gas only, so a stranger with no deposit
+    // can fill the tree and lock every note. Shield keeps dummy inputs (real
+    // money enters via extAmount > 0, enforced by the pool contract); unshield
+    // already needs real inputs by conservation + amount ranges. This ban
+    // alone does not stop dust recycling (spending one tiny note to yourself
+    // forever); that is priced by the pool's per-transact leaf fee. See
+    // docs/depth27-antispam.md.
+    component sumInsZero = IsZero();
+    sumInsZero.in <== sumIns;
+    isNone.out * sumInsZero.out === 0;
+
+    // Variable insertion + emergency exit: outputCount in {0,1,2}, and every
+    // output past the count is zero-amount, so the pool inserts exactly the
+    // first outputCount commitments and value cannot hide in a skipped leaf.
+    //   count = 0: (0-1)(0-2)=2 forces outAmount[0]=0; (2-0)=2 forces outAmount[1]=0.
+    //   count = 1: first factor is 0 (out0 free); (2-1)=1 forces outAmount[1]=0.
+    //   count = 2: both factors 0, both outputs free (zero padding allowed).
+    // Count 0 + conservation + the dummy-only ban leave only the exit shape:
+    // real inputs, publicAssetId != 0, extAmount = -(sumIns - fee) < 0.
+    signal ocProd <== outputCount * (outputCount - 1);
+    ocProd * (outputCount - 2) === 0;
+    signal ocSkip0 <== (outputCount - 1) * (outputCount - 2);
+    ocSkip0 * outAmount[0] === 0;
+    (2 - outputCount) * outAmount[1] === 0;
 
     // Bind context public inputs so they cannot be dropped by the optimiser.
     signal chainIdSq <== chainId * chainId;

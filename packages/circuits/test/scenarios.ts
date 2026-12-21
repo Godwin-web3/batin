@@ -43,7 +43,12 @@ const ext = (label: string, recipient = ZERO_ADDR, relayer = ZERO_ADDR) => ({
 
 export interface Scenario { name: string; params: JoinSplitParams; witness: JoinSplitWitness }
 
-/** shield -> transfer (to a claim-link note) -> claim -> unshield, all USDC, one growing tree. */
+/** shield -> transfer (claim-link) -> claim -> partial unshield -> emergency exit,
+ *  all USDC, one growing tree, variable insertion (12-input circuit):
+ *  shield inserts 1 leaf (no dummy), transfer 2 (payment + change),
+ *  claim 1 (exact sweep, padding off), unshield 1 (change note only),
+ *  exit 0 (both outputs zero, nothing inserted). Leaf indices:
+ *  alice 0, payment 1, alice-change 2, bob 3, bob-change 4. */
 export function lifecycle(): Scenario[] {
   const leaves: bigint[] = [];
   const out: Scenario[] = [];
@@ -51,7 +56,7 @@ export function lifecycle(): Scenario[] {
     const p = { ...params, leaves: [...leaves] } as JoinSplitParams;
     const w = buildJoinSplit(p);
     out.push({ name, params: p, witness: w });
-    leaves.push(w.commitments[0], w.commitments[1]); // vault inserts both outputs as a pair
+    for (let i = 0; i < (p.outputCount ?? 2); i++) leaves.push(w.commitments[i]);
   };
 
   const aliceNote = note(alice, 10_000_000n, ASSET_USDC, "alice-shield");
@@ -59,24 +64,34 @@ export function lifecycle(): Scenario[] {
     tokenId: ASSET_USDC, inputs: [dummyInput(ASSET_USDC), dummyInput(ASSET_USDC)],
     outputs: [aliceNote, note(alice, 0n, ASSET_USDC, "alice-shield-dummy")],
     extAmount: 10_000_000n, fee: 0n, publicAssetId: ASSET_USDC, chainId: CHAIN_ID, pool: POOL, extData: ext("shield"),
+    outputCount: 1,
   });
   const payment = note(linkKey, 4_000_000n, ASSET_USDC, "payment");
   run("transfer", {
     tokenId: ASSET_USDC, inputs: [spendable(aliceNote, alice, 0), dummyInput(ASSET_USDC)],
     outputs: [payment, note(alice, 6_000_000n, ASSET_USDC, "alice-change")],
     extAmount: 0n, fee: 0n, publicAssetId: ASSET_NONE, chainId: CHAIN_ID, pool: POOL, extData: ext("transfer"),
+    outputCount: 2,
   });
   const bobNote = note(bob, 4_000_000n, ASSET_USDC, "bob-claim");
   run("claim", {
-    tokenId: ASSET_USDC, inputs: [spendable(payment, linkKey, 2), dummyInput(ASSET_USDC)],
+    tokenId: ASSET_USDC, inputs: [spendable(payment, linkKey, 1), dummyInput(ASSET_USDC)],
     outputs: [bobNote, note(bob, 0n, ASSET_USDC, "bob-claim-dummy")],
     extAmount: 0n, fee: 0n, publicAssetId: ASSET_NONE, chainId: CHAIN_ID, pool: POOL, extData: ext("claim"),
+    outputCount: 1,
   });
+  const bobChange = note(bob, 1_000_000n, ASSET_USDC, "bob-change");
   run("unshield", {
-    tokenId: ASSET_USDC, inputs: [spendable(bobNote, bob, 4), dummyInput(ASSET_USDC)],
-    outputs: [note(bob, 0n, ASSET_USDC, "bob-change"), note(bob, 0n, ASSET_USDC, "bob-unshield-dummy")],
-    extAmount: -3_500_000n, fee: 500_000n, publicAssetId: ASSET_USDC, chainId: CHAIN_ID, pool: POOL,
-    extData: ext("unshield", RECIPIENT, RELAYER),
+    tokenId: ASSET_USDC, inputs: [spendable(bobNote, bob, 3), dummyInput(ASSET_USDC)],
+    outputs: [bobChange, note(bob, 0n, ASSET_USDC, "bob-unshield-dummy")],
+    extAmount: -2_500_000n, fee: 500_000n, publicAssetId: ASSET_USDC, chainId: CHAIN_ID, pool: POOL,
+    extData: ext("unshield", RECIPIENT, RELAYER), outputCount: 1,
+  });
+  run("exit", {
+    tokenId: ASSET_USDC, inputs: [spendable(bobChange, bob, 4), dummyInput(ASSET_USDC)],
+    outputs: [note(bob, 0n, ASSET_USDC, "bob-exit-0"), note(bob, 0n, ASSET_USDC, "bob-exit-1")],
+    extAmount: -900_000n, fee: 100_000n, publicAssetId: ASSET_USDC, chainId: CHAIN_ID, pool: POOL,
+    extData: ext("exit", RECIPIENT, RELAYER), outputCount: 0,
   });
   return out;
 }

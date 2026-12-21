@@ -5,7 +5,7 @@ order: 31
 description: The join-split statement and its eleven public inputs.
 ---
 
-`packages/circuits/circuits/joinsplit.circom`, `JoinSplit(20)`: **12,606** non-linear constraints, **11** public inputs, Groth16 over BN254, circom 2.1.9, snarkjs 0.7.4. The second membership proof (`aspRoot`) was removed. Admission is still gated insertion, so that path was the same tree twice. That is the speed change (22,292 constraints before). It is live in the Atlantic-2 pool deployed on 27 Nov 2026. On-chain, the tree hashes dominate, and the hasher stays a separate library because inlining it does not fit in the contract size limit.
+`packages/circuits/circuits/joinsplit.circom`, `JoinSplit(20)` on the deployed testnet pools: **12,606** non-linear constraints, **11** public inputs, Groth16 over BN254, circom 2.1.9, snarkjs 0.7.4. The mainnet candidate is `JoinSplit(27)` (16,002 constraints, 12 public inputs including `outputCount` for variable insertion and a no-insertion emergency exit, dummy-only private spends banned); it is not live on any pool yet. The second membership proof (`aspRoot`) was removed. Admission is still gated insertion, so that path was the same tree twice. That is the speed change (22,292 constraints before). It is live in the Atlantic-2 pool deployed on 27 Nov 2026. On-chain, the tree hashes dominate, and the hasher stays a separate library because inlining it does not fit in the contract size limit.
 
 ## What it proves
 
@@ -50,6 +50,6 @@ Every value is checked `< r` before verification.
 
 ## Known gaps
 
-- There is no `in0 + in1 > 0` constraint, so a zero-value transfer can be proven without funds. The relayer's limits are the defence ([Spec §17](/docs/spec#s17)).
+- On the deployed depth-20 pools there is no `in0 + in1 > 0` constraint, so a zero-value transfer can be proven without funds; the relayer's limits are the defence. The depth-27 candidate bans dummy-only private spends in-circuit and adds an immutable per-transaction leaf fee; its code is in main, but it is not live on any pool.
 - Ciphertext correctness isn't proven in the circuit. The sender's client checks it ([Note encryption](/docs/note-encryption)).
 - An independent circuit review hasn't happened. circomspect has been run.

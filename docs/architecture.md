@@ -5,17 +5,19 @@ version; marketing copy must not contradict it.
 
 ## Shape
 
-- One shielded pool per chain (Sei, Base, Stellar, Elysium, BNB testnets). Each pool
+- One shielded pool per chain (Sei, Base, Stellar, Elysium, BNB, Celo testnets). Each pool
   is a separate anonymity set; notes do not move between pools, value does.
-- Join-split notes, Poseidon Merkle tree (depth 20), Groth16 proofs generated
+- Join-split notes, Poseidon Merkle tree (depth 20 on deployed testnet pools;
+  depth-27 mainnet candidate in docs/depth27-antispam.md), Groth16 proofs generated
   on the user's device. Same seed/keys/`batin1…` address across EVM and Stellar.
 - Claim links are bearer cash: secret in the URL fragment, payload binds chain,
   pool, token, amount. Anyone with the link can claim until a claim proof lands;
   sender reclaim and double-claim races resolve by nullifier, first included wins.
 - ASP (association-set provider) approves deposits before they become spendable;
   pending deposits can ragequit-refund. Relayer/sponsor pays gas for private ops.
-- Shield address: per-user receiving address per chain (vault contract on
-  Base/Elysium/BNB, operator account on Sei/Stellar testnet). A plain USDC
+- Shield address: per-user receiving address per chain (permissionless
+  CREATE2 escrow on the EVM chains, operator account on Stellar testnet;
+  see docs/permissionless-relayer-escrow.md). A plain USDC
   transfer in is swept by a watcher into a private note for the receiver and
   ASP-approved, receiver offline. Failed approvals persist and retry.
   Fallback public deposit address shields while the app is open.
@@ -56,7 +58,7 @@ version; marketing copy must not contradict it.
 - **Passkey backup server** stores only a PRF-sealed blob it cannot read; write
   auth is PRF-derived. Passkeys are hostname-bound: a backup made on one
   hostname restores only there.
-- **Solver hosting today** is a VM behind a rotating tunnel (~35–40 min, 1–2 min
+- **Solver hosting today** is a VM behind a rotating tunnel (~35–50 min, 1–2 min
   safe "couldn't be reached" gaps; links are never silently spent). Stable
   hosting is a private-beta gate.
 
@@ -75,6 +77,10 @@ version; marketing copy must not contradict it.
 Audit, trusted-setup ceremony, stable solver hosting, ASP/relayer separation,
 Stellar rent keeper + durable event archive, inventory/ledger reconciliation,
 legal/compliance review, local-currency off-ramp partners (KYC at cash-out).
+The binary gate list, migration triggers, leaf-fee/sponsor limits, incident
+rules and open decisions are in docs/mainnet-freeze-checklist.md (status:
+NO-GO; no audit or ceremony has started), with docs/threat-model.md,
+docs/trusted-setup-ceremony-plan.md and docs/audit-scope.md.
 USDC only. Relay does not support Sei; CCTP covers Sei routes, Relay is a later
 option for pool-to-pool routes on Relay-supported chains, delivering into shield
 wrappers so value lands private.

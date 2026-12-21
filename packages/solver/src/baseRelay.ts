@@ -34,7 +34,7 @@ import {
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import {
-  BASE_SEPOLIA, BASE_SEPOLIA_DEPLOYMENT, ELYSIUM_TESTNET_DEPLOYMENT, BNB_TESTNET_DEPLOYMENT, CELO_SEPOLIA_DEPLOYMENT, BATIN_POOL_ABI, callArgs, provedTxFromJSON,
+  BASE_SEPOLIA, BASE_SEPOLIA_DEPLOYMENT, ELYSIUM_TESTNET_DEPLOYMENT, BNB_TESTNET_DEPLOYMENT, CELO_SEPOLIA_DEPLOYMENT, callArgs, poolAbiFor, poolFunctionName, provedTxFromJSON,
   type ProvedTx,
 } from "../../sdk/src/index.ts";
 import { parseAbi, parseAbiItem, isAddress } from "viem";
@@ -263,7 +263,7 @@ export class BaseRelay {
     let request: unknown;
     try {
       ({ request } = await pub.simulateContract({
-        address: this.pool, abi: BATIN_POOL_ABI, functionName: "transact",
+        address: this.pool, abi: poolAbiFor(tx), functionName: poolFunctionName(tx),
         args: callArgs(tx) as any, account: this.#account,
       }));
     } catch (e: any) {

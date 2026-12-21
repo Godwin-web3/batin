@@ -11,7 +11,7 @@ import {Groth16Verifier} from "../src/JoinSplitVerifier.sol";
 ///         you will paste anywhere, and never commit it.
 contract Deploy is Script {
     address constant USDC = 0x4fCF1784B31630811181f670Aea7A7bEF803eaED; // Atlantic-2 testnet USDC
-    uint256 constant LEVELS = 20;
+    uint256 constant LEVELS = 27; // mainnet-candidate depth; deployed testnet pools are depth 20
 
     function run() external returns (BatinPool pool, Groth16Verifier verifier) {
         require(block.chainid == 1328, "testnet (1328) only");
@@ -25,7 +25,8 @@ contract Deploy is Script {
             USDC,
             deployer, // testnet ASP poster = deployer
             LEVELS,
-            [uint256(100 ether), 500e6, 10_000 ether, 25_000e6]
+            [uint256(100 ether), 500e6, 10_000 ether, 25_000e6],
+        vm.envOr("LEAF_FEE_WEI", uint256(0)) // anti-spam; set <= ~0.001 USD equiv.
         );
         vm.stopBroadcast();
         console.log("Groth16Verifier", address(verifier));

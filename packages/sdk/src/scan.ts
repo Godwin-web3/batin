@@ -15,7 +15,9 @@ import { toBE } from "./bytes.ts";
 import type { AccountKeys } from "./keys.ts";
 
 export interface PoolEvents {
-  deposits: { id: bigint; depositor: string; assetId: bigint; amount: bigint; c0: bigint; c1: bigint; enc0: Uint8Array; enc1: Uint8Array }[];
+  deposits: { id: bigint; depositor: string; assetId: bigint; amount: bigint; c0: bigint; c1: bigint; enc0: Uint8Array; enc1: Uint8Array; outputCount?: bigint }[];
+  /** DepositOutputCount events seen before their DepositPending (chunking); merged by fetch. */
+  depositOutputCounts?: Map<bigint, bigint>;
   approved: { id: bigint; firstLeafIndex: bigint }[];
   refunded: { id: bigint }[];
   commitments: { cm: bigint; leafIndex: number; enc: Uint8Array; block?: bigint }[];
