@@ -34,13 +34,13 @@ export const tabOf = (view: View, mode: Mode = "personal"): View =>
 
 export { useMenu };
 
-function NavList({ view, pick, mini, mode, onPersonal, onBusiness }: { view: View; pick: (v: View) => void; mini?: boolean; mode: Mode; onPersonal: () => void; onBusiness: () => void }) {
+function NavList({ view, pick, mini, mode, onPersonal, onBusiness, extrasOnly }: { view: View; pick: (v: View) => void; mini?: boolean; mode: Mode; onPersonal: () => void; onBusiness: () => void; extrasOnly?: boolean }) {
   const w = useWallet();
   const items = mode === "business" ? BUSINESS : ITEMS;
   return (
     <>
       {mode === "business" ? <p className="side-mode">Business</p> : null}
-      <ul className="side-list">
+      {extrasOnly ? null : <ul className="side-list">
         {items.map(({ v, label, Icon }) => (
           <li key={v}>
             <button type="button" className="side-item" aria-current={tabOf(view, mode) === v ? "page" : undefined} title={mini ? label : undefined} onClick={() => pick(v)}>
@@ -51,7 +51,7 @@ function NavList({ view, pick, mini, mode, onPersonal, onBusiness }: { view: Vie
         {mode === "business" ? (
           <li><button type="button" className="side-item" title={mini ? "Back to my wallet" : undefined} onClick={onPersonal}><IconHome className="ic" /><span className="lbl">Back to my wallet</span></button></li>
         ) : null}
-      </ul>
+      </ul>}
       <ul className="side-list side-foot">
         {mode === "personal" ? <>
           <li><button type="button" className="side-item" aria-current={view === "cash" ? "page" : undefined} title={mini ? "Cash notes" : undefined} onClick={() => pick("cash")}><IconScan className="ic" /><span className="lbl">Cash notes</span></button></li>
@@ -98,7 +98,7 @@ export function WalletFrame({ view, go, reset, mode, onPersonal, onBusiness, chi
             <Wordmark className="side-wm" />
             <button type="button" className="iconbtn" aria-label="Close menu" onClick={close}><IconClose /></button>
           </div>
-          <nav aria-label="Wallet"><NavList view={view} pick={pick} mode={mode} onPersonal={() => { setOpen(false); onPersonal(); }} onBusiness={() => { setOpen(false); onBusiness(); }} /></nav>
+          <nav aria-label="Wallet"><NavList view={view} pick={pick} mode={mode} extrasOnly onPersonal={() => { setOpen(false); onPersonal(); }} onBusiness={() => { setOpen(false); onBusiness(); }} /></nav>
           <p className="side-net"><span className="nq r" aria-hidden="true" /> Sei · Base · Stellar · Elysium · BNB · Celo testnets. Not audited.</p>
         </Drawer>
       </div>

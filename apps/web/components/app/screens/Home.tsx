@@ -6,6 +6,7 @@ import { useWallet } from "../WalletProvider";
 import { Top, AssetMark, useToast, haptic, TokenLogo, CountUp, Skeleton } from "../ui";
 import { IconIn, IconOut, IconSend, IconReceive, IconGear, IconEye, IconConceal, IconLink, IconMenu, IconTeam, IconChevron, IconScan, IconBook, IconLock, IconList } from "../icons";
 import { useMenu } from "../Sidebar";
+import { OfflineBar } from "../chrome";
 import { Wordmark } from "@/components/Brand";
 import { FundingCard, BackupNudge, BackupStatus } from "../Funding";
 import { useAuto } from "../AutoShield";
@@ -100,9 +101,9 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
           <Wordmark className="wm" />
           <span className="grow" />
           <span className="net">Testnet</span>
-          <button className="iconbtn" aria-label="Settings" onClick={() => go("settings")}><IconGear /></button>
         </div>
       </header>
+      <OfflineBar />
       <div className="app-col"><div className="screen home">
         <h1 className="visually-hidden">Your Batin wallet</h1>
         <div className="home-main">

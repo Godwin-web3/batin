@@ -2,11 +2,23 @@
 // Light UI pieces the welcome screen can use before the wallet code loads.
 import { IconBack, IconMenu } from "./icons";
 import { useMenu } from "./menuctx";
+import { useEffect, useState } from "react";
 import { Wordmark } from "@/components/Brand";
+
+/** Says so when the phone loses its connection, so a stale balance or a stalled payment doesn't look like a Batin bug. */
+export function OfflineBar() {
+  const [off, setOff] = useState(false);
+  useEffect(() => {
+    const set = () => setOff(!navigator.onLine);
+    set(); addEventListener("online", set); addEventListener("offline", set);
+    return () => { removeEventListener("online", set); removeEventListener("offline", set); };
+  }, []);
+  return off ? <p className="offline" role="status">You&apos;re offline. Balances may be out of date, and nothing sends until you&apos;re back.</p> : null;
+}
 
 export function Top({ title, onBack, right }: { title?: string; onBack?: () => void; right?: React.ReactNode }) {
   const menu = useMenu();
-  return (
+  return (<>
     <header className="app-top">
       <div className="bar">
         {onBack ? <button className="iconbtn" onClick={onBack} aria-label="Back" style={{ marginLeft: -12 }}><IconBack /></button>
@@ -16,7 +28,8 @@ export function Top({ title, onBack, right }: { title?: string; onBack?: () => v
         {right}
       </div>
     </header>
-  );
+    <OfflineBar />
+  </>);
 }
 
 

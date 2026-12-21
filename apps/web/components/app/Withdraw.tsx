@@ -173,7 +173,7 @@ export function WithdrawFlow({ chain, back, seg }: { chain: WithdrawChain; back:
       if (!wallet) throw new OpError("Wallet is locked.");
       return (chain === "base" ? combineBase : chain === "elysium" ? combineElysium : chain === "bnb" ? combineBnb : combineCelo)(wallet, rep);
     };
-    const r = await op.run(steps.map((s) => s.id === "prove" ? { ...s, label: "Combine two notes on this device" } : s), run);
+    const r = await op.run(steps.map((s) => s.id === "prove" ? { ...s, label: "Get your balance ready" } : s), run);
     if (r) { await w.log({ kind: "combine", asset: asset.logAsset, hash: r.hash, chain }); refresh(); op.reset(); say("Notes combined. You can withdraw the larger amount now."); }
   };
 

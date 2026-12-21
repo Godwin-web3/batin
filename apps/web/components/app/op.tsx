@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { explain, type OpError, type Reporter, type Step } from "@/lib/wallet/engine";
 import { useWallet } from "./WalletProvider";
 import { Progress, haptic } from "./ui";
@@ -9,12 +9,16 @@ export function useOp() {
   const [steps, setSteps] = useState<Step[] | null>(null);
   const [error, setError] = useState<OpError | null>(null);
   const [running, setRunning] = useState(false);
+  // a second tap before the screen changes must not start a second payment
+  const busy = useRef(false);
   const run = useCallback(async <T,>(defs: { id: string; label: string }[], fn: (r: Reporter) => Promise<T>): Promise<T | undefined> => {
+    if (busy.current) return undefined;
     if ((globalThis as any).__batinAutoBusy) {
       setSteps(defs.map((d) => ({ ...d, state: "todo" })));
       setError(explain(new Error("A deposit is moving into your private balance right now. Wait until it says Private, then try again.")));
       return undefined;
     }
+    busy.current = true;
     w.resetProve();
     setError(null); setRunning(true);
     (globalThis as any).__batinOpBusy = true;
@@ -29,7 +33,7 @@ export function useOp() {
       setSteps((s) => s?.map((x) => (x.state === "active" ? { ...x, state: "error" } : x)) ?? s);
       setError(err);
       return undefined;
-    } finally { setRunning(false); (globalThis as any).__batinOpBusy = false; }
+    } finally { busy.current = false; setRunning(false); (globalThis as any).__batinOpBusy = false; }
   }, [w]);
   const reset = () => { setSteps(null); setError(null); };
   const view = steps ? (

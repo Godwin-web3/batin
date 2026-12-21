@@ -28,6 +28,9 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode }
   const [amount, setAmount] = useState("");
   const [to, setTo] = useState(initialTo);
   const [err, setErr] = useState<string | null>(null);
+  // a payment to an address can't be undone, so it gets one look before it goes
+  const [review, setReview] = useState(false);
+  const publicAddr = /^0x[0-9a-fA-F]{40}$/.test(to.trim()) || /^G[A-Z2-7]{55}$/.test(to.trim());
   const [result, setResult] = useState<{ url?: string; hash: string; chain: ChainChoice } | null>(null);
   // Base/Elysium are asset-2 only, from their private balances; Sei keeps its asset choice.
   const evm = chain === "base" || chain === "elysium" || chain === "bnb" || chain === "celo";
@@ -186,7 +189,9 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode }
             <label htmlFor="to">Recipient</label>
             <textarea id="to" className="textarea" placeholder={evm ? "batin1…" : "batin1… or @ada"} value={to} onChange={(e) => setTo(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
             <div className="chips"><button className="chip" type="button" onClick={async () => { try { setTo(await navigator.clipboard.readText()); } catch { say("Paste isn't allowed here. Long-press the box instead."); } }}>Paste</button></div>
-            {evm
+            {publicAddr
+              ? <p className="field err" role="alert">That&apos;s a public wallet address. Private payments go to a batin1 address or an @name. To send to a public wallet, use Withdraw.</p>
+              : evm
               ? (to.trim().startsWith("@") ? <p className="field err">@names aren&apos;t resolved on {evmName} yet. Paste their batin1 address instead.</p> : null)
               : (to.trim() ? <PayeeLine input={to} client={w.client} /> : null)}
           </div>
@@ -196,7 +201,24 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode }
         <Seen compact chain={<>That a private payment happened, and when.{evm ? <> The {evmName} pool is small, so fewer payments hide yours.</> : null}</>} you={mode === "link" ? "The amount, and when it's claimed." : "The amount, and who you paid."} />
         {blocked
           ? <button className="btn block" onClick={doCombine}>Get it ready</button>
-          : <button className="btn block" onClick={start} disabled={evm ? !evmState : !w.state}>{mode === "link" ? "Make the link" : "Pay privately"}</button>}
+          : mode === "address" && review ? (
+            <div className="slip review" role="group" aria-label="Check this payment">
+              <p className="rv-amt">{amount || "0"} <small>{evm ? evmSymbol : ASSETS[effAsset].symbol}</small></p>
+              <p className="tiny">To <b className="mono">{to.trim().startsWith("@") ? to.trim() : short(to.trim(), 8)}</b>, from your {CHAIN_NAME[chain]} balance. A payment can&apos;t be taken back.</p>
+              <div className="row2">
+                <button className="btn ghost" type="button" onClick={() => setReview(false)}>Change</button>
+                <button className="btn" type="button" onClick={() => { setReview(false); void start(); }}>Pay now</button>
+              </div>
+            </div>
+          )
+          : <button className="btn block" onClick={() => {
+              if (mode !== "address") return void start();
+              setErr(null);
+              if (!amount.trim()) return setErr("Type an amount first.");
+              if (!to.trim()) return setErr("Add who you're paying.");
+              if (publicAddr) return;
+              setReview(true);
+            }} disabled={evm ? !evmState : !w.state}>{mode === "link" ? "Make the link" : "Review payment"}</button>}
       </div></div>
       {toast}
     </>
