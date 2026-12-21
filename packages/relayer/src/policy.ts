@@ -69,6 +69,14 @@ export class RateLimiter {
   }
   take(key: string): boolean {
     const t = this.now();
+    // Bound memory: an attacker minting keys must not grow this map forever.
+    // Full buckets are indistinguishable from absent ones, so drop those.
+    if (this.buckets.size > 10_000) {
+      for (const [k, b] of this.buckets) {
+        const refilled = Math.min(this.capacity, b.tokens + (t - b.at) * this.refillPerMs);
+        if (refilled >= this.capacity) this.buckets.delete(k);
+      }
+    }
     const b = this.buckets.get(key) ?? { tokens: this.capacity, at: t };
     b.tokens = Math.min(this.capacity, b.tokens + (t - b.at) * this.refillPerMs);
     b.at = t;

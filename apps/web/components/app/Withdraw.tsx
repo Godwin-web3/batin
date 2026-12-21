@@ -100,7 +100,7 @@ const META: Record<WithdrawChain, {
   },
 };
 
-export function WithdrawFlow({ chain, back, seg }: { chain: WithdrawChain; back: () => void; seg?: React.ReactNode }) {
+export function WithdrawFlow({ chain, back, seg, onEmergencyExit }: { chain: WithdrawChain; back: () => void; seg?: React.ReactNode; onEmergencyExit?: () => void }) {
   const w = useWallet();
   const op = useOp();
   const [toast, say] = useToast();
@@ -362,6 +362,7 @@ export function WithdrawFlow({ chain, back, seg }: { chain: WithdrawChain; back:
           ? <button className="btn block" onClick={combineNotes}>Combine notes first</button>
           : <button className="btn block" onClick={toReview} disabled={busy || !ready || !amount.trim() || !to.trim()}>{busy ? "Checking the fee…" : "Review withdrawal"}</button>}
         {ready && bal === 0n ? <p className="tiny">Nothing to withdraw on {m.name} yet.</p> : null}
+        {onEmergencyExit ? <p className="tiny">Relayer or solver down? <button className="textbtn" type="button" onClick={onEmergencyExit}>Emergency exit</button> submits it yourself — no Batin service needed.</p> : null}
       </div></div>
       {toast}
     </>

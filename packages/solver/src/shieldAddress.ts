@@ -23,10 +23,11 @@ import {
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import * as StellarSdk from "@stellar/stellar-sdk";
-import { decodeAddress, escrowShieldAddress, randomField, BatinStellarWallet, type Prover } from "../../sdk/src/index.ts";
+import { decodeAddress, escrowShieldAddress, randomField, verifyShieldAuth, BatinStellarWallet, type Prover } from "../../sdk/src/index.ts";
 import type { StellarKeypair } from "../../sdk/src/stellar/pool.ts";
 import { SolverError } from "./errors.ts";
 import type { ShieldRequester } from "./shieldRequest.ts";
+import { readLeafFeeWei, shieldValue } from "./leafFee.ts";
 
 export const SHIELD_FACTORIES: Record<string, Hex | null> = {
   sei: null, // operator EOA instead (see header); factory when float allows
@@ -48,8 +49,39 @@ export const ESCROW_FACTORIES: Record<string, { factory: Hex; poseidon5: Hex }> 
 };
 const ESCROW_FACTORY_ABI = parseAbi(["function deploy(uint256,uint256) returns (address)"]);
 const ESCROW_ABI = parseAbi([
-  "function sweep((uint256[2],uint256[2][2],uint256[2]),(bytes32,bytes32[2],bytes32[2],int256,uint256,uint256),(address,address,bytes,bytes),uint256,uint256) returns (uint256)",
+  // Payable: msg.value must equal pool.leafFeeWei(), forwarded to pool.shield.
+  "function sweep((uint256[2],uint256[2][2],uint256[2]),(bytes32,bytes32[2],bytes32[2],int256,uint256,uint256),(address,address,bytes,bytes),uint256,uint256) payable returns (uint256)",
+  // Fee is reserved at sweep, claimable only after ASP approval; refund is
+  // timelocked (REFUND_DELAY) and restores the gross amount to the escrow.
+  "function claimFee(uint256)",
+  "function refund(uint256)",
+  "function sweeps(uint256) view returns (address,uint64,uint256)",
+  "function REFUND_DELAY() view returns (uint256)",
+  "function availableBalance() view returns (uint256)",
 ]);
+const POOL_STATE_ABI = parseAbi([
+  "function deposits(uint256) view returns (bytes32,address,uint8,uint8,uint80)",
+]);
+/** EscrowShield.REFUND_DELAY fallback for legacy escrows without the view. */
+export const ESCROW_REFUND_DELAY_SEC = 7 * 24 * 60 * 60;
+
+/** What to do with a swept escrow deposit's reserved fee, from on-chain
+ *  state. Pure so the claim/refund timing is unit-testable.
+ *  depositState: BatinPool DepositState 0 None, 1 Pending, 2 Approved, 3 Refunded. */
+export function escrowFeeAction(input: {
+  sweeper: string; sweptAtSec: number; refundDelaySec: number;
+  depositState: number; nowSec: number;
+}): "claim" | "refund" | "wait" | "done" {
+  if (/^0x0{40}$/i.test(input.sweeper)) return "done"; // no live record
+  if (input.depositState === 2) return "claim"; // ASP approved: fee earned
+  if (input.depositState === 3) return "done"; // refunded: fee forfeited to escrow
+  if (input.depositState === 1) {
+    // Still pending: only the timelocked gross refund may move it, so a
+    // sweep -> refund loop can never extract the fee early.
+    return input.nowSec >= input.sweptAtSec + input.refundDelaySec ? "refund" : "wait";
+  }
+  return "wait"; // None: RPC lag right after the sweep; look again next cycle
+}
 const CHAINS: Record<string, { id: number; rpc: string; usdc: Hex; pool: Hex }> = {
   sei: { id: 1328, rpc: "https://evm-rpc-testnet.sei-apis.com", usdc: "0x4fCF1784B31630811181f670Aea7A7bEF803eaED", pool: "0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D" },
   base: { id: 84532, rpc: "https://base-sepolia-rpc.publicnode.com", usdc: "0x036CbD53842c5426634e7929541eC2318f3dCF7e", pool: "0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27" },
@@ -61,7 +93,8 @@ const FACTORY_ABI = parseAbi([
   "function vaultAddress(bytes32) view returns (address)",
   "function deploy(bytes32) returns (address)",
 ]);
-const VAULT_ABI = parseAbi(["function sweep(bytes,uint256)"]);
+// Payable: operator fronts pool.leafFeeWei() as msg.value, forwarded to shield.
+const VAULT_ABI = parseAbi(["function sweep(bytes,uint256) payable"]);
 const ERC20 = parseAbi([
   "function balanceOf(address) view returns (uint256)",
   "function approve(address,uint256) returns (bool)",
@@ -95,6 +128,14 @@ type Entry = {
   slots?: ShieldSlot[]; standingGen?: number;
 };
 const MAX_SLOTS = 24;
+type PendingEntry = {
+  chain: string; id: string; commitments: string[];
+  escrow?: string; sweptAt?: number; stage?: "approve" | "claim";
+};
+// Hard caps so one registry cannot grow the sweep cycle without bound:
+// every slot/entry is balance-checked on every chain every cycle.
+const MAX_TOTAL_SLOTS = 64;
+const MAX_ENTRIES = 10_000;
 
 export class ShieldAddresses {
   #file: string;
@@ -106,7 +147,12 @@ export class ShieldAddresses {
   #stellarAsp: StellarKeypair | null;
   #approve: (chain: string, id: bigint, commitments: string[]) => Promise<void>;
   #pendingFile: string;
-  #pending: { chain: string; id: string; commitments: string[] }[] = [];
+  // Approvals/fee-claims that failed after the sweep landed persist and
+  // retry every sweep cycle. stage "approve": ASP approval outstanding
+  // (escrow entries also get the timelocked refund once REFUND_DELAY has
+  // passed with the deposit still pending). stage "claim": approved (or
+  // approval reported ok) but the escrow fee claim has not landed yet.
+  #pending: PendingEntry[] = [];
   #busy = false;
   #stellarReady = new Set<string>();
   #receiptsFile: string;
@@ -153,10 +199,16 @@ export class ShieldAddresses {
     this.#receipts=this.#receipts.slice(-500);
     writeFileSync(this.#receiptsFile, JSON.stringify(this.#receipts,null,2));
   }
-  /** Checkout paid detection: shield sweeps for a receiver since a time. */
-  receipts(body:any){
+  /** Checkout paid detection: shield sweeps for a receiver since a time.
+   *  Receipts name amounts/chains/txs for a receiver, so reading them needs
+   *  the receiver's own view-key signature (action "receipts") or the
+   *  server-to-server secret the web checkout route presents. A public
+   *  batin1 address alone must never be enough. */
+  receipts(body:any, opts:{serverSecretOk?:boolean}={}){
     const receiver=String(body?.receiver||""); const since=String(body?.since||"");
-    if(!/^batin1[A-Za-z0-9_-]+$/.test(receiver)) throw new SolverError("BAD_RECEIVER","Send a valid batin receiver.",422);
+    try { decodeAddress(receiver); } catch { throw new SolverError("BAD_RECEIVER","Send a valid batin receiver.",422); }
+    if(!opts.serverSecretOk && !verifyShieldAuth(receiver,"receipts","",body?.auth))
+      throw new SolverError("UNAUTHORIZED","Receipts need the receiver's signature.",403);
     return { receipts: this.#receipts.filter(r=>r.receiver===receiver && (!since || r.at>=since)) };
   }
   #save() {
@@ -222,7 +274,18 @@ export class ShieldAddresses {
       throw new SolverError("BAD_RECEIVER", "receiver must be a batin1 address.", 400);
     }
     const action = String(body?.action ?? "standing");
+    if (!["standing", "fresh", "expire", "rotate-standing"].includes(action))
+      throw new SolverError("BAD_ACTION", "action must be standing, fresh, expire, or rotate-standing.", 400);
+    // Only the receiver's view-key holder may register/rotate/expire their
+    // shield addresses. The batin1 address is public (handles, requests);
+    // without this anyone could rotate a victim's standing address, expire
+    // their slots, fill the registry, and bloat every sweep cycle.
+    const slotId = action === "expire" ? String(body?.slotId ?? "") : "";
+    if (!verifyShieldAuth(receiver, action, slotId, body?.auth))
+      throw new SolverError("UNAUTHORIZED", "Shield-address changes need the receiver's signature.", 403);
     let entry = this.#entries.get(receiver);
+    if (!entry && this.#entries.size >= MAX_ENTRIES)
+      throw new SolverError("REGISTRY_FULL", "Shield-address registry is full.", 503);
     if (!entry) {
       const { vaults } = await this.#vaultsFor(receiver, receiver, 0);
       entry = { receiver, vaults, slots: [], escrowSlot: 0, nextEscrowSlot: 1 };
@@ -240,6 +303,8 @@ export class ShieldAddresses {
     entry.slots ??= [];
     let unavailable: string[] = this.#stellarAsp ? [] : ["stellar"];
     if (action === "fresh") {
+      if (entry.slots.length >= MAX_TOTAL_SLOTS)
+        throw new SolverError("TOO_MANY_SLOTS", `At most ${MAX_TOTAL_SLOTS} shield addresses per receiver.`, 422);
       if (entry.slots.filter((x) => x.status === "active").length >= MAX_SLOTS)
         throw new SolverError("TOO_MANY_SLOTS", `At most ${MAX_SLOTS} active fresh shield addresses — expire one first.`, 422);
       const id = createHash("sha256").update(receiver).update(String(Date.now()))
@@ -260,6 +325,8 @@ export class ShieldAddresses {
       if (!slot) throw new SolverError("BAD_SLOT", "No such shield address slot.", 404);
       slot.status = "expired"; // still forwards; stop sharing it
     } else if (action === "rotate-standing") {
+      if (entry.slots.length >= MAX_TOTAL_SLOTS)
+        throw new SolverError("TOO_MANY_SLOTS", `At most ${MAX_TOTAL_SLOTS} shield addresses per receiver.`, 422);
       // Old standing becomes a forwarding slot; new standing derives fresh.
       entry.slots.push({
         id: `standing-${entry.standingGen ?? 0}`, label: "Previous standing address",
@@ -274,8 +341,6 @@ export class ShieldAddresses {
       entry.legacyVaults = undefined;
       const got = await this.#vaultsFor(this.#standingKey(entry), receiver, escrowSlot);
       entry.vaults = got.vaults; unavailable = got.unavailable;
-    } else if (action !== "standing") {
-      throw new SolverError("BAD_ACTION", "action must be standing, fresh, expire, or rotate-standing.", 400);
     }
     // Auto-expire fresh slots past their date (forwarding continues).
     const now = new Date().toISOString();
@@ -315,15 +380,111 @@ export class ShieldAddresses {
     console.log(`shield-address stellar account ready ${kp.publicKey()}`);
   }
 
-  /** Poll shield addresses; sweep any balance >= 0.5 USDC to the receiver. */
-  async #approveOrQueue(chain: string, id: bigint, commitments: string[]) {
-    try { await this.#approve(chain, id, commitments); }
-    catch (e) {
-      if (!this.#pending.some((p) => p.chain === chain && p.id === id.toString()))
-        this.#pending.push({ chain, id: id.toString(), commitments });
-      writeFileSync(this.#pendingFile, JSON.stringify(this.#pending, null, 2));
+  #savePending() {
+    writeFileSync(this.#pendingFile, JSON.stringify(this.#pending, null, 2));
+  }
+
+  #queuePending(entry: PendingEntry) {
+    const existing = this.#pending.find((p) => p.chain === entry.chain && p.id === entry.id);
+    if (existing) Object.assign(existing, entry);
+    else this.#pending.push(entry);
+    this.#savePending();
+  }
+
+  /** Approve a swept deposit; for escrow sweeps, then claim the reserved
+   *  sweeper fee (payable only once the pool shows the deposit Approved).
+   *  Failures persist in the pending file and retry every sweep cycle —
+   *  money must never sit pending, and a fee must never be stranded,
+   *  because one call reverted. */
+  async #approveOrQueue(
+    chain: string, id: bigint, commitments: string[],
+    escrow?: { address: Hex; sweptAt: number },
+  ) {
+    try {
+      await this.#approve(chain, id, commitments);
+    } catch (e) {
+      this.#queuePending({
+        chain, id: id.toString(), commitments, stage: "approve",
+        ...(escrow ? { escrow: escrow.address, sweptAt: escrow.sweptAt } : {}),
+      });
       throw e;
     }
+    if (escrow) {
+      let settled: "done" | "wait";
+      try {
+        settled = await this.#settleEscrowFee(chain, escrow.address, id, { allowRefund: false });
+      } catch (e) {
+        this.#queuePending({
+          chain, id: id.toString(), commitments, stage: "claim",
+          escrow: escrow.address, sweptAt: escrow.sweptAt,
+        });
+        throw e;
+      }
+      if (settled === "wait") {
+        // Approval reported ok but the pool does not show Approved yet
+        // (RPC lag, or no relay wired for this chain): claim next cycles.
+        this.#queuePending({
+          chain, id: id.toString(), commitments, stage: "claim",
+          escrow: escrow.address, sweptAt: escrow.sweptAt,
+        });
+      }
+    }
+  }
+
+  /** Settle one escrow sweep's reserved fee from on-chain state:
+   *  Approved -> claimFee to the recorded sweeper; still Pending past
+   *  REFUND_DELAY (and allowRefund) -> timelocked refund, which restores
+   *  the gross amount to the escrow for the next sweep cycle to re-sweep;
+   *  otherwise "wait". Legacy escrows (pre-fix, no sweeps/claimFee: the fee
+   *  was paid at sweep time) have nothing to claim; their refund is the
+   *  same call, taken only after the same delay by policy. */
+  async #settleEscrowFee(
+    chainName: string, escrow: Hex, id: bigint,
+    opts: { allowRefund: boolean; localSweptAt?: number },
+  ): Promise<"done" | "wait"> {
+    const { cfg, pub, wal } = this.#clients(chainName);
+    let record: readonly [string, bigint, bigint] | null = null;
+    try {
+      record = await pub.readContract({
+        address: escrow, abi: ESCROW_ABI, functionName: "sweeps", args: [id],
+      }) as readonly [string, bigint, bigint];
+    } catch { /* legacy escrow or RPC hiccup: handled below */ }
+    const deposit = await pub.readContract({
+      address: cfg.pool, abi: POOL_STATE_ABI, functionName: "deposits", args: [id],
+    }) as readonly [string, string, number, number, bigint];
+    const depositState = Number(deposit[3]);
+    if (!record) {
+      if (depositState !== 1) return "done"; // approved/refunded: nothing held
+      const refundableAt = (opts.localSweptAt ?? 0) + ESCROW_REFUND_DELAY_SEC * 1000;
+      if (!opts.allowRefund || Date.now() < refundableAt) return "wait";
+      const hash = await wal.writeContract({
+        address: escrow, abi: ESCROW_ABI, functionName: "refund", args: [id],
+      });
+      const rc = await pub.waitForTransactionReceipt({ hash });
+      if (rc.status !== "success") throw new Error(`escrow refund reverted ${hash}`);
+      console.log(`shield-address escrow refunded (legacy) ${chainName} escrow=${escrow} deposit=${id} tx=${hash}`);
+      return "done";
+    }
+    const refundDelaySec = await pub.readContract({
+      address: escrow, abi: ESCROW_ABI, functionName: "REFUND_DELAY",
+    }).then((v) => Number(v as bigint)).catch(() => ESCROW_REFUND_DELAY_SEC);
+    const action = escrowFeeAction({
+      sweeper: record[0], sweptAtSec: Number(record[1]), refundDelaySec,
+      depositState, nowSec: Math.floor(Date.now() / 1000),
+    });
+    if (action === "done") return "done";
+    if (action === "wait") return "wait";
+    if (action === "refund" && !opts.allowRefund) return "wait";
+    const hash = await wal.writeContract({
+      address: escrow, abi: ESCROW_ABI,
+      functionName: action === "claim" ? "claimFee" : "refund", args: [id],
+    });
+    const rc = await pub.waitForTransactionReceipt({ hash });
+    if (rc.status !== "success") throw new Error(`escrow ${action} reverted ${hash}`);
+    console.log(action === "claim"
+      ? `shield-address escrow fee claimed ${chainName} escrow=${escrow} deposit=${id} fee=${record[2]} tx=${hash}`
+      : `shield-address escrow refunded gross after timelock ${chainName} escrow=${escrow} deposit=${id} tx=${hash}; re-sweep next cycle`);
+    return "done";
   }
 
   /** Backfill Celo vault addresses for registrations made before Celo
@@ -367,10 +528,52 @@ export class ShieldAddresses {
     const cycleStart = Date.now();
     try {
       for (const p of [...this.#pending]) {
-        try {
-          await this.#approve(p.chain, BigInt(p.id), p.commitments);
+        const drop = () => {
           this.#pending = this.#pending.filter((x) => x !== p);
-          writeFileSync(this.#pendingFile, JSON.stringify(this.#pending, null, 2));
+          this.#savePending();
+        };
+        try {
+          if (p.stage === "claim" && p.escrow) {
+            // Fee claim outstanding: claim once Approved; if the deposit
+            // is still Pending past the refund timelock, refund gross to
+            // the escrow instead (the sweep cycle below re-sweeps it).
+            const settled = await this.#settleEscrowFee(p.chain, p.escrow as Hex, BigInt(p.id),
+              { allowRefund: true, localSweptAt: p.sweptAt });
+            if (settled === "done") {
+              drop();
+              console.log(`shield-address escrow fee settled ${p.chain} deposit=${p.id}`);
+            }
+            continue;
+          }
+          try {
+            await this.#approve(p.chain, BigInt(p.id), p.commitments);
+          } catch (approveErr) {
+            // Approval still failing. If this was an escrow sweep and the
+            // refund timelock has passed with the deposit still Pending,
+            // refund gross to the escrow (re-swept below) rather than
+            // retrying approval forever; if it actually landed Approved,
+            // settle claims the fee. Either way the entry is resolved.
+            if (p.escrow) {
+              const settled = await this.#settleEscrowFee(p.chain, p.escrow as Hex, BigInt(p.id),
+                { allowRefund: true, localSweptAt: p.sweptAt }).catch(() => "wait" as const);
+              if (settled === "done") {
+                drop();
+                console.log(`shield-address pending escrow deposit resolved ${p.chain} deposit=${p.id}`);
+                continue;
+              }
+            }
+            throw approveErr;
+          }
+          if (p.escrow) {
+            const settled = await this.#settleEscrowFee(p.chain, p.escrow as Hex, BigInt(p.id),
+              { allowRefund: false, localSweptAt: p.sweptAt });
+            if (settled === "wait") {
+              p.stage = "claim";
+              this.#savePending();
+              continue;
+            }
+          }
+          drop();
           console.log(`shield-address pending approval landed ${p.chain} deposit=${p.id}`);
         } catch (e) { console.error(`shield-address pending approval ${p.chain} ${p.id}:`, (e as Error).message); }
       }
@@ -454,14 +657,18 @@ export class ShieldAddresses {
   }
 
   /** Permissionless escrow sweep: Batin watcher acts as one sweeper among
-   *  anyone, fee 0 on testnet. Contract binds the note to the receiver. */
+   *  anyone, fee 0 on testnet. Contract binds the note to the receiver.
+   *  The sweeper fronts the pool leaf fee as msg.value (forwarded to
+   *  pool.shield); the USDC fee (0 here) stays reserved in the escrow and
+   *  is claimed via claimFee only after ASP approval — see
+   *  #approveOrQueue/#settleEscrowFee. If approval never lands, the
+   *  timelocked refund restores the gross amount for a re-sweep. */
   async #sweepEscrow(chainName: string, receiver: string, escrow: Hex, slot: number) {
     const { cfg, pub, wal } = this.#clients(chainName);
     const bal = await pub.readContract({
       address: cfg.usdc, abi: ERC20, functionName: "balanceOf", args: [escrow],
     }) as bigint;
     if (bal < MIN) return;
-    const amount = bal > MAX ? MAX : bal;
     const code = await pub.getCode({ address: escrow });
     if (!code || code === "0x") {
       const ownerPub = decodeAddress(receiver).ownerPub;
@@ -471,6 +678,15 @@ export class ShieldAddresses {
       });
       await pub.waitForTransactionReceipt({ hash: dh });
     }
+    // Reserved fees from earlier sweeps are not sweepable: spend only the
+    // escrow's available balance (legacy escrows have no such view and no
+    // reservation, so their whole balance is available).
+    const available = await pub.readContract({
+      address: escrow, abi: ESCROW_ABI, functionName: "availableBalance",
+    }).then((v) => v as bigint).catch(() => bal);
+    if (available < MIN) return;
+    const amount = available > MAX ? MAX : available;
+    const leafFeeWei = await readLeafFeeWei(pub as never, cfg.pool);
     const blinding = randomField();
     const proof = await this.#prover.prove({ chain: chainName, amount: amount.toString(), receiver }, blinding);
     const [pr, ar, ex] = proof.callArgs as any;
@@ -478,13 +694,15 @@ export class ShieldAddresses {
       address: escrow, abi: ESCROW_ABI, functionName: "sweep",
       args: [[pr.a, pr.b, pr.c], [ar.root, ar.nullifiers, ar.commitments, ar.extAmount, ar.fee, ar.publicAssetId],
         [ex.recipient, ex.relayer, ex.encryptedOutput0, ex.encryptedOutput1], blinding, 0n] as any,
+      value: shieldValue(2n, amount, leafFeeWei),
     });
     const rc = await pub.waitForTransactionReceipt({ hash: sh });
     if (rc.status !== "success") throw new Error(`escrow sweep reverted ${sh}`);
     const depId = this.#depositId(rc.logs, cfg.pool, proof.commitments[0]);
     console.log(`shield-address escrow swept ${amount} on ${chainName} escrow=${escrow} tx=${sh} deposit=${depId}`);
     this.#record(receiver, chainName, amount, sh, depId);
-    if (depId !== null) await this.#approveOrQueue(chainName, depId, proof.commitments);
+    if (depId !== null)
+      await this.#approveOrQueue(chainName, depId, proof.commitments, { address: escrow, sweptAt: Date.now() });
   }
 
   async #sweepOne(chainName: string, receiver: string, vault: Hex, key: string = receiver) {
@@ -503,8 +721,12 @@ export class ShieldAddresses {
       });
       await pub.waitForTransactionReceipt({ hash: dh });
     }
+    // ShieldVault.sweep is payable: front the pool leaf fee, forwarded
+    // verbatim to pool.shield (wrong value reverts in the pool).
+    const leafFeeWei = await readLeafFeeWei(pub as never, cfg.pool);
     const sh = await wal.writeContract({
       address: vault, abi: VAULT_ABI, functionName: "sweep", args: [proof.calldata as Hex, amount],
+      value: shieldValue(2n, amount, leafFeeWei),
     });
     const rc = await pub.waitForTransactionReceipt({ hash: sh });
     if (rc.status !== "success") throw new Error(`sweep reverted ${sh}`);
@@ -522,11 +744,15 @@ export class ShieldAddresses {
     }) as bigint;
     if (bal < MIN) return;
     const amount = bal > MAX ? MAX : bal;
+    // The direct shield must carry the pool leaf fee as msg.value, so the
+    // EOA needs gas + leaf fee.
+    const leafFeeWei = await readLeafFeeWei(pub as never, cfg.pool);
+    const needWei = SEI_SWEEP_WEI + leafFeeWei;
     // Gas: top the shield EOA up from the solver float when short.
     const seiBal = await pub.getBalance({ address: acct.address });
-    if (seiBal < SEI_SWEEP_WEI) {
+    if (seiBal < needWei) {
       const solverBal = await pub.getBalance({ address: privateKeyToAccount(this.#key).address });
-      const topup = SEI_SWEEP_WEI - seiBal;
+      const topup = needWei - seiBal;
       if (solverBal < topup + 100_000_000_000_000n)
         throw new Error(`Sei shield gas float low: solver ${(Number(solverBal) / 1e18).toFixed(4)} SEI, need ${(Number(topup) / 1e18).toFixed(4)} more (faucet refill)`);
       const th = await wal.sendTransaction({ to: acct.address, value: topup, chain, gas: 21_000n, maxFeePerGas: 51_000_000_000n, maxPriorityFeePerGas: 1_000_000_000n });
@@ -539,7 +765,7 @@ export class ShieldAddresses {
       gas: 120_000n, maxFeePerGas: 51_000_000_000n, maxPriorityFeePerGas: 1_000_000_000n,
     });
     await pub.waitForTransactionReceipt({ hash: ah });
-    const sh = await eoa.sendTransaction({ to: cfg.pool, data: proof.calldata as Hex, chain, gas: 800_000n, maxFeePerGas: 51_000_000_000n, maxPriorityFeePerGas: 1_000_000_000n });
+    const sh = await eoa.sendTransaction({ to: cfg.pool, data: proof.calldata as Hex, chain, value: shieldValue(2n, amount, leafFeeWei), gas: 800_000n, maxFeePerGas: 51_000_000_000n, maxPriorityFeePerGas: 1_000_000_000n });
     const rc = await pub.waitForTransactionReceipt({ hash: sh });
     if (rc.status !== "success") throw new Error(`sei sweep reverted ${sh}`);
     const depId = this.#depositId(rc.logs, cfg.pool, proof.commitments[0]);

@@ -98,7 +98,7 @@ export function Hero() {
         text(c, "From", l, rows[1], `${14 * f}px ${C.sans}`, C.ink2);
         text(c, p.pay.from, r, rows[1], `${12.5 * f}px ${C.mono}`, C.ink, true);
         text(c, "To", l, rows[2], `${14 * f}px ${C.sans}`, C.ink2);
-        text(c, "your shield address", r, rows[2], `${14 * f}px ${C.sans}`, C.ink, true);
+        text(c, "your private balance", r, rows[2], `${14 * f}px ${C.sans}`, C.ink, true);
       } else {
         // each row turns to hash only once it is fully under
         rows.forEach((y, i) => {

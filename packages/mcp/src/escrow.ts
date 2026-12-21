@@ -10,6 +10,8 @@ export const proofHash=(deliverable:string)=>createHash("sha256").update(deliver
 export function createEscrow(list:Escrow[],o:{agentId:string;to:string;asset:"SEI"|"USDC";amount:string;proofHash:string;chainId:number;hours?:number;now?:Date}):Escrow{
   if(!/^batin1/.test(o.to)) throw new TypeError("bad recipient");
   if(!/^[0-9a-f]{64}$/.test(o.proofHash)) throw new TypeError("proofHash must be sha256 hex of agreed deliverable");
+  if(o.hours!==undefined && (!Number.isFinite(o.hours) || o.hours<=0 || o.hours>24*30))
+    throw new TypeError("hours must be between 0 and 720");
   const now=o.now??new Date();
   const e:Escrow={id:"esc_"+randomBytes(8).toString("hex"),...o,status:"held",createdAt:now.toISOString(),expiresAt:new Date(now.getTime()+(o.hours??24)*3600000).toISOString()};
   list.push(e); return e;

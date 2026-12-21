@@ -9,6 +9,7 @@ import { client, relayerAccount } from "@/lib/server/chain";
 import { limits, clientKey } from "@/lib/server/limits";
 import { RateLimiter } from "../../../../../../../packages/relayer/src/policy.ts";
 import { CONTRACTS, NETWORK } from "@/lib/config";
+import { readLeafFeeWei } from "@/lib/wallet/leaf-fee";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -37,13 +38,15 @@ export async function POST(req: Request) {
   try {
     if ((await client().getChainId()) !== NETWORK.chainId) return j(503, { code: "WrongChain", error: "not on testnet" });
     const c = client();
-    const [gasPrice, sei, usdc, mine] = await Promise.all([
+    const [gasPrice, sei, usdc, mine, leafFeeWei] = await Promise.all([
       c.getGasPrice(),
       c.getBalance({ address: to }),
       c.readContract({ address: CONTRACTS.usdc as Hex, abi: ERC20, functionName: "balanceOf", args: [to] }) as Promise<bigint>,
       c.getBalance({ address: acct.address }),
+      // The shield must also carry the pool leaf fee as msg.value.
+      readLeafFeeWei(c, CONTRACTS.pool as Hex),
     ]);
-    const need = (DEPOSIT_GAS * gasPrice * 13n) / 10n;
+    const need = (DEPOSIT_GAS * gasPrice * 13n) / 10n + leafFeeWei;
     if (usdc < MIN_USDC) return j(409, { code: "NothingToMove", error: "Sponsored gas is for moving at least 0.5 USDC." });
     if (sei >= need) return j(200, { code: "HasGas", needWei: need.toString() });
     const drip = need - sei;

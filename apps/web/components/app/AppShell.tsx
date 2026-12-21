@@ -4,7 +4,7 @@ import { useWallet } from "./WalletProvider";
 import { useViews } from "./op";
 import { RestoreFlow, Unlock } from "./Onboarding";
 import { StartFlow, type NewWalletHow } from "./Start";
-import { Home, PayHome, MoreHome, ChainDetail, Receive, Add, Send, Withdraw, ActivityScreen, Settings, BUSINESS_VIEWS, type View, type ChainChoice, type Mode } from "./Screens";
+import { Home, PayHome, MoreHome, ChainDetail, Receive, Add, Send, Withdraw, EmergencyExit, ActivityScreen, Settings, BUSINESS_VIEWS, type View, type ChainChoice, type Mode } from "./Screens";
 import { Payroll } from "./Payroll";
 import { Pos } from "./Pos";
 import { Checkout } from "./Checkout";
@@ -131,7 +131,8 @@ export function AppShell({ intent, onExit, initialView = "home" }: { intent: Int
       : view === "request" ? <Receive back={back} go={goView} initialTab="request" />
       : view === "add" ? <Add key={chain} back={back} initialChain={chain} goReceive={() => goView("receive")} />
       : view === "send" ? <Send key={chain + payTo + sendMode} back={back} initialChain={chain} initialTo={payTo} initialMode={sendMode} onActivity={() => goView("activity")} />
-      : view === "withdraw" ? <Withdraw key={chain} back={back} initialChain={chain} goChain={goChain} />
+      : view === "withdraw" ? <Withdraw key={chain} back={back} initialChain={chain} goChain={goChain} go={goView} />
+      : view === "exit" ? <EmergencyExit back={back} />
       : view === "chain" ? <ChainDetail chain={chain} back={back} go={goView} goChain={goChain} />
       : view === "activity" ? <ActivityScreen back={back} />
       : view === "settings" ? <Settings back={back} go={goView} />

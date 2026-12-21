@@ -6,6 +6,7 @@ export * from "./screens/Receive";
 export * from "./screens/Add";
 export * from "./screens/Send";
 export * from "./screens/Withdraw";
+export * from "./screens/Exit";
 export * from "./screens/Activity";
 export * from "./screens/Settings";
 export * from "./screens/claim";

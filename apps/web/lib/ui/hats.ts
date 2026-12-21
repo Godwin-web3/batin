@@ -9,7 +9,7 @@ export const TOP_OF: Record<Hat, readonly string[]> = {
   business: ["pos", "merchant", "checkout", "payroll"],
 };
 
-const PERSONAL_ONLY = ["home", "pay", "receive", "request", "activity", "send", "withdraw", "add", "chain", "cash", "split"];
+const PERSONAL_ONLY = ["home", "pay", "receive", "request", "activity", "send", "withdraw", "exit", "add", "chain", "cash", "split"];
 
 /** The hat a screen belongs to. Shared screens (settings, help, name and phone) keep the hat you had on. */
 export function hatOf(view: string): Hat | null {

@@ -2,7 +2,7 @@
 title: Get started on your phone
 group: Start
 order: 2
-description: Make a wallet with a passkey, receive USDC privately through your shield address, pay by link or request, withdraw.
+description: Make a wallet with a passkey, receive USDC privately, pay by link or request, withdraw. EVM shield addresses are paused.
 ---
 
 Send normal. Receive private. Claim anywhere. Everything below works in a phone browser. On Android use Chrome; on iPhone use Safari (iOS 18 or later for passkey unlock). Batin runs on six testnets: Sei, Base, Stellar, Elysium, BNB and Celo. Testnet funds have no value. Sei, Base, Stellar and Celo use testnet USDC; Elysium and BNB use MockUSDC. Batin is unaudited — do not use real funds.
@@ -13,13 +13,15 @@ Open [the app](/app), tap **Start**, and confirm with Face ID, your fingerprint 
 
 Behind the tap, the app makes a random seed on the phone and seals it with your passkey. Passkey cloud backup is turned on so the wallet can restore on another device; only an encrypted blob is uploaded. If your browser or passkey provider cannot support this, the app says so and asks for a passphrase instead. Batin cannot reset it.
 
-## 2. Receive money privately: your shield address
+## 2. Receive money privately
 
-Open **Add**, pick a chain, and copy your **shield address**. Share it like any address, or paste it into an exchange withdrawal or a faucet. Anyone can send normal USDC to it from a public wallet — no Batin account, no wallet connection — and it shields into your private balance automatically, even while your app is closed.
+> **EVM shield addresses are paused.** The old escrow shield addresses (Sei, Base, Elysium, BNB, Celo — standing, fresh, and rotated alike) have a flaw that can drain part of a payment before it becomes private, so Batin no longer shows or shares them. Do not send to an old shield address you saved or shared earlier, and tell anyone who has one to stop using it. Rotating to another old address does not fix it. Use the backup address shown in the app (Batin open), a payment request, or your `batin1` address until fixed shield addresses are deployed; then rotate by sharing the new address. Stellar's shield address is an operator-swept account, not an escrow, and is unaffected.
+
+Open **Add** or **Receive**, pick a chain, and copy the address shown there. On EVM chains that is your **backup address** for now: anyone can send normal USDC to it from a public wallet or faucet, and it shields into your private balance while the app is open. On Stellar, the shield address still shields automatically, even while your app is closed. A payment request link or QR also works on every chain and needs no address copying.
 
 - Send only the named token on the named network. A wrong token or network will not shield and may be stuck.
 - The arrival amount is public. After shielding and approval, your balance and payments are private.
-- A fallback public deposit address is shown below the shield address. Money sent there shields while the app is open. The shield address is the one to share.
+- Never paste an old EVM shield address into an exchange withdrawal or faucet, even if you saved it before the pause.
 
 You see the deposit move through **received**, **moving to your private balance**, then **private**, in the app and in **Activity**. Deposits that finish while you are away are backfilled into Activity on your next sync.
 

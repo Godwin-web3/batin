@@ -43,6 +43,7 @@ contract PoolHandler is Test {
 
     mapping(uint256 => uint256) public ghostUnspent;
     mapping(uint256 => uint256) public ghostPending;
+    mapping(uint256 => uint256) public ghostDonated;
     uint256 public ghostLeaves;
     uint256 public calls;
 
@@ -86,8 +87,8 @@ contract PoolHandler is Test {
         uint256 asset = 1 + (assetSeed % 2);
         amount = bound(amount, 1, asset == 1 ? 100 ether : 500e6);
         uint256 cap = asset == 1 ? 10_000 ether : 25_000e6;
-        uint256 bal = asset == 1 ? address(pool).balance : usdc.balanceOf(address(pool));
-        if (bal + amount > cap) return;
+        // Cap is on internal backing, not raw balance (donations excluded).
+        if (pool.backingTotal(asset) + amount > cap) return;
         address u = users[userSeed % 3];
         BatinPool.TxArgs memory a = _args(asset, int256(amount), 0);
         a.outputCount = 1 + (userSeed % 2); // variable insertion: skip dummy leaf half the time
@@ -104,6 +105,20 @@ contract PoolHandler is Test {
         p.outputCount = a.outputCount;
         p.open = true;
         ghostPending[asset] += amount;
+        ++calls;
+    }
+
+    /// @dev Donations / forced sends: raw balance grows, backing and cap
+    ///      headroom must not move.
+    function donate(uint256 assetSeed, uint256 amount) external {
+        uint256 asset = 1 + (assetSeed % 2);
+        amount = bound(amount, 1, asset == 1 ? 10 ether : 1_000e6);
+        if (asset == 1) {
+            vm.deal(address(pool), address(pool).balance + amount);
+        } else {
+            usdc.mint(address(pool), amount);
+        }
+        ghostDonated[asset] += amount;
         ++calls;
     }
 
@@ -270,23 +285,28 @@ contract BatinPoolInvariantTest is StdInvariant, Test {
             asp,
             20,
             [uint256(100 ether), 500e6, 10_000 ether, 25_000e6],
-            0 // leaf fee off in invariant harness
+            0, // leaf fee off in invariant harness
+            0 // no deposit sunset
         );
         handler = new PoolHandler(pool, usdc, asp);
         targetContract(address(handler));
-        bytes4[] memory sel = new bytes4[](5);
+        bytes4[] memory sel = new bytes4[](6);
         sel[0] = PoolHandler.shield.selector;
         sel[1] = PoolHandler.approve.selector;
         sel[2] = PoolHandler.refund.selector;
         sel[3] = PoolHandler.transact.selector;
         sel[4] = PoolHandler.doubleSpend.selector;
+        sel[5] = PoolHandler.donate.selector;
         targetSelector(FuzzSelector(address(handler), sel));
     }
 
-    /// Per asset: vault balance == sum of unspent approved notes + pending deposits.
+    /// Per asset: backing == unspent approved notes + pending deposits, and
+    /// raw balance == backing + donations (leaf fee is off in this harness).
     function invariant_balanceEqualsUnspentPlusPending() public view {
-        assertEq(address(pool).balance, handler.unspentSum(1) + pool.pendingTotal(1), "SEI");
-        assertEq(usdc.balanceOf(address(pool)), handler.unspentSum(2) + pool.pendingTotal(2), "USDC");
+        assertEq(pool.backingTotal(1), handler.unspentSum(1) + pool.pendingTotal(1), "backing SEI");
+        assertEq(pool.backingTotal(2), handler.unspentSum(2) + pool.pendingTotal(2), "backing USDC");
+        assertEq(address(pool).balance, pool.backingTotal(1) + handler.ghostDonated(1), "balance SEI");
+        assertEq(usdc.balanceOf(address(pool)), pool.backingTotal(2) + handler.ghostDonated(2), "balance USDC");
     }
 
     function invariant_ghostLedgerMatchesPool() public view {
@@ -342,7 +362,8 @@ contract BatinFuzzTest is Test {
             address(this),
             20,
             [uint256(100 ether), 500e6, 10_000 ether, 25_000e6],
-            0 // leaf fee off in invariant harness
+            0, // leaf fee off in invariant harness
+            0 // no deposit sunset
         );
         BatinPool.Proof memory pr;
         BatinPool.TxArgs memory a;
@@ -371,7 +392,8 @@ contract BatinFuzzTest is Test {
             address(this),
             20,
             [uint256(100 ether), 500e6, 10_000 ether, 25_000e6],
-            0 // leaf fee off in invariant harness
+            0, // leaf fee off in invariant harness
+            0 // no deposit sunset
         );
         vm.assume(ext <= -int256(1 << 96));
         BatinPool.Proof memory pr;

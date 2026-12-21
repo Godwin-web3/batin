@@ -52,3 +52,5 @@ export function phoneStore(): BackupStore | null { return storeFor("phone-direct
 export function phonePendingStore(): BackupStore | null { return storeFor("phone-pending/v1", defaultStoreDir().replace(/passkey-backups$/, "phone-pending")); }
 export function handleStore(): BackupStore | null { return storeFor("handle-directory/v1", defaultStoreDir().replace(/passkey-backups$/, "handle-directory")); }
 export function checkoutStore(): BackupStore | null { return storeFor("checkout/v1", defaultStoreDir().replace(/passkey-backups$/, "checkout")); }
+/** One shield receipt tx -> the one checkout session it paid for. */
+export function checkoutClaimStore(): BackupStore | null { return storeFor("checkout-claims/v1", defaultStoreDir().replace(/passkey-backups$/, "checkout-claims")); }

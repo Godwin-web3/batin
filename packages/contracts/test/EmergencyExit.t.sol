@@ -93,7 +93,7 @@ contract EmergencyExitTest is PoolBase {
     function test_exit_noLeafFee_evenOnLeafFeePool_andMsgValueRejected() public {
         deployCodeTo(
             "BatinPool.sol:BatinPool",
-            abi.encode(IJoinSplitVerifier(address(verifier)), USDC, asp, uint256(27), _caps(), uint256(1000)),
+            abi.encode(IJoinSplitVerifier(address(verifier)), USDC, asp, uint256(27), _caps(), uint256(1000), uint256(0)),
             TEST_POOL
         );
         pool = BatinPool(payable(TEST_POOL));
@@ -163,7 +163,8 @@ contract EmergencyExitTest is PoolBase {
             asp,
             2,
             [uint256(100 ether), 500e6, 10_000 ether, 25_000e6],
-            1000
+            1000,
+            0
         );
         u.mint(alice, 1_000e6);
         vm.prank(alice);
@@ -177,7 +178,7 @@ contract EmergencyExitTest is PoolBase {
         for (uint256 i; i < 2; ++i) {
             BatinPool.TxArgs memory a = _mockArgs(p, 2, 10e6, 0, 1);
             vm.prank(alice);
-            ids[i] = p.shield(proof, a, _mockExt(address(0), address(0)));
+            ids[i] = p.shield{value: 1000}(proof, a, _mockExt(address(0), address(0))); // shield leaf fee
             cms[i] = a.commitments;
             counts[i] = 1;
         }
@@ -211,7 +212,7 @@ contract EmergencyExitTest is PoolBase {
         // Shield approval also cannot insert into a full tree...
         BatinPool.TxArgs memory sh = _mockArgs(p, 2, 1e6, 0, 1);
         vm.prank(alice);
-        uint256 pendingId = p.shield(proof, sh, _mockExt(address(0), address(0)));
+        uint256 pendingId = p.shield{value: 1000}(proof, sh, _mockExt(address(0), address(0)));
         uint256[] memory ids1 = new uint256[](1);
         ids1[0] = pendingId;
         bytes32[2][] memory cms1 = new bytes32[2][](1);
@@ -253,6 +254,7 @@ contract EmergencyExitTest is PoolBase {
             asp,
             6,
             [uint256(100 ether), 500e6, 10_000 ether, 25_000e6],
+            0,
             0
         );
         BatinPool.Proof memory proof;

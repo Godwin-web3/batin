@@ -9,12 +9,13 @@ Receive private. Claim anywhere.
 Live app: **https://batin.online**
 
 Shielded pools are live on six testnets: Sei, Base, Stellar, Elysium, BNB
-and Celo. Anyone can pay a shield address with ordinary USDC and it lands in
-the receiver's private balance automatically. Payment requests and claim
-links can be paid by a non-user from a public wallet, and the receiver
-chooses the chain to claim on. Businesses get a till/POS, hosted checkout,
-payment requests, payroll and payslips. Developers get a checkout SDK.
-Keys are self-custodied behind a passkey, with no seed phrase to write down.
+and Celo. EVM shield addresses are paused: old escrow addresses can be
+drained before a payment becomes private, so they are no longer published
+or shared and must not be reused. Payment requests and claim links can be
+paid by a non-user from a public wallet, and the receiver chooses the chain
+to claim on. Businesses get a till/POS, hosted checkout, payment requests,
+payroll and payslips. Developers get a checkout SDK. Keys are self-custodied
+behind a passkey, with no seed phrase to write down.
 
 > **Testnet only. Not audited. Not for real funds.** Every pool below is a
 > testnet deployment. The Groth16 verifier comes from a single-party
@@ -48,16 +49,22 @@ Each pool is a separate anonymity set. Deployment records with proof txs:
 `elysium-testnet.json`, `stellar-testnet.json`, `bnb-testnet.json`,
 `celo-sepolia.json`).
 
-Production web app: https://batin.online — all six pools, shield addresses,
-payment requests, claim links, QR cash, passkey backup. Testnet only.
+Production web app: https://batin.online — all six pools, payment requests,
+claim links, QR cash, passkey backup. EVM shield addresses paused (see
+below). Testnet only.
 
 ## What works today (proven live on testnet)
 
-- **Shield address (all six chains)**: copy it, anyone plain-sends USDC
-  (MockUSDC on Elysium/BNB) from an exchange or public wallet, and it shields
-  into the receiver's private balance automatically, receiver offline.
-  Arrival amount public; balance private after shielding. Testnet
-  operator-sweep trust; bonded sweeper is the mainnet shape.
+- **Shield address (paused on EVM chains)**: the old escrow addresses on
+  Sei, Base, Elysium, BNB and Celo are vulnerable to a sweep/refund fee
+  drain, so the app no longer shows, copies, or shares them; do not send to
+  a saved/shared old address and tell old payers to stop. Fresh/rotated old
+  addresses carry the same code and are equally unsafe. Use the backup
+  address (app open), a payment request, or a `batin1` address until fixed
+  factories are deployed, then rotate by sharing the new address. Stellar's
+  operator-swept shield address still shields plain USDC automatically,
+  receiver offline. Arrival amount public; balance private after shielding.
+  See `docs/escrow-drain-audit-fix.md`.
 - **Payment requests**: guest QR/link with no wallet first; payer pays
   privately from Batin or connects a normal wallet and pays public USDC that
   shields straight to the receiver. WalletConnect deferred (late roadmap);

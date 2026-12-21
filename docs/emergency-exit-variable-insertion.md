@@ -1,7 +1,17 @@
 # Emergency exit + variable insertion
 
 Status: merged to main 2026-12-21 with base64 circuit artifacts for now.
-Code only: no new pool deployed and no exit UI live. Testnet only, unaudited. Proving artifacts
+No new pool deployed. Exit UI built 2026-12-21 on branch
+`fix/phaseb-exit-ui` (preview only, not live): More / Settings / Withdraw
+→ Emergency exit. It proves on-device and self-submits from the user's
+backup address (fee 0, no ASP, no solver, no relayer), with a $1 drill
+and an Exit-max sweep. On today's legacy pools that is a plain
+self-submitted unshield and the screen says so; the moment a wallet is
+opened with `variableOutputs: true` against a 12-input pool, an exact
+exit routes to `emergencyExit()` automatically (engine checks
+`poolFunctionName(tx)` against the expected route before submitting,
+and reads `leafFeeWei` for the transact path). Stellar has no exit path
+yet and the screen says that too. Testnet only, unaudited. Proving artifacts
 come from the repo's single-operator testnet setup (phase-1 ptau reused from
 the depth-27 setup, fresh single-party phase 2); mainnet needs the public
 multi-party ceremony (Spec §11). Deployed testnet pools are unchanged: depth
@@ -62,10 +72,11 @@ is what shipped, generalised to counts 0/1/2.
 
 SDK: `planExit` (sweep up to two notes, amount = total − fee),
 `BatinWallet.emergencyExit`, exact `planUnshield` returns kind `"exit"`,
-`poolFunctionName`/`poolAbiFor` route submission. The web app has no exit UI
-yet: it targets deployed legacy pools where the function does not exist, so
-an exit button there would be a dead control. Add it with the first
-12-input pool deployment, gated on that pool.
+`poolFunctionName`/`poolAbiFor` route submission. The web exit UI is
+gated on pool generation (`wallet.variableOutputs`, rules in
+`apps/web/lib/wallet/exit.ts`): legacy pools get the honest
+self-submitted-unshield exit today; 12-input pools get `emergencyExit()`
+with no further UI work.
 
 ## Variable insertion (count 1)
 

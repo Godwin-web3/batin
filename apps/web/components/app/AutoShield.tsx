@@ -13,6 +13,7 @@ import {
   deposit, depositBase, depositElysium, depositBnb, depositCelo, publicBalances, publicBaseBalances,
   publicElysiumBalances, publicBnbBalances, publicCeloBalances, requestDepositGas, explain, fmt,
   findPendingEvmDeposits, requestChainApprovalById, BASE_POOL, ELYSIUM_POOL, BNB_POOL, CELO_POOL,
+  POOL, readLeafFeeWei,
 } from "@/lib/wallet/engine";
 import { STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, type AssetId } from "@/lib/config";
 import { getStellarAdapter } from "@/lib/wallet/stellar-adapter";
@@ -198,12 +199,16 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
 
     const usdcGas = (900_000n * gp * 5n) / 4n;
     const seiGas = (760_000n * gp * 27n) / 20n;
+    // Shield also carries the pool leaf fee as msg.value (cached read;
+    // the sponsor drip covers gas + fee). A failed read retries next poll.
+    let leafFeeWei: bigint;
+    try { leafFeeWei = await readLeafFeeWei(w.client, POOL); } catch { return; }
     let asset: AssetId | null = null;
     let amount = 0n;
     let reserve = 0n;
     if (bal.usdc >= MIN_USDC) {
       amount = bal.usdc > MAX[2] ? MAX[2] : bal.usdc;
-      if (bal.sei < usdcGas) {
+      if (bal.sei < usdcGas + leafFeeWei) {
         const key = `${from}:${bal.usdc}`;
         if (sponsored.current === key) { setAuto({ s: "gas", asset: 2, amount }); return; } // drip sent, waiting for it to show
         busy.current = true;
@@ -213,7 +218,7 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
           const j = await r.json().catch(() => ({}));
           if (j.code === "Sent" || j.code === "HasGas") { sponsored.current = key; nextAt.current = Date.now() + 2_000; }
           else {
-            const need = fmt(usdcGas - bal.sei, 1, 3);
+            const need = fmt(usdcGas + leafFeeWei - bal.sei, 1, 3);
             const hint = `Send about ${need} SEI to the same address and the USDC moves on its own.`;
             const message = j.code === "SponsorEmpty" ? "Your USDC arrived, but the testnet gas sponsor is out of SEI right now."
               : j.code === "DailyLimit" || j.code === "RateLimited" ? "Your USDC arrived, but this account already used today's sponsored gas."
@@ -228,15 +233,15 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
         return;
       }
       asset = 2; reserve = usdcGas;
-    } else if (bal.sei >= seiGas + KEEP_SEI + MIN_SEI_DEPOSIT) {
-      let a = ((bal.sei - seiGas - KEEP_SEI) / CENT) * CENT; // whole cents: round amounts are harder to match
+    } else if (bal.sei >= seiGas + leafFeeWei + KEEP_SEI + MIN_SEI_DEPOSIT) {
+      let a = ((bal.sei - seiGas - leafFeeWei - KEEP_SEI) / CENT) * CENT; // whole cents: round amounts are harder to match
       if (a > MAX[1]) a = MAX[1];
       asset = 1; amount = a; reserve = seiGas;
     } else {
       setAuto((cur) => {
         if (cur.s === "private" || cur.s === "approval" || cur.s === "stuck") return cur;
         if (bal.usdc > 0n) return { s: "small", asset: 2, have: bal.usdc, need: MIN_USDC };
-        if (bal.sei >= SHOW_SMALL_SEI) return { s: "small", asset: 1, have: bal.sei, need: seiGas + KEEP_SEI + MIN_SEI_DEPOSIT };
+        if (bal.sei >= SHOW_SMALL_SEI) return { s: "small", asset: 1, have: bal.sei, need: seiGas + leafFeeWei + KEEP_SEI + MIN_SEI_DEPOSIT };
         return { s: "watching" };
       });
       return;
@@ -355,7 +360,12 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
         return;
       }
       const amount = bal.usdc > MAX[2] ? MAX[2] : bal.usdc;
-      const needGas = gp * 900_000n;
+      // Shield msg.value is the pool leaf fee; the gas sponsor drip covers
+      // gas + fee, so gate on both or auto-shield would loop stuck.
+      const pool = chain === "base" ? BASE_POOL : chain === "bnb" ? BNB_POOL : chain === "celo" ? CELO_POOL : ELYSIUM_POOL;
+      const leafFeeWei = await readLeafFeeWei(wallet.client, pool).catch(() => null);
+      if (leafFeeWei === null) return;
+      const needGas = gp * 900_000n + leafFeeWei;
       if (native < needGas) {
         const key = `${chain}:${from}:${bal.usdc}`;
         if (chainGasAsked.current[chain] === key) {

@@ -12,8 +12,11 @@ Apps/shops link `https://batin.online/checkout?amount=2.5&name=Shop&reference=IN
 or embed the Pay privately button (`checkoutEmbedSnippet` in @batin/sdk,
 `checkoutUrl` builder). Receiver passkey-creates claim identity if needed.
 Session API `POST /api/checkout/v1` actions: `create` {amount,reference,webhookUrl}
-→ {id,checkoutUrl,webhookSecret}; `status` {id}; `mark_paid` {id,secret} fires
-HMAC-signed webhook (`x-batin-signature`, sha256 of payload with webhookSecret).
+→ {id,checkoutUrl,webhookSecret}; `status` {id,secret}; `mark_paid` {id,secret} fires
+HMAC-signed webhook (`x-batin-signature` = HMAC-SHA256 with key
+sha256hex(webhookSecret), over the raw payload). Paid-detection webhooks
+carry the same signature, and one shield receipt can pay for only one
+session.
 Honest v1: paid confirmation is receiver ask-matching; merchant/server marks
 paid with secret. On-chain payment detection webhook is next.
 

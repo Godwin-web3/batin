@@ -2,11 +2,103 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-21 (preview) — Landing screens in Android device frames
+
+Branch `feat/device-frames`. Preview only.
+
+- Welcome, home and receive screens on the landing now sit inside real
+  Android device frames: dark bezel, side buttons, status bar with
+  punch-hole camera, signal/wifi/battery icons, gesture bar, rounded
+  screen corners and soft shadow. Screen content unchanged, balances
+  still hidden.
+
 ## 2026-12-21 — Repo presentation updated
 
 - README now leads with the settlement-layer positioning, batin.online,
   six testnets, shield address/links/business/SDK, and depth-27 code
   merged but pools not live. Removed Sei-only framing from the top.
+## Unreleased (branch `feat/nonupgradeable-migration`) — Non-upgradeable core locked
+
+- Decision: core pool non-upgradeable, no admin key. Powers table and
+  migration flow in `docs/non-upgradeable-migration.md`.
+- Pool gains immutable `depositsCloseAt` sunset: after it shield reverts,
+  approve/refund/transact/emergencyExit untouched (tested). Beta pools
+  set a close date; extending life means successor pool + migration.
+- Constructor rejects zero verifier/usdc/aspPoster and past sunset.
+- CCTP wrapper rescue capped at held (minted-not-shielded) USDC; other
+  tokens rejected. ShieldVault carries do-not-deploy-mainnet notice.
+## Unreleased (branch `fix/escrow-drain-audit`, not deployed) — Escrow drain fix
+
+- Critical: escrow sweeper fee is now reserved in the escrow and claimable
+  only after pool approval; refund is timelocked 7 days and restores the
+  gross amount (fee forfeited). Pre-fix sweep/refund loop drained 50 of
+  100 USDC in the PoC; regression loop now extracts 0.
+- Shield charges the leaf fee (was a free leaf-insertion path); escrow
+  sweep, CCTP wrapper, and ShieldVault forward it.
+- Pool caps measure internal backing, not raw balance, so donations and
+  locked leaf fees cannot block shields.
+- Scanner: every ciphertext candidate per commitment is tried, so a
+  duplicate commitment with garbage ciphertext cannot hide the legitimate
+  note (no dedicated regression test yet).
+- App/docs copy: old EVM shield addresses (standing, fresh, rotated) are
+  no longer shown, copied, or shared, and fresh/rotated old addresses
+  cannot be made in the app. Receive/Add/Home/Settings show a paused
+  warning plus the backup address; copy says old addresses are vulnerable,
+  saved/shared ones must not be reused, and rotating within the old
+  factories does not help — share the new address once fixed factories are
+  deployed. Stellar's operator-swept shield address is unchanged, and the
+  watcher registration stays so arrivals at old addresses keep sweeping.
+  Landing, public docs, README and repo docs carry the same warning; the
+  old factory table is labelled retired/vulnerable.
+- Remaining SDK/solver follow-ups and redeploy requirements in
+  docs/escrow-drain-audit-fix.md. Nothing deployed, so the live app still
+  publishes the old addresses until this branch ships.
+## 2026-12-21 (branch, not live) — Phase B integrated + emergency exit UI
+
+Branch `fix/phaseb-exit-ui` from main `302c2df`: the three Phase B commits
+(`audit/phase-b-app-api`, based exactly on main) cherry-picked with no
+conflicts, then the exit UI on top. Preview only; nothing merged, nothing
+deployed to production. Tests: web 73, solver 91, MCP 17, SDK exit 4;
+typecheck clean (web, solver, MCP).
+
+- Emergency exit screen (More / Settings / Withdraw footer): prove
+  on-device, submit yourself from your backup address. No ASP, no solver,
+  no relayer — only the chain RPC and a little native gas. Fee 0, full
+  amount lands. $1 drill chip and Exit-max (two largest notes) included;
+  repeat exits for more notes; pending deposits point at refund instead.
+- Honest per pool: today's legacy pools have no `emergencyExit()`, so the
+  screen calls it a plain self-submitted withdrawal and warns a full tree
+  would block it. On a 12-input pool (`variableOutputs`) an exact exit
+  routes to `emergencyExit()` automatically. Stellar: no exit path yet,
+  said plainly. Normal withdraw/send/claim paths untouched.
+
+## 2026-12-21 (branch, not live) — Attacker audit phase B fixes
+
+Branch `audit/phase-b-app-api` from main `302c2df`. Preview only; nothing
+deployed, nothing merged. Proven findings fixed with tests:
+
+- Shield-address registry: register/fresh/expire/rotate and receipts now
+  need the receiver's view-key signature. Before, anyone who knew a public
+  batin1 address could rotate/expire/fill that person's shield addresses
+  and read their sweep receipts. Slot/registry caps added.
+- Checkout: status needs the session secret, one shield receipt pays for
+  exactly one session, detection webhooks are HMAC-signed
+  (key = sha256hex(webhookSecret)), exact amount parsing, public-https
+  webhook targets only. Detection needs `SOLVER_RECEIPTS_SECRET` on both
+  the web deployment and the solver.
+- Merchant request manual pay: the EVM address shown is now the escrow
+  derived from the receiver on the payer's device, not the unsigned
+  address inside the link (swappable by anyone re-sharing it).
+- Payslips are signed by the employer's view key; unsigned slips are
+  labelled unverified (the checksum alone was forgeable).
+- Solver proxy per-client rate limit + forwarded client IP
+  (`SOLVER_TRUST_FORWARDED_FOR=1` on the solver); rate-limit key uses
+  platform IP, not a spoofable first X-Forwarded-For hop.
+- Base/Stellar relay sponsored-send daily caps + in-flight nullifier
+  refusal; gas-drip reservation race and daily cap.
+- MCP agent escrow: release is claimed before paying (double-release
+  race), expiry hours bounded, recipient validated at create.
+- Event archive `?extend` is rate-limited.
 
 ## 2026-12-21 (preview) — Same vision inside the app
 
