@@ -60,6 +60,97 @@ Branch `fix/hero-app-screen`, from live `d849d06`. Preview only.
   Base, Stellar, Elysium, BNB and Celo. MockUSDC on Elysium and BNB."
   Restore lines up with Start's straight edge.
 - Not changed: contracts, circuits, SDK, keys, addresses, money calls.
+## 2026-12-21 (preview) — Emergency exit + variable insertion
+
+Branch `feat/emergency-exit-variable-insertion` (from `feat/depth27-antispam`
+81ddbbf), merged to main 2026-12-21 by Godwin approval with base64 circuit
+artifacts for now. No depth-27 pool deployed; live pools remain depth 20.
+Details: `docs/emergency-exit-variable-insertion.md`.
+
+- Circuit gains a 12th public input, `outputCount` (0/1/2 leaves inserted;
+  outputs past the count proven zero-amount). 16,002 constraints at depth 27.
+  New pools only; deployed depth-20 pools keep the legacy 11-input circuit.
+- Emergency exit: `BatinPool.emergencyExit` withdraws inserting no leaves,
+  so a full tree cannot lock notes in. No leaf fee; relayer fee still works;
+  usable any time (exact unshields route here). SDK `planExit` +
+  `BatinWallet.emergencyExit`; no web UI until a 12-input pool exists.
+- Variable insertion: shields and change-unshields insert one leaf instead
+  of two; private transfers/claims pad to two by default (exact-spend shape
+  stays hidden, unpadding is opt-in). Tree inserts at any index
+  (`_insertLeaves`, fuzzed vs sequential + naive root); leaf indices are no
+  longer even pairs. Approve binds each deposit's count in its hash.
+- Stellar parity designed only: deployed Soroban pool stays 11-input/depth
+  20 with no exit until its redeploy.
+- Testnet artifacts regenerated (phase-1 ptau reused, fresh single-party
+  phase 2). Not mainnet-ready: ceremony, audit and first testnet deployment
+  of a 12-input pool still ahead.
+## 2026-12-21 (preview) — Audit + ceremony + mainnet freeze planning
+
+Branch `docs/audit-ceremony-freeze`, based on `feat/depth27-antispam`
+(`81ddbbf`), merged to main 2026-12-21. No pool deployed. Planning documents only: **no audit has started and no ceremony
+has run**, and mainnet stays NO-GO.
+
+- `docs/mainnet-freeze-checklist.md`: design/circuit/code/deployment freeze
+  definitions, binary go/no-go gates G1–G23, migration triggers at
+  50/70/90% pool fill, leaf-fee guidance and sponsor rate-limit
+  requirements, ASP/escrow/solver/relayer launch shape, incident/pause/
+  emergency-exit rules (there is no pool pause), freeze record template,
+  and open decisions D1–D15 for Godwin.
+- `docs/threat-model.md`: actors can/cannot table (observer, link holder,
+  relayer/sponsor, ASP, escrow sweeper, legacy ShieldVault operator,
+  solver, CCTP/Circle, wrapper rescue owner, setup operator, website host,
+  archive/RPC, directories, backup store, device compromise, validators),
+  attack paths, Stellar-specific risks, accepted out-of-scope items.
+- `docs/trusted-setup-ceremony-plan.md`: Perpetual Powers of Tau Phase 1
+  (hash-checked, power vs constraint count), Phase 2 with at least 10
+  independent contributors, drand beacon committed in advance, per-step
+  verification, independent transcript verification, artifact hash
+  manifest/distribution, verifier deployment checks.
+- `docs/audit-scope.md`: Track A (circuits, EVM contracts, Stellar pool —
+  source is outside this repo today, a blocker) gating the ceremony, and
+  Track B (SDK, app, solver, relayer/ASP, escrow/checkout/phone/handle/
+  agent escrow, infrastructure) gating launch, with invariants and
+  evidence rules.
+- Contradictions fixed while cross-checking: `packages/circuits/build/`
+  binaries are still depth 20 beside the depth-27 vkey (real depth-27
+  wasm/zkey are base64-only on the preview branch); architecture chain
+  list and shield-address shape; Spec §6 leaf-fee `msg.value`; sponsor
+  open item now that the dummy-only ban exists in the candidate; phone
+  proof ~13s accepted for now with the <8s target recorded as not met.
+
+## 2026-12-21 (preview) — Depth 27 + anti-spam, phase 1
+
+Branch `feat/depth27-antispam`, merged to main 2026-12-21. No pool deployed;
+live pools remain depth 20 testnet. Details: `docs/depth27-antispam.md`.
+
+- Mainnet-candidate circuit `JoinSplit(27)`: 67,108,864 two-output
+  transactions per pool (depth 20: 524,288), 15,997 constraints (was
+  12,606), same 11 public inputs. Deployed testnet pools stay depth 20;
+  their artifacts moved to `packages/circuits/legacy-depth20/` and the web
+  build keeps serving them to the live app.
+- Dummy-only private spends banned in-circuit (`publicAssetId = 0` requires
+  real input value) and refused by the SDK builders. Shield keeps dummy
+  inputs; unshield already needed real inputs.
+- `BatinPool.leafFeeWei`: immutable per-transact native anti-spam fee,
+  paid by submitter/relayer/sponsor, locked in the pool, identical for
+  every private transfer (leaks neither asset nor amount). Guidance:
+  at most ~0.001 USD equivalent; deploy scripts read `LEAF_FEE_WEI`
+  (default 0, testnet). Dust recycling now costs real money per leaf pair.
+- SDK depth plumbing (`LEGACY_TREE_DEPTH`/`MAINNET_TREE_DEPTH`, per-pool
+  `depth` options, deployment `treeDepth`). Depth-27 testnet artifacts and
+  verifier regenerated with the single-operator setup script; mainnet
+  still needs the ceremony.
+- Designed, not implemented: variable insertion (skip dummy-output leaves)
+  and a no-insertion emergency exit. Both need circuit/public-input
+  changes and must land before the ceremony freeze.
+- Phone proof time: Godwin's phone measured depth 27 at median 13.97s,
+  cached rerun median 14.40s, on the first bench page (main thread,
+  artifact URLs re-read each run). Prover optimisation followed: worker
+  proves with artifacts in memory and witness/prove timings split, warm-up
+  compiles the circuit wasm, and `/bench/prove` now measures depth 20 vs
+  27 through the real worker (interleaved, load/witness/prove split, plus
+  a 4-thread depth-27 option). Target: warmed proof under 8s on his
+  phone. Details: `docs/depth27-antispam.md`.
 
 ## 2026-12-21 — Stellar event archive actually persists
 

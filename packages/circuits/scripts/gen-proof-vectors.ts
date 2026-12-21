@@ -1,4 +1,4 @@
-// Proves the four lifecycle scenarios and writes test-vectors/joinsplit-proofs.json for the
+// Proves the five lifecycle scenarios (shield/transfer/claim/unshield/exit) and writes test-vectors/joinsplit-proofs.json for the
 // Foundry verifier tests. Groth16 proofs are randomised, so this file is regenerated, not diffed;
 // the TS and Foundry suites both verify whatever is committed.
 import { writeFileSync, readFileSync } from "node:fs";

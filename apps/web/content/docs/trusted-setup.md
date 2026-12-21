@@ -23,6 +23,10 @@ Groth16 proofs are small (three curve points) and cheap to verify on-chain, abou
 3. A final beacon from a drand round committed in advance.
 4. A published transcript and a verifier generated from the final key.
 
+The full runbook is `docs/trusted-setup-ceremony-plan.md` in the repo. It is
+a plan only: no ceremony has run, and no contributor list or beacon round
+has been chosen yet.
+
 The verifier is immutable, so a new ceremony means a new pool. Funds don't migrate automatically.
 
 ## Artifacts served by this site

@@ -4,6 +4,37 @@
 
 There are two setups. The **live Atlantic-2 pool still verifies the 17 Nov 2026 keys** (12 public inputs). The **27 Nov 2026 rebuild** is the circuit with `aspRoot` removed (11 public inputs). It is not deployed, and the web app does not serve it. A proof from the new key fails on the live pool.
 
+## 21 Dec 2026 — depth-27 candidate with outputCount (emergency exit + variable insertion)
+
+Preview branch `feat/emergency-exit-variable-insertion`. Not deployed; the
+web app does not serve these artifacts to the wallet (bench page only).
+
+| Step | Detail |
+|---|---|
+| Tools | circom 2.1.9, snarkjs 0.7.4 (pinned in package.json) |
+| Circuit | `circuits/main_joinsplit.circom`, `JoinSplit(27)`, 16,002 constraints, 12 public inputs (incl. `outputCount`) |
+| Circuit hash | `37849649 8c4db6af 5ec9389a 0dbee91a 1188f737 12584c08 48bc2337 bd11e5bb 156488c6 4c5936b2 33c9a39e 3d6542c4 e2fe76e4 eb4252fd ba093d4f 87bbed1e` |
+| Phase 1 | Reused the depth-27 setup's verified `pot15_final.ptau` (phase 1 is circuit-independent; single-party testnet ptau, see depth-27 phase). `run-setup.sh` now reuses an existing verified ptau and says so. |
+| Phase 2 | `groth16 setup`, 1 contribution (urandom entropy), then the fixed public beacon `0102…1e1f` with 2^10 iterations. `zkey verify` passed 21 Dec 2026 (`ZKey Ok`). |
+| Reproduce | `bash setup/run-setup.sh`. This produces *different* keys, so the verifier must be regenerated with them. |
+
+Artifacts (sha256):
+
+| File | bytes | sha256 |
+|---|---|---|
+| `build/joinsplit_final.zkey` | 10,585,101 | `e6067420773740849226882e576b3fcd3af6435f8225c1e0cd7bb7b5b99ca647` |
+| `build/verification_key.json` | 4,936 | `aa638d289861eca5c8be7f79e86197f83c16e5dc65ac79dd3caba076c2ec462a` |
+| `build/main_joinsplit_js/main_joinsplit.wasm` | 3,203,587 | `02029451a15785ad26600e5d46a7be96d28c519c774893b2849844966bd0210e` |
+| `build/main_joinsplit.r1cs` | 8,290,492 | `44b94787bc631e5495b2a4ba545a08cf2435c49c07f96c3d89c267999711759c` |
+
+Phase-2 contribution #1 (single party, NOT FOR PRODUCTION):
+`dcbc1af1 2955a78b afa63e6e 540e6acf e8b78969 7a427cb0 3d08c4bb 59ab9d0e e1c07808 9b9f1edf fd73a60f 439a7542 2a9ecafa ee696273 6c1759d0 d808afae`
+
+Phase-2 contribution #2, beacon `0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f`, 2^10 iterations, name `batin phase2 beacon (testnet only)`:
+`abea4d78 c04d0ef8 03d4c096 8927e2d9 48bc393b 3d9a9302 f44a5231 0b26bb41 7fd5eee5 eaacf65a 76549a01 ae0ae074 a2bed406 610dfee4 053435c2 432d6d3d`
+
+`packages/contracts/src/JoinSplitVerifier.sol` was exported from this zkey (`nPublic` 12).
+
 ## 27 Nov 2026 — current local artifacts (`aspRoot` dropped)
 
 | Step | Detail |

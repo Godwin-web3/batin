@@ -21,7 +21,7 @@ import {MockUSDC} from "../src/MockUSDC.sol";
 ///      anywhere, and never commit it. The deployer is also the ASP poster on testnet
 ///      (the solver wallet), mirroring the Sei and Base Sepolia deployments.
 contract DeployBnbTestnet is Script {
-    uint256 constant LEVELS = 20;
+    uint256 constant LEVELS = 27; // mainnet-candidate depth; deployed testnet pools are depth 20
 
     function run() external returns (BatinPool pool, Groth16Verifier verifier, MockUSDC usdc) {
         require(block.chainid == 97, "BNB Chain testnet (97) only");
@@ -38,7 +38,8 @@ contract DeployBnbTestnet is Script {
             address(usdc),
             deployer, // testnet ASP poster = deployer (solver wallet)
             LEVELS,
-            [uint256(1 ether), 500e6, 10 ether, 25_000e6]
+            [uint256(1 ether), 500e6, 10 ether, 25_000e6],
+        vm.envOr("LEAF_FEE_WEI", uint256(0)) // anti-spam; set <= ~0.001 USD equiv.
         );
         vm.stopBroadcast();
         console.log("MockUSDC       ", address(usdc));

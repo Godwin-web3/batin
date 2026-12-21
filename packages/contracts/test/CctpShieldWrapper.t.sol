@@ -216,7 +216,7 @@ contract CctpShieldWrapperTest is Test {
         // And the shield selector the wrapper calls is the pool's shield selector.
         assertEq(
             IBatinPoolShield.shield.selector,
-            bytes4(keccak256("shield((uint256[2],uint256[2][2],uint256[2]),(bytes32,bytes32[2],bytes32[2],int256,uint256,uint256),(address,address,bytes,bytes))"))
+            bytes4(keccak256("shield((uint256[2],uint256[2][2],uint256[2]),(bytes32,bytes32[2],bytes32[2],int256,uint256,uint256,uint256),(address,address,bytes,bytes))"))
         );
     }
 

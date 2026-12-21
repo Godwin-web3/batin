@@ -23,7 +23,7 @@ import {ShieldVaultFactory} from "../src/ShieldVault.sol";
 ///      DEPLOYER_KEY env; never commit it. Deployer is also ASP poster (solver).
 contract DeployCeloSepolia is Script {
     address constant USDC = 0x01C5C0122039549AD1493B8220cABEdD739BC44E; // Celo Sepolia testnet USDC (Circle)
-    uint256 constant LEVELS = 20;
+    uint256 constant LEVELS = 27; // mainnet-candidate depth; deployed testnet pools are depth 20
 
     function run() external returns (BatinPool pool, Groth16Verifier verifier, ShieldVaultFactory factory) {
         require(block.chainid == 11142220, "Celo Sepolia testnet (11142220) only");
@@ -37,7 +37,8 @@ contract DeployCeloSepolia is Script {
             USDC,
             deployer,
             LEVELS,
-            [uint256(1 ether), 500e6, 10 ether, 25_000e6]
+            [uint256(1 ether), 500e6, 10 ether, 25_000e6],
+        vm.envOr("LEAF_FEE_WEI", uint256(0)) // anti-spam; set <= ~0.001 USD equiv.
         );
         factory = new ShieldVaultFactory(address(pool), USDC, deployer);
         vm.stopBroadcast();

@@ -42,6 +42,7 @@ interface IBatinPoolShield {
         int256 extAmount;
         uint256 fee;
         uint256 publicAssetId;
+        uint256 outputCount; // mirror of BatinPool.TxArgs (12-input circuit pools)
     }
     struct ExtData {
         address recipient;

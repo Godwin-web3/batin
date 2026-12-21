@@ -15,7 +15,7 @@ export interface ProvedStep {
   proof: { a: string[]; b: string[][]; c: string[] };
   args: {
     root: string; nullifiers: string[]; commitments: string[];
-    extAmount: string; fee: string; publicAssetId: string;
+    extAmount: string; fee: string; publicAssetId: string; outputCount: string;
   };
   ext: { recipient: string; relayer: string; encryptedOutput0: string; encryptedOutput1: string };
   publicSignals: string[];
@@ -42,6 +42,7 @@ export async function prove(step: Step): Promise<ProvedStep> {
       extAmount: step.params.extAmount.toString(),
       fee: step.params.fee.toString(),
       publicAssetId: step.params.publicAssetId.toString(),
+      outputCount: (step.params.outputCount ?? 2).toString(),
     },
     ext: {
       recipient: e.recipient,

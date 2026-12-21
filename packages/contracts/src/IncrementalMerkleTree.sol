@@ -68,6 +68,58 @@ abstract contract IncrementalMerkleTree {
         _setRoot(_climb(hashLeftRight(left, right), 1, index >> 1), index + 2);
     }
 
+    /// @notice Inserts 1..n leaves at any starting index (odd included) and records ONE new
+    ///         root at the end. Level-by-level frontier merge: at each level the first node
+    ///         pairs with the stored left sibling when it is a right child, interior nodes
+    ///         pair among themselves, and a leftover left child is stored in the frontier
+    ///         and paired with the zero subtree for the root computation. This is what makes
+    ///         variable insertion (outputCount 1) safe: after a single-leaf insert the next
+    ///         index is odd, where _insertPair would revert PairMustStartAtEvenIndex.
+    ///         Intermediate roots are not recorded (same as batch approval): no proof can
+    ///         have been built against them. Empty input is a no-op returning nextIndex.
+    function _insertLeaves(bytes32[] memory leaves) internal returns (uint256 firstIndex) {
+        firstIndex = nextIndex;
+        uint256 n = leaves.length;
+        if (n == 0) return firstIndex;
+        if (firstIndex + n > (uint256(1) << levels)) revert TreeFull();
+        for (uint256 i; i < n; ++i) {
+            if (uint256(leaves[i]) >= FIELD_SIZE) revert LeafNotInField();
+        }
+        bytes32[] memory nodes = leaves;
+        uint256 startIdx = firstIndex;
+        for (uint256 level; level < levels; ++level) {
+            uint256 m = nodes.length;
+            bytes32[] memory parents = new bytes32[]((m + (startIdx & 1) + 1) / 2);
+            uint256 i;
+            uint256 p;
+            if (startIdx & 1 == 1) {
+                // First node is a right child: pair with the frontier left sibling.
+                parents[p++] = hashLeftRight(filledSubtrees[level], nodes[0]);
+                i = 1;
+            }
+            while (i + 1 < m) {
+                // Frontier invariant (same as _climb): filledSubtrees[level] must
+                // hold the last left-child node at this level, even when it pairs
+                // here with a provisional right sibling (zero placeholders for
+                // leaves not yet inserted). A later insert completing that right
+                // sibling reads it back. Last pair wins; the leftover case below
+                // overwrites again when the batch ends on a left child.
+                filledSubtrees[level] = nodes[i];
+                parents[p++] = hashLeftRight(nodes[i], nodes[i + 1]);
+                i += 2;
+            }
+            if (i < m) {
+                // Leftover is a left child (its index is even): remember it for the
+                // future right sibling, pair with zero for this root.
+                filledSubtrees[level] = nodes[i];
+                parents[p++] = hashLeftRight(nodes[i], MerkleZeros.zeros(level));
+            }
+            nodes = parents;
+            startIdx >>= 1;
+        }
+        _setRoot(nodes[0], firstIndex + n);
+    }
+
     /// @notice Inserts several sibling pairs and records ONE new root at the end (batch approval).
     ///         Intermediate roots are not recorded: no proof can have been built against them.
     function _insertPairs(bytes32[2][] memory pairs) internal returns (uint256 firstIndex) {

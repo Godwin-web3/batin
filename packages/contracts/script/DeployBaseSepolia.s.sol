@@ -18,7 +18,7 @@ import {Groth16Verifier} from "../src/JoinSplitVerifier.sol";
 ///      poster on testnet (the solver wallet), mirroring the Sei deployment.
 contract DeployBaseSepolia is Script {
     address constant USDC = 0x036CbD53842c5426634e7929541eC2318f3dCF7e; // Base Sepolia testnet USDC
-    uint256 constant LEVELS = 20;
+    uint256 constant LEVELS = 27; // mainnet-candidate depth; deployed testnet pools are depth 20
 
     function run() external returns (BatinPool pool, Groth16Verifier verifier) {
         require(block.chainid == 84532, "Base Sepolia testnet (84532) only");
@@ -34,7 +34,8 @@ contract DeployBaseSepolia is Script {
             USDC,
             deployer, // testnet ASP poster = deployer (solver wallet)
             LEVELS,
-            [uint256(1 ether), 500e6, 10 ether, 25_000e6]
+            [uint256(1 ether), 500e6, 10 ether, 25_000e6],
+        vm.envOr("LEAF_FEE_WEI", uint256(0)) // anti-spam; set <= ~0.001 USD equiv.
         );
         vm.stopBroadcast();
         console.log("Groth16Verifier", address(verifier));
