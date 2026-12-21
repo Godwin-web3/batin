@@ -140,6 +140,7 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }
           <>
             <h2>{head}</h2>
             <p className="intro" style={{ maxWidth: "26rem" }}>{body}</p>
+            <p className="tiny chains-line">USDC on six testnets: Sei, Base, Stellar, Elysium, BNB and Celo. MockUSDC on Elysium and BNB.</p>
           </>
         )}
       </div>

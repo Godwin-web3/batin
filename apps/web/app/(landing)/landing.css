@@ -55,7 +55,9 @@
 .sf-deep { position: absolute; inset: calc(var(--sy) - 48px) 0 0; background: linear-gradient(var(--dn-a) 96px, var(--dn-b)); clip-path: inset(48px 0 0); z-index: 0; }
 .sf-hero[data-live] .sf-deep { clip-path: inset(95px 0 0); }
 .sf-band { position: absolute; left: 0; top: calc(var(--sy) - 48px); width: 100%; height: 96px; z-index: 2; pointer-events: none; }
-.sf-dip { z-index: 3; color: var(--lit-2); opacity: .8; transform: translateX(.018em); clip-path: inset(100% 0 0 0); pointer-events: none; }
+/* the part of line one below the surface, in the second line's colour and exactly
+   under the ink copy, so the descender of "open." reads as one letter split by the line */
+.sf-dip { z-index: 3; color: var(--lit); clip-path: inset(100% 0 0 0); pointer-events: none; }
 .sf-lane { position: absolute; z-index: 4; top: 0; right: 0; height: 100%; width: calc(min(400px, 40vw) + var(--pad)); pointer-events: none; }
 .sf-say { position: absolute; z-index: 5; left: var(--pad); bottom: clamp(24px, 4.6svh, 48px); width: 500px; color: var(--lit); }
 .sf-say p:first-child { font-size: clamp(17px, 1.28vw, 20px); line-height: 1.5; text-wrap: balance; margin-bottom: 22px; }
@@ -91,26 +93,28 @@
 .sf-does { color: var(--lit-2); max-width: 40ch; }
 .sf-track { display: none; }
 @media (min-width: 620px) and (max-width: 999px) { .sf-follow li { grid-template-columns: 1fr 1fr; gap: 14px 32px; } .sf-follow h3, .sf-does { grid-column: 1; } .sf-shows, .sf-hides { grid-column: 2; } .sf-shows { grid-row: 1; } .sf-hides { grid-row: 2; } }
-.sf-follow[data-pinned="true"] { height: 380vh; padding: 0; }
+.sf-follow[data-pinned="true"] { height: 340vh; padding: 0; }
 [data-pinned="true"] .sf-stage { position: sticky; top: 0; height: 100vh; overflow: hidden; }
 [data-pinned="true"] h2 { position: absolute; left: var(--pad); top: calc(72px + 5vh); }
-[data-pinned="true"] .sf-track { display: block; position: absolute; left: 0; right: 0; top: 36vh; height: 32vh; }
+[data-pinned="true"] .sf-track { display: block; position: absolute; left: 0; right: 0; top: 34vh; height: 30vh; }
 .sf-rule { position: absolute; left: 0; right: 0; top: 40%; height: 1px; background: #8fa9b5; opacity: .5; }
 .sf-track svg { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; overflow: visible; fill: none; stroke: var(--lit-2); stroke-opacity: .28; stroke-width: 1.5; }
 .sf-track path { vector-effect: non-scaling-stroke; }
 .sf-done { position: absolute; inset: 0; } .sf-done svg { stroke: var(--dot); stroke-opacity: 1; }
 .sf-mark { --turn: 0; position: absolute; left: 45%; top: 95%; width: 76px; height: 76px; margin: -38px; background: url("/art/landing/gems.webp") calc(var(--turn) * -76px) 0 / auto 100%; filter: drop-shadow(0 10px 12px rgba(8, 2, 3, .7)); }
-.sf-track button { position: absolute; bottom: calc(60% + 6px); margin-left: 14px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--lit-2); font: 400 clamp(22px, 2.1vw, 32px)/1 var(--display); letter-spacing: -.02em; cursor: pointer; transition: color .3s; }
+/* labels sit above the rule on the section's own ground, so the arc passes
+   behind the word instead of striking through it where it climbs back up */
+.sf-track button { position: absolute; z-index: 1; bottom: calc(60% + 14px); margin-left: 4px; min-height: 44px; padding: 2px 10px; border: 0; background: var(--dn-b); color: var(--lit-2); font: 400 clamp(22px, 2.1vw, 32px)/1 var(--display); letter-spacing: -.02em; cursor: pointer; transition: color .3s; }
 .sf-track button:hover, .sf-track button[aria-current] { color: var(--lit); }
-.sf-track button[data-last="true"] { margin-left: 0; transform: translateX(calc(-100% - 14px)); }
+.sf-track button[data-last="true"] { margin-left: 0; transform: translateX(calc(-100% - 4px)); }
 [data-pinned="true"] ol { margin: 0; display: block; }
 [data-pinned="true"] li { display: block; position: absolute; inset: 0; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity .25s, visibility 0s .25s; }
 [data-pinned="true"] li[data-on="true"] { opacity: 1; visibility: visible; transition: opacity .35s .1s; }
 [data-pinned="true"] li h3 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 [data-pinned="true"] .sf-shows, [data-pinned="true"] .sf-hides { position: absolute; left: 50%; right: var(--pad); max-width: 600px; font-size: clamp(26px, 2.7vw, 40px); line-height: 1.12; }
 [data-pinned="true"] .sf-shows { top: calc(72px + 5vh + 6px); }
-[data-pinned="true"] .sf-hides { top: 75vh; }
-[data-pinned="true"] .sf-does { position: absolute; left: var(--pad); top: 75vh; font-size: 19px; max-width: 34ch; margin-top: 6px; }
+[data-pinned="true"] .sf-hides { top: 72vh; }
+[data-pinned="true"] .sf-does { position: absolute; left: var(--pad); top: 72vh; font-size: 19px; max-width: 34ch; margin-top: 6px; }
 
 /* the seam between grounds */
 .sf-rise { position: relative; margin-top: -48px; }

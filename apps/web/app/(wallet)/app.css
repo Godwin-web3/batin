@@ -1242,6 +1242,7 @@ details.more .field { margin-top: var(--s3); }
   .app .welcome { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-content: stretch; align-items: stretch; gap: 0; min-height: min(640px, calc(100dvh - 120px)); margin: clamp(24px, 6vh, 72px) 0; padding: 0; }
   .app .welcome > :first-child { background: linear-gradient(var(--vault), #130607); color: var(--vault-text); padding: 48px; align-content: end; clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%); }
   .app .welcome > :first-child .intro { color: var(--vault-muted); }
+  .app .welcome > :first-child .chains-line { color: var(--vault-muted); }
   .app .welcome > :first-child h2 { color: var(--vault-text); max-width: 12ch; font-size: clamp(2.75rem, 2rem + 2vw, 3.75rem); }
   .app .welcome > .bottom-actions { background: var(--surface); padding: 48px; align-content: end; }
   .app.shell .screen:not(.home) { margin-inline: auto; width: 100%; }
@@ -1333,3 +1334,9 @@ details.more .field { margin-top: var(--s3); }
 .app details.info[open] > summary { color: var(--text); }
 .app details.info .info-body { display: grid; gap: 8px; padding: 4px 0 8px; line-height: 1.5; }
 .app details.info .info-body p { margin: 0; }
+
+/* welcome: name the money and the networks; line the quiet button up with
+   the pointed one's straight edge so the tip is the only thing past it */
+.app .welcome .chains-line { max-width: 34rem; }
+.app .welcome .bottom-actions .btn.block { width: 100%; }
+.app .welcome .bottom-actions .btn.ghost.block { width: calc(100% - 13px); }

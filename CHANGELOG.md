@@ -2,6 +2,23 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-21 (preview) — Hero and app first screen fixes
+
+Branch `fix/hero-app-screen`, from live `d849d06`. Preview only.
+
+- Hero slip now starts fully below the fixed header and fades in, so it
+  never crosses "Testnet, not audited" or "Open app" on desktop or phones.
+- The dipped copy of "Paid in the open." sits exactly under the ink copy in
+  the second line's colour, clipped along the same wave samples, so the
+  descender of "open." reads as one letter split by the surface.
+- "Follow one payment" step labels sit on the section ground above the
+  rule; the arc passes behind the words instead of striking through them.
+  Pinned section shortened (380vh to 340vh).
+- App welcome names the money and networks: "USDC on six testnets: Sei,
+  Base, Stellar, Elysium, BNB and Celo. MockUSDC on Elysium and BNB."
+  Restore lines up with Start's straight edge.
+- Not changed: contracts, circuits, SDK, keys, addresses, money calls.
+
 ## 2026-12-21 — Stellar event archive actually persists
 
 - Cause of the frozen archive (stuck at ledger 6281462 since Dec 16):

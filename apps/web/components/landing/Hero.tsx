@@ -64,7 +64,9 @@ export function Hero() {
     };
     const geom = (p: Slip) => {
       const f = small ? 0.84 : 1, w = 240 * f, h = 124 * f, x = small ? L.w / 2 : L.w / 2 - 4;
-      const q = clamp((clock - p.t0) / SINK), top = small ? sy - h * 1.45 : -h / 2 - 12, rest = sy + h / 2 + (small ? 12 : 26);
+      // start fully below the fixed header (88px desktop, 68px phones) so the slip
+      // never crosses the testnet warning or the Open app link, then fade in
+      const q = clamp((clock - p.t0) / SINK), top = (small ? 76 : 96) + h / 2 + 8, rest = sy + h / 2 + (small ? 12 : 26);
       return { f, w, h, x, y: lerp(top, rest, 1 - Math.pow(1 - q, 1.75)), q };
     };
     // cut: 0 a slip with a pointed foot, 1 a full rhombus
@@ -129,7 +131,7 @@ export function Hero() {
       // the line
       { const { c, w, h } = B; c.clearRect(0, 0, w, h); c.beginPath(); c.moveTo(0, h);
         const poly: string[] = []; const lr = lit.current, fs = lr ? parseFloat(getComputedStyle(lr).fontSize) : 0;
-        for (let x = 0; x <= w + 10; x += 10) { const y = surf(x); c.lineTo(x, h / 2 + y); if (lr && x < w * 0.75 && x % 20 === 0) poly.push(`${x - lr.offsetLeft}px ${sy + y - lr.offsetTop}px`); }
+        for (let x = 0; x <= w + 10; x += 10) { const y = surf(x); c.lineTo(x, h / 2 + y); if (lr) poly.push(`${x - lr.offsetLeft}px ${sy + y - lr.offsetTop}px`); }
         c.lineTo(w, h); c.closePath(); c.fillStyle = C.deep; c.fill(); el.dataset.live = "";
         if (lr && !small) lr.style.clipPath = `polygon(${poly.join(",")},${w}px ${fs * 1.6}px,-20px ${fs * 1.6}px)`; }
 
@@ -138,7 +140,7 @@ export function Hero() {
         const age = clock - p.t0, g = geom(p), line = sy + surf(laneX + g.x);
         if (!p.rippled && !reduce && g.y + g.h / 2 > line) { p.rippled = true; s.add(laneX + g.x, t, 7); }
         if (age < HOLD) {
-          if (small) c.globalAlpha = smooth(0, 0.5, age);
+          c.globalAlpha = smooth(0, 0.5, age);
           if (g.y - g.h / 2 < line + 12) { c.save(); clipAt(c, true); outline(c, g.x, g.y, g.w, g.h, 0); c.fillStyle = C.slip; c.fill(); face(c, p, g, null); c.restore(); }
           c.save(); clipAt(c, false); outline(c, g.x, g.y, g.w, g.h, 0); c.fillStyle = C.seal; c.fill(); face(c, p, g, line); c.restore();
           c.globalAlpha = 1;
