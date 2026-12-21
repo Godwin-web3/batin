@@ -209,7 +209,7 @@ export function QrCash({ back }: { back: () => void }) {
 
         <p className="intro">Turn private balance into a paper note. Hand it to anyone; they scan and choose where it lands, private balance or public address, no wallet needed first. It can&apos;t go to the wrong chain, and you can take it back from Activity until it&apos;s claimed.</p>
         <div className="field">
-          <label>1. Choose which chain pays for the note</label>
+          <span className="lab">1. Choose which chain pays for the note</span>
           <ul className="asset-rows" role="group" aria-label="Choose which chain pays for the note">
             {chains.map((c) => {
               const name = { sei: "Sei", base: "Base", stellar: "Stellar", elysium: "Elysium", bnb: "BNB", celo: "Celo" }[c];
@@ -237,7 +237,7 @@ export function QrCash({ back }: { back: () => void }) {
           <p className="help">The note holds {symbol} from your private {chainName} balance.{chain === "elysium" || chain === "bnb" ? " MockUSDC is test money with no value." : ""} Whoever scans it chooses where it lands on the claim screen.</p>
         </div>
         <div className="field">
-          <label>2. Denomination ({symbol} from {chainName}, testnet)</label>
+          <span className="lab">2. Denomination ({symbol} from {chainName}, testnet)</span>
           <div className="seg" role="group" aria-label="Denomination">
             {DENOMINATIONS.map((d) => (
               <button key={d} type="button" aria-pressed={denom === d} disabled={BigInt(d) * 1_000_000n > max}
@@ -248,7 +248,7 @@ export function QrCash({ back }: { back: () => void }) {
           <p className="help">Private {chainName} balance: {fmt(balance[chain], 2)} {symbol}{max < balance[chain] ? `, up to ${fmt(max, 2)} in one note` : ""}. Small notes, like cash.</p>
         </div>
         <div className="field">
-          <label>Claim by</label>
+          <span className="lab">Claim by</span>
           <div className="seg" role="group" aria-label="Claim by">
             {EXPIRY_DAYS.map((d) => (
               <button key={d} type="button" aria-pressed={days === d} onClick={() => setDays(d)}>{d} days</button>

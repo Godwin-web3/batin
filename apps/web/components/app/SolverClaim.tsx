@@ -273,7 +273,7 @@ type Phase = "form" | "quoted" | "claiming" | "watching" | "done";
 
 const STATUS_WORDS: Record<string, string> = {
   quoted: "Waiting for your Sei claim to land…",
-  claim_seen: "The solver saw your claim on Sei. Preparing your payout…",
+  claim_seen: "Your claim went through. Moving the money to its new network…",
   paying: "Your payout is on its way…",
   paid: "Paid.",
   failed: "The payout failed.",
@@ -607,7 +607,7 @@ export function SolverClaimPanel({ link, chain, mode = "public", onBack, onUseSe
       {phase === "form" ? (
         <>
           <button className="btn block" disabled={(priv ? !w.address : !destOk) || busy} onClick={getQuote}>
-            {busy ? (base ? "Pricing the move to Base… this can take about 20 seconds" : "Asking the solver…") : "Get a quote"}
+            {busy ? (base ? "Pricing the move to Base… this can take about 20 seconds" : "Getting a price…") : "Get a quote"}
           </button>
           <button className="btn ghost block" onClick={onBack}>Back</button>
           <p className="tiny">Getting a quote claims nothing. You will see the fee and decide before anything moves.</p>
@@ -629,7 +629,7 @@ export function SolverClaimPanel({ link, chain, mode = "public", onBack, onUseSe
           {phase === "quoted" && quoteExpired ? (
             <>
               <p className="help">This quote has expired, so it can&apos;t be claimed against. Nothing has moved.</p>
-              <button className="btn block" disabled={busy} onClick={getQuote}>{busy ? "Asking the solver…" : "Get a fresh quote"}</button>
+              <button className="btn block" disabled={busy} onClick={getQuote}>{busy ? "Getting a price…" : "Get a fresh quote"}</button>
               <button className="btn ghost block" onClick={onBack}>Back</button>
             </>
           ) : phase === "quoted" ? (

@@ -285,10 +285,10 @@ export function WithdrawFlow({ chain, back, seg }: { chain: WithdrawChain; back:
         <Top title="Withdraw" onBack={() => { setPhase("form"); setQuote(null); }} />
         <div className="app-col"><div className="screen">
           {seg}
-          <h2>Check before you withdraw</h2>
+          <h2>Check before it goes public.</h2>
           <Summary rows={[
             [`From your private ${m.name} balance`, `${fmtAmt(from)} ${asset.symbol}`],
-            ["Fee", feeShown === 0n ? `None. Batin sponsors the ${m.name} gas on testnet` : `${fmtAmt(feeShown)} ${asset.symbol}${chain === "sei" ? " (relayer)" : ""}`],
+            ["Fee", feeShown === 0n ? `None. Batin sponsors the ${m.name} gas on testnet` : `${fmtAmt(feeShown)} ${asset.symbol}${chain === "sei" ? ", paid to the testnet sender" : ""}`],
             ["Lands at", <span className="mono" key="to">{short(to.trim(), 8)}</span>],
             ["They receive", `${fmtAmt(receive)} ${asset.symbol}`],
             ["Network", m.network],
