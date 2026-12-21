@@ -32,7 +32,7 @@ export default function Page() {
         <div><dt>Chain</dt><dd>{slip.chain}</dd></div>
         <div><dt>Status</dt><dd>{slip.status === "link" ? "Claim link issued" : "Paid to private balance"}</dd></div>
       </dl>
-      <p className="tiny">Only your pay is on this payslip — nobody else's salary, and no balance. The amount is hidden on-chain; this is your employer's issued record{explorer ? <> and the private transfer is <a href={explorer}>on the explorer</a></> : null}. Testnet only, unaudited.</p>
+      <p className="tiny">Only your pay is on this payslip. Nobody else's salary, and no balance. The amount is hidden on-chain; this is your employer's issued record{explorer ? <> and the private transfer is <a href={explorer}>on the explorer</a></> : null}. Testnet only, unaudited.</p>
       <button className="btn block" type="button" onClick={() => window.print()}>Print or save PDF</button>
       <button className="btn ghost block" type="button" onClick={() => navigator.clipboard?.writeText(payslipText(slip))}>Copy payslip text</button>
       <a className="btn ghost block" href="/app">Open Batin</a>

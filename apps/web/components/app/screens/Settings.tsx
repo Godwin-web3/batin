@@ -25,8 +25,8 @@ export function Settings({ back }: { back: () => void }) {
   const doCombine = async (a: AssetId) => {
     let relayer: Hex;
     try { relayer = (w.relayer ?? (await w.getRelayer())).relayer; } catch (e) { return say(explain(e).message); }
-    const r = await op.run([{ id: "sync", label: "Read the pool" }, { id: "prove", label: "Prove on this device" }, { id: "submit", label: "Submit" }, { id: "final", label: "Update" }], (rep) => combine(w.wallet!, relayer, a, rep));
-    if (r) { await w.log({ kind: "combine", asset: a, hash: r.hash }); w.refresh(); say("Combined"); op.reset(); }
+    const r = await op.run([{ id: "sync", label: "Check your balance" }, { id: "prove", label: "Get your balance ready" }, { id: "submit", label: "Submit" }, { id: "final", label: "Update" }], (rep) => combine(w.wallet!, relayer, a, rep));
+    if (r) { await w.log({ kind: "combine", asset: a, hash: r.hash }); w.refresh(); say("Ready"); op.reset(); }
   };
   return (
     <>
@@ -49,8 +49,8 @@ export function Settings({ back }: { back: () => void }) {
           <button className="btn ghost block" onClick={() => w.lock()}>Lock now</button>
         </section>
         <section className="field">
-          <div className="h-sec"><h3>Deposit addresses</h3></div>
-          <p className="help"><strong>Your shield address.</strong> On Sei, Base, Stellar, Elysium, BNB and Celo, send normal USDC from any exchange or wallet to the shield address and it lands private automatically, Batin closed. Money is public until it shields; public balances are never counted as private.</p>
+          <div className="h-sec"><h3>Shield addresses</h3></div>
+          <p className="help">One per network. Money sent to them from any wallet turns private by itself. Until then it stays public, and it never counts in your private balance.</p>
           <label className="check"><input type="checkbox" checked={auto.enabled} onChange={(e) => auto.setEnabled(e.target.checked)} /> Move money that arrives on any chain into my private balance automatically</label>
           <FundingCard compact say={say} />
           {SOLVER_URL ? <DepositCard chain="base" say={say} compact /> : null}
@@ -61,10 +61,10 @@ export function Settings({ back }: { back: () => void }) {
         </section>
         {([1, 2] as AssetId[]).some((a) => noteCount(w.state ?? undefined, a) > 2) ? (
           <section className="field">
-            <div className="h-sec"><h3>Combine notes</h3></div>
-            <p className="help">A payment can spend two notes. Combining merges your two largest into one, privately.</p>
+            <div className="h-sec"><h3>Tidy your balance</h3></div>
+            <p className="help">Your balance is in several sealed pieces, and one payment can draw from two. This merges the two largest, privately, so bigger payments go through in one step.</p>
             {([1, 2] as AssetId[]).filter((a) => noteCount(w.state ?? undefined, a) > 2).map((a) => (
-              <button key={a} className="btn ghost block" disabled={op.running} onClick={() => doCombine(a)}>Combine {ASSETS[a].symbol} ({noteCount(w.state ?? undefined, a)} notes)</button>
+              <button key={a} className="btn ghost block" disabled={op.running} onClick={() => doCombine(a)}>Tidy {ASSETS[a].symbol} ({noteCount(w.state ?? undefined, a)} pieces)</button>
             ))}
           </section>
         ) : null}
@@ -75,7 +75,7 @@ export function Settings({ back }: { back: () => void }) {
             <dt>Chain</dt><dd>{NETWORK.name} ({NETWORK.chainId})</dd>
             <dt>Pool</dt><dd className="mono"><a href={addr(CONTRACTS.pool)}>{short(CONTRACTS.pool)}</a></dd>
             <dt>Relayer</dt><dd className="mono">{w.relayer ? <a href={addr(w.relayer.relayer)}>{short(w.relayer.relayer)}</a> : w.relayerError ?? "…"}</dd>
-            <dt>Synced to</dt><dd>{w.info ? w.info.latest.toLocaleString("en-US") : "—"}</dd>
+            <dt>Synced to</dt><dd>{w.info ? w.info.latest.toLocaleString("en-US") : "–"}</dd>
           </dl>
           <p className="tiny"><Link href="/docs/threat-model">What the relayer and approval service can and can&apos;t do</Link></p>
           <p className="help">Used Batin before 27 Nov 2026? That balance is still in the previous pool ({short(LEGACY_POOL.pool)}) and doesn&apos;t show here. Nothing was lost. <Link href="/docs/contracts#retired-pool-until-27-nov-2026">How to get it out</Link></p>

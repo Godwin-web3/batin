@@ -224,8 +224,8 @@ export function QrCash({ back }: { back: () => void }) {
                     <span className="ar-t">
                       <b>{name}{c === "elysium" || c === "bnb" ? " · test money" : ""}</b>
                       <small>{enough
-                        ? chain === c ? "Selected — this balance pays for the note" : "Tap to fund the note from here"
-                        : spendable[c] === 0n ? "No private balance here yet" : `Only ${fmt(spendable[c], 2)} ${sym} spendable in one note — too small`}</small>
+                        ? chain === c ? "Selected. This balance pays for the note" : "Tap to fund the note from here"
+                        : spendable[c] === 0n ? "No private balance here yet" : `Only ${fmt(spendable[c], 2)} ${sym} spendable in one note. Too small`}</small>
                     </span>
                     <span className="ar-v">{fmt(balance[c], 2)} <span className="sym">{sym}</span></span>
                     {chain === c ? <span className="pill" aria-hidden="true"><IconCheck width={14} height={14} /></span> : null}

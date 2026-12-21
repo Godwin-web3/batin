@@ -25,8 +25,8 @@ export function FundingCard({ compact, say }: { compact?: boolean; say: (m: stri
   const { shield, error: shieldError, retry: retryShield } = shieldHook;
   return (
     <section className="fund" aria-label="Add money">
-      <div className="h-sec"><h3>Your shield address · Sei</h3>{a.pub && (a.pub.sei > 0n || a.pub.usdc > 0n) ? <span className="tiny">on fallback: {fmt(a.pub.sei, 1, 3)} SEI · {fmt(a.pub.usdc, 2, 2)} USDC</span> : null}</div>
-      <p className="muted" style={{ margin: 0 }}><strong>Send normal USDC here from any exchange or public wallet</strong> on Sei testnet. It shields itself into your private balance — you don&apos;t need Batin open, and the sender needs no Batin account. From 0.5 USDC up. Wrong network or wrong token won&apos;t shield. The arrival amount is public; after shielding, what you do with it is private.</p>
+      <div className="h-sec"><h3>{compact ? "Sei" : "Your shield address on Sei"}</h3>{a.pub && (a.pub.sei > 0n || a.pub.usdc > 0n) ? <span className="tiny">{fmt(a.pub.sei, 1, 3)} SEI and {fmt(a.pub.usdc, 2, 2)} USDC on backup address</span> : null}</div>
+      <p className="muted" style={{ margin: 0 }}>Send USDC on Sei testnet from any exchange or wallet. It turns private by itself, even with Batin closed.{compact ? null : <> From 0.5 USDC up. Another network or token won&apos;t arrive.</>}</p>
       {shield
         ? <p className="addr evm" style={{ wordBreak: "break-all" }}>{shield}</p>
         : shieldError
@@ -34,13 +34,14 @@ export function FundingCard({ compact, say }: { compact?: boolean; say: (m: stri
           : <p className="tiny">Loading your shield address…</p>}
       {shield ? (
         <div className="row2">
-          <button className="btn ghost" onClick={async () => { try { await navigator.clipboard.writeText(shield); say("Shield address copied"); } catch { say("Copy isn't allowed here. Select the address instead."); } }}><IconCopy className="ic" /> Copy</button>
-          <button className="btn ghost" onClick={async () => { const r = await shareText({ text: shield, title: "My Sei shield address" }); if (r === "copied") say("Shield address copied"); }}><IconShare className="ic" /> Share</button>
+          <button className="btn ghost" onClick={async () => { try { await navigator.clipboard.writeText(shield); say("Address copied"); } catch { say("Copy isn't allowed here. Select the address instead."); } }}><IconCopy className="ic" /> Copy</button>
+          <button className="btn ghost" onClick={async () => { const r = await shareText({ text: shield, title: "My Sei address for Batin" }); if (r === "copied") say("Address copied"); }}><IconShare className="ic" /> Share</button>
         </div>
       ) : null}
       <ShieldRotation chain="sei" say={say} hook={shieldHook} />
       <details>
-        <summary className="tiny">Fallback public deposit address (Batin must be open to shield; SEI goes here)</summary>
+        <summary className="tiny">Backup address, for SEI or if the shield address fails</summary>
+        <p className="tiny">Batin must be open to move money from it. The chain sees the arrival until it moves.</p>
         <p className="addr evm" data-testid="funding-address">{address}</p>
         <div className="row2">
           <button className="btn ghost" onClick={async () => { try { await navigator.clipboard.writeText(address); say("Address copied"); } catch { say("Copy isn't allowed here. Select the address instead."); } }}><IconCopy className="ic" /> Copy</button>
@@ -49,7 +50,7 @@ export function FundingCard({ compact, say }: { compact?: boolean; say: (m: stri
       </details>
 
       {st.s === "moving" ? <DepositTracker chainName="Sei" amountLabel={`${fmt(st.amount, st.asset)} ${sym(st.asset)}`} stage={st.stage} detail={st.detail} progress={w.prove} /> : null}
-      {st.s === "gas" ? <DepositTracker chainName="Sei" amountLabel={`${fmt(st.amount, 2)} USDC`} stage="received" detail="No SEI for gas — the testnet sponsor is sending a little" /> : null}
+      {st.s === "gas" ? <DepositTracker chainName="Sei" amountLabel={`${fmt(st.amount, 2)} USDC`} stage="received" detail="No SEI for gas. The testnet sponsor is sending a little" /> : null}
       {st.s === "private" ? <DepositTracker chainName="Sei" amountLabel={`${fmt(st.amount, st.asset)} ${sym(st.asset)}`} stage="private" /> : null}
       {st.s === "private" ? (
         <div className="notice ok" role="status"><p><strong>{fmt(st.amount, st.asset)} {sym(st.asset)} is now private.</strong> The deposit itself is public; what you do with it from here isn&apos;t. <a href={txUrl(st.hash)}>View the deposit</a></p></div>

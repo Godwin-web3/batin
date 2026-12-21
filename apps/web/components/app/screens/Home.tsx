@@ -68,26 +68,26 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
     if (d.publicUsdc === null || d.publicUsdc === 0n) return undefined;
     const sym = c === "elysium" || c === "bnb" ? "MockUSDC" : "USDC";
     return d.status === "shielding" || d.status === "gas" || d.status === "detected"
-      ? `${fmt(d.publicUsdc, 2, 2)} ${sym} public — shielding`
+      ? `${fmt(d.publicUsdc, 2, 2)} ${sym} public. Shielding`
       : `${fmt(d.publicUsdc, 2, 2)} ${sym} public on deposit address`;
   };
   const rows: AssetRow[] = [
-    { key: "sei-usdc", chain: "sei", title: "USDC · Sei", sub: arrivingUsdc > 0n ? `${fmt(arrivingUsdc, 2, 2)} USDC arriving — waiting for approval, not spendable yet` : pending.length ? `${pending.length} deposit${pending.length === 1 ? "" : "s"} waiting for approval` : "Private balance", amount: seiUsdc === null ? null : fmt(seiUsdc, 2), sym: "USDC", zero: seiUsdc === 0n, badge: openLinks.length ? `${openLinks.length} unclaimed link${openLinks.length === 1 ? "" : "s"}` : undefined },
+    { key: "sei-usdc", chain: "sei", title: "USDC · Sei", sub: arrivingUsdc > 0n ? `${fmt(arrivingUsdc, 2, 2)} USDC arriving. Waiting for approval, not spendable yet` : pending.length ? `${pending.length} deposit${pending.length === 1 ? "" : "s"} waiting for approval` : "Private balance", amount: seiUsdc === null ? null : fmt(seiUsdc, 2), sym: "USDC", zero: seiUsdc === 0n, badge: openLinks.length ? `${openLinks.length} unclaimed link${openLinks.length === 1 ? "" : "s"}` : undefined },
     SOLVER_URL
-      ? { key: "base", chain: "base" as ChainChoice, title: "USDC · Base", sub: w.baseSyncError ? "Couldn't sync — tap to retry" : "Private balance · Base Sepolia", amount: baseUsdc === null ? null : fmt(baseUsdc, 2), sym: "USDC", zero: baseUsdc === 0n && !pubBadge("base"), badge: pubBadge("base") }
-      : { key: "base", chain: "base" as ChainChoice, title: "USDC · Base", sub: "Unavailable in this build — any balance there is not shown, not gone", amount: null, sym: "USDC", zero: false, unavailable: true },
+      ? { key: "base", chain: "base" as ChainChoice, title: "USDC · Base", sub: w.baseSyncError ? "Couldn't sync. Tap to retry" : "Private balance · Base Sepolia", amount: baseUsdc === null ? null : fmt(baseUsdc, 2), sym: "USDC", zero: baseUsdc === 0n && !pubBadge("base"), badge: pubBadge("base") }
+      : { key: "base", chain: "base" as ChainChoice, title: "USDC · Base", sub: "Unavailable in this build. Any balance there is not shown, not gone", amount: null, sym: "USDC", zero: false, unavailable: true },
     STELLAR_ENABLED
-      ? { key: "stellar", chain: "stellar" as ChainChoice, title: "USDC · Stellar", sub: w.stellarSyncError ? "Couldn't sync — tap to retry" : "Private balance · Stellar testnet", amount: w.stellarBalance ? fmtStellar(w.stellarBalance.usdc) : null, sym: "USDC", zero: w.stellarBalance?.usdc === 0n && !pubBadge("stellar"), badge: pubBadge("stellar") }
-      : { key: "stellar", chain: "stellar" as ChainChoice, title: "USDC · Stellar", sub: "Unavailable in this build — any balance there is not shown, not gone", amount: null, sym: "USDC", zero: false, unavailable: true },
+      ? { key: "stellar", chain: "stellar" as ChainChoice, title: "USDC · Stellar", sub: w.stellarSyncError ? "Couldn't sync. Tap to retry" : "Private balance · Stellar testnet", amount: w.stellarBalance ? fmtStellar(w.stellarBalance.usdc) : null, sym: "USDC", zero: w.stellarBalance?.usdc === 0n && !pubBadge("stellar"), badge: pubBadge("stellar") }
+      : { key: "stellar", chain: "stellar" as ChainChoice, title: "USDC · Stellar", sub: "Unavailable in this build. Any balance there is not shown, not gone", amount: null, sym: "USDC", zero: false, unavailable: true },
     ELYSIUM_ENABLED
-      ? { key: "elysium", chain: "elysium" as ChainChoice, title: "MockUSDC · Elysium", sub: w.elysiumSyncError ? "Couldn't sync — tap to retry" : "Test money, no value · not in your total", amount: elysiumMock === null ? null : fmt(elysiumMock, 2), sym: "MockUSDC", zero: elysiumMock === 0n && !pubBadge("elysium"), badge: pubBadge("elysium") }
-      : { key: "elysium", chain: "elysium" as ChainChoice, title: "MockUSDC · Elysium", sub: "Unavailable in this build — any balance there is not shown, not gone", amount: null, sym: "MockUSDC", zero: false, unavailable: true },
+      ? { key: "elysium", chain: "elysium" as ChainChoice, title: "MockUSDC · Elysium", sub: w.elysiumSyncError ? "Couldn't sync. Tap to retry" : "Test money, no value · not in your total", amount: elysiumMock === null ? null : fmt(elysiumMock, 2), sym: "MockUSDC", zero: elysiumMock === 0n && !pubBadge("elysium"), badge: pubBadge("elysium") }
+      : { key: "elysium", chain: "elysium" as ChainChoice, title: "MockUSDC · Elysium", sub: "Unavailable in this build. Any balance there is not shown, not gone", amount: null, sym: "MockUSDC", zero: false, unavailable: true },
     BNB_ENABLED
-      ? { key: "bnb", chain: "bnb" as ChainChoice, title: "MockUSDC · BNB", sub: w.bnbSyncError ? "Couldn't sync — tap to retry" : "Test money, no value · not in your total", amount: bnbMock === null ? null : fmt(bnbMock, 2), sym: "MockUSDC", zero: bnbMock === 0n && !pubBadge("bnb"), badge: pubBadge("bnb") }
-      : { key: "bnb", chain: "bnb" as ChainChoice, title: "MockUSDC · BNB", sub: "Unavailable in this build — any balance there is not shown, not gone", amount: null, sym: "MockUSDC", zero: false, unavailable: true },
+      ? { key: "bnb", chain: "bnb" as ChainChoice, title: "MockUSDC · BNB", sub: w.bnbSyncError ? "Couldn't sync. Tap to retry" : "Test money, no value · not in your total", amount: bnbMock === null ? null : fmt(bnbMock, 2), sym: "MockUSDC", zero: bnbMock === 0n && !pubBadge("bnb"), badge: pubBadge("bnb") }
+      : { key: "bnb", chain: "bnb" as ChainChoice, title: "MockUSDC · BNB", sub: "Unavailable in this build. Any balance there is not shown, not gone", amount: null, sym: "MockUSDC", zero: false, unavailable: true },
     CELO_ENABLED
-      ? { key: "celo", chain: "celo" as ChainChoice, title: "USDC · Celo", sub: w.celoSyncError ? "Couldn't sync — tap to retry" : "Private balance · Celo Sepolia", amount: celoUsdc === null ? null : fmt(celoUsdc, 2), sym: "USDC", zero: celoUsdc === 0n && !pubBadge("celo"), badge: pubBadge("celo") }
-      : { key: "celo", chain: "celo" as ChainChoice, title: "USDC · Celo", sub: "Unavailable in this build — any balance there is not shown, not gone", amount: null, sym: "USDC", zero: false, unavailable: true },
+      ? { key: "celo", chain: "celo" as ChainChoice, title: "USDC · Celo", sub: w.celoSyncError ? "Couldn't sync. Tap to retry" : "Private balance · Celo Sepolia", amount: celoUsdc === null ? null : fmt(celoUsdc, 2), sym: "USDC", zero: celoUsdc === 0n && !pubBadge("celo"), badge: pubBadge("celo") }
+      : { key: "celo", chain: "celo" as ChainChoice, title: "USDC · Celo", sub: "Unavailable in this build. Any balance there is not shown, not gone", amount: null, sym: "USDC", zero: false, unavailable: true },
   ];
   const visibleRows = rows.filter((r) => showEmpty || empty || !r.zero || r.unavailable);
   const hiddenCount = rows.length - visibleRows.length;
@@ -108,7 +108,7 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
         <div className="home-main">
         <section className="balance vault" aria-label="Unified private balance">
           <div className="vault-head">
-            <p className="label">Private balance</p>
+            <p className="label">Private balance <span className="only-you">Only you</span></p>
             <button type="button" className="vault-eye" aria-label={w.conceal ? "Show balances" : "Hide balances"} aria-pressed={w.conceal} onClick={() => { haptic(); w.setConceal(!w.conceal); }}>{w.conceal ? <IconEye /> : <IconConceal />}</button>
           </div>
           <div className="row lead">
@@ -117,8 +117,8 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
             <span className="sym">USDC</span>
           </div>
           <p className="tiny" style={{ color: "var(--vault-muted)", margin: 0 }}>
-            {totalKnown ? `Across Sei, Base${STELLAR_ENABLED ? ", Stellar" : ""}${CELO_ENABLED ? " and Celo" : ""}. Elysium and BNB MockUSDC is test money and stays out of this total.` : "Reading every pool before showing a total — no partial sums."}
-            {arrivingUsdc > 0n && !w.conceal ? <> <strong>{fmt(arrivingUsdc, 2, 2)} USDC arriving</strong> — deposited, waiting for approval, not in this total yet.</> : null}
+            {totalKnown ? `USDC on Sei, Base${STELLAR_ENABLED ? ", Stellar" : ""}${CELO_ENABLED ? " and Celo" : ""}. MockUSDC on Elysium and BNB is test money, so it's left out.` : "Reading every chain first, so the total is never partial."}
+            {arrivingUsdc > 0n && !w.conceal ? <> <strong>{fmt(arrivingUsdc, 2, 2)} USDC on its way.</strong> It joins the total once approved.</> : null}
           </p>
           <SyncLine />
         </section>
@@ -126,23 +126,15 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
           <button className="btn" onClick={act("add")}><IconIn width={18} height={18} /> Add money</button>
           <button className="btn ghost" onClick={() => { haptic(); gc("withdraw", richest); }}><IconOut width={18} height={18} /> Withdraw</button>
         </div>
-        <div className="h-sec"><h3>Quick actions</h3></div>
         <nav className="actions" aria-label="Quick actions">
           <button className="action" onClick={act("pay")}><span className="ab"><IconSend /></span>Pay</button>
           <button className="action" onClick={act("receive")}><span className="ab"><IconReceive /></span>Receive</button>
           <button className="action" onClick={act("cash")}><span className="ab"><IconScan /></span>Scan</button>
-          <button className="action" onClick={act("receive")}><span className="ab"><IconLink /></span>Request</button>
-        </nav>
-        <div className="h-sec"><h3>Services</h3></div>
-        <nav className="actions services" aria-label="Services">
-          <button className="action" onClick={act("more")}><span className="ab"><IconTeam /></span>Business</button>
-          <button className="action" onClick={act("cash")}><span className="ab"><IconLink /></span>Cash note</button>
           <button className="action" onClick={act("payroll")}><span className="ab"><IconTeam /></span>Payroll{payday ? " · due" : ""}</button>
-          <button className="action" onClick={act("checkout")}><span className="ab"><IconReceive /></span>Checkout</button>
         </nav>
         <DepositTrackerBanner />
         {showFund && empty ? <FundingCard say={say} /> : null}
-        <div className="h-sec"><h3>Your money, by chain</h3></div>
+        <div className="h-sec"><h3>By network</h3></div>
         <ul className="asset-rows">
           {visibleRows.map((r) => (
             <li key={r.key}>
@@ -156,6 +148,7 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
         </ul>
         {hiddenCount > 0 ? <button type="button" className="textbtn" onClick={() => setShowEmpty(true)}>Show empty chains ({hiddenCount})</button> : null}
         {showEmpty && !empty ? <button type="button" className="textbtn" onClick={() => setShowEmpty(false)}>Hide empty chains</button> : null}
+        <p className="tiny">Adding money and withdrawing show on the chain, like any transfer. What you hold and who you pay stay private. <Link href="/docs/privacy-limits">What stays private</Link></p>
         <BackupStatus onSettings={() => go("settings")} />
         <BackupNudge say={say} />
         {w.ambiguous.map((a) => (
@@ -278,20 +271,20 @@ export function MoreHome({ go }: { go: Go }) {
       <Top title="More" />
       <div className="app-col"><div className="screen">
         <div className="h-sec"><h3>Business</h3></div>
-        {row("pos", IconReceive, "Point of sale", "Your phone is the till. Charge by QR, balance stays private.")}
-        {row("merchant", IconList, "Merchant dashboard", "Today's sales, pending and paid, receipts, staff view.")}
-        {row("checkout", IconLink, "Checkout for apps and shops", "Pay-privately button and hosted checkout with webhooks.")}
-        {row("payroll", IconTeam, "Payroll", "Pay a team privately, payslips included. Staff never see each other\u2019s pay.")}
-        <div className="h-sec"><h3>Your identity</h3></div>
-        {row("handle", IconLink, "Your $handle", "Claim a name people can pay. They confirm your name first.")}
-        {row("phone", IconReceive, "Your phone number", "Register once, people pay your number. Number stays hashed.")}
+        {row("pos", IconReceive, "Till", "Type an amount, show the QR. Customers pay from any wallet.")}
+        {row("merchant", IconList, "Sales", "Today's sales, what's paid and what's waiting, receipts.")}
+        {row("checkout", IconLink, "Checkout", "A hosted page for your shop or app. Sales land in your private balance.")}
+        {row("payroll", IconTeam, "Payroll", "Pay a team from one list. Each person sees only their own pay.")}
         <div className="h-sec"><h3>Cash</h3></div>
-        {row("cash", IconScan, "Cash notes", "Give or receive QR cash. Scan a note, or print one to hand over.")}
+        {row("cash", IconScan, "Cash notes", "Print or show a QR note. Whoever holds it can claim it.")}
         <div className="h-sec"><h3>App</h3></div>
-        {row("settings", IconGear, "Backup and settings", "Passkey backup, restore, wallet settings.")}
-        <Link href="/docs" className="rowlink"><span className="rl-i"><IconBook /></span><span className="rl-t"><b>Help and docs</b><small>How Batin works, limits, testnet status.</small></span><IconChevron className="rl-c" /></Link>
-        <button type="button" className="rowlink" onClick={() => w.lock()}><span className="rl-i"><IconLock /></span><span className="rl-t"><b>Lock</b><small>Lock this wallet on this device.</small></span><IconChevron className="rl-c" /></button>
-        <p className="tiny">Testnet only, unaudited. Not for real funds yet.</p>
+        {row("settings", IconGear, "Backup and settings", "Passkey backup, restore and wallet settings.")}
+        <Link href="/docs" className="rowlink" style={{ textDecoration: "none" }}><span className="rl-i"><IconBook /></span><span className="rl-t"><b>Help and docs</b><small>How Batin works, its limits and testnet status.</small></span><IconChevron className="rl-c" /></Link>
+        <button type="button" className="rowlink" onClick={() => w.lock()}><span className="rl-i"><IconLock /></span><span className="rl-t"><b>Lock</b><small>Lock Batin on this phone.</small></span><IconChevron className="rl-c" /></button>
+        <div className="h-sec"><h3>Experiments</h3></div>
+        {row("handle", IconLink, "Pay by $handle", "Testing: payers see your shop name and confirm it. Your @name works for most people.")}
+        {row("phone", IconReceive, "Pay by phone number", "Testing: off until SMS checks are ready.")}
+        <p className="tiny">Testnet only. Not audited. Use test funds.</p>
       </div></div>
     </>
   );
@@ -328,11 +321,11 @@ export function ChainDetail({ chain, back, go, goChain }: { chain: ChainChoice; 
             <div className="vault-head"><p className="label">Private balance · Sei</p>
               <button type="button" className="textbtn" onClick={() => w.sync()} disabled={w.syncing}>{w.syncing ? "Syncing…" : "Sync"}</button></div>
             <div className="row"><span className="amt">{w.conceal ? <span className="concealed" aria-label="hidden" /> : w.state ? fmt(w.state.balances["2"] ?? 0n, 2) : "…"}</span><span className="sym">USDC</span></div>
-            {(w.state?.balances["1"] ?? 0n) > 0n ? <p className="tiny">Plus {w.conceal ? "•••" : fmt(w.state!.balances["1"] ?? 0n, 1)} SEI private — native token, kept out of the USDC home list.</p> : null}
+            {(w.state?.balances["1"] ?? 0n) > 0n ? <p className="tiny">Plus {w.conceal ? "•••" : fmt(w.state!.balances["1"] ?? 0n, 1)} SEI private. Native token, kept out of the USDC home list.</p> : null}
             {(w.state?.deposits ?? []).filter((d) => d.mine && d.state === "pending" && Number(d.assetId) === 2).reduce((s, d) => s + d.amount, 0n) > 0n
-              ? <p className="tiny" role="status"><strong>{fmt((w.state?.deposits ?? []).filter((d) => d.mine && d.state === "pending" && Number(d.assetId) === 2).reduce((s, d) => s + d.amount, 0n), 2, 2)} USDC arriving</strong> — waiting for approval, not spendable yet. Manage it in Activity.</p>
+              ? <p className="tiny" role="status"><strong>{fmt((w.state?.deposits ?? []).filter((d) => d.mine && d.state === "pending" && Number(d.assetId) === 2).reduce((s, d) => s + d.amount, 0n), 2, 2)} USDC arriving</strong> , waiting for approval, not spendable yet. Manage it in Activity.</p>
               : null}
-            <p className="tiny">{w.syncError ? "Couldn't read the Sei pool just now. Your money is safe — tap Sync to retry."
+            <p className="tiny">{w.syncError ? "Couldn't read the Sei pool just now. Your money is safe. Tap Sync to retry."
               : w.info ? <>Hidden among {w.info.leaves.toLocaleString("en-US")} notes in the Sei pool. Links you sent and deposits waiting for approval are managed in Activity.</>
               : "Reading the Sei pool…"}</p>
             <button className="btn ghost block" onClick={() => go("activity")}>Links, deposits and take-back</button>
@@ -365,7 +358,7 @@ export function BaseBalanceCard({ goChain }: { goChain: GoChain }) {
       </div>
       <p className="tiny">
         {w.baseSyncError
-          ? "Couldn't read the Base pool just now. Your money is safe — tap Sync to retry."
+          ? "Couldn't read the Base pool just now. Your money is safe. Tap Sync to retry."
           : "On Base Sepolia, same wallet. Links claimed privately on Base land here; you can also send from here or shield public Base USDC in. Testnet only; the Base pool is small, so this hides you among few people for now."}
       </p>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>

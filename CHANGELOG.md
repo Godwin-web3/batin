@@ -2,6 +2,30 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-21 (preview) — The app takes the landing's brand
+
+Branch `design/brand-app`, built on `samy-redesign`. Preview only, not on main.
+
+- Wallet re-themed: sky top bar and tab bar, oxblood private balance with the
+  diamond and an "Only you" mark, Alegreya Sans everywhere, pointed primary
+  buttons, square hairline cards, diamond quick-action keys and progress dots.
+  Night mode is the oxblood side.
+- New "The chain sees / Only you see" panel on Receive, Pay and the till.
+- Receive opens on "From any wallet": one network picker, one shield address
+  with Copy. "From Batin" holds the batin1 address, your @name, and requests.
+  Long per-chain paragraphs cut to one line.
+- One name per idea: shield address (any wallet), Batin address (from Batin),
+  @name. $handle and phone moved to More, under Experiments. "Funding account"
+  is now the Sei backup address. Note merging shows as "Get it ready".
+- Activity: finished deposits no longer listed twice; notes moved into a
+  closed section; "Added automatically" replaces the cut-off label.
+- /pos and /checkout open on their own welcome, not the personal one.
+- Passkey start: Cancel and "Use a passphrase" while waiting, with a hint
+  after 15 seconds. `createPasskey` takes an abort signal for this.
+- Em dashes removed from app copy; Sei-only link previews fixed.
+- Not changed: contracts, circuits, SDK, key and address derivation, any
+  money-moving call. Step ids and engine error text unchanged.
+
 ## 2026-12-19 — Landing page redesign
 
 - New landing page at `/`: one scene cut open at the waterline. Public

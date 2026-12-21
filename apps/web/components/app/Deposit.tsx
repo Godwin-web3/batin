@@ -68,9 +68,9 @@ export function useShieldAddress(chain: DepositChain | "sei"): { shield: string 
         setSlots(j.slots ?? []); setError(null);
         try { localStorage.setItem(SHIELD_CACHE, JSON.stringify({ receiver, vaults: j.shieldAddresses })); } catch {}
       } else if (!shield && !derivedEscrowAddress(chain, receiver)) {
-        setError("Shield address couldn't load — check connection and reopen Add. The fallback address below still works.");
+        setError("Shield address couldn't load. Check connection and reopen Add. The fallback address below still works.");
       }
-    }).catch(() => { if (live && !shield && !derivedEscrowAddress(chain, receiver)) setError("Shield address couldn't load — check connection and reopen Add. The fallback address below still works."); });
+    }).catch(() => { if (live && !shield && !derivedEscrowAddress(chain, receiver)) setError("Shield address couldn't load. Check connection and reopen Add. The fallback address below still works."); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [receiver, chain, attempt]);
@@ -81,12 +81,12 @@ export function useShieldAddress(chain: DepositChain | "sei"): { shield: string 
         body: JSON.stringify({ receiver, ...body }),
       });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) return j.error ?? "That didn't work — try again.";
+      if (!r.ok) return j.error ?? "That didn't work. Try again.";
       if (j.shieldAddresses?.[chain]) setShield(j.shieldAddresses[chain]);
       setSlots(j.slots ?? []);
       try { localStorage.setItem(SHIELD_CACHE, JSON.stringify({ receiver, vaults: j.shieldAddresses })); } catch {}
       return null;
-    } catch { return "Couldn't reach the shield service — try again."; }
+    } catch { return "Couldn't reach the shield service. Try again."; }
   };
   return { shield, slots, error, act, retry: () => { setError(null); setAttempt((a) => a + 1); } };
 }
@@ -112,10 +112,10 @@ export function ShieldRotation({ chain, say, hook }: { chain: DepositChain | "se
     <details>
       <summary className="tiny">Rotating addresses (optional, more private)</summary>
       <p className="tiny">
-        The address above is your <strong>standing address</strong> — keep it for people who pay you often.
+        The address above is your <strong>standing address</strong> , keep it for people who pay you often.
         Payments to it can be linked to each other publicly. For a new sender or a one-off payment,
         make a <strong>fresh address</strong> instead. Expired or rotated addresses keep forwarding into
-        your private balance, so money sent to an old one is never lost — just stop sharing it.
+        your private balance, so money sent to an old one is never lost. Just stop sharing it.
       </p>
       <div className="row2">
         <input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={48}
@@ -138,14 +138,14 @@ export function ShieldRotation({ chain, say, hook }: { chain: DepositChain | "se
             : <p className="tiny">Not available on this chain.</p>}
           {slot.status === "active" ? (
             <button className="btn ghost" type="button" disabled={busy}
-              onClick={() => run({ action: "expire", slotId: slot.id }, "Address expired — it still forwards")}>
+              onClick={() => run({ action: "expire", slotId: slot.id }, "Address expired. It still forwards")}>
               Expire this address
             </button>
           ) : null}
         </div>
       ))}
       <button className="btn ghost" type="button" disabled={busy} style={{ marginTop: 8 }}
-        onClick={() => run({ action: "rotate-standing" }, "Standing address rotated — old one still forwards")}>
+        onClick={() => run({ action: "rotate-standing" }, "Standing address rotated. Old one still forwards")}>
         Rotate standing address
       </button>
     </details>
@@ -168,7 +168,7 @@ export function DepositTracker({ chainName, amountLabel, stage, detail, progress
   return (
     <div aria-label={`Deposit progress on ${chainName}`}>
       <Steps steps={steps} progress={progress} />
-      {amountLabel ? <p className="tiny" aria-live="polite">{amountLabel}{stage === "private" ? " is now private." : stage === "error" ? " didn't finish moving." : stage === "paused" ? " is paused, still public." : ". Safe — if you switch tabs or close Batin, this resumes when you return."}</p> : null}
+      {amountLabel ? <p className="tiny" aria-live="polite">{amountLabel}{stage === "private" ? " is now private." : stage === "error" ? " didn't finish moving." : stage === "paused" ? " is paused, still public." : ". Safe. If you switch tabs or close Batin, this resumes when you return."}</p> : null}
     </div>
   );
 }
@@ -213,36 +213,35 @@ export function DepositCard({ chain, say, compact }: {
   return (
     <section className="fund" aria-label={hasShield ? `Shield address on ${name}` : `Deposit address on ${name}`}>
       <div className="h-sec">
-        <h3>{hasShield ? `Your shield address · ${name}` : compact ? `Your ${name} address, but private` : `Your address, but private · ${name}`}</h3>
+        <h3>{compact ? `${name}` : `Your shield address on ${name}`}</h3>
         {d.publicUsdc !== null && d.publicUsdc > 0n
-          ? <span className="tiny">public on fallback: {fmt(d.publicUsdc, 2, 2)} {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"}</span>
+          ? <span className="tiny">{fmt(d.publicUsdc, 2, 2)} {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"} on backup address</span>
           : null}
       </div>
       {hasShield ? (
         <>
           <p className="muted" style={{ margin: 0 }}>
-            <strong>Send normal {TOKEN[chain]} here from any exchange or public wallet</strong> on {name} testnet.
-            It shields itself into your private balance — you don&apos;t need Batin open, and the sender needs no Batin account.
-            From 0.5 {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"} up. Wrong network or wrong token won&apos;t shield.
-            The arrival amount is public; after shielding, what you do with it is private.
-            Anyone can sweep it into the pool for a small capped fee — Batin's watcher does it free on testnet — and your balance updates itself, no refresh needed. The address is derived on your device; no server needs to be up for it to work.
+            Send {TOKEN[chain]} on {name} testnet from any exchange or wallet. It turns private by itself, even with Batin closed.
+            {compact ? null : <> From 0.5 {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"} up. Another network or token won&apos;t arrive.</>}
           </p>
           {shield
             ? <p className="addr evm" style={{ wordBreak: "break-all" }}>{shield}</p>
             : shieldError
               ? <><p className="field err" role="alert">{shieldError}</p><button className="btn ghost" type="button" onClick={retryShield}>Retry</button></>
               : <p className="tiny">Loading your shield address…</p>}
-          {shield ? <ShareCopy value={shield} toast={say} label={`Copy ${name} shield address`} /> : null}
+          {shield ? <ShareCopy value={shield} toast={say} label={`Copy ${name} address`} /> : null}
           <ShieldRotation chain={chain} say={say} hook={shieldHook} />
           <details>
-            <summary className="tiny">Fallback public deposit address (Batin must be open to shield)</summary>
+            <summary className="tiny">How it works, and a backup address</summary>
+            <p className="tiny">The chain sees the arrival: who sent it, the amount and the time. After it moves into the pool, what you do with it is private. Anyone can sweep it in for a small capped fee. On testnet Batin&apos;s watcher does it free. The address comes from your keys on this device, so it works even if our servers are down.</p>
+            <p className="tiny"><strong>Backup address.</strong> Use it only if the shield address fails. Batin must be open to move money from it.</p>
             {address
               ? <p className="addr evm" style={{ wordBreak: "break-all" }}>{address}</p>
               : <p className="tiny">Unlock the wallet to see your deposit address.</p>}
-            {address ? <ShareCopy value={address} toast={say} label={`Copy ${name} fallback address`} /> : null}
+            {address ? <ShareCopy value={address} toast={say} label={`Copy ${name} backup address`} /> : null}
             <p className="tiny">{chain === "stellar"
-              ? "Your own Stellar account with its USDC trustline. Money sent here is public until Batin shields it with the app open."
-              : "Same address as Sei, different network — check the network before sending. Money sent here is public until Batin shields it; if you switch tabs mid-shield it resumes when you return."}</p>
+              ? "Your own Stellar account with its USDC trustline. Money here stays public until Batin moves it with the app open."
+              : "Same address as Sei on another network, so check the network first. Money here stays public until Batin moves it. If you switch tabs midway, it picks up when you return."}</p>
           </details>
         </>
       ) : (
@@ -272,10 +271,10 @@ export function DepositCard({ chain, say, compact }: {
         <DepositTracker chainName={name}
           amountLabel={`${fmt(d.amount ?? 0n, 2, 2)} ${chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"}`}
           stage={d.status === "private" ? "private" : d.status === "stuck" ? "error" : d.status === "paused" ? "paused" : d.status === "approval" ? "approval" : d.status === "shielding" ? "moving" : "received"}
-          detail={d.status === "gas" ? `No ${d.nativeSym} for gas — Batin asked the testnet gas sponsor`
+          detail={d.status === "gas" ? `No ${d.nativeSym} for gas. Batin asked the testnet gas sponsor`
             : d.status === "detected" ? "Shielding starts in a moment"
             : d.status === "shielding" ? (d.detail ?? "Shielding into your private balance")
-            : d.status === "approval" ? (d.detail ?? "In the pool, waiting for approval — safe")
+            : d.status === "approval" ? (d.detail ?? "In the pool, waiting for approval. Safe")
             : d.status === "paused" ? "Auto-shield paused so it doesn't loop back in"
             : undefined}
           progress={w.prove} />
@@ -283,7 +282,7 @@ export function DepositCard({ chain, say, compact }: {
       {d.status === "private" ? (
         <div className="notice ok" role="status"><p><strong>{fmt(d.amount ?? 0n, 2, 2)} {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"} is now private on {name}.</strong> The deposit itself was public; what you do with it from here isn&apos;t.</p></div>
       ) : null}
-      {d.status === "small" ? <p className="tiny">Batin shields automatically from 0.5 USDC up, so the gas is worth it. This stays public on the address until then — it is not lost.</p> : null}
+      {d.status === "small" ? <p className="tiny">Batin shields automatically from 0.5 USDC up, so the gas is worth it. This stays public on the address until then. It is not lost.</p> : null}
       {d.status === "stuck" ? (
         <div className="notice rubric" role="alert">
           <p><strong>{d.message ?? "Auto-shield didn't finish."}</strong></p>
@@ -298,7 +297,7 @@ export function DepositCard({ chain, say, compact }: {
       ) : null}
       {d.status === "off" ? <p className="tiny">Automatic deposits are off (Settings). Shield manually below.</p> : null}
       {d.status === "unavailable" ? <p className="tiny">{name} deposits aren&apos;t available in this build right now. Nothing sent here is private until it shields.</p> : null}
-      {chain === "stellar" ? <p className="tiny">XLM on this address stays public and is never auto-shielded — the account needs its reserve. Shield XLM manually in Add if you want it private.</p> : null}
+      {chain === "stellar" ? <p className="tiny">XLM on this address stays public and is never auto-shielded. The account needs its reserve. Shield XLM manually in Add if you want it private.</p> : null}
     </section>
   );
 }

@@ -35,7 +35,7 @@ export function ChainSeg({ value, onChange, label, chains = ["sei", "base"] }: {
 
 export const KIND_LABEL: Record<Activity["kind"], string> = {
   deposit: "Deposit", approval: "Approval", payment: "Private payment", link: "Payment link", claim: "Claimed link",
-  withdraw: "Withdrawal", refund: "Refund", combine: "Combined notes", reclaim: "Took back a link", received: "Request paid",
+  withdraw: "Withdrawal", refund: "Refund", combine: "Balance made ready", reclaim: "Took back a link", received: "Request paid",
 };
 
 
@@ -75,7 +75,7 @@ export function SyncLine() {
       <span className="sync-dot" aria-hidden="true" />
       <span className="sync-t">
         {busy ? (w.syncProgress ? `Reading your pools · ${Math.round((w.syncProgress.done / Math.max(1, w.syncProgress.total)) * 100)}%` : "Reading your pools…")
-          : failed.length ? <>{failed.map((p) => CHAIN_NAME[p.c]).join(" and ")} couldn&apos;t sync. Your money is safe — tap sync to retry.</>
+          : failed.length ? <>{failed.map((p) => CHAIN_NAME[p.c]).join(" and ")} couldn&apos;t sync. Your money is safe. Tap sync to retry.</>
           : pools.every((p) => p.done) ? <>Up to date · private across {pools.length} {pools.length === 1 ? "chain" : "chains"}</> : "Not synced yet"}
       </span>
       <button type="button" className="sync-b" onClick={() => { haptic(); w.sync(); }} disabled={busy} aria-label={busy ? "Syncing" : "Sync all chains"}><IconSync className={busy ? "spin" : undefined} /></button>
@@ -121,7 +121,7 @@ export function ActivityList({ items }: { items: Activity[] }) {
   if (!items.length) return (
     <div className="empty-art">
       <img src="/art/empty.webp" width={240} height={240} alt="" loading="lazy" decoding="async" />
-      <p><b>No activity yet</b>Add USDC, or open a payment link someone sent you. Everything you do shows up here. Your activity syncs encrypted between your devices — Batin stores only ciphertext it can’t read.</p>
+      <p><b>Nothing here yet.</b>Add USDC or open a link someone sent you, and it shows up here. This list syncs between your devices, sealed so Batin can&apos;t read it.</p>
       <span className="empty-chains" aria-hidden="true">{(["sei", "base", "stellar", "elysium", "bnb", "celo"] as const).map((c) => <ChainMark key={c} chain={c} size={26} />)}</span>
     </div>
   );
@@ -136,7 +136,7 @@ export function ActivityList({ items }: { items: Activity[] }) {
             <span className={`fi ${dir}`} aria-hidden="true"><AssetMark chain={a.chain ?? "sei"} sym={a.asset ? ASSETS[a.asset].symbol : "USDC"} size={38} /><span className="fi-dir"><Icon /></span></span>
             <span className="ft">
               <b>{KIND_LABEL[a.kind]}</b>
-              {a.note || a.to ? <small className="fsub">{a.note ? a.note.replace(/^payroll: /, "Team · ").replace(/^deposit:(sei|base|elysium|bnb|celo|stellar):(\d+)$/, (_m, c, id) => `Deposit #${id} · ${CHAIN_NAME[c as ChainChoice]}`) : `${dir === "in" ? "From" : "To"} ${a.to}`}</small> : null}
+              {a.note || a.to ? <small className="fsub">{a.note ? a.note.replace(/^automatic, from your (funding account|deposit address)$/, "Added automatically").replace(/^private (Base|Elysium|BNB|Celo) balance$/, "From your $1 balance").replace(/^payroll: /, "Team · ").replace(/^deposit:(sei|base|elysium|bnb|celo|stellar):(\d+)$/, (_m, c, id) => `Deposit #${id} · ${CHAIN_NAME[c as ChainChoice]}`) : `${dir === "in" ? "From" : "To"} ${a.to}`}</small> : null}
               <small>{when(a.at)}{a.hash ? (a.chain === "stellar"
                 ? <> · <a href={stellarTxUrl(a.hash)} rel="noreferrer">Stellar explorer</a></>
                 : a.chain === "elysium"

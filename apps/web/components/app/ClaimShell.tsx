@@ -72,7 +72,7 @@ export function ClaimShell() {
       const any = parseAnyLink(h);
       if (any.kind === "stellar") {
         // s1 link: claims into private Stellar balance only, never Sei.
-        if (!STELLAR_ENABLED) setBad("This is a Stellar link. Stellar claiming isn't enabled in this build, so it can't be claimed here — and it will not be claimed into Sei instead.");
+        if (!STELLAR_ENABLED) setBad("This is a Stellar link. Stellar claiming isn't enabled in this build, so it can't be claimed here. And it will not be claimed into Sei instead.");
         else if (any.link.pool !== "CBS5ID4Y7X4GMMDOBPVRWV7AYHMALE5ZJ7ZIP75S4WQUO5BZYD4CP6K5") setBad("This Stellar link is for a different pool than this app.");
         else if (any.link.tokenId !== 1n && any.link.tokenId !== 2n) setBad("This Stellar link names an asset Batin doesn't know.");
         setStellarLink({ link: any.link, url: h });
@@ -82,13 +82,13 @@ export function ClaimShell() {
       const seiLink = l.chainId === BigInt(NETWORK.chainId) && l.pool.toLowerCase() === CONTRACTS.pool.toLowerCase();
       if (isBaseLink(l)) { /* Base USDC link: claimed on Base below, on an explicit tap. */ }
       else if (isElysiumLink(l)) {
-        if (!ELYSIUM_ENABLED) setBad("This is an Elysium link. Elysium claiming isn't enabled in this build, so it can't be claimed here — and it will not be claimed into Sei instead.");
+        if (!ELYSIUM_ENABLED) setBad("This is an Elysium link. Elysium claiming isn't enabled in this build, so it can't be claimed here. And it will not be claimed into Sei instead.");
       }
       else if (isBnbLink(l)) {
-        if (!BNB_ENABLED) setBad("This is a BNB link. BNB claiming isn't enabled in this build, so it can't be claimed here — and it will not be claimed into Sei instead.");
+        if (!BNB_ENABLED) setBad("This is a BNB link. BNB claiming isn't enabled in this build, so it can't be claimed here. And it will not be claimed into Sei instead.");
       }
       else if (isCeloLink(l)) {
-        if (!CELO_ENABLED) setBad("This is a Celo link. Celo claiming isn't enabled in this build, so it can't be claimed here — and it will not be claimed into Sei instead.");
+        if (!CELO_ENABLED) setBad("This is a Celo link. Celo claiming isn't enabled in this build, so it can't be claimed here. And it will not be claimed into Sei instead.");
       }
       else if (l.chainId === BigInt(CELO_NETWORK.chainId)) setBad("This Celo link names an asset or pool Batin doesn't handle yet. On Celo, only USDC links into the Batin pool can be claimed here.");
       else if (l.chainId === BigInt(BNB_NETWORK.chainId)) setBad("This BNB link names an asset or pool Batin doesn't handle yet. On BNB, only MockUSDC links into the Batin pool can be claimed here.");
@@ -136,12 +136,12 @@ export function ClaimShell() {
   else if (w.phase === "none") {
     return <div className="app"><Top title="Payment link" /><div className="app-col">
           <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Someone sent you</p><p className="gift-amt">{amount}</p></div></div>
-          {baseLink ? <p className="intro">This link holds USDC in Batin&apos;s Base Sepolia pool. Claiming lands on Base — into a private Base balance, or out to a public Base address — not on Sei. Nothing is claimed until you choose.</p> : null}
-          {elysiumLink ? <p className="intro">This link holds MockUSDC in Batin&apos;s Elysium testnet pool. MockUSDC has no value. Claiming lands on Elysium — into a private Elysium balance, or out to a public Elysium address — not on Sei. Nothing is claimed until you choose.</p> : null}
-          {bnbLink ? <p className="intro">This link holds MockUSDC in Batin&apos;s BNB testnet pool. MockUSDC has no value. Claiming lands on BNB — into a private BNB balance, or out to a public BNB address — not on Sei. Nothing is claimed until you choose.</p> : null}
-          {celoLink ? <p className="intro">This link holds USDC in Batin&apos;s Celo Sepolia pool. Claiming lands on Celo — into a private Celo balance, or out to a public Celo address — not on Sei. Nothing is claimed until you choose.</p> : null}
-          {stellarLink ? <p className="intro">This link holds funds in Batin&apos;s Stellar testnet pool. After you set up your wallet it claims into your private Stellar balance — never onto Sei. Nothing is claimed until you tap.</p> : null}
-          {stellarPossible ? <p className="intro">After you set up your wallet you&apos;ll choose where this lands — your private Sei balance, or privately on Stellar{stellarNotWired ? " (preview: Stellar claiming isn't connected yet)" : ""}. Nothing is claimed until you choose; it never lands on Sei by itself.</p> : null}
+          {baseLink ? <p className="intro">This link holds USDC in Batin&apos;s Base Sepolia pool. Claiming lands on Base. Into a private Base balance, or out to a public Base address. Not on Sei. Nothing is claimed until you choose.</p> : null}
+          {elysiumLink ? <p className="intro">This link holds MockUSDC in Batin&apos;s Elysium testnet pool. MockUSDC has no value. Claiming lands on Elysium. Into a private Elysium balance, or out to a public Elysium address. Not on Sei. Nothing is claimed until you choose.</p> : null}
+          {bnbLink ? <p className="intro">This link holds MockUSDC in Batin&apos;s BNB testnet pool. MockUSDC has no value. Claiming lands on BNB. Into a private BNB balance, or out to a public BNB address. Not on Sei. Nothing is claimed until you choose.</p> : null}
+          {celoLink ? <p className="intro">This link holds USDC in Batin&apos;s Celo Sepolia pool. Claiming lands on Celo. Into a private Celo balance, or out to a public Celo address. Not on Sei. Nothing is claimed until you choose.</p> : null}
+          {stellarLink ? <p className="intro">This link holds funds in Batin&apos;s Stellar testnet pool. After you set up your wallet it claims into your private Stellar balance. Never onto Sei. Nothing is claimed until you tap.</p> : null}
+          {stellarPossible ? <p className="intro">After you set up your wallet you&apos;ll choose where this lands. Your private Sei balance, or privately on Stellar{stellarNotWired ? " (preview: Stellar claiming isn't connected yet)" : ""}. Nothing is claimed until you choose; it never lands on Sei by itself.</p> : null}
           <StartFlow context="claim" onWallet={(how) => w.create(how)} onRestore={() => setOb("restore")} />
         </div></div>;
   } else if (w.phase === "locked") return <div className="app"><Unlock onRestoreDifferent={() => setOb("restore")} /></div>;
@@ -169,12 +169,12 @@ export function ClaimShell() {
             <div className="result">
               <Success />
               <p className="big">Sent to your Base address.</p>
-              <p className="muted">The claim itself stayed private; the withdrawal out is public — recipient and amount — like any withdrawal. {baseClaim.res.hash ? <a href={baseTxUrl(baseClaim.res.hash)}>View the withdrawal on Basescan</a> : null}</p>
+              <p className="muted">The claim itself stayed private; the withdrawal out is public. Recipient and amount. Like any withdrawal. {baseClaim.res.hash ? <a href={baseTxUrl(baseClaim.res.hash)}>View the withdrawal on Basescan</a> : null}</p>
               <Link href="/app" className="btn block">Open your wallet</Link>
             </div>
           ) : baseClaim.res?.status === "claimed-not-withdrawn" ? (
             <div className="result">
-              <p className="big">Claimed — the withdrawal didn&apos;t go through.</p>
+              <p className="big">Claimed. The withdrawal didn&apos;t go through.</p>
               <p className="muted">Your {amount} is safe in your private Base balance; nothing was lost. Withdraw it from the private Base balance card on the home screen whenever you like. {baseClaim.res.claimHash ? <a href={baseTxUrl(baseClaim.res.claimHash)}>View the claim on Basescan</a> : null}</p>
               <Link href="/app" className="btn block">Open your wallet</Link>
             </div>
@@ -189,7 +189,7 @@ export function ClaimShell() {
         </>
       ) : baseDest === "public" ? (
         <>
-          <p className="intro">This claims the link into your private Base balance first, then withdraws the full {amount} to a public Base address — two proofs, both sponsored by Batin on testnet, so you need no Base ETH. The withdrawal itself is public: recipient and amount. Use a fresh address.</p>
+          <p className="intro">This claims the link into your private Base balance first, then withdraws the full {amount} to a public Base address. Two proofs, both sponsored by Batin on testnet, so you need no Base ETH. The withdrawal itself is public: recipient and amount. Use a fresh address.</p>
           <div className="field">
             <label htmlFor="base-to">To (Base address)</label>
             <input id="base-to" className="input mono" placeholder="0x…" value={baseTo} onChange={(e) => setBaseTo(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
@@ -203,7 +203,7 @@ export function ClaimShell() {
         </>
       ) : (
         <>
-          <p className="intro">This link holds USDC in Batin&apos;s Base Sepolia pool. Nothing has been claimed yet — choose where it lands. Claiming onto Sei isn&apos;t available for Base links yet, so your Sei balance is untouched either way.</p>
+          <p className="intro">This link holds USDC in Batin&apos;s Base Sepolia pool. Nothing has been claimed yet. Choose where it lands. Claiming onto Sei isn&apos;t available for Base links yet, so your Sei balance is untouched either way.</p>
           <button className="btn block" onClick={() => baseClaim.startPrivate()}>Claim into my private Base balance</button>
           <p className="help">Stays private, and you can send or withdraw from there later. Batin sponsors the Base gas on testnet, so you need no Base wallet or ETH. The Base pool is small for now, so this hides you among few people.</p>
           <button className="btn ghost block" onClick={() => setBaseDest("public")}>Claim to a public Base address</button>
@@ -230,12 +230,12 @@ export function ClaimShell() {
             <div className="result">
               <Success />
               <p className="big">Sent to your Elysium address.</p>
-              <p className="muted">The claim itself stayed private; the withdrawal out is public — recipient and amount. MockUSDC has no value. {elysiumClaim.res.hash ? <a href={elysiumTxUrl(elysiumClaim.res.hash)}>View the withdrawal</a> : null}</p>
+              <p className="muted">The claim itself stayed private; the withdrawal out is public. Recipient and amount. MockUSDC has no value. {elysiumClaim.res.hash ? <a href={elysiumTxUrl(elysiumClaim.res.hash)}>View the withdrawal</a> : null}</p>
               <Link href="/app" className="btn block">Open your wallet</Link>
             </div>
           ) : elysiumClaim.res?.status === "claimed-not-withdrawn" ? (
             <div className="result">
-              <p className="big">Claimed — the withdrawal didn&apos;t go through.</p>
+              <p className="big">Claimed. The withdrawal didn&apos;t go through.</p>
               <p className="muted">Your {amount} is safe in your private Elysium balance; nothing was lost. Withdraw it from the private Elysium balance card on the home screen whenever you like. {elysiumClaim.res.claimHash ? <a href={elysiumTxUrl(elysiumClaim.res.claimHash)}>View the claim</a> : null}</p>
               <Link href="/app" className="btn block">Open your wallet</Link>
             </div>
@@ -250,7 +250,7 @@ export function ClaimShell() {
         </>
       ) : elysiumDest === "public" ? (
         <>
-          <p className="intro">This claims the link into your private Elysium balance first, then withdraws the full {amount} to a public Elysium address — two proofs, both sponsored by Batin on testnet, so you need no HYPE. The withdrawal itself is public: recipient and amount. Use a fresh address. MockUSDC has no value.</p>
+          <p className="intro">This claims the link into your private Elysium balance first, then withdraws the full {amount} to a public Elysium address. Two proofs, both sponsored by Batin on testnet, so you need no HYPE. The withdrawal itself is public: recipient and amount. Use a fresh address. MockUSDC has no value.</p>
           <div className="field">
             <label htmlFor="elysium-to">To (Elysium address)</label>
             <input id="elysium-to" className="input mono" placeholder="0x…" value={elysiumTo} onChange={(e) => setElysiumTo(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
@@ -264,7 +264,7 @@ export function ClaimShell() {
         </>
       ) : (
         <>
-          <p className="intro">This link holds MockUSDC in Batin&apos;s Elysium testnet pool. MockUSDC has no value — there is no real USDC on Elysium testnet yet. Nothing has been claimed yet — choose where it lands. Claiming onto Sei isn&apos;t available for Elysium links, so your Sei balance is untouched either way.</p>
+          <p className="intro">This link holds MockUSDC in Batin&apos;s Elysium testnet pool. MockUSDC has no value. There is no real USDC on Elysium testnet yet. Nothing has been claimed yet. Choose where it lands. Claiming onto Sei isn&apos;t available for Elysium links, so your Sei balance is untouched either way.</p>
           <button className="btn block" onClick={() => elysiumClaim.startPrivate()}>Claim into my private Elysium balance</button>
           <p className="help">Stays private, and you can send or withdraw from there later. Batin sponsors the Elysium gas on testnet, so you need no Elysium wallet or HYPE. The Elysium pool is small for now, so this hides you among few people.</p>
           <button className="btn ghost block" onClick={() => setElysiumDest("public")}>Claim to a public Elysium address</button>
@@ -291,12 +291,12 @@ export function ClaimShell() {
             <div className="result">
               <Success />
               <p className="big">Sent to your BNB address.</p>
-              <p className="muted">The claim itself stayed private; the withdrawal out is public — recipient and amount. MockUSDC has no value. {bnbClaim.res.hash ? <a href={bnbTxUrl(bnbClaim.res.hash)}>View the withdrawal</a> : null}</p>
+              <p className="muted">The claim itself stayed private; the withdrawal out is public. Recipient and amount. MockUSDC has no value. {bnbClaim.res.hash ? <a href={bnbTxUrl(bnbClaim.res.hash)}>View the withdrawal</a> : null}</p>
               <Link href="/app" className="btn block">Open your wallet</Link>
             </div>
           ) : bnbClaim.res?.status === "claimed-not-withdrawn" ? (
             <div className="result">
-              <p className="big">Claimed — the withdrawal didn&apos;t go through.</p>
+              <p className="big">Claimed. The withdrawal didn&apos;t go through.</p>
               <p className="muted">Your {amount} is safe in your private BNB balance; nothing was lost. Withdraw it from the private BNB balance card on the home screen whenever you like. {bnbClaim.res.claimHash ? <a href={bnbTxUrl(bnbClaim.res.claimHash)}>View the claim</a> : null}</p>
               <Link href="/app" className="btn block">Open your wallet</Link>
             </div>
@@ -311,7 +311,7 @@ export function ClaimShell() {
         </>
       ) : bnbDest === "public" ? (
         <>
-          <p className="intro">This claims the link into your private BNB balance first, then withdraws the full {amount} to a public BNB address — two proofs, both sponsored by Batin on testnet, so you need no tBNB. The withdrawal itself is public: recipient and amount. Use a fresh address. MockUSDC has no value.</p>
+          <p className="intro">This claims the link into your private BNB balance first, then withdraws the full {amount} to a public BNB address. Two proofs, both sponsored by Batin on testnet, so you need no tBNB. The withdrawal itself is public: recipient and amount. Use a fresh address. MockUSDC has no value.</p>
           <div className="field">
             <label htmlFor="bnb-to">To (BNB address)</label>
             <input id="bnb-to" className="input mono" placeholder="0x…" value={bnbTo} onChange={(e) => setBnbTo(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
@@ -325,7 +325,7 @@ export function ClaimShell() {
         </>
       ) : (
         <>
-          <p className="intro">This link holds MockUSDC in Batin&apos;s Bnb testnet pool. MockUSDC has no value — there is no real USDC on BNB testnet yet. Nothing has been claimed yet — choose where it lands. Claiming onto Sei isn&apos;t available for Bnb links, so your Sei balance is untouched either way.</p>
+          <p className="intro">This link holds MockUSDC in Batin&apos;s Bnb testnet pool. MockUSDC has no value. There is no real USDC on BNB testnet yet. Nothing has been claimed yet. Choose where it lands. Claiming onto Sei isn&apos;t available for Bnb links, so your Sei balance is untouched either way.</p>
           <button className="btn block" onClick={() => bnbClaim.startPrivate()}>Claim into my private BNB balance</button>
           <p className="help">Stays private, and you can send or withdraw from there later. Batin sponsors the BNB gas on testnet, so you need no BNB wallet or HYPE. The BNB pool is small for now, so this hides you among few people.</p>
           <button className="btn ghost block" onClick={() => setBnbDest("public")}>Claim to a public BNB address</button>
@@ -352,12 +352,12 @@ export function ClaimShell() {
             <div className="result">
               <Success />
               <p className="big">Sent to your Celo address.</p>
-              <p className="muted">The claim itself stayed private; the withdrawal out is public — recipient and amount. {celoClaim.res.hash ? <a href={celoTxUrl(celoClaim.res.hash)}>View the withdrawal</a> : null}</p>
+              <p className="muted">The claim itself stayed private; the withdrawal out is public. Recipient and amount. {celoClaim.res.hash ? <a href={celoTxUrl(celoClaim.res.hash)}>View the withdrawal</a> : null}</p>
               <Link href="/app" className="btn block">Open your wallet</Link>
             </div>
           ) : celoClaim.res?.status === "claimed-not-withdrawn" ? (
             <div className="result">
-              <p className="big">Claimed — the withdrawal didn&apos;t go through.</p>
+              <p className="big">Claimed. The withdrawal didn&apos;t go through.</p>
               <p className="muted">Your {amount} is safe in your private Celo balance; nothing was lost. Withdraw it from the USDC · Celo card on the home screen whenever you like. {celoClaim.res.claimHash ? <a href={celoTxUrl(celoClaim.res.claimHash)}>View the claim</a> : null}</p>
               <Link href="/app" className="btn block">Open your wallet</Link>
             </div>
@@ -372,7 +372,7 @@ export function ClaimShell() {
         </>
       ) : celoDest === "public" ? (
         <>
-          <p className="intro">This claims the link into your private Celo balance first, then withdraws the full {amount} to a public Celo address — two proofs, both sponsored by Batin on testnet, so you need no CELO. The withdrawal itself is public: recipient and amount. Use a fresh address.</p>
+          <p className="intro">This claims the link into your private Celo balance first, then withdraws the full {amount} to a public Celo address. Two proofs, both sponsored by Batin on testnet, so you need no CELO. The withdrawal itself is public: recipient and amount. Use a fresh address.</p>
           <div className="field">
             <label htmlFor="celo-to">To (Celo address)</label>
             <input id="celo-to" className="input mono" placeholder="0x…" value={celoTo} onChange={(e) => setCeloTo(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
@@ -386,7 +386,7 @@ export function ClaimShell() {
         </>
       ) : (
         <>
-          <p className="intro">This link holds USDC in Batin&apos;s Celo Sepolia pool. Nothing has been claimed yet — choose where it lands. Claiming onto Sei isn&apos;t available for Celo links, so your Sei balance is untouched either way.</p>
+          <p className="intro">This link holds USDC in Batin&apos;s Celo Sepolia pool. Nothing has been claimed yet. Choose where it lands. Claiming onto Sei isn&apos;t available for Celo links, so your Sei balance is untouched either way.</p>
           <button className="btn block" onClick={() => celoClaim.startPrivate()}>Claim into my private Celo balance</button>
           <p className="help">Stays private, and you can send or withdraw from there later. Batin sponsors the Celo gas on testnet, so you need no Celo wallet or CELO. The Celo pool is small for now, so this hides you among few people.</p>
           <button className="btn ghost block" onClick={() => setCeloDest("public")}>Claim to a public Celo address</button>

@@ -302,7 +302,7 @@ export function Payroll({ back }: { back: () => void }) {
     parsed.fileError && parsed.fileError !== "Add at least one person." ? parsed.fileError : null,
     bad ? "Fix the rows marked in red before paying." : null,
     !parsed.fileError && !bad && shortfall ? `This list is ${fmt(sum, payAsset)} ${sym}. Your private balance on this chain is ${fmt(have, payAsset)} ${sym}.` : null,
-    chain === "stellar" && !w.stellarBalance ? "Stellar balance hasn't synced yet — open Home, let it sync, then come back." : null,
+    chain === "stellar" && !w.stellarBalance ? "Stellar balance hasn't synced yet. Open Home, let it sync, then come back." : null,
     stellarTooBig ? "One payment is bigger than a single Stellar spend can cover from your notes. Split it, or shield a larger amount first." : null,
     stuckAt !== null ? `${rows[stuckAt].name || "One person"} needs more than one payment can spend at that point in the list. Put smaller payments first, or combine notes so the balance sits in fewer notes.` : null,
     overCap,
@@ -330,7 +330,7 @@ export function Payroll({ back }: { back: () => void }) {
             {rows.map((r, i) => (
               <li key={`${r.line}-${i}`}>
                 <span className="pp-av" aria-hidden="true">{(r.name || "?").slice(0, 1).toUpperCase()}</span>
-                <span className="pp-t"><b>{r.name || "No name"}</b><small>{r.kind === "link" ? "Gets a claim link — no wallet needed first" : resolved[r.line]?.displayName ? `Confirmed: ${resolved[r.line].displayName} (${r.address})` : r.kind === "phone" ? `Verified number ${r.address}` : short(r.address, 6)}</small></span>
+                <span className="pp-t"><b>{r.name || "No name"}</b><small>{r.kind === "link" ? "Gets a claim link. No wallet needed first" : resolved[r.line]?.displayName ? `Confirmed: ${resolved[r.line].displayName} (${r.address})` : r.kind === "phone" ? `Verified number ${r.address}` : short(r.address, 6)}</small></span>
                 <span className="pp-v">{r.amount} <small>{sym}</small></span>
               </li>
             ))}
@@ -349,7 +349,7 @@ export function Payroll({ back }: { back: () => void }) {
     <>
       <Top title="Pay a team" onBack={back} />
       <div className="app-col"><div className="screen pay">
-        <p className="intro">Pay your team privately. Each salary lands in that person\u2019s private balance with their own payslip — staff cannot see each other\u2019s pay, and the chain shows no names or amounts. Reach people by $handle, verified phone, batin1 address, or leave blank for a claim link they can claim with no wallet first.</p>
+        <p className="intro">Pay your team privately. Each salary lands in that person\u2019s private balance with their own payslip. Staff cannot see each other\u2019s pay, and the chain shows no names or amounts. Reach people by $handle, verified phone, batin1 address, or leave blank for a claim link they can claim with no wallet first.</p>
         <div className="seg" role="group" aria-label="Payroll chain">
           {PAYROLL_CHAINS.map((c) => (
             <button key={c.id} type="button" aria-pressed={chain === c.id} onClick={() => { setChain(c.id); setResolved({}); }}><ChainMark chain={c.id} size={18} /> {c.label}</button>
@@ -442,7 +442,7 @@ export function Payroll({ back }: { back: () => void }) {
             {w.payroll.runs.slice(1, 4).map((r) => <RunCard key={r.id} run={r} say={say} />)}
           </details>
         ) : null}
-        <p className="tiny">What stays public is the deposit that filled this balance, and any amount someone later withdraws. Paying from a balance you already hold hides the total too. There is no fee on a private payment. A desktop proof takes about a second; a phone is slower. Each paid person gets a payslip showing only their own pay — share it with them for rent or loan proof. It is your issued record; the amount stays hidden on-chain. Testnet only, unaudited.</p>
+        <p className="tiny">What stays public is the deposit that filled this balance, and any amount someone later withdraws. Paying from a balance you already hold hides the total too. There is no fee on a private payment. A desktop proof takes about a second; a phone is slower. Each paid person gets a payslip showing only their own pay. Share it with them for rent or loan proof. It is your issued record; the amount stays hidden on-chain. Testnet only, unaudited.</p>
       </div></div>
       {toast}
     </>

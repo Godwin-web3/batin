@@ -97,7 +97,7 @@ export function MerchantRequestCard({ initial, autoCreate = false }: { initial?:
     <div style={{ display: "grid", gap: 12 }}>
       {!url ? (<>
         <AmountField asset={2} value={amount} onChange={setAmount} label="Amount (USDC)"
-          help="Leave empty and the payer chooses. They can pay privately from Batin, or send normal USDC from any wallet on Sei, Base, Stellar, Elysium, BNB or Celo — it shields itself into your private balance. (Elysium and BNB use MockUSDC test money.)" />
+          help="Leave it empty and they choose. They can pay privately from Batin, or send USDC from any wallet on Sei, Base, Stellar, Elysium, BNB or Celo. It turns private by itself. Elysium and BNB use MockUSDC, a test token." />
         <div className="field">
           <label htmlFor="mr-name">Your name or shop, optional</label>
           <input id="mr-name" className="input" maxLength={32} placeholder="Your name or shop" value={name} onChange={(e) => setName(e.target.value)} />
@@ -163,8 +163,8 @@ export function RequestList() {
               <span className="v">{fixed ? `${fmt(BigInt(a.amount), 2)} USDC` : "Any amount"}</span>
               <span className="s">
                 {a.paidCommitment
-                  ? `Paid${a.paidChain ? ` on ${a.paidChain}` : ""} — in your private balance. Receipt in Activity.`
-                  : expired ? "Expired — make a new QR to be paid."
+                  ? `Paid${a.paidChain ? ` on ${a.paidChain}` : ""}. In your private balance. Receipt in Activity.`
+                  : expired ? "Expired. Make a new QR to be paid."
                   : amb ? "A matching payment arrived, but another request asks for the same amount. Batin will not guess."
                   : fixed ? "Waiting for payment. This device marks it paid when a matching note arrives (Sei matching; other chains show in balance/Activity)."
                   : "Waiting. Amount wasn't fixed, so a payment can't be tied to this."}
@@ -175,7 +175,7 @@ export function RequestList() {
           );
         })}
       </ul>
-      <p className="tiny">Cancelling removes the request from this device. It cannot stop someone paying an old QR — expiry does that in the payer app. Money already paid is yours; send it back from Send if it was a mistake.</p>
+      <p className="tiny">Cancelling removes the request from this device. It cannot stop someone paying an old QR. Expiry does that in the payer app. Money already paid is yours; send it back from Send if it was a mistake.</p>
     </>
   );
 }

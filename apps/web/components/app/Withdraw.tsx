@@ -208,7 +208,7 @@ export function WithdrawFlow({ chain, back, seg }: { chain: WithdrawChain; back:
     const dest = to.trim();
     const execute = async (rep: Reporter): Promise<{ hash?: string }> => {
       if (chain === "stellar") {
-        if (!quote || !w.address) throw new OpError("That quote is gone. Go back and review again — nothing has moved.");
+        if (!quote || !w.address) throw new OpError("That quote is gone. Go back and review again. Nothing has moved.");
         if (Date.parse(quote.expiresAt) <= Date.now()) throw new OpError("This quote has expired, so it can't be sent against.", "Nothing has moved. Go back and review again for a fresh fee.");
         const stageMap: Record<string, string> = { sync: "sync", prove: "prove", submit: "submit", payout: "submit", shield: "submit", approval: "final", final: "final" };
         const r = await getStellarAdapter().executeSendFromStellar({
@@ -264,7 +264,7 @@ export function WithdrawFlow({ chain, back, seg }: { chain: WithdrawChain; back:
           </div>
         ) : op.error && !op.running ? (
           <>
-            <p className="help">Nothing was taken from your private {m.name} balance unless the transaction landed — check Activity before retrying the same amount.</p>
+            <p className="help">Nothing was taken from your private {m.name} balance unless the transaction landed. Check Activity before retrying the same amount.</p>
             {split && canCombine ? <button className="btn block" onClick={combineNotes}>Combine notes</button> : null}
             <button className="btn ghost block" onClick={() => op.reset()}>Back to the form</button>
           </>
@@ -288,7 +288,7 @@ export function WithdrawFlow({ chain, back, seg }: { chain: WithdrawChain; back:
           <h2>Check before you withdraw</h2>
           <Summary rows={[
             [`From your private ${m.name} balance`, `${fmtAmt(from)} ${asset.symbol}`],
-            ["Fee", feeShown === 0n ? `None — Batin sponsors the ${m.name} gas on testnet` : `${fmtAmt(feeShown)} ${asset.symbol}${chain === "sei" ? " (relayer)" : ""}`],
+            ["Fee", feeShown === 0n ? `None. Batin sponsors the ${m.name} gas on testnet` : `${fmtAmt(feeShown)} ${asset.symbol}${chain === "sei" ? " (relayer)" : ""}`],
             ["Lands at", <span className="mono" key="to">{short(to.trim(), 8)}</span>],
             ["They receive", `${fmtAmt(receive)} ${asset.symbol}`],
             ["Network", m.network],
@@ -300,9 +300,9 @@ export function WithdrawFlow({ chain, back, seg }: { chain: WithdrawChain; back:
               <button type="button" aria-pressed={feeMode === "deducted"} onClick={() => setFeeMode("deducted")}>Fee from amount</button>
             </div>
           ) : null}
-          {fee > 0n ? <p className="help">The relayer fee is bound into your proof — whoever submits it cannot change the recipient, amount, or fee. Anyone can relay; Batin&apos;s relayer is optional.</p> : null}
+          {fee > 0n ? <p className="help">The relayer fee is bound into your proof. Whoever submits it cannot change the recipient, amount, or fee. Anyone can relay; Batin&apos;s relayer is optional.</p> : null}
           <p className="help">A withdrawal to the wrong address or network cannot be pulled back. Check the address against the wallet or exchange account that should receive it{asset.symbol === "MockUSDC" ? ". MockUSDC is test money with no value" : ""}.</p>
-          {isFunding ? <p className="help" style={{ color: "var(--amber)" }}>This is your funding account — it made your deposits, so withdrawing to it links them publicly. A fresh address keeps them apart.</p> : null}
+          {isFunding ? <p className="help" style={{ color: "var(--amber)" }}>This is your Sei backup address. It made your deposits, so sending here links them in public. A fresh address keeps them apart.</p> : null}
           {err ? <p className="field err" role="alert">{err}</p> : null}
           <button className="btn block" onClick={confirm}>Confirm withdrawal</button>
           <button className="btn ghost block" onClick={() => { setPhase("form"); setQuote(null); }}>Back</button>
@@ -318,7 +318,7 @@ export function WithdrawFlow({ chain, back, seg }: { chain: WithdrawChain; back:
       <Top title="Withdraw" onBack={back} />
       <div className="app-col"><div className="screen">
         {seg}
-        <p className="intro">Move {asset.symbol} out of your private {m.name} balance to any {m.name} address — an exchange, a public wallet, anywhere. The withdrawal is public: recipient and amount. Use a fresh address and a round amount, and leave time after your deposit.</p>
+        <p className="intro">Move {asset.symbol} out of your private {m.name} balance to any {m.name} address. An exchange, a public wallet, anywhere. The withdrawal is public: recipient and amount. Use a fresh address and a round amount, and leave time after your deposit.</p>
         {m.assets.length > 1 ? (
           <div className="seg" role="group" aria-label="Asset">
             {m.assets.map((a) => (
@@ -329,10 +329,10 @@ export function WithdrawFlow({ chain, back, seg }: { chain: WithdrawChain; back:
         ) : null}
         <BalanceStrip chain={chain} label={`Private ${m.name} balance`}
           amount={w.conceal ? "•••" : ready ? fmtAmt(bal) : "…"} sym={asset.symbol}
-          note={syncError ? "Couldn't sync — money is safe" : ready ? (notes > 1 ? `${notes} notes · up to ${fmtAmt(maxOut)} at once` : m.network) : `Reading the ${m.name} pool…`} />
+          note={syncError ? "Couldn't sync. Money is safe" : ready ? (notes > 1 ? `${notes} notes · up to ${fmtAmt(maxOut)} at once` : m.network) : `Reading the ${m.name} pool…`} />
         {syncError ? <p className="field err" role="alert">Couldn&apos;t read the {m.name} pool just now. Your money is safe. <button className="textbtn" type="button" onClick={() => sync()}>Sync again</button></p> : null}
         {chain === "stellar" && w.stellarNotWired ? <p className="field err" role="alert">Stellar is off in this build. Nothing will be sent.</p> : null}
-        {pending > 0n ? <p className="help" role="status"><strong>{fmtAmt(pending)} {asset.symbol} arriving</strong> — waiting for approval, not withdrawable yet. Manage it in Activity.</p> : null}
+        {pending > 0n ? <p className="help" role="status"><strong>{fmtAmt(pending)} {asset.symbol} arriving</strong> , waiting for approval, not withdrawable yet. Manage it in Activity.</p> : null}
         <div className="field">
           <label htmlFor={`wamt-${chain}`}>Amount</label>
           <div className="inline">
@@ -348,9 +348,9 @@ export function WithdrawFlow({ chain, back, seg }: { chain: WithdrawChain; back:
         <AddressField id={`wto-${chain}`} label={m.addressLabel} value={to} placeholder={m.addressPlaceholder}
           onChange={(v) => { setTo(v); setErr(null); }} say={say}
           help={addrProblem ? undefined : m.addressHelp} />
-        {chain === "sei" && w.entry ? <div className="chips"><button className="chip" type="button" onClick={() => setTo(w.entry!.address)}>My funding account</button></div> : null}
+        {chain === "sei" && w.entry ? <div className="chips"><button className="chip" type="button" onClick={() => setTo(w.entry!.address)}>My Sei backup address</button></div> : null}
         {addrProblem ? <p className="field err" role="alert">{addrProblem}</p> : null}
-        {isFunding && !addrProblem ? <p className="help" style={{ color: "var(--amber)" }}>Your funding account made your deposits, so withdrawing to it links them publicly.</p> : null}
+        {isFunding && !addrProblem ? <p className="help" style={{ color: "var(--amber)" }}>Your Sei backup address made your deposits, so sending here links them in public.</p> : null}
         {split ? <p className="field err" role="alert">{check && !check.ok ? check.message : null}{canCombine ? "" : " Send a smaller amount, or wait for a larger note to arrive."}</p>
           : err ? <p className="field err" role="alert">{err}</p>
           : check && !check.ok && typed !== null ? <p className="field err" role="alert">{check.message}</p> : null}

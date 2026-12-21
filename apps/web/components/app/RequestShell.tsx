@@ -62,7 +62,7 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
         setReq({ chainId: BigInt(NETWORK.chainId), pool: CONTRACTS.pool, tokenId: 2n, amount: m.amount, address: m.address, label: m.purpose });
         setAsset(2);
         if (m.amount > 0n) setAmount(asInput(m.amount, 2));
-        if (merchantRequestExpired(m)) setBad("This payment request has expired. Ask them for a new QR — nothing was paid.");
+        if (merchantRequestExpired(m)) setBad("This payment request has expired. Ask them for a new QR. Nothing was paid.");
         return;
       }
       const r = parseRequest(raw);
@@ -121,7 +121,7 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
 
   const start = async () => {
     if (!req || !w.wallet) return;
-    if (merchant && merchantRequestExpired(merchant)) return setErr("This payment request has expired. Ask them for a new QR — nothing was paid.");
+    if (merchant && merchantRequestExpired(merchant)) return setErr("This payment request has expired. Ask them for a new QR. Nothing was paid.");
     setErr(null);
     let v: bigint;
     try { v = parseAmount(amount, asset); } catch (e) { return setErr(explain(e).message); }
@@ -187,7 +187,7 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
         {mode === "external"
           ? <ExternalPay m={merchant} />
           : <>
-              <p className="tiny">Paying privately needs your Batin wallet. {w.phase === "locked" ? "Unlock it to continue." : "Create one with a passkey, add funds, then pay — or pay from any wallet instead, no Batin needed."}</p>
+              <p className="tiny">Paying privately needs your Batin wallet. {w.phase === "locked" ? "Unlock it to continue." : "Create one with a passkey, add funds, then pay. Or pay from any wallet instead, no Batin needed."}</p>
               <button className="btn block" type="button" onClick={() => setWantPrivate(true)}>{w.phase === "locked" ? "Unlock Batin" : "Create Batin wallet"}</button>
             </>}
       </div></main></div></div>
@@ -213,7 +213,7 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
         <div className="result">
           <Success />
           <p className="big">{done.amount} is on its way into their private balance.</p>
-          <p className="muted">On-chain this is two tags and two hashes. No amount, no asset, no recipient. They see it the next time their app syncs — that is their receipt. <a href={merchant && chain === "base" ? baseTxUrl(done.hash) : merchant && chain === "elysium" ? elysiumTxUrl(done.hash) : merchant && chain === "bnb" ? bnbTxUrl(done.hash) : merchant && chain === "celo" ? celoTxUrl(done.hash) : txUrl(done.hash)}>View the transaction</a>.</p>
+          <p className="muted">On-chain this is two tags and two hashes. No amount, no asset, no recipient. They see it the next time their app syncs. That is their receipt. <a href={merchant && chain === "base" ? baseTxUrl(done.hash) : merchant && chain === "elysium" ? elysiumTxUrl(done.hash) : merchant && chain === "bnb" ? bnbTxUrl(done.hash) : merchant && chain === "celo" ? celoTxUrl(done.hash) : txUrl(done.hash)}>View the transaction</a>.</p>
           <Link href="/app" className="btn block">Open your wallet</Link>
         </div>
       ) : op.error && !op.running ? (
@@ -312,7 +312,7 @@ function MerchantSummary({ m }: { m: MerchantRequest }) {
         {m.reference ? <><dt>Reference</dt><dd className="mono">{m.reference}</dd></> : null}
         {m.expiry > 0 ? <><dt>Expires</dt><dd>{new Date(m.expiry * 1000).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</dd></> : null}
       </dl>
-      <p className="tiny">That name and note are written into the QR by whoever made it; Batin does not verify them. A request holds no money and no secret — only they can spend what you send, into their private balance.</p>
+      <p className="tiny">That name and note are written into the QR by whoever made it; Batin does not verify them. A request holds no money and no secret. Only they can spend what you send, into their private balance.</p>
     </>
   );
 }
@@ -371,12 +371,12 @@ async function waitReceipt(rpc: string, hash: string): Promise<any> {
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getTransactionReceipt", params: [hash] }) });
     const j = await r.json().catch(() => ({}));
     if (j.result) {
-      if (j.result.status === "0x0") throw new Error("The transaction reverted on-chain — nothing was paid.");
+      if (j.result.status === "0x0") throw new Error("The transaction reverted on-chain. Nothing was paid.");
       return j.result;
     }
     await new Promise((res) => setTimeout(res, 2000));
   }
-  throw new Error("Transaction not confirmed yet — check your wallet before retrying, do not pay twice.");
+  throw new Error("Transaction not confirmed yet. Check your wallet before retrying, do not pay twice.");
 }
 
 /** Pay normal USDC from any external wallet/exchange to the receiver's
@@ -424,7 +424,7 @@ function ExternalPay({ m }: { m: MerchantRequest }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chain, address, expired]);
 
-  if (expired) return <div className="notice rubric" role="alert"><p>This payment request has expired. Ask them for a new QR — do not send anything.</p></div>;
+  if (expired) return <div className="notice rubric" role="alert"><p>This payment request has expired. Ask them for a new QR. Do not send anything.</p></div>;
   const cfg = EXT[chain];
 
   const connectAndPay = async () => {
@@ -484,12 +484,12 @@ function ExternalPay({ m }: { m: MerchantRequest }) {
           body: JSON.stringify({ id: depId.toString(), commitments: proof.commitments }),
         }).catch(() => null);
         if (ar?.ok) setStatus("shielded");
-        else say("Shielded into the pool — approval is pending, it becomes spendable shortly.");
+        else say("Shielded into the pool. Approval is pending, it becomes spendable shortly.");
       } else {
-        say("Shielded into the pool — approval follows automatically.");
+        say("Shielded into the pool. Approval follows automatically.");
       }
     } catch (e: any) {
-      setPayErr(e?.code === 4001 ? "You cancelled in your wallet — nothing was sent." : (e?.message ?? "Wallet payment failed. Copy the address below and send manually."));
+      setPayErr(e?.code === 4001 ? "You cancelled in your wallet. Nothing was sent." : (e?.message ?? "Wallet payment failed. Copy the address below and send manually."));
     } finally { setPaying(false); }
   };
 
@@ -504,35 +504,35 @@ function ExternalPay({ m }: { m: MerchantRequest }) {
         ))}
       </div>
       <AmountField asset={2} value={amount} onChange={setAmount} locked={m.amount > 0n}
-        help={m.amount > 0n ? `Send exactly ${fmt(m.amount, 2)} ${cfg.token}. A different amount still shields, but they may not match it to this request.` : "They didn't fix an amount — you choose. Batin shields automatically from 0.5 USDC up."} />
+        help={m.amount > 0n ? `Send exactly ${fmt(m.amount, 2)} ${cfg.token}. A different amount still shields, but they may not match it to this request.` : "They didn't fix an amount. You choose. Batin shields automatically from 0.5 USDC up."} />
       {want !== null && want < 500_000n ? <p className="field err" role="alert">Below 0.5 USDC it stays public on the address and does not auto-shield. Send 0.5 or more.</p> : null}
       {chain !== "stellar" ? (
         <>
           <button type="button" className="btn primary block" disabled={paying || want === null || want <= 0n} onClick={() => void connectAndPay()}>
             {paying ? "Confirm in your wallet…" : connected ? `Pay ${amount || "…"} ${cfg.token} on ${cfg.label}` : `Connect wallet and pay on ${cfg.label}`}
           </button>
-          {connected ? <p className="tiny">Connected: <span className="mono">{short(connected)}</span> — your wallet approves, then shields exactly {amount} {cfg.token} straight into their private balance — they don't need to be online. You pay the {cfg.label} gas.</p> : null}
+          {connected ? <p className="tiny">Connected: <span className="mono">{short(connected)}</span> , your wallet approves, then shields exactly {amount} {cfg.token} straight into their private balance. They don't need to be online. You pay the {cfg.label} gas.</p> : null}
           {!hasInjected ? <p className="tiny">No browser wallet detected on this page. Open this link inside your wallet app's browser to connect, or send manually to the address below.</p> : null}
           {payErr ? <p className="field err" role="alert">{payErr}</p> : null}
-          {payTx ? <p className="tiny">Sent: <a href={`${cfg.explorer}/tx/${payTx}`} target="_blank" rel="noreferrer">{short(payTx)}</a> — status below updates when it arrives, then shields when they open Batin.</p> : null}
+          {payTx ? <p className="tiny">Sent: <a href={`${cfg.explorer}/tx/${payTx}`} target="_blank" rel="noreferrer">{short(payTx)}</a> , status below updates when it arrives, then shields when they open Batin.</p> : null}
           <p className="label">Or send manually</p>
         </>
       ) : (
-        <p className="tiny">Stellar wallets can't connect here yet — send manually to the address below from your Stellar wallet or exchange. It auto-shields the same way.</p>
+        <p className="tiny">Stellar wallets can't connect here yet. Send manually to the address below from your Stellar wallet or exchange. It auto-shields the same way.</p>
       )}
       <div style={{ textAlign: "center", display: "grid", gap: 8, justifyItems: "center" }}>
         <RequestQr url={address} alt={`QR code of the receiver's ${cfg.label} deposit address`} />
         <p className="addr evm" style={{ wordBreak: "break-all", margin: 0 }}>{address}</p>
       </div>
       <ShareCopy value={address} label={`Copy ${cfg.label} deposit address`} toast={say}
-        copyWarning={`Copied. Send ${cfg.token} on ${cfg.network} only — the same address on a different network is a different place, and Batin cannot pull it back.`} />
+        copyWarning={`Copied. Send ${cfg.token} on ${cfg.network} only. The same address on a different network is a different place, and Batin cannot pull it back.`} />
       <div className="notice">
-        <p><strong>Check the network: {cfg.network}.</strong> Send {cfg.token} only{m.reference ? <> — reference <span className="mono">{m.reference}</span> is for their records; most wallets can't attach it, the amount is what matches</> : null}.</p>
-        <p><strong>Connect wallet</strong> shields straight into their private balance — they don't need to be online, and it shows on their next sync. The amount is public on-chain (like any deposit); who it belongs to and what they do next is private.</p><p><strong>Manual send</strong> to the address below is public until it shields: it moves into their private balance when they next open Batin. If they never open Batin, it stays public on their address — it is theirs, not lost.</p>
+        <p><strong>Check the network: {cfg.network}.</strong> Send {cfg.token} only{m.reference ? <> , reference <span className="mono">{m.reference}</span> is for their records; most wallets can't attach it, the amount is what matches</> : null}.</p>
+        <p><strong>Connect wallet</strong> shields straight into their private balance. They don't need to be online, and it shows on their next sync. The amount is public on-chain (like any deposit); who it belongs to and what they do next is private.</p><p><strong>Manual send</strong> to the address below is public until it shields: it moves into their private balance when they next open Batin. If they never open Batin, it stays public on their address. It is theirs, not lost.</p>
       </div>
       <p className="tiny" aria-live="polite">
         {status === "waiting" ? `Waiting for your ${cfg.token} to arrive on ${cfg.label}… keep this page open, it checks every few seconds.`
-          : status === "arrived" ? `Arrived on ${cfg.label}. It shields into their private balance when they next open Batin — that is their receipt.`
+          : status === "arrived" ? `Arrived on ${cfg.label}. It shields into their private balance when they next open Batin. That is their receipt.`
           : status === "wrong-amount" ? `Something arrived on ${cfg.label}, but not the exact amount asked. It will still shield into their balance; tell them the amount you sent so they can match it${m.reference ? ` to ${m.reference}` : ""}.`
           : `Shielded. The money has moved into their private ${cfg.label} balance.`}
       </p>

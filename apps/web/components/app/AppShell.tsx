@@ -86,7 +86,7 @@ export function AppShell({ intent, onExit, initialView = "home" }: { intent: Int
   let ready = false;
   if (ob === "restore" && w.phase !== "ready") body = <RestoreFlow onDone={() => setOb("none")} onBack={() => (w.phase === "none" ? onExit() : setOb("none"))} />;
   else if (w.phase === "loading" || (intent.kind === "new" && !opened.current && w.phase !== "ready")) body = <><Top /><div className="app-col"><Busy text={intent.kind === "new" ? "Making your wallet…" : "Opening your wallet…"} /></div></>;
-  else if (w.phase === "none") body = <><Top /><div className="app-col"><StartFlow onWallet={(how) => w.create(how)} onRestore={() => setOb("restore")} /></div></>;
+  else if (w.phase === "none") body = <><Top /><div className="app-col"><StartFlow context={initialView === "pos" ? "pos" : initialView === "checkout" ? "checkout" : undefined} onWallet={(how) => w.create(how)} onRestore={() => setOb("restore")} /></div></>;
   else if (w.phase === "locked") body = <Unlock onRestoreDifferent={() => setOb("restore")} />;
   else {
     ready = true;
@@ -95,11 +95,11 @@ export function AppShell({ intent, onExit, initialView = "home" }: { intent: Int
       <nav className="crumbs" aria-label="Breadcrumb"><button type="button" onClick={toMore}>More</button><span aria-hidden="true">/</span><span aria-current="page">{label}</span></nav>
       {el}
     </>);
-    body = view === "pos" ? sub("Point of sale", <Pos back={toMore} />)
+    body = view === "pos" ? sub("Till", <Pos back={toMore} />)
       : view === "checkout" ? sub("Checkout", <Checkout back={toMore} />)
-      : view === "phone" ? sub("Your phone number", <PhoneClaim back={toMore} />)
-      : view === "handle" ? sub("Your $handle", <HandlePay back={toMore} />)
-      : view === "merchant" ? sub("Merchant dashboard", <MerchantDashboard back={toMore} />)
+      : view === "phone" ? sub("Pay by phone number", <PhoneClaim back={toMore} />)
+      : view === "handle" ? sub("Pay by $handle", <HandlePay back={toMore} />)
+      : view === "merchant" ? sub("Sales", <MerchantDashboard back={toMore} />)
       : view === "pay" ? <PayHome go={goView} payTo={(to) => { setPayTo(to); goView("send"); }} />
       : view === "more" ? <MoreHome go={goView} />
       : view === "receive" ? <Receive back={back} go={goView} />

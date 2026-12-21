@@ -35,7 +35,7 @@ export function GuestRequest() {
         <MerchantRequestCard initial={draft} autoCreate={!!draft.amount || !!draft.purpose || !!draft.name} />
         <RequestList />
         <Link href="/app" className="btn ghost block">Open your wallet</Link>
-        <p className="tiny">Testnet only, test funds only. Unaudited. Your passkey is your wallet — restore on another device with the same passkey.</p>
+        <p className="tiny">Testnet only, test funds only. Unaudited. Your passkey is your wallet. Restore on another device with the same passkey.</p>
       </div></main></div></div>
     );
   }

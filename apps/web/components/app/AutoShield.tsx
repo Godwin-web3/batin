@@ -113,7 +113,7 @@ const C = createContext<Ctx | null>(null);
 export const useAuto = () => { const c = useContext(C); if (!c) throw new Error("AutoShieldProvider missing"); return c; };
 
 const STEP_TEXT: Record<string, string> = {
-  check: "Checking the funding account", sync: "Reading the pool", prove: "Proving the deposit on this device",
+  check: "Checking your Sei address", sync: "Checking the pool", prove: "Sealing it on this phone",
   allow: "Letting the pool take the USDC", submit: "Sending the deposit", approve: "Waiting for the testnet approval service", approval: "Waiting for the testnet approval service", final: "Updating your balance",
 };
 
@@ -156,7 +156,7 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
           status: (s.status === "shielding" || s.status === "detected" ? "approval" : s.status) as ChainDeposit["status"],
           amount: s.amount ? BigInt(s.amount) : undefined,
           depositId: s.depositId, hash: s.hash, message: s.message,
-          detail: "Resuming — checking the pool",
+          detail: "Resuming. Checking the pool",
         };
       }
     }
@@ -338,7 +338,7 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
         if (pending.length) {
           const p = pending[0];
           setChain(chain, { ...basePatch, status: "approval", amount: p.amount, depositId: p.id.toString(),
-            detail: "In the pool — finishing approval, safe" });
+            detail: "In the pool. Finishing approval, safe" });
           jobs.push({
             chain, amount: p.amount, logAmount: p.amount.toString(),
             run: async () => {
@@ -406,7 +406,7 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
       const patch: Partial<ChainDeposit> = {
         address: acct.address, publicUsdc: acct.usdc / 10n, publicNative: acct.xlm, ready,
       };
-      if (!ready) { setChain("stellar", { ...patch, status: "stuck", message: "Stellar account or USDC trustline not ready yet. Don't send funds yet — tap Try again." }); return; }
+      if (!ready) { setChain("stellar", { ...patch, status: "stuck", message: "Stellar account or USDC trustline not ready yet. Don't send funds yet. Tap Try again." }); return; }
       if (!enabled) { setChain("stellar", { ...patch, status: "off" }); return; }
       const supStellar = BigInt(readSuppress()["stellar:2"] ?? "0");
       if (supStellar > 0n && acct.usdc > 0n && acct.usdc <= supStellar * 10n) {
@@ -439,7 +439,7 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
     if (!job || busy.current || held.current > 0 || !takeLock()) return;
     busy.current = true; (globalThis as any).__batinAutoBusy = true;
     setChain(job.chain, (chainsRef.current[job.chain].status === "approval")
-      ? { status: "approval", detail: "In the pool — finishing approval, safe" }
+      ? { status: "approval", detail: "In the pool. Finishing approval, safe" }
       : { status: "shielding", detail: "Shielding into your private balance" });
     try {
       const r = await job.run();
@@ -459,11 +459,11 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
         // Never vanish, never call it lost: it is pending in the pool and
         // approval is retried automatically on return / next tick.
         status: "approval",
-        detail: "In the pool, waiting for approval — safe. Batin keeps asking.",
+        detail: "In the pool, waiting for approval. Safe. Batin keeps asking.",
         message: explain(e).message,
       } : {
         status: "stuck",
-        message: `Shielding didn't finish: ${explain(e).message} The money is still public on your deposit address, not lost.${chainFails.current[job.chain] >= 3 ? " Batin stopped trying — tap Try again when you're ready." : " Batin tries again shortly."}`,
+        message: `Shielding didn't finish: ${explain(e).message} The money is still public on your deposit address, not lost.${chainFails.current[job.chain] >= 3 ? " Batin stopped trying. Tap Try again when you're ready." : " Batin tries again shortly."}`,
       });
     } finally { busy.current = false; (globalThis as any).__batinAutoBusy = false; dropLock(); w.resetProve(); }
   }, [enabled, setChain]);

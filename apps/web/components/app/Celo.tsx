@@ -33,7 +33,7 @@ export function CeloBalanceCard({ goChain }: { goChain: GoChain }) {
       </div>
       <p className="tiny">
         {w.celoSyncError
-          ? "Couldn't read the Celo pool just now. Your money is safe — tap Sync to retry."
+          ? "Couldn't read the Celo pool just now. Your money is safe. Tap Sync to retry."
           : "On Celo Sepolia, same wallet. Links claimed privately on Celo land here; you can also send from here or shield USDC in. The pool is small, so this hides you among few people for now."}
       </p>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -117,15 +117,15 @@ export function CeloAddForm({ back, header }: { back: () => void; header?: React
         {connected ? <p className="help">Connected: <span className="mono">{short(connected)}</span> on Celo Sepolia. Refunds, if ever needed, go back to this account.</p> : (
           <>
             <p className="help">{hasInjected
-              ? "Uses the wallet built into this browser (for example MetaMask). It switches to Celo Sepolia; you approve the deposit there and pay the CELO gas yourself — the sponsor only pays for private sends and claims."
-              : "No wallet app on this page — you don't need one. Send USDC to your deposit address above and it shields by itself."}</p>
+              ? "Uses the wallet built into this browser (for example MetaMask). It switches to Celo Sepolia; you approve the deposit there and pay the CELO gas yourself. The sponsor only pays for private sends and claims."
+              : "No wallet app on this page. You don't need one. Send USDC to your deposit address above and it shields by itself."}</p>
             <button className="btn ghost block" disabled={!hasInjected} onClick={connect}>Connect wallet app</button>
           </>
         )}
       </div>
       {pub ? <dl className="kv"><dt>Available CELO (gas)</dt><dd>{fmt(pub.celo, 1, 6)}</dd><dt>Available USDC</dt><dd>{fmt(pub.usdc, 2)}</dd></dl> : null}
       <AmountField asset={2} value={amount} onChange={setAmount} max={pub?.usdc}
-        help={<>USDC on Celo Sepolia only — not Sei or Base USDC. Testnet limit: {CAP_TEXT[2].deposit} per deposit. You need a little Celo Sepolia CELO for gas; testnet USDC comes from Circle&apos;s faucet (Celo Sepolia).</>} />
+        help={<>USDC on Celo Sepolia only. Not Sei or Base USDC. Testnet limit: {CAP_TEXT[2].deposit} per deposit. You need a little Celo Sepolia CELO for gas; testnet USDC comes from Circle&apos;s faucet (Celo Sepolia).</>} />
       {err ? <p className="field err" role="alert">{err}</p> : null}
       <button className="btn block" onClick={start} disabled={!connected}>Deposit {amount || ""} USDC on Celo</button>
       {!connected ? <p className="tiny">Manual deposit needs a connected wallet app. The deposit address above needs none.</p> : null}

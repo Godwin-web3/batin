@@ -1,7 +1,7 @@
 "use client";
 // The first screen, and the one-tap start. Light on purpose: it imports nothing from the SDK, so /app
 // paints before the wallet code arrives. The passkey prompt runs straight from the tap.
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Mark } from "@/components/Brand";
 import { createPasskey, passkeySecret, suggestPassphrase, webauthnAvailable, type PasskeyResult, type NewWalletHow } from "@/lib/wallet/quick";
@@ -28,9 +28,9 @@ export function RequestLead({ tokenId, amount, label }: { tokenId: bigint; amoun
     <>
       <h2>{amountText ?? "Someone asked you to pay them."}</h2>
       <p className="intro" style={{ maxWidth: "26rem" }}>
-        {label ? label : "Tap Start and confirm with Face ID or your fingerprint. That makes your wallet on this device. Nothing moves until you pay."}
+        {label ? label : "Tap Start and confirm with Face ID or your fingerprint. That makes your wallet on this phone. Nothing moves until you pay."}
       </p>
-      {label ? <p className="tiny">That note is theirs. Anyone can write it into the link. The app does not check it.</p> : null}
+      {label ? <p className="tiny">That note is theirs. Anyone can write one into a link, and Batin doesn&apos;t check it.</p> : null}
     </>
   );
 }
@@ -38,7 +38,7 @@ export function RequestLead({ tokenId, amount, label }: { tokenId: bigint; amoun
 type Phase = "welcome" | "asking" | "tap" | "pass" | "making";
 
 export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }: {
-  context?: "claim" | "request";
+  context?: "claim" | "request" | "pos" | "checkout";
   notice?: string | null;
   onWallet: (how: NewWalletHow) => Promise<void>;
   onRestore: () => void;
@@ -50,6 +50,19 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }
   const [msg, setMsg] = useState<string | null>(notice ?? null);
   const [why, setWhy] = useState<string | null>(null);
   const [pending, setPending] = useState<{ rpId: string; credentialId: Uint8Array } | null>(null);
+  // a passkey prompt can hang where the device has no screen lock to offer: after a while, say so and offer a way out
+  const [slow, setSlow] = useState(false);
+  const ask = useRef<AbortController | null>(null);
+  useEffect(() => {
+    if (phase !== "asking") { setSlow(false); return; }
+    const t = setTimeout(() => setSlow(true), 15_000);
+    return () => clearTimeout(t);
+  }, [phase]);
+  const stopAsking = (to: "welcome" | "pass") => {
+    ask.current?.abort(); ask.current = null;
+    if (to === "pass") { setWhy("No passkey prompt came up on this device."); setPhase("pass"); }
+    else { setPhase(pending ? "tap" : "welcome"); setMsg("Stopped. Nothing was created."); }
+  };
 
   const finish = async (how: NewWalletHow) => {
     setPhase("making"); setMsg(null);
@@ -66,7 +79,11 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }
     setMsg(null); onWarm?.();
     if (!webauthnAvailable()) { setWhy("This browser can't make passkeys."); setPhase("pass"); return; }
     setPhase("asking");
-    handle(await createPasskey());
+    const ac = new AbortController(); ask.current = ac;
+    const r = await createPasskey(ac.signal);
+    if (ask.current !== ac) return; // the person stopped waiting; this answer is stale
+    ask.current = null;
+    handle(r);
   };
   const secondTap = async () => {
     if (!pending) return;
@@ -85,7 +102,7 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }
       <div style={{ display: "grid", gap: 24 }}>
         <Mark className="mark" />
         <h2>One more tap.</h2>
-        <p className="intro">Your passkey is made. Your device asks once more so the passkey can seal the wallet. Every unlock after this is a single tap.</p>
+        <p className="intro">Your passkey is ready. Your phone asks once more so it can lock the wallet. After this, every unlock is one tap.</p>
       </div>
       <div className="bottom-actions">
         <button className="btn block" onClick={secondTap}><IconLock className="ic" /> Finish with passkey</button>
@@ -96,20 +113,24 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }
   );
 
   const busy = phase === "asking" || phase === "making";
+  const head = context === "claim" ? "Someone sent you money, privately."
+    : context === "request" ? "Someone asked you to pay them."
+    : context === "pos" ? "Take payments. Keep the till private."
+    : context === "checkout" ? "Get paid at checkout, privately."
+    : "Paid in the open. Kept out of sight.";
+  const body = context === "claim" ? "Tap Start and confirm with Face ID or your fingerprint. That makes your wallet on this phone. Then the payment moves in."
+    : context === "request" ? "Tap Start and confirm with Face ID or your fingerprint. That makes your wallet on this phone. Nothing moves until you choose to pay."
+    : context === "pos" ? "Make your wallet with one tap and the till opens next. Customers pay from any wallet. Only you see what you take in."
+    : context === "checkout" ? "Make your wallet with one tap and your checkout opens next. Shoppers pay from any wallet. Sales land in your private balance."
+    : "Share one address and get paid from any wallet. The chain sees money arrive. Only you see what you hold and who you pay.";
   return (
     <div className="welcome start-ssr">
-      <div style={{ display: "grid", gap: 24 }}>
-        {context ? null : lead ? <Mark className="mark" /> : <img className="welcome-art" src="/art/welcome.webp" width={240} height={240} alt="" fetchPriority="high" />}
+      <div style={{ display: "grid", gap: 20 }}>
+        {context === "claim" || context === "request" ? null : lead ? <Mark className="mark" /> : <img className="welcome-gem" src="/art/landing/gem.webp" width={88} height={88} alt="" fetchPriority="high" />}
         {lead ?? (
           <>
-            <h2>{context === "claim" ? "Someone sent you money, privately." : context === "request" ? "Someone asked you to pay them." : "Private money, on the chain you choose."}</h2>
-            <p className="intro" style={{ maxWidth: "26rem" }}>
-              {context === "claim"
-                ? "Tap Start and confirm with Face ID or your fingerprint. That makes your wallet on this device, then the payment moves into it."
-                : context === "request"
-                  ? "Tap Start and confirm with Face ID or your fingerprint. That makes your wallet on this device. The request moves nothing by itself: you pay from a private balance, after you add funds."
-                  : "One wallet, private balances on Sei, Base, Stellar, Elysium, BNB and Celo testnets. Anyone can pay your shield address with normal USDC and it lands private. Pay anyone with a link, and they choose where it lands. One tap and Face ID or your fingerprint, and the wallet is yours."}
-            </p>
+            <h2>{head}</h2>
+            <p className="intro" style={{ maxWidth: "26rem" }}>{body}</p>
           </>
         )}
       </div>
@@ -117,9 +138,17 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }
         <button className="btn block" onPointerDown={onWarm} onFocus={onWarm} onClick={start} disabled={busy} aria-busy={busy}>
           {phase === "asking" ? "Waiting for your passkey…" : phase === "making" ? "Making your wallet…" : "Start"}
         </button>
-        <button className="btn ghost block" onPointerDown={onWarm} onClick={onRestore} disabled={busy}>Restore a wallet</button>
+        {phase === "asking" ? (
+          <div className="pk-wait" role="status">
+            {slow ? <p className="tiny">No prompt? Some computers and browsers can&apos;t make a passkey. You can use a passphrase instead.</p> : null}
+            <div className="row2">
+              <button className="btn ghost" type="button" onClick={() => stopAsking("welcome")}>Cancel</button>
+              <button className="btn ghost" type="button" onClick={() => stopAsking("pass")}>Use a passphrase</button>
+            </div>
+          </div>
+        ) : <button className="btn ghost block" onPointerDown={onWarm} onClick={onRestore} disabled={busy}>Restore a wallet</button>}
         {msg ? <p className="field err" role="alert">{msg}</p> : null}
-        <p className="tiny" style={{ marginTop: 8 }}>Testnet only, test funds only. Unaudited. <Link href="/docs/threat-model">What you trust</Link>.</p>
+        <p className="tiny" style={{ marginTop: 8 }}>Testnet only. Use test funds. Not audited. <Link href="/docs/threat-model">What you trust</Link></p>
       </div>
     </div>
   );
@@ -137,8 +166,8 @@ function PassphraseStart({ why, busy, onBack, onDone }: { why: string | null; bu
       if (p1 !== p2) return setErr("The two passphrases don't match.");
       setErr(null); onDone(p1);
     }}>
-      <h2>Lock it with a passphrase</h2>
-      <div className="notice"><p>{why ? <>{why} </> : null}You can still use Batin: a passphrase locks the wallet on this device instead, and later seals your backup file.</p></div>
+      <h2>Lock it with a passphrase.</h2>
+      <div className="notice"><p>{why ? <>{why} </> : null}A passphrase locks the wallet on this phone instead. It also seals your backup file later.</p></div>
       <p className="intro">Batin can&apos;t reset it. Keep it in your password manager.</p>
       <div className="field">
         <label htmlFor="p1">Passphrase</label>

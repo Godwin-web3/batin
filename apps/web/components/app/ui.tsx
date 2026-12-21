@@ -302,3 +302,13 @@ export function AddressField({ id, label, value, onChange, placeholder, help, sa
     </div>
   );
 }
+
+/** The line: what the public chain records, above; what only this wallet can read, below. */
+export function Seen({ chain, you, compact }: { chain: React.ReactNode; you: React.ReactNode; compact?: boolean }) {
+  return (
+    <dl className={compact ? "seen compact" : "seen"} aria-label="What is public and what is private">
+      <div className="up"><dt>The chain sees</dt><dd>{chain}</dd></div>
+      <div className="dn"><dt>Only you see</dt><dd>{you}</dd></div>
+    </dl>
+  );
+}
