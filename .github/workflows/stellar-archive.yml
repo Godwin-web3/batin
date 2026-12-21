@@ -1,8 +1,15 @@
 name: Stellar event archive
-# Keeps a durable copy of the Stellar pool's contract events in git, at
-# apps/web/.data/stellar-events/<pool>.json (the seed the web app bundles).
-# Soroban RPC keeps only ~7 days of events, so this must run well inside that
-# window. Public chain data only: no secrets are used or written.
+# Hourly archiver for the Stellar pool's contract events. Soroban RPC keeps
+# only ~7 days of them, so one bad day must never cost history.
+#  1. Git copy: apps/web/.data/stellar-events/<pool>.json, the seed the web
+#     app bundles. Committed when events were added or it is ~2 days behind.
+#  2. Supabase (the live store), when the repository secrets
+#     BATIN_STELLAR_ARCHIVE_SUPABASE_URL and _KEY are set. Each run inserts
+#     new events and advances the saved ledger, so a missed run just catches
+#     up on the next one. Hourly writes also keep a free project from pausing.
+#  3. Alarm: every 6 hours, fail if what batin.online serves is more than a
+#     day behind the chain. GitHub emails the repository owner on a failed
+#     scheduled run.
 #
 # Commits go to the branch the run is on. A push made with GITHUB_TOKEN does
 # not start other workflows, so a commit from here never deploys production
@@ -15,7 +22,7 @@ on:
         type: boolean
         default: false
   schedule:
-    - cron: "41 5 * * *" # daily, before the 06:23 UTC Vercel extend cron
+    - cron: "41 * * * *" # hourly
   push:
     branches: [fix/stellar-archive-durable]
     paths: [.github/workflows/stellar-archive.yml]
@@ -28,6 +35,9 @@ jobs:
   extend:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      SUPABASE_URL: ${{ secrets.BATIN_STELLAR_ARCHIVE_SUPABASE_URL }}
+      SUPABASE_KEY: ${{ secrets.BATIN_STELLAR_ARCHIVE_SUPABASE_KEY }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -64,3 +74,19 @@ jobs:
           git add -f apps/web/.data/stellar-events/  # .data is gitignored; the seed is tracked on purpose
           git commit -m "Stellar archive: ${{ steps.run.outputs.summary }}"
           git push origin "HEAD:${GITHUB_REF_NAME}"
+      - name: Extend the Supabase archive
+        if: env.SUPABASE_URL != '' && env.SUPABASE_KEY != ''
+        working-directory: packages/sdk
+        env:
+          BATIN_STELLAR_ARCHIVE_SUPABASE_URL: ${{ env.SUPABASE_URL }}
+          BATIN_STELLAR_ARCHIVE_SUPABASE_KEY: ${{ env.SUPABASE_KEY }}
+          BATIN_STELLAR_ARCHIVE_FILE: ${{ github.workspace }}/apps/web/.data/stellar-events/CBS5ID4Y7X4GMMDOBPVRWV7AYHMALE5ZJ7ZIP75S4WQUO5BZYD4CP6K5.json
+        run: node scripts/stellar-archive.ts --store=supabase
+      - name: Alarm if batin.online serves a stale archive
+        # Every 6 hours on the schedule, so a failure emails a few times a day, not hourly.
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.ref == 'refs/heads/main')
+        working-directory: packages/sdk
+        run: |
+          h=$(date -u +%H)
+          if [ "${{ github.event_name }}" = "schedule" ] && [ $((10#$h % 6)) -ne 1 ]; then echo "not an alarm hour"; exit 0; fi
+          node scripts/stellar-archive-health.ts "https://batin.online/api/stellar-events/v1?meta=1"

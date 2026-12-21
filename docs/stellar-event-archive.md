@@ -63,6 +63,8 @@ events unchanged.
 |---|---|---|
 | `NEXT_PUBLIC_STELLAR_ENABLED=1` | web | Turns on Stellar UI + archive serving |
 | `BATIN_STELLAR_ENABLED=1` | web server | Serving override without the UI flag |
+| `BATIN_STELLAR_ARCHIVE_SUPABASE_URL` | web server, GitHub secret | Supabase project URL for the archive tables (preferred store) |
+| `BATIN_STELLAR_ARCHIVE_SUPABASE_KEY` | web server, GitHub secret | That project's service role key. Server/CI only |
 | `BATIN_STELLAR_ARCHIVE_BLOB_TOKEN` | web server | Private Blob store token for the archive |
 | `BATIN_STELLAR_ARCHIVE_STORE=file` | web server | Force the local file store |
 | `BATIN_STELLAR_ARCHIVE_DIR` / `BATIN_STELLAR_ARCHIVE_FILE` | web/script | File store location |
@@ -85,19 +87,35 @@ next cold start, so `?meta=1` kept showing the Dec 16 seed (to ledger
 fallback on the production deployment (`VERCEL_ENV=production`), so the same
 mistake is a loud 500.
 
-Two copies keep history alive:
+Three layers keep history alive:
 
-1. **Git copy (backstop, no infra):** `.github/workflows/stellar-archive.yml`
-   runs the script daily at 05:41 UTC and commits the refreshed seed
-   `apps/web/.data/stellar-events/<pool>.json` to the branch it runs on, when
-   events were added or the copy is ~2 days behind. Its pushes use
-   `GITHUB_TOKEN`, so they never start the deploy job; the next normal deploy
-   ships the fresher seed.
-2. **Private Blob store (the live store):** create a private Vercel Blob
-   store for the archive and set `BATIN_STELLAR_ARCHIVE_BLOB_TOKEN` in
-   production. An empty or older blob starts from the bundled seed, so the
-   first extend continues it rather than refetching from the deploy ledger
-   (which RPC retention has dropped). Then the daily cron keeps it current.
+1. **Supabase (the live store):** two tables and one function,
+   `apps/web/supabase/stellar-archive.sql`. Each extend inserts only events
+   it has not stored, then advances a forward-only saved ledger, so a run
+   that dies halfway or a missed day just catches up on the next run.
+   RLS is on with no policies: only the service role key reads or writes.
+   The web app uses it when `BATIN_STELLAR_ARCHIVE_SUPABASE_URL` and `_KEY`
+   are set (it wins over Blob and file). An empty or older table starts from
+   the bundled seed. If the project is unreachable, serving falls back to
+   the seed and the next write fails loudly.
+2. **Hourly runs with an alarm:** `.github/workflows/stellar-archive.yml`
+   runs at :41 every hour. It refreshes the git copy, extends Supabase when
+   the two repository secrets are set, and every 6 hours checks what
+   batin.online serves (`scripts/stellar-archive-health.ts`). More than a day
+   behind fails the run, and GitHub emails the owner. Hourly writes also keep
+   a free Supabase project from pausing after a week idle. The Vercel cron
+   stays daily because Hobby crons run at most once a day.
+3. **Git copy (backstop, no infra):** the seed
+   `apps/web/.data/stellar-events/<pool>.json`, committed when events were
+   added or it is ~2 days behind. Pushes use `GITHUB_TOKEN`, so they never
+   start the deploy job.
+
+Private Vercel Blob (`BATIN_STELLAR_ARCHIVE_BLOB_TOKEN`) still works as an
+alternative store, with the same seed fallback.
+
+Setup for Supabase: run the SQL once in the project, set the two env vars in
+Vercel production and as GitHub repository secrets, then deploy. The first
+extend copies the seed into the tables.
 
 Alert on a non-200 from extend. A gap error means retention passed the
 archive end and only another archive copy can heal it.

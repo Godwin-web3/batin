@@ -6,6 +6,9 @@
 //   node scripts/stellar-archive.ts            # extend the archive
 //   node scripts/stellar-archive.ts --check    # also re-fetch the full history
 //                                              # from RPC and compare counts/root
+//   node scripts/stellar-archive.ts --store=supabase
+//       # extend the Supabase tables instead (BATIN_STELLAR_ARCHIVE_SUPABASE_URL
+//       # and _KEY), starting from the local file as seed if Supabase is behind
 //
 // Storage: a local JSON file (atomic tmp+rename), default
 // .data/stellar-events/<pool>.json under the CWD, override with
@@ -24,12 +27,13 @@ import {
   type StellarArchive,
   type StellarArchiveStore,
 } from "../src/stellar-archive/index.ts";
+import { preferNewestStore, supabaseStellarArchiveStore } from "../src/stellar-archive/supabase.ts";
 
 const file =
   process.env.BATIN_STELLAR_ARCHIVE_FILE ||
   join(process.cwd(), ".data", "stellar-events", `${STELLAR_TESTNET_POOL}.json`);
 
-const store: StellarArchiveStore = {
+const fileStore: StellarArchiveStore = {
   async read() {
     try {
       return JSON.parse(await readFile(file, "utf8")) as StellarArchive;
@@ -45,13 +49,22 @@ const store: StellarArchiveStore = {
   },
 };
 
+const useSupabase = process.argv.includes("--store=supabase");
+let store = fileStore;
+if (useSupabase) {
+  const url = process.env.BATIN_STELLAR_ARCHIVE_SUPABASE_URL;
+  const key = process.env.BATIN_STELLAR_ARCHIVE_SUPABASE_KEY;
+  if (!url || !key) throw new Error("--store=supabase needs BATIN_STELLAR_ARCHIVE_SUPABASE_URL and _KEY");
+  store = preferNewestStore(supabaseStellarArchiveStore({ url, key, pool: STELLAR_TESTNET_POOL }), fileStore);
+}
+
 const rpcUrl = process.env.BATIN_STELLAR_RPC_URL || undefined;
 const result = await extendStellarArchive(store, { rpcUrl });
 const a = result.archive;
 console.log(
   JSON.stringify(
     {
-      file,
+      store: useSupabase ? "supabase" : file,
       pool: a.pool,
       deployLedger: a.deployLedger,
       fetchedFromLedger: result.fetchedFromLedger,

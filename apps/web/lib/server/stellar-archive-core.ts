@@ -3,7 +3,10 @@
 // (packages/sdk/src/stellar-archive); this file only decides where the web
 // app keeps its copy and whether the feature is switched on.
 //
-// Storage, mirroring passkey cloud backup:
+// Storage:
+//  - BATIN_STELLAR_ARCHIVE_SUPABASE_URL + _KEY set (preferred): Postgres tables
+//    on Supabase (schema apps/web/supabase/stellar-archive.sql). Each extend
+//    inserts only new events, then advances a forward-only cursor.
 //  - BATIN_STELLAR_ARCHIVE_BLOB_TOKEN set: a PRIVATE Vercel Blob store (its
 //    own store/token — the public EVM archive store cannot hold private
 //    blobs, and the passkey-backup store should not be shared either). The
@@ -11,7 +14,8 @@
 //    only way out is this app's flag-gated API route, never a raw blob URL.
 //  - BATIN_STELLAR_ARCHIVE_STORE=file, or non-production: a local JSON file
 //    under .data/stellar-events (dev / manual seeding).
-//    A blob store with nothing in it yet starts from the bundled seed file,
+//    A durable store (Supabase or blob) with nothing in it yet, or an older
+//    copy than the bundled seed file, starts from that seed,
 //    so the first durable extend continues the seed instead of refetching
 //    from the deploy ledger, which RPC retention has already dropped.
 //  - otherwise in production: unconfigured, and the API says so instead of
@@ -35,11 +39,12 @@ export function stellarArchiveServingEnabled(env: Record<string, string | undefi
   return env.NEXT_PUBLIC_STELLAR_ENABLED === "1" || env.BATIN_STELLAR_ENABLED === "1";
 }
 
-export type StellarArchiveStoreKind = "blob" | "file" | null;
+export type StellarArchiveStoreKind = "supabase" | "blob" | "file" | null;
 
 export function stellarArchiveStoreKind(
   env: Record<string, string | undefined> = process.env,
 ): StellarArchiveStoreKind {
+  if (env.BATIN_STELLAR_ARCHIVE_SUPABASE_URL && env.BATIN_STELLAR_ARCHIVE_SUPABASE_KEY) return "supabase";
   if (env.BATIN_STELLAR_ARCHIVE_BLOB_TOKEN) return "blob";
   if (env.BATIN_STELLAR_ARCHIVE_STORE === "file" || env.NODE_ENV !== "production") return "file";
   return null;

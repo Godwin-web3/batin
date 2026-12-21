@@ -11,8 +11,13 @@ Testnet only throughout. Dates are when work was proven live, not when started.
 - File store now refuses that fallback on the production deployment (loud
   500, not a quiet 200). Blob store starts from the bundled seed when empty
   or older, so moving to Blob continues the history.
-- New `.github/workflows/stellar-archive.yml` keeps a git copy of the
-  archive daily, independent of Vercel. Details: `docs/stellar-event-archive.md`.
+- Supabase store (preferred): events inserted per batch, forward-only saved
+  ledger, resume after a missed run. Schema `apps/web/supabase/stellar-archive.sql`.
+- New `.github/workflows/stellar-archive.yml`, hourly: git copy, Supabase
+  when its secrets are set, and an alarm when batin.online serves an
+  archive more than a day behind. Details: `docs/stellar-event-archive.md`.
+- Recovered history: git copy now to ledger 6364351 (112 events, 38
+  leaves); a full re-fetch from the deploy ledger matched it exactly.
 
 ## 2026-12-18 — Permissionless relayer + escrow shield
 

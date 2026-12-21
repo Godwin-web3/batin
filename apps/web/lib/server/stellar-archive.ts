@@ -8,11 +8,16 @@ import "server-only";
 // the only way out, and no token ever reaches a client.
 import { put, get } from "@vercel/blob";
 import {
+  STELLAR_TESTNET_POOL,
   extendStellarArchive,
   parseStellarArchive,
   type StellarArchive,
   type StellarArchiveStore,
 } from "../../../../packages/sdk/src/stellar-archive/index.ts";
+import {
+  preferNewestStore,
+  supabaseStellarArchiveStore,
+} from "../../../../packages/sdk/src/stellar-archive/supabase.ts";
 import {
   STELLAR_ARCHIVE_BLOB_PATH,
   fileStellarArchiveStore,
@@ -23,20 +28,18 @@ import {
 export { stellarArchiveServingEnabled } from "./stellar-archive-core";
 export type { StellarArchive };
 
+// Read-only view of the seed bundled with the deployment (.data/stellar-events,
+// traced in next.config.ts, refreshed in git by .github/workflows/stellar-archive.yml).
+// A durable store that is empty or behind it starts from it, so switching
+// stores never restarts from the deploy ledger.
+const bundledSeed = () => fileStellarArchiveStore(stellarArchiveFilePath(), { allowTmpFallback: false });
+
 function blobStore(token: string): StellarArchiveStore {
-  // Read-only view of the seed bundled with the deployment (.data/stellar-events,
-  // traced in next.config.ts). Used when the blob holds an older archive or none
-  // yet, so switching to Blob never restarts from the deploy ledger.
-  const seed = fileStellarArchiveStore(stellarArchiveFilePath(), { allowTmpFallback: false });
   return {
     async read() {
       const r = await get(STELLAR_ARCHIVE_BLOB_PATH, { access: "private", token, useCache: false });
-      const stored =
-        r && r.statusCode === 200 ? (JSON.parse(await new Response(r.stream).text()) as StellarArchive) : null;
-      const bundled = await seed.read();
-      if (!stored) return bundled;
-      if (!bundled) return stored;
-      return bundled.toLedger > stored.toLedger ? bundled : stored;
+      if (!r || r.statusCode !== 200) return null;
+      return JSON.parse(await new Response(r.stream).text()) as StellarArchive;
     },
     async write(archive) {
       await put(STELLAR_ARCHIVE_BLOB_PATH, JSON.stringify(archive), {
@@ -56,7 +59,17 @@ let cachedStore: StellarArchiveStore | null | undefined;
 export function stellarArchiveStore(): StellarArchiveStore | null {
   if (cachedStore !== undefined) return cachedStore;
   const kind = stellarArchiveStoreKind();
-  if (kind === "blob") cachedStore = blobStore(process.env.BATIN_STELLAR_ARCHIVE_BLOB_TOKEN!);
+  if (kind === "supabase")
+    cachedStore = preferNewestStore(
+      supabaseStellarArchiveStore({
+        url: process.env.BATIN_STELLAR_ARCHIVE_SUPABASE_URL!,
+        key: process.env.BATIN_STELLAR_ARCHIVE_SUPABASE_KEY!,
+        pool: STELLAR_TESTNET_POOL,
+      }),
+      bundledSeed(),
+    );
+  else if (kind === "blob")
+    cachedStore = preferNewestStore(blobStore(process.env.BATIN_STELLAR_ARCHIVE_BLOB_TOKEN!), bundledSeed());
   else if (kind === "file") cachedStore = fileStellarArchiveStore(stellarArchiveFilePath());
   else cachedStore = null;
   return cachedStore;
@@ -91,6 +104,7 @@ export async function extendStellarArchiveFromRpc() {
   cache = { at: Date.now(), a: r.archive };
   return {
     ok: true as const,
+    store: stellarArchiveStoreKind(),
     toLedger: r.archive.toLedger,
     latestLedger: r.latestLedger,
     oldestLedger: r.oldestLedger,
