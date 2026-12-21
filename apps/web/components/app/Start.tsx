@@ -35,7 +35,22 @@ export function RequestLead({ tokenId, amount, label }: { tokenId: bigint; amoun
   );
 }
 
-type Phase = "welcome" | "asking" | "tap" | "pass" | "making";
+type Phase = "onboard" | "welcome" | "asking" | "tap" | "pass" | "making";
+
+const ONBOARDING = [
+  {
+    head: "Money moves publicly. Batin gives it a private destination.",
+    body: "Batin is a private payment and settlement layer for people, businesses, and applications. What arrives is public. What you hold and pay next stays yours.",
+  },
+  {
+    head: "Share one address. Or send a link.",
+    body: "Share your shield address or a payment link. They pay from any wallet, and the receiver claims on the chain they choose.",
+  },
+  {
+    head: "Your passkey is your wallet.",
+    body: "One tap with Face ID or your fingerprint makes your wallet. No seed phrase to write down. On a new device, restore with the same passkey.",
+  },
+] as const;
 
 export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }: {
   context?: "claim" | "request" | "pos" | "checkout";
@@ -46,7 +61,8 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }
   /** Replaces the headline and intro. Used so a request amount stays on the first screen. */
   lead?: ReactNode;
 }) {
-  const [phase, setPhase] = useState<Phase>("welcome");
+  const [phase, setPhase] = useState<Phase>(context || lead || notice ? "welcome" : "onboard");
+  const [step, setStep] = useState(0);
   const [msg, setMsg] = useState<string | null>(notice ?? null);
   const [why, setWhy] = useState<string | null>(null);
   const [pending, setPending] = useState<{ rpId: string; credentialId: Uint8Array } | null>(null);
@@ -121,6 +137,40 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }
     </div>
   );
 
+  if (phase === "onboard") {
+    const current = ONBOARDING[step];
+    const last = step === ONBOARDING.length - 1;
+    return (
+      <div className="welcome start-ssr onboard">
+        <div style={{ display: "grid", gap: 20 }}>
+          <Mark className="mark" title="Batin" />
+          <p className="tiny onboard-count" aria-label={`Step ${step + 1} of ${ONBOARDING.length}`}>{step + 1} of {ONBOARDING.length}</p>
+          <h2>{current.head}</h2>
+          <p className="intro" style={{ maxWidth: "26rem" }}>{current.body}</p>
+          <p className="tiny chains-line">USDC on six testnets: Sei, Base, Stellar, Elysium, BNB and Celo. MockUSDC on Elysium and BNB.</p>
+          <div className="onboard-dots" aria-hidden="true">
+            {ONBOARDING.map((_, i) => <span key={i} className={i === step ? "on" : undefined} />)}
+          </div>
+        </div>
+        <div className="bottom-actions">
+          {last ? (
+            <>
+              <button className="btn block" onPointerDown={onWarm} onFocus={onWarm} onClick={start}>Start</button>
+              <button className="btn ghost block" onPointerDown={onWarm} onClick={onRestore}>Restore on this device</button>
+            </>
+          ) : (
+            <button className="btn block" onPointerDown={onWarm} onFocus={onWarm} onClick={() => setStep(step + 1)}>Continue</button>
+          )}
+          <div className="onboard-nav">
+            {step > 0 ? <button className="btn ghost" type="button" onClick={() => setStep(step - 1)}>Back</button> : <span />}
+            {!last ? <button className="btn ghost" type="button" onClick={() => setPhase("welcome")}>Skip</button> : null}
+          </div>
+          <p className="tiny" style={{ marginTop: 8 }}>Testnet only. Use test funds. Not audited. <Link href="/docs/threat-model">What you trust</Link></p>
+        </div>
+      </div>
+    );
+  }
+
   const busy = phase === "asking" || phase === "making";
   const head = context === "claim" ? "Someone sent you money, privately."
     : context === "request" ? "Someone asked you to pay them."
@@ -158,7 +208,7 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }
           </div>
         ) : <>
           {offerPass ? <button className="btn ghost block" type="button" onClick={() => { setWhy("No passkey prompt came up on this device."); setPhase("pass"); }}>Use a passphrase instead</button> : null}
-          <button className="btn ghost block" onPointerDown={onWarm} onClick={onRestore} disabled={busy}>Restore a wallet</button>
+          <button className="btn ghost block" onPointerDown={onWarm} onClick={onRestore} disabled={busy}>Restore on this device</button>
         </>}
         {msg ? <p className="field err" role="alert">{msg}</p> : null}
         <p className="tiny" style={{ marginTop: 8 }}>Testnet only. Use test funds. Not audited. <Link href="/docs/threat-model">What you trust</Link></p>
