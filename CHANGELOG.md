@@ -27,8 +27,14 @@ production untouched. Details: `docs/depth27-antispam.md`.
 - Designed, not implemented: variable insertion (skip dummy-output leaves)
   and a no-insertion emergency exit. Both need circuit/public-input
   changes and must land before the ceremony freeze.
-- Phone proof time not measured yet: preview `/bench/prove` page added for
-  Godwin's low-end Android check.
+- Phone proof time: Godwin's phone measured depth 27 at median 13.97s,
+  cached rerun median 14.40s, on the first bench page (main thread,
+  artifact URLs re-read each run). Prover optimisation followed: worker
+  proves with artifacts in memory and witness/prove timings split, warm-up
+  compiles the circuit wasm, and `/bench/prove` now measures depth 20 vs
+  27 through the real worker (interleaved, load/witness/prove split, plus
+  a 4-thread depth-27 option). Target: warmed proof under 8s on his
+  phone. Details: `docs/depth27-antispam.md`.
 
 ## 2026-12-21 — Stellar event archive actually persists
 

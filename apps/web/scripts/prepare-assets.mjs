@@ -60,6 +60,25 @@ writeFileSync(PUB + "circuit/depth27.zkey", czkey);
 if (existsSync(CANDIDATE + "depth27-bench-witness.json")) {
   copyFileSync(CANDIDATE + "depth27-bench-witness.json", PUB + "circuit/depth27-witness.json");
 }
+if (existsSync(CIRC + "bench-witness.json")) {
+  copyFileSync(CIRC + "bench-witness.json", PUB + "circuit/depth20-witness.json");
+}
+// Bench manifest: /bench/prove measures depth 20 vs 27 through the real
+// proving worker, so it needs the same hash-pinned artifact descriptors the
+// wallet prover uses, for both depths.
+const benchManifest = {
+  depth20: {
+    wasm: { url: `/circuit/joinsplit-${hw.slice(0, 12)}.wasm`, sha256: hw, bytes: wasm.length },
+    zkey: { url: `/circuit/joinsplit-${hz.slice(0, 12)}.zkey`, sha256: hz, bytes: zkey.length },
+    witnessUrl: "/circuit/depth20-witness.json",
+  },
+  depth27: {
+    wasm: { url: "/circuit/depth27.wasm", sha256: sha(cwasm), bytes: cwasm.length },
+    zkey: { url: "/circuit/depth27.zkey", sha256: sha(czkey), bytes: czkey.length },
+    witnessUrl: "/circuit/depth27-witness.json",
+  },
+};
+writeFileSync(PUB + "circuit/bench-manifest.json", JSON.stringify(benchManifest, null, 2) + "\n");
 // Retired first pool (0x5cCd…7E72): keep its proving files at their old URLs so batin-sdk 0.2.0 can still withdraw from it.
 const LEGACY = here("../../../packages/circuits/legacy-v1/");
 for (const f of readdirSync(LEGACY)) if (/\.(wasm|zkey)$/.test(f)) copyFileSync(LEGACY + f, PUB + "circuit/" + f);

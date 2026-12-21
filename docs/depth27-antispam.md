@@ -107,8 +107,14 @@ amount linkage beyond what unshield already reveals.
 
 ## User cost and speed
 
-- Proof: depth 27 vs 20 measured below on the build VM. Phone timing is
-  not measured yet; do not quote VM numbers as phone numbers.
+- Proof: depth 27 vs 20 measured below. Godwin's phone (model not yet
+  recorded) ran the first bench page at 52.94s / 13.16s / 13.97s, cached
+  rerun 14.16s / 14.40s / 15.07s (median 14.40s). That page proved on the
+  main thread from artifact URLs, re-fetching/re-reading files each run, so
+  it overstates the wallet cost; the bench now runs through the real
+  proving worker with artifacts in memory, depth 20 vs 27 interleaved,
+  load/witness/prove split. Target: warmed proof under 8s on his phone,
+  ideally under 5s. Depth 27 is not frozen until that is measured.
 - Gas: insert path climbs 7 more levels; measured in contract tests below.
   On cheap chains this stays a fraction of a cent; it is not free on
   expensive chains.
@@ -130,11 +136,24 @@ witness shape at each depth, `packages/circuits/scripts/benchmark-depth.ts`,
   claim 1,356,741, unshield+fee 1,413,083. Proof verification and nullifier
   storage do not change with depth.
 
-Phone check for Godwin (preview): open the preview `/bench/prove` page on a
-low-end Android, tap Run, and report the three depth-27 times plus whether
-the tab survived. Target: a proof that feels like a normal payment app
-(single-digit seconds, no tab kill). If it is too slow, depth 27 is not
-frozen until proving is optimised or the depth choice is revisited.
+Prover optimisation (2026-12-21, preview): the wallet worker now splits
+witness/prove with artifacts in memory (no URL re-fetch), warm-up also
+compiles the circuit wasm, and `/bench/prove` measures depth 20 vs 27
+through that worker (3 interleaved runs each, load/witness/prove split,
+plus an optional depth-27 run with ffjavascript threads capped at 4, since
+spawning a worker per reported core can thrash low-end phones). VM check
+of the split/mem method: depth 20 median 4,331 ms (witness 171 ms, prove
+4,149 ms), depth 27 median 5,121 ms (witness 206 ms, prove 4,915 ms);
+witness is small, Groth16 prove dominates, and snarkjs has no public API
+to cache a parsed proving key, so zkey sections are re-parsed per proof.
+Faster-prover options checked and not adopted as default: rapidsnark is
+native-only (no browser build); snarkjs-gpu/WebGPU is v0.1, GPL, receives
+the witness, and claims no gain near this circuit's ~16k constraints.
+Native rapidsnark remains the installed-app path. No delegated proving.
+
+Phone check for Godwin (preview): open `/bench/prove`, enter the phone
+model, tap Run benchmark, screenshot the result; then tap "Depth 27,
+4 threads" and screenshot that too. Note tab kill or heat.
 
 ## Preview push artifact encoding (temporary, clean before merge)
 

@@ -2,7 +2,10 @@
 // Depth 20 uses legacy-depth20 artifacts; depth 27 uses build/.
 // Usage: node scripts/benchmark-depth.ts [runs]
 // VM numbers are not phone numbers. Phone: preview /bench/prove page.
+// Method matches the app worker: artifacts in memory, witness/prove split,
+// depths interleaved so drift hits both.
 import * as snarkjs from "snarkjs";
+import { readFileSync } from "node:fs";
 import { buildJoinSplit } from "../../sdk/src/index.ts";
 import { lifecycle } from "../test/scenarios.ts";
 
@@ -12,24 +15,34 @@ const cases = [
   {
     depth: 20,
     input: buildJoinSplit({ ...transfer.params, depth: 20 }).input,
-    wasm: new URL("../legacy-depth20/main_joinsplit.wasm", import.meta.url).pathname,
-    zkey: new URL("../legacy-depth20/joinsplit_final.zkey", import.meta.url).pathname,
+    wasm: readFileSync(new URL("../legacy-depth20/main_joinsplit.wasm", import.meta.url)),
+    zkey: readFileSync(new URL("../legacy-depth20/joinsplit_final.zkey", import.meta.url)),
+    wit: [] as number[], prv: [] as number[], tot: [] as number[],
   },
   {
     depth: 27,
     input: transfer.witness.input,
-    wasm: new URL("../build/main_joinsplit_js/main_joinsplit.wasm", import.meta.url).pathname,
-    zkey: new URL("../build/joinsplit_final.zkey", import.meta.url).pathname,
+    wasm: readFileSync(new URL("../build/main_joinsplit_js/main_joinsplit.wasm", import.meta.url)),
+    zkey: readFileSync(new URL("../build/joinsplit_final.zkey", import.meta.url)),
+    wit: [] as number[], prv: [] as number[], tot: [] as number[],
   },
 ];
-for (const c of cases) {
-  const times: number[] = [];
-  for (let i = 0; i < runs; i++) {
+const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+for (let i = 0; i < runs; i++) {
+  for (const c of cases) {
     const t0 = performance.now();
-    await snarkjs.groth16.fullProve(c.input, c.wasm, c.zkey);
-    times.push(performance.now() - t0);
+    const wtns: any = { type: "mem" };
+    await snarkjs.wtns.calculate(c.input, { type: "mem", data: c.wasm }, wtns);
+    const t1 = performance.now();
+    await snarkjs.groth16.prove({ type: "mem", data: c.zkey }, wtns);
+    const t2 = performance.now();
+    c.wit.push(t1 - t0); c.prv.push(t2 - t1); c.tot.push(t2 - t0);
   }
-  times.sort((a, b) => a - b);
-  console.log(`depth ${c.depth}: runs ${times.map((t) => t.toFixed(0)).join(", ")} ms; median ${times[Math.floor(times.length / 2)].toFixed(0)} ms`);
+}
+for (const c of cases) {
+  console.log(
+    `depth ${c.depth}: total runs ${c.tot.map((t) => t.toFixed(0)).join(", ")} ms; median ${median(c.tot).toFixed(0)} ms ` +
+    `(witness median ${median(c.wit).toFixed(0)} ms, prove median ${median(c.prv).toFixed(0)} ms)`,
+  );
 }
 await (globalThis as any).curve_bn128?.terminate();
