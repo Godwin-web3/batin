@@ -1257,3 +1257,7 @@ details.more .field { margin-top: var(--s3); }
 .progress .pg-t { margin: 0; font: 500 1.0625rem/1.2 var(--sans); }
 .progress .meter { height: 4px; background: var(--line); position: relative; overflow: hidden; }
 .progress .meter > i { position: absolute; inset: 0 auto 0 0; background: var(--accent); transition: width 300ms var(--ease); }
+@media (min-width: 960px) {
+  .app .welcome > .bottom-actions { margin-top: 0; grid-template-rows: 1fr auto auto auto; }
+  .app .welcome > .bottom-actions::before { content: "One tap with Face ID or your fingerprint makes your wallet. No seed phrase to write down."; align-self: start; color: var(--muted); font-size: 1rem; line-height: 1.5; max-width: 26ch; }
+}
