@@ -6,7 +6,7 @@ import {
 } from "viem";
 import {
   BatinWallet, ATLANTIC_2, BASE_SEPOLIA, ELYSIUM_TESTNET, BNB_TESTNET, BATIN_POOL_ABI, callArgs, scanEvents, scanEventsAsync, leavesOfEvents, deriveKeys, encodeAddress, decodeAddress,
-  relayerSubmitter, provedTxToJSON, formatLink, parseLink, ZERO_ADDRESS, claimLinkToSolver,
+  relayerSubmitter, provedTxToJSON, formatLink, parseLink, ZERO_ADDRESS, claimLinkToSolver, poolAbiFor, poolFunctionName,
   type ScanResult, type ProvedTx, type Link, type OwnedNote, type SolverQuote, type AccountKeys,
 } from "@batin/sdk";
 import { depositIdFromLogs } from "./deposit-log";
@@ -16,6 +16,7 @@ import { workerProver, type ProveProgress } from "./prover";
 import { CONTRACTS, NETWORK, BASE_CONTRACTS, BASE_NETWORK, ELYSIUM_CONTRACTS, ELYSIUM_NETWORK, BNB_CONTRACTS, BNB_NETWORK, CELO_CONTRACTS, CELO_NETWORK, CELO_SEPOLIA, ASSETS, type AssetId } from "@/lib/config";
 import { capProblem } from "./caps";
 import { evmAddressProblem } from "./address";
+import { checkExitAmount, exitAmount, exitRoute, isExactExit } from "./exit";
 
 export const POOL = CONTRACTS.pool as Hex;
 export const USDC = CONTRACTS.usdc as Hex;
@@ -158,6 +159,8 @@ interface EvmChainSpec {
   contracts: { pool: string; deployBlock: number | string | bigint };
   /** Max block range per eth_getLogs call (public RPC caps differ by chain). */
   logChunk: bigint;
+  /** Native gas token name, for the emergency-exit self-submit message. */
+  gasName: string;
 }
 
 function makeEvmChainOps(c: EvmChainSpec) {
@@ -236,6 +239,16 @@ function makeEvmChainOps(c: EvmChainSpec) {
   }
 
   /**
+   * Emergency exit on this chain: prove on-device and submit it yourself
+   * from the seed-derived backup (entry) address. No solver, no sponsor,
+   * no ASP — only the chain RPC and native gas on that address. Fee 0, so
+   * the full amount lands. `amount === null` sweeps the two largest notes.
+   */
+  async function exitSelf(w: AppWallet, entry: Account, amount: bigint | null, recipient: Hex, report: Reporter) {
+    return selfExitCore({ w, entry, chain: c.chain, label, destChain: id, gasName: c.gasName, asset: 2, amount, recipient, report });
+  }
+
+  /**
    * Pay a batin1 address from the private balance on this chain (sponsored, fee 0). @name resolution
    * lives on Sei and is not wired here: the recipient's batin1 address itself is required. The same
    * address receives on every pool, but the money lands in their private balance on this chain.
@@ -308,27 +321,27 @@ function makeEvmChainOps(c: EvmChainSpec) {
     return { hash: await submitAndSync(w, tx, report) };
   }
 
-  return { openWallet, relayInfo, withdraw, send, createLink, isLink, claimLink, combine };
+  return { openWallet, relayInfo, withdraw, exitSelf, send, createLink, isLink, claimLink, combine };
 }
 
 // Base reads logs in 10,000-block chunks via PublicNode (the official RPC caps at 200) plus the archive.
 const baseOps = makeEvmChainOps({
   id: "base", label: "Base", article: "a", assetName: "USDC",
-  chain: BASE_SEPOLIA, network: BASE_NETWORK, contracts: BASE_CONTRACTS, logChunk: 10_000n,
+  chain: BASE_SEPOLIA, network: BASE_NETWORK, contracts: BASE_CONTRACTS, logChunk: 10_000n, gasName: "Base Sepolia ETH",
 });
 // Elysium and BNB have no canonical USDC and are not CCTP domains: asset 2 is MockUSDC (no value).
 const elysiumOps = makeEvmChainOps({
   id: "elysium", label: "Elysium", article: "an", assetName: "MockUSDC",
-  chain: ELYSIUM_TESTNET, network: ELYSIUM_NETWORK, contracts: ELYSIUM_CONTRACTS, logChunk: 2000n,
+  chain: ELYSIUM_TESTNET, network: ELYSIUM_NETWORK, contracts: ELYSIUM_CONTRACTS, logChunk: 2000n, gasName: "Elysium testnet HYPE",
 });
 const bnbOps = makeEvmChainOps({
   id: "bnb", label: "BNB", article: "a", assetName: "MockUSDC",
-  chain: BNB_TESTNET, network: BNB_NETWORK, contracts: BNB_CONTRACTS, logChunk: 9000n,
+  chain: BNB_TESTNET, network: BNB_NETWORK, contracts: BNB_CONTRACTS, logChunk: 9000n, gasName: "BNB testnet tBNB",
 });
 // Celo Sepolia uses real testnet USDC, counted in the unified total like Base.
 const celoOps = makeEvmChainOps({
   id: "celo", label: "Celo", article: "a", assetName: "USDC",
-  chain: CELO_SEPOLIA, network: CELO_NETWORK, contracts: CELO_CONTRACTS, logChunk: 9000n,
+  chain: CELO_SEPOLIA, network: CELO_NETWORK, contracts: CELO_CONTRACTS, logChunk: 9000n, gasName: "Celo Sepolia CELO",
 });
 
 export const openBaseWallet = baseOps.openWallet;
@@ -339,6 +352,7 @@ export const createLinkBase = baseOps.createLink;
 export const isBaseLink = baseOps.isLink;
 export const claimBaseLink = baseOps.claimLink;
 export const combineBase = baseOps.combine;
+export const emergencyExitBase = baseOps.exitSelf;
 
 export const openElysiumWallet = elysiumOps.openWallet;
 export const elysiumRelayInfo = elysiumOps.relayInfo;
@@ -348,6 +362,7 @@ export const createLinkElysium = elysiumOps.createLink;
 export const isElysiumLink = elysiumOps.isLink;
 export const claimElysiumLink = elysiumOps.claimLink;
 export const combineElysium = elysiumOps.combine;
+export const emergencyExitElysium = elysiumOps.exitSelf;
 
 export const openBnbWallet = bnbOps.openWallet;
 export const bnbRelayInfo = bnbOps.relayInfo;
@@ -357,6 +372,7 @@ export const createLinkBnb = bnbOps.createLink;
 export const isBnbLink = bnbOps.isLink;
 export const claimBnbLink = bnbOps.claimLink;
 export const combineBnb = bnbOps.combine;
+export const emergencyExitBnb = bnbOps.exitSelf;
 
 export const openCeloWallet = celoOps.openWallet;
 export const celoRelayInfo = celoOps.relayInfo;
@@ -366,6 +382,7 @@ export const createLinkCelo = celoOps.createLink;
 export const isCeloLink = celoOps.isLink;
 export const claimCeloLink = celoOps.claimLink;
 export const combineCelo = celoOps.combine;
+export const emergencyExitCelo = celoOps.exitSelf;
 
 
 // ------------------------------------------------------------------ amounts
@@ -1230,6 +1247,98 @@ export async function withdraw(w: AppWallet, relayer: Hex, asset: AssetId, amoun
   const tx = await w.unshield(BigInt(asset), amount, recipient, fee, relayer);
   report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
   return { hash: await submitAndSync(w, tx, report), fee, proveMs: tx.proveMs };
+}
+
+/**
+ * Emergency exit, self-submitted. This is the path that must work when
+ * Batin's own services don't: it calls no ASP (approval only gates new
+ * deposits), no solver and no relayer/sponsor. The proof is made on this
+ * device with fee 0 and relayer = zero address, and the user's own backup
+ * (entry) address pays the chain gas and submits it. The contract accepts
+ * that on both pool generations (fee != 0 is what requires a relayer).
+ *
+ * Routing (lib/wallet/exit.ts): on a 12-input pool an exact exit (sweep,
+ * or amount == two largest notes) goes to emergencyExit() and inserts no
+ * leaves, so it works from a full tree; anything else is transact(). On
+ * today's legacy 11-input pools there is no emergencyExit() — the exit is
+ * a plain self-submitted unshield, and the screen says so. The proved
+ * tx's own routing (poolFunctionName) is checked against the expected
+ * route before submission; a mismatch stops instead of guessing.
+ *
+ * `amount === null` sweeps the two largest notes whole. One exit spends
+ * at most two notes; exiting more means repeating. Pending (unapproved)
+ * deposits are not notes and cannot exit here — refund is their path.
+ */
+async function selfExitCore(opts: {
+  w: AppWallet; entry: Account; chain: Chain; label: string;
+  destChain: "sei" | "base" | "elysium" | "bnb" | "celo"; gasName: string;
+  asset: AssetId; amount: bigint | null; recipient: Hex; report: Reporter;
+}): Promise<{ hash: Hex; amount: bigint; route: "emergencyExit" | "transact"; proveMs: number }> {
+  const { w, entry, label, asset, recipient, report } = opts;
+  const problem = evmAddressProblem(recipient, opts.destChain);
+  if (problem) throw new OpError(problem);
+  report("sync", "active");
+  await w.sync();
+  report("sync", "done");
+  const max = maxSpendable(w.state, asset);
+  const amount = exitAmount(opts.amount, max);
+  const check = checkExitAmount({
+    amount, balance: hiddenBalance(w.state, asset), maxSpendable: max,
+    notes: noteCount(w.state, asset), symbol: ASSETS[asset].symbol, chainName: label,
+    fmt: (v) => fmt(v, asset),
+  });
+  if (!check.ok) throw new OpError(check.message);
+  // Gas check before proving: a ~13s proof is wasted if the backup address
+  // cannot pay to submit it. This is the one thing the exit needs from you.
+  const gas = await w.client.getBalance({ address: entry.address as Hex }).catch(() => null);
+  if (gas === 0n) {
+    throw new OpError(
+      `Your backup address has no ${opts.gasName} to pay the exit gas.`,
+      `Send a little ${opts.gasName} to ${entry.address} on ${label}, then exit again. Nothing has moved, and no Batin service is needed for this.`,
+    );
+  }
+  const exact = isExactExit(opts.amount, max);
+  const route = exitRoute(w.variableOutputs, exact);
+  report("prove", "active");
+  const tx = route === "emergencyExit"
+    ? await w.emergencyExit(BigInt(asset), recipient, 0n, ZERO_ADDRESS)
+    : await w.unshield(BigInt(asset), amount, recipient, 0n, ZERO_ADDRESS);
+  report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
+  if (poolFunctionName(tx) !== route) {
+    throw new OpError("The exit proof came out in an unexpected shape, so it was not submitted.", "Nothing has moved. Sync and try again.");
+  }
+  // transact() must carry the pool's leaf fee exactly (0 on today's
+  // testnet pools); emergencyExit() must carry none. Read it, never guess.
+  const leafFee = route === "transact"
+    ? await w.client.readContract({ address: w.pool, abi: BATIN_POOL_ABI, functionName: "leafFeeWei" }).then((v) => v as bigint).catch(() => 0n)
+    : 0n;
+  report("submit", "active");
+  let hash: Hex;
+  try {
+    hash = await send({ kind: "entry", account: entry }, w.client, {
+      address: w.pool, abi: poolAbiFor(tx), functionName: route, args: callArgs(tx) as any, value: leafFee,
+    }, opts.chain as typeof ATLANTIC_2);
+  } catch (e: any) {
+    if (/insufficient funds|exceeds the balance/i.test(String(e?.shortMessage ?? e?.message ?? e))) {
+      throw new OpError(
+        `Your backup address doesn't have enough ${opts.gasName} for the exit gas.`,
+        `Top up ${entry.address} on ${label} and try again. Nothing has moved.`,
+      );
+    }
+    throw explain(e);
+  }
+  const rc = await receiptBounded(w, hash, label);
+  if (rc.status !== "success") throw new OpError(`The exit transaction reverted on ${label}.`, hash);
+  report("submit", "done");
+  report("final", "active");
+  await w.sync(rc.blockNumber);
+  report("final", "done");
+  return { hash, amount, route, proveMs: tx.proveMs };
+}
+
+/** Emergency exit from the Sei pool (USDC or SEI), self-submitted. See selfExitCore. */
+export async function emergencyExitSei(w: AppWallet, entry: Account, asset: AssetId, amount: bigint | null, recipient: Hex, report: Reporter) {
+  return selfExitCore({ w, entry, chain: ATLANTIC_2, label: "Sei", destChain: "sei", gasName: "testnet SEI", asset, amount, recipient, report });
 }
 
 export async function combine(w: AppWallet, relayer: Hex, asset: AssetId, report: Reporter) {

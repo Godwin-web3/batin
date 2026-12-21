@@ -13,6 +13,7 @@ import { StartFlow, RequestLead } from "./Start";
 import { useOp } from "./op";
 import { Top, AssetSeg, AmountField, short, Success, ChainMark, ShareCopy, useToast, Info } from "./ui";
 import { RequestQr } from "./Merchant";
+import { derivedEscrowAddress } from "./Deposit";
 import { Busy } from "./chrome";
 import { explain, fmt, maxSpendable, noteCount, splitBlocks, hiddenBalance, parseAmount, payAddress, combine, sendBase, sendElysium, sendBnb, sendCelo } from "@/lib/wallet/engine";
 import { ASSETS, NETWORK, CONTRACTS, txUrl, baseTxUrl, elysiumTxUrl, bnbTxUrl, celoTxUrl, SOLVER_URL, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, STELLAR_ENABLED, BASE_NETWORK, BASE_CONTRACTS, ELYSIUM_NETWORK, ELYSIUM_CONTRACTS, BNB_NETWORK, BNB_CONTRACTS, CELO_NETWORK, CELO_CONTRACTS, type AssetId } from "@/lib/config";
@@ -397,7 +398,14 @@ function ExternalPay({ m }: { m: MerchantRequest }) {
   const hasInjected = typeof window !== "undefined" && !!(window as any).ethereum;
   const baseline = useRef<bigint | null>(null);
   const arrivedAt = useRef<bigint | null>(null);
-  const address = chain === "stellar" ? (m.stellarDeposit ?? "") : (m.evmDeposit ?? "");
+  // Manual-send address: derive the permissionless escrow from the
+  // receiver's ownerPub on THIS device. The link's evmDeposit field is
+  // unsigned — anyone re-sharing the request could swap in their own
+  // address and collect manual payments under the merchant's name. The
+  // escrow is bound to the receiver on-chain; nobody can redirect it.
+  const escrowAddress = chain === "stellar" ? null
+    : derivedEscrowAddress(chain, encodeAddress(m.address));
+  const address = chain === "stellar" ? (m.stellarDeposit ?? "") : (escrowAddress ?? "");
   let want: bigint | null = null;
   try { want = amount.trim() ? parseAmount(amount, 2) : null; } catch { want = null; }
   const expired = merchantRequestExpired(m);
@@ -517,7 +525,7 @@ function ExternalPay({ m }: { m: MerchantRequest }) {
           <p className="label">Or send manually</p>
         </>
       ) : (
-        <p className="tiny">Send to the address below from your Stellar wallet or exchange.</p>
+        <p className="tiny">Send to the address below from your Stellar wallet or exchange. This Stellar address comes from the request link and is not verified against the receiver — only use a link you got from them directly.</p>
       )}
       <div style={{ textAlign: "center", display: "grid", gap: 8, justifyItems: "center" }}>
         <RequestQr url={address} alt={`QR code of the receiver's ${cfg.label} deposit address`} />

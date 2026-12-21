@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { limits, clientKey } from "@/lib/server/limits";
 
 // Same-origin proxy to the cross-chain claim solver (testnet prototype).
 //
@@ -56,7 +57,6 @@ function allowed(method: string, parts: string[]): boolean {
   // request pay (receiver offline). Both POST, rate-limited solver-side.
   if (parts.length === 1 && parts[0] === "shield-address") return method === "POST";
   if (parts.length === 1 && parts[0] === "shield-request") return method === "POST";
-  if (parts.length === 1 && parts[0] === "shield-receipts") return method === "POST";
   return false;
 }
 
@@ -69,6 +69,9 @@ async function proxy(req: Request, ctx: { params: Promise<{ path: string[] }> })
   if (!allowed(req.method, path)) {
     return NextResponse.json({ error: "Not found." }, { status: 404, headers: { "cache-control": "no-store" } });
   }
+  if (!limits.solverProxy.take(clientKey(req))) {
+    return NextResponse.json({ error: "Too many requests. Wait a minute and try again." }, { status: 429, headers: { "cache-control": "no-store" } });
+  }
   let body: string | undefined;
   if (req.method === "POST") {
     body = await req.text();
@@ -79,7 +82,12 @@ async function proxy(req: Request, ctx: { params: Promise<{ path: string[] }> })
   try {
     const upstream = await fetch(`${origin}/${path.map(encodeURIComponent).join("/")}`, {
       method: req.method,
-      headers: body ? { "content-type": "application/json" } : undefined,
+      headers: {
+        ...(body ? { "content-type": "application/json" } : {}),
+        // Real client IP for the solver's per-client bucket (it only trusts
+        // this with SOLVER_TRUST_FORWARDED_FOR=1, i.e. behind this proxy).
+        "x-forwarded-for": clientKey(req),
+      },
       body,
       cache: "no-store",
       // Private-Base quotes price from a cached/buffered Circle fee (~1s); the

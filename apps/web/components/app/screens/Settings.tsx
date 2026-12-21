@@ -90,6 +90,13 @@ export function Settings({ back, go }: { back: () => void; go?: Go }) {
             <button type="button" className="btn ghost block" onClick={() => go("phone")}>Pay by phone number</button>
           </section>
         ) : null}
+        {go ? (
+          <section className="field">
+            <div className="h-sec"><h3>Emergency exit</h3></div>
+            <p className="help">Get money out even if Batin&apos;s approval service, solver or relayer is down. Your phone proves it and your backup address submits it. Try the $1 drill before you ever need it for real.</p>
+            <button type="button" className="btn ghost block" onClick={() => go("exit")}>Emergency exit</button>
+          </section>
+        ) : null}
         <section className="field">
           <div className="h-sec"><h3>Network</h3></div>
           <dl className="kv">

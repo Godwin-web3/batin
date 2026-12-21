@@ -18,6 +18,13 @@ export async function GET(req: Request) {
   // fetches one archive instead of hundreds of eth_getLogs ranges.
   let extendReason: string | undefined;
   if (!a || params.has("extend")) {
+    // Extending burns RPC quota; it was unauthenticated and unrated, so one
+    // caller could loop ?extend=1 and exhaust it. Serve the existing copy
+    // when the caller is over the archive budget instead.
+    if (!limits.archive.take(clientKey(req))) {
+      if (!a) return j(429, { code: "RateLimited", error: "try later" });
+      return j(200, a, "public, max-age=30");
+    }
     const r = await extendFromRpc(2000, k).catch((e) => ({ ok: false, reason: String(e?.shortMessage ?? e?.message ?? e).slice(0, 200) }));
     if (!r.ok) extendReason = r.reason;
     a = await readArchive(k);

@@ -2,6 +2,53 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-21 (branch, not live) — Phase B integrated + emergency exit UI
+
+Branch `fix/phaseb-exit-ui` from main `302c2df`: the three Phase B commits
+(`audit/phase-b-app-api`, based exactly on main) cherry-picked with no
+conflicts, then the exit UI on top. Preview only; nothing merged, nothing
+deployed to production. Tests: web 73, solver 91, MCP 17, SDK exit 4;
+typecheck clean (web, solver, MCP).
+
+- Emergency exit screen (More / Settings / Withdraw footer): prove
+  on-device, submit yourself from your backup address. No ASP, no solver,
+  no relayer — only the chain RPC and a little native gas. Fee 0, full
+  amount lands. $1 drill chip and Exit-max (two largest notes) included;
+  repeat exits for more notes; pending deposits point at refund instead.
+- Honest per pool: today's legacy pools have no `emergencyExit()`, so the
+  screen calls it a plain self-submitted withdrawal and warns a full tree
+  would block it. On a 12-input pool (`variableOutputs`) an exact exit
+  routes to `emergencyExit()` automatically. Stellar: no exit path yet,
+  said plainly. Normal withdraw/send/claim paths untouched.
+
+## 2026-12-21 (branch, not live) — Attacker audit phase B fixes
+
+Branch `audit/phase-b-app-api` from main `302c2df`. Preview only; nothing
+deployed, nothing merged. Proven findings fixed with tests:
+
+- Shield-address registry: register/fresh/expire/rotate and receipts now
+  need the receiver's view-key signature. Before, anyone who knew a public
+  batin1 address could rotate/expire/fill that person's shield addresses
+  and read their sweep receipts. Slot/registry caps added.
+- Checkout: status needs the session secret, one shield receipt pays for
+  exactly one session, detection webhooks are HMAC-signed
+  (key = sha256hex(webhookSecret)), exact amount parsing, public-https
+  webhook targets only. Detection needs `SOLVER_RECEIPTS_SECRET` on both
+  the web deployment and the solver.
+- Merchant request manual pay: the EVM address shown is now the escrow
+  derived from the receiver on the payer's device, not the unsigned
+  address inside the link (swappable by anyone re-sharing it).
+- Payslips are signed by the employer's view key; unsigned slips are
+  labelled unverified (the checksum alone was forgeable).
+- Solver proxy per-client rate limit + forwarded client IP
+  (`SOLVER_TRUST_FORWARDED_FOR=1` on the solver); rate-limit key uses
+  platform IP, not a spoofable first X-Forwarded-For hop.
+- Base/Stellar relay sponsored-send daily caps + in-flight nullifier
+  refusal; gas-drip reservation race and daily cap.
+- MCP agent escrow: release is claimed before paying (double-release
+  race), expiry hours bounded, recipient validated at create.
+- Event archive `?extend` is rate-limited.
+
 ## 2026-12-21 (preview) — Same vision inside the app
 
 Branch `feat/frontend-sell-batin`. Preview only, copy only.

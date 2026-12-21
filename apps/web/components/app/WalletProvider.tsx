@@ -2,7 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Hex, PublicClient, Account } from "viem";
 import type { ScanResult, Tag, NameProof } from "@batin/sdk";
-import { deriveKeys, signName, signTag } from "@batin/sdk";
+import { deriveKeys, signName, signTag, signShieldAuth, signAuth, type ShieldAuth } from "@batin/sdk";
 import { loadVault, saveVault, createVault, unlockWithPasskey, unlockWithPassphrase, importBackup, importCloudBackup, entryAccount, localKey, forgetDevice, setPassphrase as sealWithPassphrase, addPasskey as sealWithPasskey, type StoredVault, type NewWallet } from "@/lib/wallet/vault";
 import { uploadCloudBackup, downloadCloudBackup } from "@/lib/wallet/cloud-backup";
 import { rememberMine } from "@/lib/wallet/tags";
@@ -117,6 +117,10 @@ interface Ctx {
   resetProve: () => void;
   makeTag: (name: string) => Tag;
   signName: (name: string) => NameProof;
+  /** View-key signature authorising a shield-address registry action. */
+  signShield: (action: string, slotId?: string) => ShieldAuth;
+  /** View-key signature over a payslip body (domain-separated in payroll.ts). */
+  signPayslip: (message: string) => string;
 }
 const C = createContext<Ctx | null>(null);
 /** For screen tests that render the UI with stand-in data. */
@@ -605,6 +609,14 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     signName: (name) => {
       if (!seedRef.current || !address) throw new Error("Unlock the wallet first.");
       return signName(deriveKeys(seedRef.current).viewKey, name, address);
+    },
+    signShield: (action, slotId = "") => {
+      if (!seedRef.current || !address) throw new Error("Unlock the wallet first.");
+      return signShieldAuth(deriveKeys(seedRef.current).viewKey, address, action, slotId);
+    },
+    signPayslip: (message) => {
+      if (!seedRef.current || !address) throw new Error("Unlock the wallet first.");
+      return signAuth(deriveKeys(seedRef.current).viewKey, "batin-payslip-v1", message);
     },
   };
   return <C.Provider value={ctx}>{children}</C.Provider>;

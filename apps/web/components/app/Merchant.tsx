@@ -76,6 +76,14 @@ export function MerchantRequestCard({ initial, autoCreate = false, linkFirst = f
           if (acct.exists && acct.usdcTrustline) stellarDeposit = acct.address;
         } catch { /* EVM + private paths still work */ }
       }
+      // Register the shield watcher (signed) so manual payments to the
+      // derived escrow address sweep even if Add was never opened.
+      try {
+        await fetch("/api/solver/shield-address", {
+          method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ receiver: w.address, auth: w.signShield("standing") }),
+        });
+      } catch { /* escrow still holds funds safely; sweep on next register */ }
       const req = merchantRequestFor(w.address, {
         amount: amt, expiry, name, purpose, reference,
         evmDeposit: w.entry?.address, stellarDeposit,

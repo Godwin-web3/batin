@@ -13,7 +13,7 @@ import { phoneLookupId } from "@batin/sdk";
 import {
   capBlock, duePayday, editorLines, firstUnpayable, linesToCsv, onPayrollRunning, parsePayroll, paydayText, payrollCursor, payrollLiveId, payrollRunning, payrollStopRequested,
   requestPayrollStop, resultsCsv, runTotal, setPayrollRun, PAYROLL_CAP,
-  encodePayslip, payslipFor, payslipText,
+  encodePayslip, payslipFor, payslipText, payslipMessage,
   type EditorLine, type PayrollBook, type PayrollChain, type PayrollRow, type PayrollRun, type PayrollSchedule, type StoredLine,
 } from "@/lib/wallet/payroll";
 
@@ -633,10 +633,18 @@ function LinkShare({ url, name, say }: { url: string; name: string; say: (m: str
 }
 
 function PayslipShare({ run, line, say }: { run: PayrollRun; line: StoredLine; say: (m: string) => void }) {
-  if (useContext(LiteCtx)) return null;
+  const lite = useContext(LiteCtx);
+  const w = useWallet();
+  if (lite) return null;
   const sym = run.chain === "elysium" || run.chain === "bnb" ? "MockUSDC" : ASSETS[run.asset].symbol;
   const slip = payslipFor(run, line, sym);
   if (!slip) return null;
+  // Sign with the employer's view key so the slip cannot be forged by
+  // editing the link (the checksum alone is public and recomputable).
+  if (w.address) {
+    slip.employerAddress = w.address;
+    try { slip.sig = w.signPayslip(payslipMessage(slip)); } catch { slip.sig = undefined; }
+  }
   const url = `${location.origin}/payslip#${encodePayslip(slip)}`;
   return (
     <button className="btn ghost sm" type="button" onClick={async () => {

@@ -286,6 +286,7 @@ export function MoreHome({ go, onBusiness }: { go: Go; onBusiness?: () => void }
       <div className="app-col"><div className="screen">
         {row("cash", IconScan, "Cash notes", "Print or show a QR note. Whoever holds it can claim it.")}
         <button type="button" className="rowlink" onClick={() => { haptic(); onBusiness?.(); }}><span className="rl-i"><IconTeam /></span><span className="rl-t"><b>Switch to business</b><small>Collect and pay out from one private balance: till, checkout and payroll.</small></span><IconChevron className="rl-c" /></button>
+        {row("exit", IconOut, "Emergency exit", "Get money out even if Batin's services are down. Try the $1 drill.")}
         {row("settings", IconGear, "Backup and settings", "Passkey backup, restore and wallet settings.")}
         <Link href="/docs" className="rowlink" style={{ textDecoration: "none" }}><span className="rl-i"><IconBook /></span><span className="rl-t"><b>Help and docs</b><small>How Batin works, its limits and testnet status.</small></span><IconChevron className="rl-c" /></Link>
         <button type="button" className="rowlink" onClick={() => w.lock()}><span className="rl-i"><IconLock /></span><span className="rl-t"><b>Lock</b><small>Lock Batin on this phone.</small></span><IconChevron className="rl-c" /></button>

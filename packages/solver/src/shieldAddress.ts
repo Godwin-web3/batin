@@ -23,7 +23,7 @@ import {
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import * as StellarSdk from "@stellar/stellar-sdk";
-import { decodeAddress, escrowShieldAddress, randomField, BatinStellarWallet, type Prover } from "../../sdk/src/index.ts";
+import { decodeAddress, escrowShieldAddress, randomField, verifyShieldAuth, BatinStellarWallet, type Prover } from "../../sdk/src/index.ts";
 import type { StellarKeypair } from "../../sdk/src/stellar/pool.ts";
 import { SolverError } from "./errors.ts";
 import type { ShieldRequester } from "./shieldRequest.ts";
@@ -95,6 +95,10 @@ type Entry = {
   slots?: ShieldSlot[]; standingGen?: number;
 };
 const MAX_SLOTS = 24;
+// Hard caps so one registry cannot grow the sweep cycle without bound:
+// every slot/entry is balance-checked on every chain every cycle.
+const MAX_TOTAL_SLOTS = 64;
+const MAX_ENTRIES = 10_000;
 
 export class ShieldAddresses {
   #file: string;
@@ -153,10 +157,16 @@ export class ShieldAddresses {
     this.#receipts=this.#receipts.slice(-500);
     writeFileSync(this.#receiptsFile, JSON.stringify(this.#receipts,null,2));
   }
-  /** Checkout paid detection: shield sweeps for a receiver since a time. */
-  receipts(body:any){
+  /** Checkout paid detection: shield sweeps for a receiver since a time.
+   *  Receipts name amounts/chains/txs for a receiver, so reading them needs
+   *  the receiver's own view-key signature (action "receipts") or the
+   *  server-to-server secret the web checkout route presents. A public
+   *  batin1 address alone must never be enough. */
+  receipts(body:any, opts:{serverSecretOk?:boolean}={}){
     const receiver=String(body?.receiver||""); const since=String(body?.since||"");
-    if(!/^batin1[A-Za-z0-9_-]+$/.test(receiver)) throw new SolverError("BAD_RECEIVER","Send a valid batin receiver.",422);
+    try { decodeAddress(receiver); } catch { throw new SolverError("BAD_RECEIVER","Send a valid batin receiver.",422); }
+    if(!opts.serverSecretOk && !verifyShieldAuth(receiver,"receipts","",body?.auth))
+      throw new SolverError("UNAUTHORIZED","Receipts need the receiver's signature.",403);
     return { receipts: this.#receipts.filter(r=>r.receiver===receiver && (!since || r.at>=since)) };
   }
   #save() {
@@ -222,7 +232,18 @@ export class ShieldAddresses {
       throw new SolverError("BAD_RECEIVER", "receiver must be a batin1 address.", 400);
     }
     const action = String(body?.action ?? "standing");
+    if (!["standing", "fresh", "expire", "rotate-standing"].includes(action))
+      throw new SolverError("BAD_ACTION", "action must be standing, fresh, expire, or rotate-standing.", 400);
+    // Only the receiver's view-key holder may register/rotate/expire their
+    // shield addresses. The batin1 address is public (handles, requests);
+    // without this anyone could rotate a victim's standing address, expire
+    // their slots, fill the registry, and bloat every sweep cycle.
+    const slotId = action === "expire" ? String(body?.slotId ?? "") : "";
+    if (!verifyShieldAuth(receiver, action, slotId, body?.auth))
+      throw new SolverError("UNAUTHORIZED", "Shield-address changes need the receiver's signature.", 403);
     let entry = this.#entries.get(receiver);
+    if (!entry && this.#entries.size >= MAX_ENTRIES)
+      throw new SolverError("REGISTRY_FULL", "Shield-address registry is full.", 503);
     if (!entry) {
       const { vaults } = await this.#vaultsFor(receiver, receiver, 0);
       entry = { receiver, vaults, slots: [], escrowSlot: 0, nextEscrowSlot: 1 };
@@ -240,6 +261,8 @@ export class ShieldAddresses {
     entry.slots ??= [];
     let unavailable: string[] = this.#stellarAsp ? [] : ["stellar"];
     if (action === "fresh") {
+      if (entry.slots.length >= MAX_TOTAL_SLOTS)
+        throw new SolverError("TOO_MANY_SLOTS", `At most ${MAX_TOTAL_SLOTS} shield addresses per receiver.`, 422);
       if (entry.slots.filter((x) => x.status === "active").length >= MAX_SLOTS)
         throw new SolverError("TOO_MANY_SLOTS", `At most ${MAX_SLOTS} active fresh shield addresses — expire one first.`, 422);
       const id = createHash("sha256").update(receiver).update(String(Date.now()))
@@ -260,6 +283,8 @@ export class ShieldAddresses {
       if (!slot) throw new SolverError("BAD_SLOT", "No such shield address slot.", 404);
       slot.status = "expired"; // still forwards; stop sharing it
     } else if (action === "rotate-standing") {
+      if (entry.slots.length >= MAX_TOTAL_SLOTS)
+        throw new SolverError("TOO_MANY_SLOTS", `At most ${MAX_TOTAL_SLOTS} shield addresses per receiver.`, 422);
       // Old standing becomes a forwarding slot; new standing derives fresh.
       entry.slots.push({
         id: `standing-${entry.standingGen ?? 0}`, label: "Previous standing address",
@@ -274,8 +299,6 @@ export class ShieldAddresses {
       entry.legacyVaults = undefined;
       const got = await this.#vaultsFor(this.#standingKey(entry), receiver, escrowSlot);
       entry.vaults = got.vaults; unavailable = got.unavailable;
-    } else if (action !== "standing") {
-      throw new SolverError("BAD_ACTION", "action must be standing, fresh, expire, or rotate-standing.", 400);
     }
     // Auto-expire fresh slots past their date (forwarding continues).
     const now = new Date().toISOString();

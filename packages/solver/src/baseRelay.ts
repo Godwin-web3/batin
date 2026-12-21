@@ -205,6 +205,17 @@ export class BaseRelay {
   #token: Hex;
   #dripWei: bigint;
   #drips = new Map<string, number>();
+  // Sponsor abuse bounds (mirror the Sei web relay): a valid dummy private
+  // transfer costs the sponsor gas, so sponsored sends get a daily cap and
+  // in-flight nullifiers are refused before any gas is spent. Gas drips get
+  // a global daily cap on top of the per-address cooldown.
+  #inFlight = new Set<string>();
+  #sponsoredDay = "";
+  #sponsoredToday = 0;
+  #dripDay = "";
+  #dripsToday = 0;
+  static MAX_SPONSORED_PER_DAY = 200;
+  static MAX_DRIPS_PER_DAY = 25;
 
   constructor(opts: BaseRelayOptions) {
     this.#account = privateKeyToAccount(opts.evmPrivateKey as Hex);
@@ -257,6 +268,26 @@ export class BaseRelay {
       throw new SolverError("BAD_TX", "That is not a proved Batin transaction.", 422);
     }
     checkBaseSponsored(tx, this.relayer);
+    const day = new Date().toISOString().slice(0, 10);
+    if (this.#sponsoredDay !== day) { this.#sponsoredDay = day; this.#sponsoredToday = 0; }
+    if (this.#sponsoredToday >= BaseRelay.MAX_SPONSORED_PER_DAY)
+      throw new SolverError("SPONSOR_BUDGET", "Today's sponsored transfers are used up. Self-submit with your own gas, or try tomorrow.", 429);
+    const nfs = tx.nullifiers.map((n) => n.toString());
+    if (nfs.some((n) => this.#inFlight.has(n)))
+      throw new SolverError("NULLIFIER_IN_FLIGHT", "That transaction is already being submitted.", 409);
+    nfs.forEach((n) => this.#inFlight.add(n));
+    this.#sponsoredToday++;
+    try {
+      return await this.#transactInner(tx);
+    } catch (e) {
+      this.#sponsoredToday--; // never landed: give the slot back
+      throw e;
+    } finally {
+      nfs.forEach((n) => this.#inFlight.delete(n));
+    }
+  }
+
+  async #transactInner(tx: ProvedTx): Promise<{ hash: Hex }> {
     const pub = createPublicClient({
       chain: this.#chain, transport: http(this.#rpcUrl, { timeout: 30_000, retryCount: 2 }),
     }) as PublicClient;
@@ -309,13 +340,26 @@ export class BaseRelay {
     if (mine < this.#dripWei * 5n) {
       throw new SolverError("SPONSOR_EMPTY", `The ${this.label} gas sponsor is low right now.`, 503);
     }
-    const wallet = createWalletClient({
-      account: this.#account, chain: this.#chain,
-      transport: http(this.#rpcUrl, { timeout: 30_000, retryCount: 2 }),
-    });
-    const hash = await wallet.sendTransaction({ account: this.#account, chain: this.#chain, to, value: this.#dripWei });
+    const day = new Date().toISOString().slice(0, 10);
+    if (this.#dripDay !== day) { this.#dripDay = day; this.#dripsToday = 0; }
+    if (this.#dripsToday >= BaseRelay.MAX_DRIPS_PER_DAY)
+      throw new SolverError("SPONSOR_BUDGET", "Today's sponsored deposit gas is used up.", 429);
+    // Reserve synchronously BEFORE the send: parallel requests for one
+    // address used to all pass the cooldown check and each get a drip.
     this.#drips.set(to.toLowerCase(), Date.now());
-    return { code: "Sent", hash };
+    this.#dripsToday++;
+    try {
+      const wallet = createWalletClient({
+        account: this.#account, chain: this.#chain,
+        transport: http(this.#rpcUrl, { timeout: 30_000, retryCount: 2 }),
+      });
+      const hash = await wallet.sendTransaction({ account: this.#account, chain: this.#chain, to, value: this.#dripWei });
+      return { code: "Sent", hash };
+    } catch (e) {
+      this.#drips.delete(to.toLowerCase());
+      this.#dripsToday--;
+      throw e;
+    }
   }
 
   /** Finds a pending deposit's commitments from its DepositPending event,

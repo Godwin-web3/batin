@@ -54,9 +54,11 @@ export function useShieldAddress(chain: DepositChain | "sei"): { shield: string 
       if (!derived && c.receiver === receiver && c.vaults?.[chain]) setShield(c.vaults[chain]);
     } catch {}
     let live = true;
+    let auth: unknown;
+    try { auth = w.signShield("standing"); } catch { /* locked: derived escrow still shows */ }
     fetch("/api/solver/shield-address", {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ receiver }),
+      body: JSON.stringify({ receiver, auth }),
     }).then(async (r) => {
       const j = await r.json().catch(() => ({}));
       if (!live) return;
@@ -76,9 +78,11 @@ export function useShieldAddress(chain: DepositChain | "sei"): { shield: string 
   }, [receiver, chain, attempt]);
   const act = async (body: Record<string, unknown>): Promise<string | null> => {
     try {
+      const action = String(body.action ?? "standing");
+      const auth = w.signShield(action, String(body.slotId ?? ""));
       const r = await fetch("/api/solver/shield-address", {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ receiver, ...body }),
+        body: JSON.stringify({ receiver, ...body, auth }),
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) return j.error ?? "That didn't work. Try again.";

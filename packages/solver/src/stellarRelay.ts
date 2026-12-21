@@ -43,6 +43,10 @@ export class StellarRelay {
   #aspKp: StellarKeypair;
   #client: StellarPoolClient;
   #cfg: StellarConfig;
+  #inFlight = new Set<string>();
+  #sponsoredDay = "";
+  #sponsoredToday = 0;
+  static MAX_SPONSORED_PER_DAY = 200;
 
   constructor(opts: {
     relayerKp: StellarKeypair; aspKp: StellarKeypair;
@@ -76,12 +80,24 @@ export class StellarRelay {
     try { tx = stellarProvedTxFromJSON(body); }
     catch { throw new SolverError("BAD_TX", "That is not a proved Batin Stellar transaction.", 422); }
     checkStellarSponsored(tx, this.relayer);
+    const day = new Date().toISOString().slice(0, 10);
+    if (this.#sponsoredDay !== day) { this.#sponsoredDay = day; this.#sponsoredToday = 0; }
+    if (this.#sponsoredToday >= StellarRelay.MAX_SPONSORED_PER_DAY)
+      throw new SolverError("SPONSOR_BUDGET", "Today's sponsored Stellar transfers are used up.", 429);
+    const nfs = tx.built.witness.nullifiers.map((n) => n.toString());
+    if (nfs.some((n) => this.#inFlight.has(n)))
+      throw new SolverError("NULLIFIER_IN_FLIGHT", "That transaction is already being submitted.", 409);
+    nfs.forEach((n) => this.#inFlight.add(n));
+    this.#sponsoredToday++;
     try {
       const r = await this.#client.transact(this.#relayerKp, tx.built, tx.proved, "pool transact (sponsored)");
       return { hash: r.hash, ledger: r.ledger };
     } catch (e) {
+      this.#sponsoredToday--;
       throw new SolverError("STELLAR_RELAY_FAILED",
         `The Stellar pool would reject this transaction: ${String((e as Error)?.message ?? e).slice(0, 220)}`, 422);
+    } finally {
+      nfs.forEach((n) => this.#inFlight.delete(n));
     }
   }
 

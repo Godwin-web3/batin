@@ -23,6 +23,7 @@
 // refuses demo mode combined with real (evm) payouts.
 
 import http from "node:http";
+import { timingSafeEqual } from "node:crypto";
 import { loadConfig, type SolverConfig } from "./config.ts";
 import { Solver, publicQuote } from "./solver.ts";
 import { MockPayoutAdapter, EvmPayoutAdapter } from "./payout.ts";
@@ -115,13 +116,37 @@ export function createSolverServer(opts: {
   const shieldRequester = opts.shieldRequester ?? null;
   const shieldAddresses = opts.shieldAddresses ?? null;
   const quoteHits = new Map<string, number[]>(); // ip -> timestamps (ms)
+  // Behind the web proxy / a tunnel every request shares one socket peer, so
+  // keying on remoteAddress alone let one attacker spend the whole bucket
+  // and lock out every proxied user. Only trust forwarded headers when the
+  // operator says a proxy that overwrites them is in front
+  // (SOLVER_TRUST_FORWARDED_FOR=1); otherwise they are spoofable.
+  function clientIp(req: http.IncomingMessage): string {
+    if (process.env.SOLVER_TRUST_FORWARDED_FOR === "1") {
+      const cf = req.headers["cf-connecting-ip"];
+      if (typeof cf === "string" && cf.trim()) return cf.trim();
+      const xf = req.headers["x-forwarded-for"];
+      if (typeof xf === "string" && xf.trim()) return xf.split(",").pop()!.trim();
+    }
+    return req.socket.remoteAddress ?? "unknown";
+  }
   function rateLimited(ip: string): boolean {
     const now = Date.now();
     const windowStart = now - 60000;
     const hits = (quoteHits.get(ip) ?? []).filter((t) => t > windowStart);
     hits.push(now);
     quoteHits.set(ip, hits);
+    if (quoteHits.size > 10_000) {
+      for (const [k, v] of quoteHits) if (!v.some((t) => t > windowStart)) quoteHits.delete(k);
+    }
     return hits.length > config.rateLimitPerMinute;
+  }
+  function receiptsSecretOk(req: http.IncomingMessage): boolean {
+    const want = process.env.SOLVER_RECEIPTS_SECRET;
+    const got = req.headers["x-batin-receipts-secret"];
+    if (!want || typeof got !== "string") return false;
+    const a = Buffer.from(got), b = Buffer.from(want);
+    return a.length === b.length && timingSafeEqual(a, b);
   }
 
   /** One relay's three routes: GET info, POST transact, POST approve.
@@ -146,7 +171,7 @@ export function createSolverServer(opts: {
       sendJson(res, 200, relay.info());
       return true;
     }
-    if (rateLimited(req.socket.remoteAddress ?? "unknown")) {
+    if (rateLimited(clientIp(req))) {
       throw new SolverError("RATE_LIMITED", "Too many requests. Wait a minute and try again.", 429);
     }
     const body = await readJsonBody(req);
@@ -228,7 +253,7 @@ export function createSolverServer(opts: {
       }
 
       if (req.method === "POST" && route === "/quotes") {
-        if (rateLimited(req.socket.remoteAddress ?? "unknown")) {
+        if (rateLimited(clientIp(req))) {
           throw new SolverError("RATE_LIMITED", "Too many quote requests. Wait a minute and try again.", 429);
         }
         const body = await readJsonBody(req);
@@ -301,7 +326,7 @@ export function createSolverServer(opts: {
           return sendJson(res, 200, stellarRelay.info());
         }
         if (req.method === "POST" && (route === "/stellar-relay/transact" || route === "/stellar-relay/approve")) {
-          if (rateLimited(req.socket.remoteAddress ?? "unknown"))
+          if (rateLimited(clientIp(req)))
             throw new SolverError("RATE_LIMITED", "Too many requests. Wait a minute and try again.", 429);
           const body = await readJsonBody(req);
           if (route.endsWith("/transact")) return sendJson(res, 200, await stellarRelay.transact(body));
@@ -311,7 +336,7 @@ export function createSolverServer(opts: {
 
       if (req.method === "POST" && route === "/shield-request") {
         if (!shieldRequester) throw new SolverError("SHIELD_REQUEST_DISABLED", "Direct shield proving is not enabled on this solver.", 503);
-        if (rateLimited(req.socket.remoteAddress ?? "unknown"))
+        if (rateLimited(clientIp(req)))
           throw new SolverError("RATE_LIMITED", "Too many requests. Wait a minute and try again.", 429);
         const body = await readJsonBody(req);
         return sendJson(res, 200, await shieldRequester.prove(body));
@@ -319,12 +344,14 @@ export function createSolverServer(opts: {
 
       if (req.method === "POST" && route === "/shield-receipts") {
         if (!shieldAddresses) throw new SolverError("SHIELD_ADDRESS_DISABLED", "Shield addresses are not enabled on this solver.", 503);
+        if (rateLimited(clientIp(req)))
+          throw new SolverError("RATE_LIMITED", "Too many requests. Wait a minute and try again.", 429);
         const body = await readJsonBody(req);
-        return sendJson(res, 200, shieldAddresses.receipts(body));
+        return sendJson(res, 200, shieldAddresses.receipts(body, { serverSecretOk: receiptsSecretOk(req) }));
       }
       if (req.method === "POST" && route === "/shield-address") {
         if (!shieldAddresses) throw new SolverError("SHIELD_ADDRESS_DISABLED", "Shield addresses are not enabled on this solver.", 503);
-        if (rateLimited(req.socket.remoteAddress ?? "unknown"))
+        if (rateLimited(clientIp(req)))
           throw new SolverError("RATE_LIMITED", "Too many requests. Wait a minute and try again.", 429);
         const body = await readJsonBody(req);
         return sendJson(res, 200, await shieldAddresses.register(body));

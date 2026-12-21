@@ -89,7 +89,7 @@ test("results file quotes links and keeps the status", () => {
   assert.match(csv, /"https:\/\/batin\.example\/c#secret,1"/);
 });
 
-import { decodePayslip, encodePayslip, payslipFor, recipientKind } from "./payroll.ts";
+import { decodePayslip, encodePayslip, payslipFor, payslipMessage, recipientKind } from "./payroll.ts";
 
 test("payroll rows accept $handle and +phone, reject malformed ones", () => {
   const p = parsePayroll("name,address,amount\nAda,$ada,10\nBo,+2348012345678,20\nCy,$x,5\nDi,+123,5\n", 6, ok);
@@ -114,7 +114,19 @@ test("payslip shows only one employee and tampering breaks it", () => {
   assert.equal(slip.employee, "Ada Lovelace");
   assert.equal(slip.amount, "1500");
   const encoded = encodePayslip(slip);
-  assert.deepEqual(decodePayslip("#" + encoded), slip);
+  // Unsigned slips decode but are explicitly unverified: the checksum is
+  // public, so anyone can forge one.
+  assert.deepEqual(decodePayslip("#" + encoded), { ...slip, verified: false });
+  // Signed slips verify through the injected SDK verifier (real Schnorr
+  // check is covered in packages/sdk/test/auth.test.ts); an edited amount
+  // changes the signed message, so verification fails.
+  const signed = { ...slip, employerAddress: "batin1employer", sig: "sig-over-1500" };
+  const verify = (_a: string, _d: string, msg: string, sig: string) =>
+    sig === "sig-over-1500" && msg === payslipMessage(signed);
+  assert.equal(decodePayslip(encodePayslip(signed), verify)?.verified, true);
+  const forged = { ...signed, amount: "15000" };
+  assert.equal(decodePayslip(encodePayslip(forged), verify)?.verified, false);
+  assert.equal(decodePayslip(encodePayslip(signed))?.verified, false);
   assert.ok(!encoded.includes("900") && !JSON.stringify(slip).includes("Bo"));
   const tampered = encoded.slice(0, 4) + (encoded[4] === "A" ? "B" : "A") + encoded.slice(5);
   assert.equal(decodePayslip(tampered), null);
