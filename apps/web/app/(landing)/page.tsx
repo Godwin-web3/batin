@@ -9,6 +9,37 @@ import { CopyLine } from "@/components/landing/CopyLine";
 import { Kick } from "@/components/landing/Kick";
 import { Reveal } from "@/components/landing/Reveal";
 
+const chains = [
+  ["sei", "Sei", "USDC"], ["base", "Base", "USDC"], ["stellar", "Stellar", "USDC"],
+  ["elysium", "Elysium", "MockUSDC"], ["bnb", "BNB", "MockUSDC"], ["celo", "Celo", "USDC"],
+] as const;
+
+const proof = [
+  ["Passkey wallet", "Face ID or fingerprint. No seed phrase to write down."],
+  ["Payment links and QR", "Anyone can claim. The receiver picks the chain."],
+  ["Business till / POS", "Customers pay from any wallet. Takings stay private."],
+  ["Checkout SDK", "Hosted checkout and an embed for your own site."],
+  ["Payroll and payslips", "Each person sees only their own pay."],
+] as const;
+
+const live = [
+  "Six testnet pools: Sei, Base, Stellar, Elysium, BNB and Celo",
+  "Shield addresses that move arrivals into your private balance",
+  "Payment links and QR cash, with take-back until claimed",
+  "Payment requests anyone can pay, wallet or no wallet first",
+  "Passkey wallet with encrypted backup and restore",
+  "Till / POS, hosted checkout, payroll and payslips",
+];
+
+const notReady = [
+  "Mainnet. The deeper depth-27 pools are not live either",
+  "An audit, and a public setup ceremony. Neither has happened",
+  "Real value on Elysium and BNB: both use MockUSDC, a test token",
+  "Stellar shielding without an operator: today it is operator-swept",
+  "Phone-number registration: it stays off until SMS is in place",
+  "Fiat or local-currency cash-out: design only, no partner yet",
+];
+
 const trust = [
   ["The test setup", "One operator ran it, and could forge proofs and drain the pool. Mainnet needs a public ceremony."],
   ["The approval service", "It can refuse or delay a deposit. It can't move your money or block a refund."],
@@ -23,89 +54,181 @@ const foot = [
   ["/metrics", "Metrics"], ["/status", "Status"], ["/docs/spec", "Spec"], ["/docs/licences", "Licences"], ["/brand", "Brand"],
 ];
 
+function Screens() {
+  return (
+    <div className="sf-screens">
+      <figure>
+        <div className="sf-phone" aria-hidden="true">
+          <div className="sf-phone-top"><span>batin</span><span>Testnet</span></div>
+          <div className="sf-phone-body">
+            <p className="sf-phone-h">Paid in the open. Kept out of sight.</p>
+            <p>Share one address and get paid from any wallet. The chain sees money arrive. Only you see what you hold and who you pay.</p>
+            <p className="sf-phone-fine">USDC on six testnets: Sei, Base, Stellar, Elysium, BNB and Celo. MockUSDC on Elysium and BNB.</p>
+          </div>
+          <div className="sf-phone-acts"><span className="sf-phone-btn">Start</span><span className="sf-phone-btn ghost">Restore a wallet</span></div>
+        </div>
+        <figcaption><b>Welcome.</b> One tap and a passkey makes the wallet.</figcaption>
+      </figure>
+      <figure>
+        <div className="sf-phone" aria-hidden="true">
+          <div className="sf-phone-top"><span>batin</span><span>Testnet</span></div>
+          <div className="sf-phone-body">
+            <div className="sf-vault">
+              <p>Private balance <span>Only you</span></p>
+              <p className="sf-hidden-amt">•••• <small>USDC</small></p>
+            </div>
+            <div className="sf-phone-row"><span className="sf-phone-btn">Add money</span><span className="sf-phone-btn ghost">Withdraw</span></div>
+            <div className="sf-phone-actions"><span>Pay</span><span>Receive</span><span>Request</span><span>Scan</span></div>
+            <p className="sf-phone-label">By network</p>
+            <ul className="sf-phone-nets">
+              {chains.slice(0, 3).map(([id, n]) => (
+                <li key={id}><img src={`/chains/${id}.svg`} alt="" width={22} height={22} /><span>USDC · {n}<small>Private balance</small></span><em>Hidden</em></li>
+              ))}
+            </ul>
+          </div>
+        </div>
+        <figcaption><b>Home.</b> One private balance, broken down by network.</figcaption>
+      </figure>
+      <figure>
+        <div className="sf-phone" aria-hidden="true">
+          <div className="sf-phone-top"><span>batin</span><span>Testnet</span></div>
+          <div className="sf-phone-body">
+            <p className="sf-phone-h sm">Receive</p>
+            <div className="sf-phone-tabs"><span data-on="true">Any wallet</span><span>Batin</span><span>Request</span></div>
+            <p>From any wallet: one shield address per network. USDC sent to it shields itself, even while your phone is off.</p>
+            <div className="sf-phone-nets pick">
+              {chains.map(([id, n]) => <span key={id}><img src={`/chains/${id}.svg`} alt="" width={22} height={22} />{n}</span>)}
+            </div>
+            <div className="sf-phone-addr"><span>Your shield address</span><b>Copy</b></div>
+          </div>
+        </div>
+        <figcaption><b>Receive.</b> One address to share, on the network they use.</figcaption>
+      </figure>
+    </div>
+  );
+}
+
 export default function Home() {
   return (
     <main id="main">
       <Reveal />
       <Hero />
+
+      <section className="sf-proof" data-ground="dark" aria-labelledby="proof-h">
+        <div className="sf-reveal">
+          <Kick>What Batin is</Kick>
+          <h2 id="proof-h">A private payments app, live on six testnets.</h2>
+          <p className="sf-proof-lede">Send normal. Receive private. Claim anywhere. The arrival is public; what you hold, and who you pay next, is not.</p>
+        </div>
+        <ul className="sf-chains sf-reveal" aria-label="The six testnet networks">
+          {chains.map(([id, n, asset]) => (
+            <li key={id}><img src={`/chains/${id}.svg`} alt="" width={34} height={34} /><span>{n}<small>{asset} · testnet</small></span></li>
+          ))}
+        </ul>
+        <ul className="sf-proof-list sf-reveal">
+          {proof.map(([t, p]) => <li key={t}><b>{t}</b><span>{p}</span></li>)}
+        </ul>
+        <div className="sf-reveal">
+          <Screens />
+          <p className="sf-fine">The real welcome, home and receive screens, redrawn for this page. Balances are hidden, not invented, and no account is shown.</p>
+          <div className="sf-proof-acts">
+            <Link href="/app" className="sf-cta">Try the testnet app</Link>
+            <Link href="#how" className="sf-hero-how">How it works</Link>
+          </div>
+        </div>
+      </section>
+
       <Follow />
 
       <div className="sf-sky sf-rise" data-ground="light">
         <div className="sf-sky-bg" aria-hidden="true" />
         <WaveEdge to="#dfe9ec" />
-        <section className="sf-sec" aria-labelledby="link-h">
+        <section className="sf-sec" id="people" aria-labelledby="link-h">
           <div className="sf-head sf-reveal">
-            <Kick>Links</Kick>
+            <Kick>For people</Kick>
             <h2 id="link-h">Send a link. They pick where it lands.</h2>
-            <p>A link is cash. Whoever opens it first claims it.</p>
+            <p>Get paid from any wallet, pay privately, or send money as a link or QR code. Whoever opens it first claims it, on the chain they choose. Until then, you can take it back.</p>
           </div>
           <div className="sf-reveal"><LinkDemo /></div>
+          <ul className="sf-points sf-reveal">
+            <li><b>Get paid without exposing your balance.</b><span>Share a shield address or a payment request. Arrivals shield themselves.</span></li>
+            <li><b>Pay without publishing your life.</b><span>The chain sees a private payment happened, not who paid whom, or how much.</span></li>
+            <li><b>No wallet needed to receive.</b><span>A link or QR code is enough to claim. A passkey makes their wallet on the spot.</span></li>
+          </ul>
         </section>
 
         <section className="sf-sec sf-dk" id="features" aria-labelledby="work-h">
           <div className="sf-head sf-reveal">
-            <Kick mark>Business</Kick>
+            <Kick mark>For businesses</Kick>
             <h2 id="work-h">Pay a team. Run a till.</h2>
-            <p>The same private balance, put to work.</p>
+            <p>The same private balance, put to work: a phone till, hosted checkout, and payroll where nobody sees anyone else&apos;s pay.</p>
           </div>
           <div className="sf-work sf-reveal">
             <div className="sf-item">
-            <div><h3>Payslips</h3><p>Each person sees only their own pay.</p></div>
+            <div><h3>Payroll and payslips</h3><p>Each person sees only their own pay.</p></div>
             <div className="sf-hung"><dl className="sf-slip sf-pay">
-              <div className="sf-sum"><dt>Net pay</dt><dd>1,500.00 <small>USDC</small></dd></div>
-              <div><dt>Employee</dt><dd>Ada Okafor</dd></div>
-              <div><dt>Employer</dt><dd>Lantern Studio</dd></div>
-              <div><dt>Period</dt><dd>December 2026</dd></div>
-              <div className="sf-wide"><dt>Date</dt><dd>18 Dec 2026</dd></div>
-              <div><dt>Status</dt><dd>Paid to private balance</dd></div>
+              <div className="sf-sum"><dt>Net pay</dt><dd>Only they see it</dd></div>
+              <div><dt>Paid to</dt><dd>Private balance</dd></div>
+              <div><dt>Payslip</dt><dd>Theirs alone</dd></div>
+              <div><dt>Everyone else</dt><dd>Sees nothing</dd></div>
             </dl></div>
             </div>
             <div className="sf-item">
-            <div><h3>Till</h3><p>Customers pay from any wallet.</p></div>
+            <div><h3>Till / POS</h3><p>Customers pay from any wallet.</p></div>
             <div className="sf-hung"><div className="sf-slip"><Till /></div></div>
             </div>
             <div className="sf-item">
             <div><h3>Checkout</h3><p>The sale lands in your private balance.</p></div>
             <div className="sf-hung"><dl className="sf-slip sf-pay">
-              <div className="sf-sum"><dt>Odeya Books</dt><dd>18.00 <small>USDC</small></dd></div>
-              <div><dt>Order</dt><dd>INV-204</dd></div>
+              <div className="sf-sum"><dt>Order total</dt><dd>Kept private</dd></div>
               <div><dt>Pay with</dt><dd>Batin or any wallet</dd></div>
+              <div><dt>Sales</dt><dd>Only you see them</dd></div>
             </dl></div>
             </div>
           </div>
-          <p className="sf-fine">Names and amounts are examples.</p>
+          <p className="sf-fine">The till keypad is a demo; no money moves. <Link href="/pos">Open the real till</Link> or <Link href="/checkout">the real checkout</Link>.</p>
         </section>
 
         <section className="sf-sec sf-dev" id="developers" aria-labelledby="dev-h">
           <div className="sf-reveal">
-            <Kick>Developers</Kick>
+            <Kick>For developers</Kick>
             <h2 id="dev-h">Build on the same pools.</h2>
-            <p>The TypeScript library behind the app. You bring the prover.</p>
+            <p>The TypeScript library behind the app: payment links, payment requests and checkout, on the same six testnets. You bring the prover.</p>
             <CopyLine text="npm install batin-sdk" />
-            <p className="sf-links"><Link href="/docs/sdk-quickstart">Read the quickstart</Link><a href={NPM_URL} rel="noreferrer">View on npm</a></p>
+            <p className="sf-links"><Link href="/docs/sdk-quickstart">Read the quickstart</Link><a href={NPM_URL} rel="noreferrer">View on npm</a><Link href="/docs/contracts">Contracts</Link><Link href="/status">Live status</Link></p>
           </div>
-          <pre className="sf-reveal" tabIndex={0} aria-label="Example: make a payment link"><code>{`const wallet = new BatinWallet(
+          <pre className="sf-reveal" tabIndex={0} aria-label="Example code: make a payment link"><code>{`const wallet = new BatinWallet(
   deriveKeys(generateSeed()),
   { client: publicClient(), prover },
 );
 
 await wallet.sync();
 
-`}<i>{`// 5 USDC, held by a link`}</i>{`
+`}<i>{`// a payment link, held by whoever opens it`}</i>{`
 const { url, tx } = await wallet.createPaymentLink(
-  2n, 5_000_000n, relayer, "https://batin.online",
+  2n, amount, relayer, "https://batin.online",
 );
 await batinSubmitter()(tx);`}</code></pre>
         </section>
 
         <section className="sf-sec sf-limits sf-dk" id="security" aria-labelledby="sec-h">
           <div className="sf-reveal">
-            <Kick>Limits</Kick>
-            <h2 id="sec-h">Not ready for real money.</h2>
-            <p>Testnet only, and nobody has audited it.</p>
+            <Kick>Honest limits</Kick>
+            <h2 id="sec-h">Live today on testnet. Not ready for real money.</h2>
+            <p>Everything below is testnet only, and nobody has audited it. Use test funds.</p>
             <p className="sf-links"><Link href="/docs/threat-model">Read the threat model</Link><Link href="/status">See live status</Link></p>
           </div>
-          <div className="sf-reveal">
+          <div className="sf-live-not sf-reveal">
+            <div>
+              <h3>Live today on testnet</h3>
+              <ul>{live.map((x) => <li key={x}>{x}</li>)}</ul>
+            </div>
+            <div>
+              <h3>Not ready yet</h3>
+              <ul>{notReady.map((x) => <li key={x}>{x}</li>)}</ul>
+            </div>
+          </div>
+          <div className="sf-trust sf-reveal">
             <h3>Until then, you are trusting</h3>
             <dl>{trust.map(([t, p]) => <div key={t}><dt>{t}</dt><dd>{p}</dd></div>)}</dl>
             <p>There is no Batin token. Anything trading under the name isn&apos;t us.</p>
@@ -126,7 +249,10 @@ await batinSubmitter()(tx);`}</code></pre>
           <p><b>bātin</b> The side only you see.</p>
         </div>
         <div className="sf-end">
-          <Link href="/app" className="sf-cta">Open the testnet app</Link>
+          <div className="sf-proof-acts">
+            <Link href="/app" className="sf-cta">Try the testnet app</Link>
+            <Link href="#how" className="sf-hero-how">How it works</Link>
+          </div>
           <ul>{foot.map(([h, t]) => <li key={h}><Link href={h}>{t}</Link></li>)}<li><a href="https://github.com/Godwin-web3/batin" rel="noreferrer">GitHub</a></li></ul>
         </div>
         <p className="sf-fine">Testnet only. Not audited. Use test funds. Elysium and BNB use MockUSDC. The SDK is Apache-2.0.</p>

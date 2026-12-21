@@ -2,6 +2,44 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-21 (preview) — Landing sells the facts
+
+Branch `feat/frontend-sell-batin`, from `fix/hero-app-screen`. Preview only.
+
+- Hero keeps "Paid in the open. Kept out of sight." and now says plainly:
+  receive USDC privately, payment links anyone can claim on their chosen
+  chain, passkey instead of a seed phrase, live on six testnets. Two clear
+  actions: Try the testnet app, and How it works.
+- Proof strip straight after the hero: the six chain logos and names
+  (MockUSDC named on Elysium and BNB), passkey wallet, payment links/QR,
+  till/POS, checkout SDK, payroll/payslips.
+- The real welcome, home and receive screens shown early, redrawn from the
+  app with balances hidden. No invented balances, names or amounts; the
+  link and till demos are labelled as demos, and the till starts empty.
+- Sections named For people, For businesses and For developers.
+- Honesty section split into "Live today on testnet" and "Not ready yet":
+  unaudited, MockUSDC, Stellar operator-swept, phone registration off, no
+  fiat cash-out, depth-27/mainnet not live. Trust list kept.
+- Not changed: contracts, circuits, SDK, keys, addresses, money calls, or
+  the hero fixes from `fix/hero-app-screen`.
+
+## 2026-12-21 (preview) — Hero and app first screen fixes
+
+Branch `fix/hero-app-screen`, from live `d849d06`. Preview only.
+
+- Hero slip now starts fully below the fixed header and fades in, so it
+  never crosses "Testnet, not audited" or "Open app" on desktop or phones.
+- The dipped copy of "Paid in the open." sits exactly under the ink copy in
+  the second line's colour, clipped along the same wave samples, so the
+  descender of "open." reads as one letter split by the surface.
+- "Follow one payment" step labels sit on the section ground above the
+  rule; the arc passes behind the words instead of striking through them.
+  Pinned section shortened (380vh to 340vh).
+- App welcome names the money and networks: "USDC on six testnets: Sei,
+  Base, Stellar, Elysium, BNB and Celo. MockUSDC on Elysium and BNB."
+  Restore lines up with Start's straight edge.
+- Not changed: contracts, circuits, SDK, keys, addresses, money calls.
+
 ## 2026-12-21 — Stellar event archive actually persists
 
 - Cause of the frozen archive (stuck at ledger 6281462 since Dec 16):
