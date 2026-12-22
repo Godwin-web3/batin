@@ -40,9 +40,11 @@ const rpc = CELO_SEPOLIA.rpcUrls.default.http[0];
 const pub = publicClient(rpc, CELO_SEPOLIA);
 if ((await pub.getChainId()) !== 11142220) throw new Error("Celo Sepolia testnet 11142220 only");
 const walletOf = (a: any) => createWalletClient({ account: a, chain: CELO_SEPOLIA, transport: http(rpc) });
-const BUILD = new URL("../../circuits/build/", import.meta.url).pathname;
+// Deployed testnet pools are depth 20 / 11-input: prove with the legacy
+// artifacts, never packages/circuits/build (depth-27 candidate).
+const BUILD = new URL("../../circuits/legacy-depth20/", import.meta.url).pathname;
 const prover = async (input: Record<string, unknown>) =>
-  snarkjs.groth16.fullProve(input, BUILD + "main_joinsplit_js/main_joinsplit.wasm", BUILD + "joinsplit_final.zkey");
+  snarkjs.groth16.fullProve(input, BUILD + "main_joinsplit.wasm", BUILD + "joinsplit_final.zkey");
 const w = new BatinWallet(deriveKeys(Buffer.from(secrets.seedHex, "hex")), {
   client: pub, prover, pool: CELO_SEPOLIA_DEPLOYMENT.pool, chainId: 11142220n,
   fromBlock: CELO_SEPOLIA_DEPLOYMENT.deployBlock, allowOtherPool: true,

@@ -21,21 +21,22 @@ import { evmAddressProblem } from "@/lib/wallet/address";
 import { checkExitAmount, exitRemainder, exitRoute, isExactExit, DRILL_USDC } from "@/lib/wallet/exit";
 import { sameUnresolved } from "@/lib/wallet/inflight-rules";
 import {
-  ASSETS, txUrl, baseTxUrl, elysiumTxUrl, bnbTxUrl, celoTxUrl,
-  ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, STELLAR_ENABLED, type AssetId,
+  txUrl, baseTxUrl, elysiumTxUrl, bnbTxUrl, celoTxUrl,
+  ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, STELLAR_ENABLED,
+  chainAssets, chainAsset, type AssetId,
 } from "@/lib/config";
 
 type ExitChain = "sei" | "base" | "elysium" | "bnb" | "celo";
 
 const META: Record<ExitChain, {
   name: string; network: string; explorer: string; txUrl: (h: string) => string;
-  symbol: string; gasName: string;
+  gasName: string;
 }> = {
-  sei: { name: "Sei", network: "Sei Atlantic-2 (testnet)", explorer: "Seiscan", txUrl, symbol: "USDC", gasName: "testnet SEI" },
-  base: { name: "Base", network: "Base Sepolia (testnet)", explorer: "Basescan", txUrl: baseTxUrl, symbol: "USDC", gasName: "Base Sepolia ETH" },
-  elysium: { name: "Elysium", network: "Elysium testnet", explorer: "Elysium explorer", txUrl: elysiumTxUrl, symbol: "MockUSDC", gasName: "Elysium testnet HYPE" },
-  bnb: { name: "BNB", network: "BNB Smart Chain testnet", explorer: "BNB explorer", txUrl: bnbTxUrl, symbol: "MockUSDC", gasName: "BNB testnet tBNB" },
-  celo: { name: "Celo", network: "Celo Sepolia (testnet)", explorer: "Celo explorer", txUrl: celoTxUrl, symbol: "USDC", gasName: "Celo Sepolia CELO" },
+  sei: { name: "Sei", network: "Sei Atlantic-2 (testnet)", explorer: "Seiscan", txUrl, gasName: "testnet SEI" },
+  base: { name: "Base", network: "Base Sepolia (testnet)", explorer: "Basescan", txUrl: baseTxUrl, gasName: "Base Sepolia ETH" },
+  elysium: { name: "Elysium", network: "Elysium testnet", explorer: "Elysium explorer", txUrl: elysiumTxUrl, gasName: "Elysium testnet HYPE" },
+  bnb: { name: "BNB", network: "BNB Smart Chain testnet", explorer: "BNB explorer", txUrl: bnbTxUrl, gasName: "BNB testnet tBNB" },
+  celo: { name: "Celo", network: "Celo Sepolia (testnet)", explorer: "Celo explorer", txUrl: celoTxUrl, gasName: "Celo Sepolia CELO" },
 };
 
 export function EmergencyExit({ back }: { back: () => void }) {
@@ -51,8 +52,11 @@ export function EmergencyExit({ back }: { back: () => void }) {
   const [chain, setChain] = useState<ExitChain>("sei");
   const m = META[chain];
   const [asset, setAsset] = useState<AssetId>(2);
-  const logAsset: AssetId = chain === "sei" ? asset : 2;
-  const symbol = chain === "sei" ? ASSETS[asset].symbol : m.symbol;
+  // Asset list from the chain's registry; fall back to its first asset
+  // when the selected one isn't held there.
+  const reg = chainAsset(chain, asset) ?? chainAssets(chain)[0];
+  const logAsset: AssetId = reg.asset;
+  const symbol = reg.symbol;
   const [amount, setAmount] = useState("");
   const [sweep, setSweep] = useState(false);
   const [to, setTo] = useState("");
@@ -112,7 +116,7 @@ export function EmergencyExit({ back }: { back: () => void }) {
       const amt = sweep ? null : exitAmt;
       if (chain === "sei") return emergencyExitSei(wallet, entry, logAsset, amt, dest, rep);
       const fn = chain === "base" ? emergencyExitBase : chain === "elysium" ? emergencyExitElysium : chain === "bnb" ? emergencyExitBnb : emergencyExitCelo;
-      return fn(wallet, entry, amt, dest, rep);
+      return fn(wallet, entry, amt, dest, rep, logAsset);
     };
     const track = { kind: "withdraw" as const, chain, asset: logAsset, amount: exitAmt.toString(), to: dest };
     const same = sameUnresolved(w.inflight, track);
@@ -198,14 +202,15 @@ export function EmergencyExit({ back }: { back: () => void }) {
             ))}
           </div>
         ) : null}
-        {chain === "sei" ? (
+        {chainAssets(chain).length > 1 ? (
           <div className="seg" role="group" aria-label="Asset">
-            {([2, 1] as AssetId[]).map((a) => (
-              <button key={a} type="button" aria-pressed={asset === a}
-                onClick={() => { setAsset(a); setAmount(""); setSweep(false); setErr(null); }}>{ASSETS[a].symbol}</button>
+            {chainAssets(chain).map((a) => (
+              <button key={a.asset} type="button" aria-pressed={logAsset === a.asset}
+                onClick={() => { setAsset(a.asset); setAmount(""); setSweep(false); setErr(null); }}>{a.symbol}</button>
             ))}
           </div>
         ) : null}
+        {logAsset === 4 ? <p className="help">cNGN is naira, not dollars. The exit pays cNGN to the address below.</p> : null}
         <BalanceStrip chain={chain} label={`Private ${m.name} balance`}
           amount={w.conceal ? "•••" : ready ? fmtAmt(bal) : "…"} sym={symbol}
           note={syncError ? "Couldn't sync. Money is safe" : ready ? (notes > 1 ? `${notes} notes · up to ${fmtAmt(max)} in one exit` : m.network) : `Reading the ${m.name} pool…`} />
@@ -219,7 +224,7 @@ export function EmergencyExit({ back }: { back: () => void }) {
               onChange={(e) => { setAmount(e.target.value.replace(/[^0-9.]/g, "")); setErr(null); }} aria-describedby="exit-amt-help" />
           </div>
           <div className="chips">
-            {logAsset === 2 ? <button type="button" className="chip" onClick={() => { setSweep(false); setAmount("1"); setErr(null); }}>$1 drill</button> : null}
+            {logAsset === 2 || logAsset === 3 ? <button type="button" className="chip" onClick={() => { setSweep(false); setAmount("1"); setErr(null); }}>$1 drill</button> : null}
             {max > 0n ? <button type="button" className="chip" aria-pressed={sweep} onClick={() => { setSweep(!sweep); setErr(null); }}>Exit max {fmtAmt(max)}</button> : null}
           </div>
           <p className="help" id="exit-amt-help">

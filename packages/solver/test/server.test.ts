@@ -300,34 +300,17 @@ test("base + elysium relay HTTP: info, approve, idempotent approve, gate errors"
   assert.equal(info.status, 200);
   assert.equal(info.body.relayer, TEST_ADDR);
   assert.equal(info.body.chainId, 84532);
-  assert.equal(info.body.pool, "0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27");
+  assert.equal(info.body.pool, "0xCbdDF68bb92B75e094533de26b0e287b9fB435BF");
   assert.equal(info.body.fee, "0");
   assert.equal(info.body.capabilities.privateSend, true);
   assert.equal(info.body.capabilities.unshield, true);
-  assert.equal(info.body.capabilities.aspApprove, true);
+  assert.equal(info.body.capabilities.aspApprove, false); // gen-3 instant shield
   assert.equal(info.body.capabilities.shield, false);
 
+  // Gen-3 Base pool shields instantly: approve is an idempotent no-op.
   const approved = await jsonFetch(base, "/base-relay/approve", postJson({ id: "7", commitments: [C0, C1] }));
   assert.equal(approved.status, 200);
-  assert.deepEqual(approved.body, {
-    hash: "0x" + "ab".repeat(32), alreadyApproved: false, id: "7",
-  });
-
-  const again = await jsonFetch(base, "/base-relay/approve", postJson({ id: "8", commitments: [C0, C1] }));
-  assert.equal(again.status, 200);
-  assert.deepEqual(again.body, { hash: null, alreadyApproved: true, id: "8" });
-
-  const notPending = await jsonFetch(base, "/base-relay/approve", postJson({ id: "9", commitments: [C0, C1] }));
-  assert.equal(notPending.status, 422);
-  assert.equal(notPending.body.error.code, "DEPOSIT_NOT_PENDING");
-
-  const badId = await jsonFetch(base, "/base-relay/approve", postJson({ id: 7, commitments: [C0, C1] }));
-  assert.equal(badId.status, 422);
-  assert.equal(badId.body.error.code, "BAD_DEPOSIT_ID");
-
-  const badCommitments = await jsonFetch(base, "/base-relay/approve", postJson({ id: "7", commitments: [C0] }));
-  assert.equal(badCommitments.status, 422);
-  assert.equal(badCommitments.body.error.code, "BAD_COMMITMENTS");
+  assert.deepEqual(approved.body, { hash: null, alreadyApproved: true, id: "7" });
 
   const elyInfo = await jsonFetch(base, "/elysium-relay/info");
   assert.equal(elyInfo.status, 200);

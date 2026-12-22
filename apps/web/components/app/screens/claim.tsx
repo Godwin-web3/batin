@@ -57,7 +57,7 @@ export function useBaseClaim(link: ReturnType<typeof parseLink> | null) {
     if (r) {
       setRes({ status: r.status, hash: r.status === "claimed" ? r.hash : undefined });
       if (r.status === "claimed") {
-        await w.log({ kind: "claim", asset: 2, amount: link.amount.toString(), hash: r.hash, note: "private Base balance", chain: "base" });
+        await w.log({ kind: "claim", asset: Number(link.tokenId) as AssetId, amount: link.amount.toString(), hash: r.hash, note: "private Base balance", chain: "base" });
         w.refreshBase();
       }
     }
@@ -85,12 +85,12 @@ export function useBaseClaim(link: ReturnType<typeof parseLink> | null) {
         const c = await claimBaseLink(w.baseWallet!, link, rep);
         if (c.status !== "claimed") return { status: c.status as string };
         claimHash = c.hash;
-        await w.log({ kind: "claim", asset: 2, amount: link.amount.toString(), hash: c.hash, note: "private Base balance", chain: "base" });
+        await w.log({ kind: "claim", asset: Number(link.tokenId) as AssetId, amount: link.amount.toString(), hash: c.hash, note: "private Base balance", chain: "base" });
         w.refreshBase();
         // withdrawBase reports sync/prove/submit/final; map onto the second half.
         const map = { sync: "wsync", prove: "wprove", submit: "wsubmit", final: "wfinal" } as const;
-        const out = await withdrawBase(w.baseWallet!, link.amount, to, (id, state, detail) => rep(map[id as keyof typeof map] ?? id, state, detail));
-        await w.log({ kind: "withdraw", asset: 2, amount: link.amount.toString(), hash: out.hash, to: short(to, 4), note: "private Base balance", chain: "base" });
+        const out = await withdrawBase(w.baseWallet!, link.amount, to, (id, state, detail) => rep(map[id as keyof typeof map] ?? id, state, detail), Number(link.tokenId) as AssetId);
+        await w.log({ kind: "withdraw", asset: Number(link.tokenId) as AssetId, amount: link.amount.toString(), hash: out.hash, to: short(to, 4), note: "private Base balance", chain: "base" });
         w.refreshBase();
         return { status: "withdrawn", hash: out.hash as string };
       },
@@ -127,7 +127,7 @@ export function useElysiumClaim(link: ReturnType<typeof parseLink> | null) {
     if (r) {
       setRes({ status: r.status, hash: r.status === "claimed" ? r.hash : undefined });
       if (r.status === "claimed") {
-        await w.log({ kind: "claim", asset: 2, amount: link.amount.toString(), hash: r.hash, note: "private Elysium balance", chain: "elysium" });
+        await w.log({ kind: "claim", asset: Number(link.tokenId) as AssetId, amount: link.amount.toString(), hash: r.hash, note: "private Elysium balance", chain: "elysium" });
         w.refreshElysium();
       }
     }
@@ -152,11 +152,11 @@ export function useElysiumClaim(link: ReturnType<typeof parseLink> | null) {
         const c = await claimElysiumLink(w.elysiumWallet!, link, rep);
         if (c.status !== "claimed") return { status: c.status as string };
         claimHash = c.hash;
-        await w.log({ kind: "claim", asset: 2, amount: link.amount.toString(), hash: c.hash, note: "private Elysium balance", chain: "elysium" });
+        await w.log({ kind: "claim", asset: Number(link.tokenId) as AssetId, amount: link.amount.toString(), hash: c.hash, note: "private Elysium balance", chain: "elysium" });
         w.refreshElysium();
         const map = { sync: "wsync", prove: "wprove", submit: "wsubmit", final: "wfinal" } as const;
-        const out = await withdrawElysium(w.elysiumWallet!, link.amount, to, (id, state, detail) => rep(map[id as keyof typeof map] ?? id, state, detail));
-        await w.log({ kind: "withdraw", asset: 2, amount: link.amount.toString(), hash: out.hash, to: short(to, 4), note: "private Elysium balance", chain: "elysium" });
+        const out = await withdrawElysium(w.elysiumWallet!, link.amount, to, (id, state, detail) => rep(map[id as keyof typeof map] ?? id, state, detail), Number(link.tokenId) as AssetId);
+        await w.log({ kind: "withdraw", asset: Number(link.tokenId) as AssetId, amount: link.amount.toString(), hash: out.hash, to: short(to, 4), note: "private Elysium balance", chain: "elysium" });
         w.refreshElysium();
         return { status: "withdrawn", hash: out.hash as string };
       },
@@ -190,7 +190,7 @@ export function useBnbClaim(link: ReturnType<typeof parseLink> | null) {
     if (r) {
       setRes({ status: r.status, hash: r.status === "claimed" ? r.hash : undefined });
       if (r.status === "claimed") {
-        await w.log({ kind: "claim", asset: 2, amount: link.amount.toString(), hash: r.hash, note: "private BNB balance", chain: "bnb" });
+        await w.log({ kind: "claim", asset: Number(link.tokenId) as AssetId, amount: link.amount.toString(), hash: r.hash, note: "private BNB balance", chain: "bnb" });
         w.refreshBnb();
       }
     }
@@ -215,11 +215,11 @@ export function useBnbClaim(link: ReturnType<typeof parseLink> | null) {
         const c = await claimBnbLink(w.bnbWallet!, link, rep);
         if (c.status !== "claimed") return { status: c.status as string };
         claimHash = c.hash;
-        await w.log({ kind: "claim", asset: 2, amount: link.amount.toString(), hash: c.hash, note: "private BNB balance", chain: "bnb" });
+        await w.log({ kind: "claim", asset: Number(link.tokenId) as AssetId, amount: link.amount.toString(), hash: c.hash, note: "private BNB balance", chain: "bnb" });
         w.refreshBnb();
         const map = { sync: "wsync", prove: "wprove", submit: "wsubmit", final: "wfinal" } as const;
-        const out = await withdrawBnb(w.bnbWallet!, link.amount, to, (id, state, detail) => rep(map[id as keyof typeof map] ?? id, state, detail));
-        await w.log({ kind: "withdraw", asset: 2, amount: link.amount.toString(), hash: out.hash, to: short(to, 4), note: "private BNB balance", chain: "bnb" });
+        const out = await withdrawBnb(w.bnbWallet!, link.amount, to, (id, state, detail) => rep(map[id as keyof typeof map] ?? id, state, detail), Number(link.tokenId) as AssetId);
+        await w.log({ kind: "withdraw", asset: Number(link.tokenId) as AssetId, amount: link.amount.toString(), hash: out.hash, to: short(to, 4), note: "private BNB balance", chain: "bnb" });
         w.refreshBnb();
         return { status: "withdrawn", hash: out.hash as string };
       },
@@ -254,7 +254,7 @@ export function useCeloClaim(link: ReturnType<typeof parseLink> | null) {
     if (r) {
       setRes({ status: r.status, hash: r.status === "claimed" ? r.hash : undefined });
       if (r.status === "claimed") {
-        await w.log({ kind: "claim", asset: 2, amount: link.amount.toString(), hash: r.hash, note: "private Celo balance", chain: "celo" });
+        await w.log({ kind: "claim", asset: Number(link.tokenId) as AssetId, amount: link.amount.toString(), hash: r.hash, note: "private Celo balance", chain: "celo" });
         w.refreshCelo();
       }
     }
@@ -279,11 +279,11 @@ export function useCeloClaim(link: ReturnType<typeof parseLink> | null) {
         const c = await claimCeloLink(w.celoWallet!, link, rep);
         if (c.status !== "claimed") return { status: c.status as string };
         claimHash = c.hash;
-        await w.log({ kind: "claim", asset: 2, amount: link.amount.toString(), hash: c.hash, note: "private Celo balance", chain: "celo" });
+        await w.log({ kind: "claim", asset: Number(link.tokenId) as AssetId, amount: link.amount.toString(), hash: c.hash, note: "private Celo balance", chain: "celo" });
         w.refreshCelo();
         const map = { sync: "wsync", prove: "wprove", submit: "wsubmit", final: "wfinal" } as const;
-        const out = await withdrawCelo(w.celoWallet!, link.amount, to, (id, state, detail) => rep(map[id as keyof typeof map] ?? id, state, detail));
-        await w.log({ kind: "withdraw", asset: 2, amount: link.amount.toString(), hash: out.hash, to: short(to, 4), note: "private Celo balance", chain: "celo" });
+        const out = await withdrawCelo(w.celoWallet!, link.amount, to, (id, state, detail) => rep(map[id as keyof typeof map] ?? id, state, detail), Number(link.tokenId) as AssetId);
+        await w.log({ kind: "withdraw", asset: Number(link.tokenId) as AssetId, amount: link.amount.toString(), hash: out.hash, to: short(to, 4), note: "private Celo balance", chain: "celo" });
         w.refreshCelo();
         return { status: "withdrawn", hash: out.hash as string };
       },

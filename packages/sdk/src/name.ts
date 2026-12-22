@@ -35,12 +35,22 @@ export interface NameProof extends NameSig {
   signerY: bigint;
 }
 
-function challenge(label: string, name: string, ownerPub: bigint, x: bigint, y: bigint, rx: bigint, ry: bigint): bigint {
-  const pre = concat(
-    utf8ToBytes(label), utf8ToBytes(name),
-    toBE(ownerPub, 32), toBE(x, 32), toBE(y, 32), toBE(rx, 32), toBE(ry, 32),
-  );
-  const e = fromBE(keccak_256(pre)) % SUBORDER;
+export interface NameDomain { chainId: bigint; contract: string; nonce: bigint }
+function word(v: bigint): Uint8Array { return toBE(v, 32); }
+function addrWord(a: string): Uint8Array {
+  const h = a.startsWith("0x") ? a.slice(2) : a;
+  if (!/^[0-9a-fA-F]{40}$/.test(h)) throw new RangeError("bad contract address");
+  return toBE(BigInt("0x" + h), 32);
+}
+function abiString(s: string): Uint8Array {
+  const b = utf8ToBytes(s); const pad = new Uint8Array((32 - (b.length % 32)) % 32);
+  return concat(word(BigInt(b.length)), b, pad);
+}
+function challenge(label: string, domain: NameDomain, name: string, ownerPub: bigint, x: bigint, y: bigint, rx: bigint, ry: bigint): bigint {
+  const node = keccak_256(utf8ToBytes(name));
+  // abi.encode(label, chainid, contract, node, nonce): string is dynamic (offset 160)
+  const domainHash = keccak_256(concat(word(160n), word(domain.chainId), addrWord(domain.contract), node, word(domain.nonce), abiString(label)));
+  const e = fromBE(keccak_256(concat(domainHash, word(ownerPub), word(x), word(y), word(rx), word(ry)))) % SUBORDER;
   return e === 0n ? 1n : e;
 }
 
@@ -52,41 +62,41 @@ function nonce(viewKey: bigint, msg: Uint8Array): bigint {
   throw new Error("name nonce failed");
 }
 
-function sign(label: string, viewKey: bigint, name: string, ownerPub: bigint, x: bigint, y: bigint): NameProof {
+function sign(label: string, domain: NameDomain, viewKey: bigint, name: string, ownerPub: bigint, x: bigint, y: bigint): NameProof {
   if (viewKey <= 0n || viewKey >= SUBORDER) throw new RangeError("bad view key");
   if (ownerPub < 0n || ownerPub >= FIELD) throw new RangeError("bad ownerPub");
   const msg = concat(utf8ToBytes(label), utf8ToBytes(name), toBE(ownerPub, 32), toBE(x, 32), toBE(y, 32));
   const r = nonce(viewKey, msg);
   const R = mul(B8, r);
   const A = mul(B8, viewKey);
-  const e = challenge(label, name, ownerPub, x, y, R[0], R[1]);
+  const e = challenge(label, domain, name, ownerPub, x, y, R[0], R[1]);
   const s = (r + e * viewKey) % SUBORDER;
   return { name, ownerPub, viewX: x, viewY: y, sigRx: R[0], sigRy: R[1], sigS: s, signerX: A[0], signerY: A[1] };
 }
 
-export function signName(viewKey: bigint, rawName: string, address: string): NameProof {
+export function signName(viewKey: bigint, rawName: string, address: string, domain: NameDomain): NameProof {
   const name = normalizeTag(rawName);
   const a = decodeAddress(address);
-  const got = sign(CLAIM, viewKey, name, a.ownerPub, a.viewPub[0], a.viewPub[1]);
+  const got = sign(CLAIM, domain, viewKey, name, a.ownerPub, a.viewPub[0], a.viewPub[1]);
   if (got.signerX !== a.viewPub[0] || got.signerY !== a.viewPub[1]) throw new Error("view key does not match the address");
   return got;
 }
 
 /** Signed by the viewing key that currently holds the name. */
-export function signNameMove(viewKey: bigint, rawName: string, newAddress: string): NameProof {
+export function signNameMove(viewKey: bigint, rawName: string, newAddress: string, domain: NameDomain): NameProof {
   const name = normalizeTag(rawName);
   const a = decodeAddress(newAddress);
-  return sign(MOVE, viewKey, name, a.ownerPub, a.viewPub[0], a.viewPub[1]);
+  return sign(MOVE, domain, viewKey, name, a.ownerPub, a.viewPub[0], a.viewPub[1]);
 }
 
-export function verifyNameSig(label: string, proof: NameProof): boolean {
+export function verifyNameSig(label: string, proof: NameProof, domain: NameDomain): boolean {
   let name: string;
   try { name = normalizeTag(proof.name); } catch { return false; }
   if (name !== proof.name) return false;
   if (proof.ownerPub < 0n || proof.ownerPub >= FIELD) return false;
   if (proof.sigS <= 0n || proof.sigS >= SUBORDER) return false;
   const R: Point = [proof.sigRx, proof.sigRy];
-  const e = challenge(label, name, proof.ownerPub, proof.viewX, proof.viewY, R[0], R[1]);
+  const e = challenge(label, domain, name, proof.ownerPub, proof.viewX, proof.viewY, R[0], R[1]);
   const left = mul(B8, proof.sigS);
   const right = add(R, mul([proof.signerX, proof.signerY], e));
   return eqPoint(left, right);

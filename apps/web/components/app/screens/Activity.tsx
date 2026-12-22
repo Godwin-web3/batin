@@ -9,7 +9,7 @@ import { useAuto } from "../AutoShield";
 import { RequestList } from "../Merchant";
 import { deposit, refund, claimLink, requestApproval, linkUrlForChain, requestBaseApproval, requestElysiumApproval, requestBnbApproval, requestCeloApproval, explain, OpError, claimBaseLink, claimElysiumLink, claimBnbLink, claimCeloLink } from "@/lib/wallet/engine";
 import { txIndex, depositCommitments } from "@/lib/wallet/events";
-import { ASSETS, CONTRACTS, txUrl, BASE_CONTRACTS, ELYSIUM_CONTRACTS, BNB_CONTRACTS, CELO_CONTRACTS, type AssetId } from "@/lib/config";
+import { ASSETS, CONTRACTS, txUrl, BASE_CONTRACTS, ELYSIUM_CONTRACTS, BNB_CONTRACTS, CELO_CONTRACTS, type AssetId, chainAssetSymbol } from "@/lib/config";
 import { getStellarAdapter, fmtStellar } from "@/lib/wallet/stellar-adapter";
 import type { Activity } from "@/lib/wallet/activity";
 import { parseLink } from "@batin/sdk";
@@ -122,9 +122,9 @@ export function ActivityScreen({ back }: { back: () => void }) {
           <ul className="list act-list">
             {unconfirmed.map((r) => (
               <li key={r.id}>
-                <AssetMark chain={r.chain} sym={ASSETS[(r.asset ?? 2) as AssetId].symbol} size={38} />
+                <AssetMark chain={r.chain} sym={chainAssetSymbol(r.chain, (r.asset ?? 2) as AssetId)} size={38} />
                 <span className="t">{r.kind === "link" ? "Payment link" : r.kind === "withdraw" ? "Withdrawal" : "Payment"}{r.to ? <> to {r.to.startsWith("@") ? r.to : shortTo(r.to)}</> : null}</span>
-                <span className="v">{r.chain === "stellar" ? `${fmtStellar(BigInt(r.amount))} ${ASSETS[(r.asset ?? 2) as AssetId].symbol}` : <Amount v={BigInt(r.amount)} a={(r.asset ?? 2) as AssetId} />}</span>
+                <span className="v">{r.chain === "stellar" ? `${fmtStellar(BigInt(r.amount))} ${chainAssetSymbol(r.chain, (r.asset ?? 2) as AssetId)}` : <Amount v={BigInt(r.amount)} a={(r.asset ?? 2) as AssetId} chain={r.chain} />}</span>
                 <span className="s"><span className="pill wait">{r.phase === "sending" ? "Sending" : "Unknown"}</span> · {CHAIN_NAME[r.chain]} · {when(r.at)}</span>
                 {r.phase === "unknown" ? (
                   <span className="x">
@@ -144,9 +144,9 @@ export function ActivityScreen({ back }: { back: () => void }) {
               const h = chain === "sei" ? txs.get("dep:" + d.id.toString()) : undefined;
               return (
                 <li key={chain + String(d.id)}>
-                  <AssetMark chain={chain} sym={ASSETS[a].symbol} size={38} />
+                  <AssetMark chain={chain} sym={chainAssetSymbol(chain, a)} size={38} />
                   <span className="t">Arriving on {CHAIN_NAME[chain]}</span>
-                  <span className="v"><Amount v={d.amount} a={a} /></span>
+                  <span className="v"><Amount v={d.amount} a={a} chain={chain} /></span>
                   <span className="s">
                     <span className={`pill ${d.state === "approved" ? "ok" : d.state === "pending" ? "wait" : ""}`}>{d.state === "approved" ? "Approved" : d.state === "pending" ? "Waiting" : d.state === "refunded" ? "Refunded" : d.state}</span>
                     {h ? <> · <a href={txUrl(h)}>Seiscan</a></> : null}
@@ -173,9 +173,9 @@ export function ActivityScreen({ back }: { back: () => void }) {
               const url = linkUrlForChain(n, chain);
               return (
                 <li key={chain + n.leafIndex}>
-                  <AssetMark chain={chain} sym={ASSETS[a].symbol} size={38} />
+                  <AssetMark chain={chain} sym={chainAssetSymbol(chain, a)} size={38} />
                   <span className="t">Payment link · {CHAIN_NAME[chain]}</span>
-                  <span className="v"><Amount v={n.note.amount} a={a} /></span>
+                  <span className="v"><Amount v={n.note.amount} a={a} chain={chain} /></span>
                   <span className="s"><span className={`pill ${n.spent ? "ok" : "wait"}`}>{n.spent ? "Claimed" : "Not claimed yet"}</span></span>
                   {!n.spent && url ? (
                     <span className="x">
@@ -188,7 +188,7 @@ export function ActivityScreen({ back }: { back: () => void }) {
             })}
             {stellarLinks.map((a) => (
               <li key={"stellar" + a.at}>
-                <AssetMark chain="stellar" sym={a.asset ? ASSETS[a.asset].symbol : "USDC"} size={38} />
+                <AssetMark chain="stellar" sym={a.asset ? chainAssetSymbol("stellar", a.asset) : "USDC"} size={38} />
                 <span className="t">Payment link · Stellar</span>
                 <span className="v">{a.amount && a.asset ? <Amount v={BigInt(a.amount)} a={a.asset} /> : null}</span>
                 <span className="s"><span className="pill wait">Sent from this device</span></span>
@@ -211,9 +211,9 @@ export function ActivityScreen({ back }: { back: () => void }) {
           <ul className="list notes act-list">
             {notes.map(({ chain, n }) => (
               <li key={chain + n.leafIndex}>
-                <AssetMark chain={chain} sym={ASSETS[Number(n.note.tokenId) as AssetId].symbol} size={38} />
+                <AssetMark chain={chain} sym={chainAssetSymbol(chain, Number(n.note.tokenId) as AssetId)} size={38} />
                 <span className="t">Note <span className="mono">#{n.leafIndex}</span> · {CHAIN_NAME[chain]}</span>
-                <span className="v"><Amount v={n.note.amount} a={Number(n.note.tokenId) as AssetId} /></span>
+                <span className="v"><Amount v={n.note.amount} a={Number(n.note.tokenId) as AssetId} chain={chain} /></span>
               </li>
             ))}
           </ul>

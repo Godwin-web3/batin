@@ -19,12 +19,12 @@ import {
 import { createRelayer } from "../../relayer/src/server.ts";
 import { viemChain, loadAccount } from "../../relayer/src/viem-chain.ts";
 import { DEFAULT_LIMITS } from "../../relayer/src/policy.ts";
-import { WASM, ZKEY } from "../src/prove.ts";
+import { LEGACY_WASM, LEGACY_ZKEY } from "../src/prove.ts"; // deployed pool: depth 20
 
 const KEY_FILE = process.env.DEPLOYER_KEY_FILE ?? "/workspace/sei-private-pay-keys/deployer-testnet.key";
 const POOL = DEPLOYMENT.pool;
 const USDC = DEPLOYMENT.usdc;
-const prover: Prover = (input) => snarkjs.groth16.fullProve(input, WASM, ZKEY);
+const prover: Prover = (input) => snarkjs.groth16.fullProve(input, LEGACY_WASM, LEGACY_ZKEY);
 
 const client = publicClient();
 if ((await client.getChainId()) !== 1328) throw new Error("testnet only");

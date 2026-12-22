@@ -15,7 +15,7 @@ import { readAsks, writeAsks, applyMatch, ownNotes, leafHigh, type PaymentAsk, t
 import { readPayroll, writePayroll, EMPTY_PAYROLL } from "@/lib/wallet/payroll-store";
 import type { PayrollBook } from "@/lib/wallet/payroll";
 import { txIndex } from "@/lib/wallet/events";
-import { CONTRACTS, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED } from "@/lib/config";
+import { CONTRACTS, NETWORK, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, type AssetId } from "@/lib/config";
 import { getStellarAdapter, isStellarNotWired, registerStellarWallet, type StellarBalance } from "@/lib/wallet/stellar-adapter";
 import { workerProver, warmProver } from "@/lib/wallet/prover";
 import type { ProveProgress } from "@/lib/wallet/prover";
@@ -109,7 +109,7 @@ interface Ctx {
   log: (a: Omit<Activity, "at">) => Promise<void>;
   savePayroll: (book: PayrollBook) => Promise<void>;
   saveSplit: (book: PayrollBook) => Promise<void>;
-  saveAsk: (a: { asset: 0 | 1 | 2; amount: string; label: string; name?: string; reference?: string; expiry?: number }) => Promise<void>;
+  saveAsk: (a: { asset: 0 | AssetId; amount: string; label: string; name?: string; reference?: string; expiry?: number }) => Promise<void>;
   cancelAsk: (id: string) => Promise<void>;
   markBackupSaved: () => void;
   forget: () => void;
@@ -252,7 +252,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       let all = activityNow;
       for (const p of newlyPaid) {
         all = await appendActivity(key, {
-          at: new Date().toISOString(), kind: "received", asset: p.asset as 1 | 2, amount: p.amount,
+          at: new Date().toISOString(), kind: "received", asset: p.asset as 1 | 2 | 3 | 4, amount: p.amount,
           note: p.label ? `request: ${p.label}` : "payment request",
           hash: txIndex(CONTRACTS.pool).get("cm:" + p.paidCommitment),
         });
@@ -608,7 +608,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     },
     signName: (name) => {
       if (!seedRef.current || !address) throw new Error("Unlock the wallet first.");
-      return signName(deriveKeys(seedRef.current).viewKey, name, address);
+      return signName(deriveKeys(seedRef.current).viewKey, name, address, { chainId: BigInt(NETWORK.chainId), contract: CONTRACTS.names, nonce: 0n });
     },
     signShield: (action, slotId = "") => {
       if (!seedRef.current || !address) throw new Error("Unlock the wallet first.");

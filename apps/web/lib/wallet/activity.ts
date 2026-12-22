@@ -6,7 +6,7 @@ import { randomBytes, b64url, fromB64url } from "@batin/sdk";
 export interface Activity {
   at: string;
   kind: "deposit" | "approval" | "payment" | "link" | "claim" | "withdraw" | "refund" | "combine" | "reclaim" | "received";
-  asset?: 1 | 2;
+  asset?: 1 | 2 | 3 | 4;
   amount?: string; // base units
   hash?: string;
   to?: string;
@@ -69,7 +69,7 @@ export function backfillDepositEntries(
     const spare = unmarked.get(k) ?? 0;
     if (spare > 0) { unmarked.set(k, spare - 1); continue; }
     out.push({
-      at: now, kind: "deposit", asset: Number(d.assetId) as 1 | 2,
+      at: now, kind: "deposit", asset: Number(d.assetId) as 1 | 2 | 3 | 4,
       amount: d.amount.toString(), chain, note: marker,
     });
   }

@@ -1,237 +1,192 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
-
 import {Test} from "forge-std/Test.sol";
-import {EscrowShield, EscrowShieldFactory, IBatinPoolShield} from "../src/EscrowShield.sol";
+import {EscrowShield, EscrowShieldFactory, IBatinPoolShield, IPoseidon5} from "../src/EscrowShield.sol";
+import {Poseidon5Fixture} from "./Poseidon5Fixture.sol";
+import {BabyJubJub} from "../src/BabyJubJub.sol";
 
 contract MockToken {
     mapping(address => uint256) public balanceOf;
     mapping(address => mapping(address => uint256)) public allowance;
     function mint(address to, uint256 amt) external { balanceOf[to] += amt; }
-    function approve(address spender, uint256 amt) external returns (bool) { allowance[msg.sender][spender] = amt; return true; }
+    function approve(address s, uint256 amt) external returns (bool) { allowance[msg.sender][s] = amt; return true; }
     function transfer(address to, uint256 amt) external returns (bool) {
-        require(balanceOf[msg.sender] >= amt, "bal");
-        balanceOf[msg.sender] -= amt; balanceOf[to] += amt; return true;
+        require(balanceOf[msg.sender] >= amt, "bal"); balanceOf[msg.sender] -= amt; balanceOf[to] += amt; return true;
     }
     function transferFrom(address from, address to, uint256 amt) external returns (bool) {
         require(balanceOf[from] >= amt && allowance[from][msg.sender] >= amt, "allow");
         allowance[from][msg.sender] -= amt; balanceOf[from] -= amt; balanceOf[to] += amt; return true;
     }
 }
-
-/// @dev Deterministic stand-in: real Poseidon5 is the circomlib contract.
+/// @notice Wrong-bytecode Poseidon stand-in, kept only for pin-rejection
+///         tests (Poseidon5Pin.t.sol). Real flows use Poseidon5Fixture:
+///         the factory constructor rejects anything but pinned circomlib.
 contract MockPoseidon5 {
     function poseidon(uint256[5] calldata input) external pure returns (uint256) {
         return uint256(keccak256(abi.encode(input))) % (2 ** 253);
     }
 }
-
 contract MockPool {
-    MockToken public token;
-    uint256 public nextId;
-    uint256 public leafFeeWei;
-    mapping(uint256 => address) public depositor;
-    mapping(uint256 => uint256) public amounts;
-    mapping(uint256 => uint8) public states; // BatinPool.DepositState
-    constructor(MockToken _token) { token = _token; }
+    MockToken public token; uint256 public leafFeeWei; uint256 public depositsCloseAt;
+    uint256 public backing; uint256 public cap = type(uint256).max;
+    constructor(MockToken t) { token = t; }
+    function assetToken(uint256) external view returns (address) { return address(token); }
+    function assetConfig(uint256 id) external view returns (uint256, address, uint256, uint256, uint256) {
+        return (id, address(token), 500e6, cap, 0);
+    }
     function setLeafFeeWei(uint256 v) external { leafFeeWei = v; }
-    function depositState(uint256 id) external view returns (uint8) { return states[id]; }
-    function approve(uint256 id) external { require(states[id] == 1, "not pending"); states[id] = 2; }
+    function setCloseAt(uint256 v) external { depositsCloseAt = v; }
+    function setCap(uint256 v) external { cap = v; }
+    function setBacking(uint256 v) external { backing = v; }
+    function backingTotal(uint256) external view returns (uint256) { return backing; }
     function shield(IBatinPoolShield.Proof calldata, IBatinPoolShield.TxArgs calldata args, IBatinPoolShield.ExtData calldata)
-        external payable returns (uint256 id)
+        external payable returns (uint256)
     {
         require(msg.value == leafFeeWei, "leaf fee");
-        uint256 amt = uint256(args.extAmount);
-        require(token.transferFrom(msg.sender, address(this), amt), "pull");
-        id = nextId++;
-        depositor[id] = msg.sender;
-        amounts[id] = amt;
-        states[id] = 1;
-    }
-    function refund(uint256 id) external {
-        require(msg.sender == depositor[id], "only depositor");
-        require(states[id] == 1, "not pending");
-        states[id] = 3;
-        uint256 amt = amounts[id];
-        amounts[id] = 0;
-        require(token.transfer(msg.sender, amt), "refund");
+        require(token.transferFrom(msg.sender, address(this), uint256(args.extAmount)), "pull");
+        backing += uint256(args.extAmount);
+        return 0;
     }
 }
 
 contract EscrowShieldTest is Test {
-    uint256 constant TAG = 12345;
-    uint256 constant OWNER = 777;
-    uint256 constant BLINDING = 999;
-    MockToken token;
-    MockPoseidon5 poseidon;
-    MockPool pool;
-    EscrowShieldFactory factory;
-    address sweeper = address(0xBEEF);
-    address attacker = address(0xBAD);
-
+    uint256 constant TAG = 12345; uint256 constant OWNER = 777; uint256 constant BLINDING = 999;
+    uint256 constant VIEW_SK = 7;
+    MockToken token; IPoseidon5 poseidon; MockPool pool; EscrowShieldFactory factory;
+    uint256 viewX; uint256 viewY;
+    address sweeper = address(0xBEEF); address attacker = address(0xBAD);
     function setUp() public {
-        token = new MockToken();
-        poseidon = new MockPoseidon5();
-        pool = new MockPool(token);
-        factory = new EscrowShieldFactory(address(pool), address(token), address(poseidon), TAG);
+        token = new MockToken(); poseidon = IPoseidon5(Poseidon5Fixture.deploy()); pool = new MockPool(token);
+        factory = new EscrowShieldFactory(address(pool), 2, address(token), 1_000_000, address(poseidon), TAG);
+        (uint256 bx, uint256 by) = BabyJubJub.base();
+        (viewX, viewY) = BabyJubJub.mul(bx, by, VIEW_SK);
     }
-
+    function _deploy() internal returns (address) { return factory.deploy(OWNER, viewX, viewY, 0); }
     function _args(uint256 net, uint256 ownerPub) internal view returns (IBatinPoolShield.TxArgs memory args) {
         uint256[5] memory input = [TAG, 2, net, ownerPub, BLINDING];
         args.commitments[0] = bytes32(poseidon.poseidon(input));
-        args.extAmount = int256(net);
-        args.publicAssetId = 2;
+        args.extAmount = int256(net); args.publicAssetId = 2; args.outputCount = 1;
     }
-
-    function _empty() internal pure returns (IBatinPoolShield.Proof memory proof, IBatinPoolShield.ExtData memory ext) {}
-
-    function test_clientDerivedAddressMatchesDeploy() public {
-        address predicted = factory.escrowAddress(OWNER, 0);
-        address deployed = factory.deploy(OWNER, 0);
-        assertEq(predicted, deployed);
-        assertEq(factory.deploy(OWNER, 0), deployed); // idempotent
-        assertTrue(factory.escrowAddress(OWNER, 1) != predicted); // rotation = new slot
+    function test_addressMatchesDeploy() public {
+        address predicted = factory.escrowAddress(OWNER, viewX, viewY, 0);
+        assertEq(_deploy(), predicted);
+        assertEq(_deploy(), predicted);
+        assertTrue(factory.escrowAddress(OWNER, viewX, viewY, 1) != predicted);
     }
-
-    function test_anyoneSweepsFeeHeldUntilApprovalNoteBoundToReceiver() public {
-        address escrow = factory.deploy(OWNER, 0);
-        token.mint(escrow, 10_000_000); // 10 USDC arrives before/without operator
-        (IBatinPoolShield.Proof memory proof, IBatinPoolShield.ExtData memory ext) = _empty();
-        IBatinPoolShield.TxArgs memory args = _args(9_900_000, OWNER);
+    function test_sweepPaysFeeInstantlyNoteBound() public {
+        address escrow = _deploy(); token.mint(escrow, 10_000_000);
+        IBatinPoolShield.Proof memory proof; IBatinPoolShield.ExtData memory ext;
+        IBatinPoolShield.TxArgs memory a = _args(9_900_000, OWNER);
         vm.prank(sweeper);
-        uint256 id = EscrowShield(escrow).sweep(proof, args, ext, BLINDING, 100_000);
-        assertEq(id, 0);
+        EscrowShield(escrow).sweep(proof, a, ext, BLINDING, 100_000);
         assertEq(token.balanceOf(address(pool)), 9_900_000);
-        // Fee is reserved in the escrow, NOT paid while the deposit is pending.
-        assertEq(token.balanceOf(sweeper), 0);
-        assertEq(token.balanceOf(escrow), 100_000);
-        assertEq(EscrowShield(escrow).reservedFees(), 100_000);
-        assertEq(EscrowShield(escrow).availableBalance(), 0);
-        vm.expectRevert(EscrowShield.NotApproved.selector);
-        EscrowShield(escrow).claimFee(id);
-        // ASP approves: anyone can trigger, fee goes to the recorded sweeper.
-        pool.approve(id);
-        vm.prank(attacker);
-        EscrowShield(escrow).claimFee(id);
-        assertEq(token.balanceOf(sweeper), 100_000); // 1% fee to whoever swept
+        assertEq(token.balanceOf(sweeper), 100_000);
         assertEq(token.balanceOf(escrow), 0);
-        assertEq(EscrowShield(escrow).reservedFees(), 0);
-        vm.expectRevert(EscrowShield.UnknownDeposit.selector);
-        EscrowShield(escrow).claimFee(id); // no double claim
     }
-
-    function test_sweeperCannotRedirectToSelf() public {
-        address escrow = factory.deploy(OWNER, 0);
-        token.mint(escrow, 10_000_000);
-        (IBatinPoolShield.Proof memory proof, IBatinPoolShield.ExtData memory ext) = _empty();
-        // Attacker tries to shield into a note owned by a different ownerPub.
-        IBatinPoolShield.TxArgs memory args = _args(9_900_000, 31337);
+    function test_cannotRedirect() public {
+        address escrow = _deploy(); token.mint(escrow, 10_000_000);
+        IBatinPoolShield.Proof memory proof; IBatinPoolShield.ExtData memory ext;
+        IBatinPoolShield.TxArgs memory a = _args(9_900_000, 31337);
+        vm.prank(attacker); vm.expectRevert(EscrowShield.CommitmentMismatch.selector);
+        EscrowShield(escrow).sweep(proof, a, ext, BLINDING, 100_000);
+    }
+    function test_feeCap() public {
+        address escrow = _deploy(); token.mint(escrow, 10_000_000);
+        IBatinPoolShield.Proof memory proof; IBatinPoolShield.ExtData memory ext;
+        IBatinPoolShield.TxArgs memory a = _args(9_000_000, OWNER);
+        vm.prank(attacker); vm.expectRevert(EscrowShield.FeeTooHigh.selector);
+        EscrowShield(escrow).sweep(proof, a, ext, BLINDING, 1_000_000);
+    }
+    // Dave #6: splitting one balance into many sweeps must not multiply the
+    // absolute fee cap -- cumulative fees per rolling 24h window <= maxFeeAbs.
+    function test_splitSweepCannotMultiplyFeeCap() public {
+        address escrow = _deploy(); token.mint(escrow, 1_000_000_000); // $1000
+        IBatinPoolShield.Proof memory proof; IBatinPoolShield.ExtData memory ext;
+        IBatinPoolShield.TxArgs memory a49 = _args(49_000_000, OWNER);
+        IBatinPoolShield.TxArgs memory a50 = _args(50_000_000, OWNER);
+        // First split: $49 net + $1 fee (2% of $50 gross, at abs cap).
         vm.prank(attacker);
-        vm.expectRevert(EscrowShield.CommitmentMismatch.selector);
-        EscrowShield(escrow).sweep(proof, args, ext, BLINDING, 100_000);
-        assertEq(token.balanceOf(escrow), 10_000_000); // untouched
-    }
-
-    function test_feeCapEnforced() public {
-        address escrow = factory.deploy(OWNER, 0);
-        token.mint(escrow, 10_000_000);
-        (IBatinPoolShield.Proof memory proof, IBatinPoolShield.ExtData memory ext) = _empty();
-        IBatinPoolShield.TxArgs memory args = _args(9_000_000, OWNER);
+        EscrowShield(escrow).sweep(proof, a49, ext, BLINDING, 1_000_000);
+        assertEq(token.balanceOf(attacker), 1_000_000);
+        // Second split in same window: any further fee reverts...
+        vm.prank(attacker); vm.expectRevert(EscrowShield.FeeTooHigh.selector);
+        EscrowShield(escrow).sweep(proof, a49, ext, BLINDING, 1);
+        // ...but a fee-free sweep still works (funds never stall)...
+        EscrowShield(escrow).sweep(proof, a50, ext, BLINDING, 0);
+        // ...and paid sweeping resumes after the window.
+        vm.warp(block.timestamp + 1 days);
         vm.prank(attacker);
-        vm.expectRevert(EscrowShield.FeeTooHigh.selector);
-        EscrowShield(escrow).sweep(proof, args, ext, BLINDING, 1_000_000); // 10% > 2% cap
+        EscrowShield(escrow).sweep(proof, a49, ext, BLINDING, 1_000_000);
+        assertEq(token.balanceOf(attacker), 2_000_000); // $1/day max, not 2% of $1000
     }
-
-    function test_refundTimelockedReturnsGrossToEscrowForResweep() public {
-        address escrow = factory.deploy(OWNER, 0);
-        token.mint(escrow, 10_000_000);
-        (IBatinPoolShield.Proof memory proof, IBatinPoolShield.ExtData memory ext) = _empty();
-        IBatinPoolShield.TxArgs memory args = _args(9_900_000, OWNER);
+    // Dave #11: garbage ciphertext still sweeps, but Swept re-emits the public
+    // blinding so the receiver scanner reconstructs the note without it.
+    function test_garbageCiphertextNoteRecoverableFromSwept() public {
+        address escrow = _deploy(); token.mint(escrow, 10_000_000);
+        IBatinPoolShield.Proof memory proof; IBatinPoolShield.ExtData memory ext;
+        ext.encryptedOutput0 = new bytes(113); // garbage
+        ext.encryptedOutput1 = new bytes(113);
+        IBatinPoolShield.TxArgs memory a = _args(9_900_000, OWNER);
+        vm.expectEmit(true, false, false, true, escrow);
+        emit EscrowShield.Swept(sweeper, 9_900_000, 100_000, 0, BLINDING);
         vm.prank(sweeper);
-        uint256 id = EscrowShield(escrow).sweep(proof, args, ext, BLINDING, 100_000);
-        // Immediate refund (the drain loop's second half) is timelocked out.
-        vm.expectRevert(
-            abi.encodeWithSelector(EscrowShield.RefundTooEarly.selector, block.timestamp + 7 days)
-        );
-        EscrowShield(escrow).refund(id);
-        vm.warp(block.timestamp + 7 days - 1);
-        vm.expectRevert();
-        EscrowShield(escrow).refund(id);
-        // After the delay anyone may refund; gross returns (net from pool +
-        // forfeited reserved fee), sweeper earns nothing.
-        vm.warp(block.timestamp + 1);
-        vm.prank(attacker);
-        EscrowShield(escrow).refund(id);
-        assertEq(token.balanceOf(escrow), 10_000_000);
-        assertEq(token.balanceOf(sweeper), 0);
-        assertEq(EscrowShield(escrow).reservedFees(), 0);
-        assertEq(EscrowShield(escrow).availableBalance(), 10_000_000);
-        vm.expectRevert(EscrowShield.UnknownDeposit.selector);
-        EscrowShield(escrow).claimFee(id); // refunded: fee gone, not claimable
-        // Re-sweep of the full gross works and can now be approved + paid.
-        vm.prank(sweeper);
-        uint256 id2 = EscrowShield(escrow).sweep(proof, args, ext, BLINDING, 100_000);
-        pool.approve(id2);
-        EscrowShield(escrow).claimFee(id2);
-        assertEq(token.balanceOf(sweeper), 100_000);
-        assertEq(token.balanceOf(address(pool)), 9_900_000);
+        EscrowShield(escrow).sweep(proof, a, ext, BLINDING, 100_000);
+        // Reconstruction inputs (assetId, net, ownerPub, blinding) recompute the leaf.
+        uint256[5] memory input = [TAG, 2, 9_900_000, OWNER, BLINDING];
+        assertEq(uint256(a.commitments[0]), poseidon.poseidon(input));
     }
-
-    function test_reservedFeeCannotBeReswept() public {
-        address escrow = factory.deploy(OWNER, 0);
-        token.mint(escrow, 10_000_000);
-        (IBatinPoolShield.Proof memory proof, IBatinPoolShield.ExtData memory ext) = _empty();
-        IBatinPoolShield.TxArgs memory args = _args(9_900_000, OWNER);
-        IBatinPoolShield.TxArgs memory argsSmall = _args(100_000, OWNER);
-        IBatinPoolShield.TxArgs memory args2 = _args(4_950_000, OWNER);
-        vm.prank(sweeper);
-        EscrowShield(escrow).sweep(proof, args, ext, BLINDING, 100_000);
-        // Only the reserved 0.1 USDC remains; a second sweep spending it reverts.
-        vm.prank(attacker);
-        vm.expectRevert(EscrowShield.InsufficientBalance.selector);
-        EscrowShield(escrow).sweep(proof, argsSmall, ext, BLINDING, 0);
-        // A fresh deposit on top is sweepable, the reserve stays untouched.
-        token.mint(escrow, 5_000_000);
-        vm.prank(attacker);
-        uint256 id2 = EscrowShield(escrow).sweep(proof, args2, ext, BLINDING, 50_000);
-        assertEq(EscrowShield(escrow).reservedFees(), 150_000);
-        pool.approve(id2);
-        EscrowShield(escrow).claimFee(id2);
-        assertEq(token.balanceOf(attacker), 50_000);
-        assertEq(token.balanceOf(escrow), 100_000); // first fee still reserved
+    function test_sweepRejectsTwoOutputs() public {
+        address escrow = _deploy(); token.mint(escrow, 10_000_000);
+        IBatinPoolShield.Proof memory proof; IBatinPoolShield.ExtData memory ext;
+        IBatinPoolShield.TxArgs memory a = _args(9_900_000, OWNER); a.outputCount = 2;
+        vm.expectRevert(EscrowShield.BadSweep.selector);
+        EscrowShield(escrow).sweep(proof, a, ext, BLINDING, 100_000);
     }
-
-    function test_sweepForwardsLeafFeeExactly() public {
+    // Dave #5: escape also opens when the asset pool cap is full (not only sunset).
+    function test_escapeWhenCapFull() public {
+        address escrow = _deploy(); token.mint(escrow, 10_000_000);
+        pool.setCap(5_000_000); pool.setBacking(5_000_000);
+        address to = address(0xCAFE);
+        (uint256 rx, uint256 ry, uint256 s) = _escapeSig(escrow, to, 0);
+        EscrowShield(escrow).escape(to, rx, ry, s);
+        assertEq(token.balanceOf(to), 10_000_000);
+    }
+    function test_leafFeeForwarded() public {
         pool.setLeafFeeWei(1000);
-        address escrow = factory.deploy(OWNER, 0);
-        token.mint(escrow, 10_000_000);
-        (IBatinPoolShield.Proof memory proof, IBatinPoolShield.ExtData memory ext) = _empty();
-        IBatinPoolShield.TxArgs memory args = _args(9_900_000, OWNER);
-        vm.deal(sweeper, 1 ether);
-        vm.prank(sweeper);
+        address escrow = _deploy(); token.mint(escrow, 10_000_000);
+        IBatinPoolShield.Proof memory proof; IBatinPoolShield.ExtData memory ext;
+        IBatinPoolShield.TxArgs memory a = _args(9_900_000, OWNER);
+        vm.deal(sweeper, 1 ether); vm.prank(sweeper);
         vm.expectRevert(EscrowShield.BadLeafFee.selector);
-        EscrowShield(escrow).sweep(proof, args, ext, BLINDING, 100_000); // no leaf fee
+        EscrowShield(escrow).sweep(proof, a, ext, BLINDING, 100_000);
         vm.prank(sweeper);
-        vm.expectRevert(EscrowShield.BadLeafFee.selector);
-        EscrowShield(escrow).sweep{value: 999}(proof, args, ext, BLINDING, 100_000);
-        vm.prank(sweeper);
-        EscrowShield(escrow).sweep{value: 1000}(proof, args, ext, BLINDING, 100_000);
-        assertEq(address(pool).balance, 1000, "leaf fee forwarded to pool");
-        assertEq(address(escrow).balance, 0, "escrow keeps no native");
+        EscrowShield(escrow).sweep{value: 1000}(proof, a, ext, BLINDING, 100_000);
+        assertEq(address(pool).balance, 1000);
     }
-
-    function test_refundAfterApprovalRevertsFeeStillClaimable() public {
-        address escrow = factory.deploy(OWNER, 0);
-        token.mint(escrow, 10_000_000);
-        (IBatinPoolShield.Proof memory proof, IBatinPoolShield.ExtData memory ext) = _empty();
-        IBatinPoolShield.TxArgs memory args = _args(9_900_000, OWNER);
-        vm.prank(sweeper);
-        uint256 id = EscrowShield(escrow).sweep(proof, args, ext, BLINDING, 100_000);
-        pool.approve(id);
-        vm.warp(block.timestamp + 30 days);
-        vm.expectRevert(); // pool: not pending
-        EscrowShield(escrow).refund(id);
-        EscrowShield(escrow).claimFee(id); // record survived the failed refund
-        assertEq(token.balanceOf(sweeper), 100_000);
+    function _escapeSig(address escrow, address to, uint256 nonce)
+        internal view returns (uint256 rx, uint256 ry, uint256 s)
+    {
+        uint256 k = 424242;
+        (uint256 bx, uint256 by) = BabyJubJub.base();
+        (rx, ry) = BabyJubJub.mul(bx, by, k);
+        uint256 e = uint256(keccak256(abi.encodePacked(
+            "batin-escrow-escape-v1", block.chainid, escrow, to, nonce, rx, ry))) % BabyJubJub.L;
+        if (e == 0) e = 1;
+        s = addmod(k, mulmod(e, VIEW_SK, BabyJubJub.L), BabyJubJub.L);
+    }
+    function test_escapeOnlyAfterSunset_signedByViewKey() public {
+        address escrow = _deploy(); token.mint(escrow, 10_000_000);
+        address to = address(0xCAFE);
+        (uint256 rx, uint256 ry, uint256 s) = _escapeSig(escrow, to, 0);
+        vm.expectRevert(EscrowShield.PoolStillOpen.selector);
+        EscrowShield(escrow).escape(to, rx, ry, s);
+        pool.setCloseAt(block.timestamp); // sunset reached
+        EscrowShield(escrow).escape(to, rx, ry, s);
+        assertEq(token.balanceOf(to), 10_000_000);
+        assertEq(token.balanceOf(escrow), 0);
+        // Replay: nonce moved, same signature no longer valid for new funds.
+        token.mint(escrow, 5_000_000);
+        vm.expectRevert(EscrowShield.BadSignature.selector);
+        EscrowShield(escrow).escape(to, rx, ry, s);
     }
 }

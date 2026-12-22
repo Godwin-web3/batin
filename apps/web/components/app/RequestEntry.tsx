@@ -67,7 +67,7 @@ function previewRequest(raw: string): { ok: true; lead: Lead } | { ok: false; me
     return { ok: false, message: "This isn't a complete Batin payment request. Ask them to share it again." };
   }
   const tokenId = BigInt(bytes[0]);
-  if (tokenId !== 0n && tokenId !== 1n && tokenId !== 2n) return { ok: false, message: "This request names an asset Batin doesn't know." };
+  if (tokenId < 0n || tokenId > 4n) return { ok: false, message: "This request names an asset Batin doesn't know." };
   let amount = 0n;
   for (let i = 1; i < 13; i++) amount = (amount << 8n) + BigInt(bytes[i]);
   if (amount > 0n && tokenId === 0n) return { ok: false, message: "This isn't a complete Batin payment request. Ask them to share it again." };
@@ -143,7 +143,7 @@ export function RequestEntry() {
               if (r.chainId !== BigInt(NETWORK.chainId) || r.pool.toLowerCase() !== CONTRACTS.pool.toLowerCase()) {
                 throw new Error("This request is for a different network or pool than this app.");
               }
-              if (r.tokenId !== 0n && r.tokenId !== 1n && r.tokenId !== 2n) throw new Error("This request names an asset Batin doesn't know.");
+              if (r.tokenId < 0n || r.tokenId > 4n) throw new Error("This request names an asset Batin doesn't know.");
               }
             } catch (e) {
               const message = e instanceof Error ? e.message : "";

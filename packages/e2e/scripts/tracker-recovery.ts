@@ -36,9 +36,11 @@ function solverKey(envFile: string): Hex {
 const solver = privateKeyToAccount(solverKey(process.env.SOLVER_WALLET_ENV!));
 const pub = publicClient(RPC, BNB_TESTNET);
 if ((await pub.getChainId()) !== 97) throw new Error("refusing: not BNB testnet");
-const BUILD = new URL("../../circuits/build/", import.meta.url).pathname;
+// Deployed testnet pools are depth 20 / 11-input: prove with the legacy
+// artifacts, never packages/circuits/build (depth-27 candidate).
+const BUILD = new URL("../../circuits/legacy-depth20/", import.meta.url).pathname;
 const prover = async (input: Record<string, unknown>) =>
-  snarkjs.groth16.fullProve(input, BUILD + "main_joinsplit_js/main_joinsplit.wasm", BUILD + "joinsplit_final.zkey");
+  snarkjs.groth16.fullProve(input, BUILD + "main_joinsplit.wasm", BUILD + "joinsplit_final.zkey");
 const seed = generateSeed();
 const openBase = () => new BatinWallet(deriveKeys(seed), {
   client: pub, prover, pool: POOL, chainId: BNB_TESTNET_DEPLOYMENT.chainId,

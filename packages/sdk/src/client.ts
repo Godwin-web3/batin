@@ -94,7 +94,9 @@ function assertSharedPool(pool: string, chainId: bigint, allowOtherPool: boolean
 
 /** The shared pool holds these two assets. 0 is "no public asset" inside a proof, not a balance. */
 function assertAsset(tokenId: bigint) {
-  if (tokenId !== 1n && tokenId !== 2n) throw new Error("This pool holds SEI (1) and USDC (2) only.");
+  // Registry assets only; whether THIS pool allowlists the id is enforced
+  // on-chain (BadAsset) and by the caller's per-chain registry config.
+  if (tokenId < 1n || tokenId > 4n) throw new Error("Asset must be native (1), USDC (2), USDG (3) or cNGN (4).");
 }
 
 export class BatinWallet {

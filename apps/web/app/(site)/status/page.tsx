@@ -59,22 +59,30 @@ export default async function StatusPage() {
               <dt>Contract</dt><dd className="mono wrap-any"><a href={addr(s.pool.address)}>{s.pool.address}</a></dd>
               <dt>Notes in the tree</dt><dd>{num(s.pool.leaves)}</dd>
               <dt>Deposits made</dt><dd>{num(s.pool.deposits)}</dd>
-              <dt>Held</dt><dd>{num(s.pool.sei)} SEI · {num(s.pool.usdc, 2)} USDC</dd>
+              <dt>Held</dt><dd>{s.pool.assets.map((x) => `${num(x.held, x.asset === 1 ? 4 : 2)} ${x.symbol}`).join(" · ")}</dd>
               <dt>Latest root</dt><dd className="mono wrap-any">{s.pool.root ?? "—"}</dd>
             </dl>
             <p className="status-note">This pool went live on {"27 Nov 2026"}. The previous pool, <a className="mono" href={addr(LEGACY_POOL.pool)}>{LEGACY_POOL.pool.slice(0, 6)}…{LEGACY_POOL.pool.slice(-4)}</a>, still holds its users&apos; funds; nothing moved. <Link href="/docs/contracts#retired-pool-until-27-nov-2026">How to withdraw from it</Link>.</p>
 
-            <h3 className="status-h">Deposit caps</h3>
-            {s.caps ? (
-              <>
-                <p className="status-note">Fixed in the pool contract when it was deployed. Nobody can raise them, including us. A deposit over a cap is refused on-chain.</p>
-                <dl className="status-kv">
-                  <dt>Per deposit</dt><dd>{num(s.caps.perDepositSei)} SEI · {num(s.caps.perDepositUsdc, 2)} USDC</dd>
-                  <dt>Whole pool</dt><dd>{num(s.caps.totalSei)} SEI · {num(s.caps.totalUsdc, 2)} USDC</dd>
-                  <dt>Used</dt><dd>{s.caps.usedSei ?? "—"}% of the SEI cap · {s.caps.usedUsdc ?? "—"}% of the USDC cap</dd>
-                </dl>
-              </>
-            ) : <p className="status-note">Couldn't read the caps from the pool just now.</p>}
+            <h3 className="status-h">Assets in the pool</h3>
+            <p className="status-note">One shared pool, one row per asset it holds. Caps are fixed in the pool contract when it was deployed; nobody can raise them, including us, and a deposit over a cap is refused on-chain. Each asset is counted in its own units — a naira asset is never added into a dollar figure.</p>
+            <dl className="status-kv">
+              {s.pool.assets.map((x) => (
+                <span key={x.asset} style={{ display: "contents" }}>
+                  <dt>{x.symbol}{x.asset === 4 ? " (naira)" : ""}</dt>
+                  <dd>
+                    Held {num(x.held, x.asset === 1 ? 4 : 2)} {x.symbol}
+                    {x.backing !== null ? <> · backing {num(x.backing, 2)} {x.symbol}</> : null}
+                    {x.perDepositCap !== null ? <> · at most {num(x.perDepositCap, x.asset === 1 ? 4 : 2)} per deposit</> : null}
+                    {x.poolCap !== null ? <> · pool cap {num(x.poolCap, x.asset === 1 ? 4 : 2)}{x.usedPct !== null ? ` (${x.usedPct}% used)` : ""}</> : null}
+                    {x.minDeposit !== null ? <> · minimum {num(x.minDeposit, 2)}</> : null}
+                    {x.token ? <> · token <a className="mono" href={addr(x.token)}>{x.token.slice(0, 6)}…{x.token.slice(-4)}</a></> : null}
+                    {x.tokenMatchesRegistry === false ? <> · <strong>warning: the pool registered a different token for this asset than Batin&apos;s registry pins — do not trust the {x.symbol} label</strong></> : null}
+                    {x.held === null && x.perDepositCap === null ? <> · couldn&apos;t read this asset from the pool just now</> : null}
+                  </dd>
+                </span>
+              ))}
+            </dl>
 
             <h3 className="status-h">Trust</h3>
             <dl className="status-kv">

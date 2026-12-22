@@ -116,9 +116,11 @@ const baseWallet = createWalletClient({ account: solver, chain: BASE_SEPOLIA, tr
 const baseUsdc = (a: Hex) =>
   base.readContract({ address: BASE_SEPOLIA_DEPLOYMENT.usdc, abi: ERC20, functionName: "balanceOf", args: [a] }) as Promise<bigint>;
 
-const BUILD = new URL("../../circuits/build/", import.meta.url).pathname;
+// Deployed testnet pools are depth 20 / 11-input: prove with the legacy
+// artifacts, never packages/circuits/build (depth-27 candidate).
+const BUILD = new URL("../../circuits/legacy-depth20/", import.meta.url).pathname;
 const prover = (input: Record<string, unknown>) =>
-  snarkjs.groth16.fullProve(input, BUILD + "main_joinsplit_js/main_joinsplit.wasm", BUILD + "joinsplit_final.zkey");
+  snarkjs.groth16.fullProve(input, BUILD + "main_joinsplit.wasm", BUILD + "joinsplit_final.zkey");
 const baseCache = new PoolEventCache(BASE_SEPOLIA_DEPLOYMENT.pool, BASE_SEPOLIA_DEPLOYMENT.deployBlock);
 const mkBaseWallet = (keys: typeof receiverKeys) => new BatinWallet(keys, {
   client: base, prover, cache: baseCache, pool: BASE_SEPOLIA_DEPLOYMENT.pool,

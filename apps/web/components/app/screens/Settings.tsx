@@ -14,7 +14,7 @@ import { DepositCard } from "../Deposit";
 import { Records } from "../Records";
 import { AddPasskeyButton } from "../Onboarding";
 import { noteCount, combine, publicBalances, explain } from "@/lib/wallet/engine";
-import { ASSETS, NETWORK, CONTRACTS, LEGACY_POOL, addr, SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, type AssetId } from "@/lib/config";
+import { ASSETS, NETWORK, CONTRACTS, LEGACY_POOL, addr, SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, chainAssets, type AssetId } from "@/lib/config";
 
 // ------------------------------------------------------------------ settings
 export function Settings({ back, go }: { back: () => void; go?: Go }) {
@@ -62,12 +62,12 @@ export function Settings({ back, go }: { back: () => void; go?: Go }) {
             {BNB_ENABLED ? <DepositCard chain="bnb" say={say} compact /> : null}
             {CELO_ENABLED ? <DepositCard chain="celo" say={say} compact /> : null}
         </section>
-        {([1, 2] as AssetId[]).some((a) => noteCount(w.state ?? undefined, a) > 2) ? (
+        {chainAssets("sei").some((a) => noteCount(w.state ?? undefined, a.asset) > 2) ? (
           <section className="field">
             <div className="h-sec"><h3>Tidy your balance</h3></div>
             <p className="help">Lets a bigger payment go through in one step.</p>
-            {([1, 2] as AssetId[]).filter((a) => noteCount(w.state ?? undefined, a) > 2).map((a) => (
-              <button key={a} className="btn ghost block" disabled={op.running} onClick={() => doCombine(a)}>Tidy {ASSETS[a].symbol} ({noteCount(w.state ?? undefined, a)} pieces)</button>
+            {chainAssets("sei").filter((a) => noteCount(w.state ?? undefined, a.asset) > 2).map((a) => (
+              <button key={a.asset} className="btn ghost block" disabled={op.running} onClick={() => doCombine(a.asset)}>Tidy {a.symbol} ({noteCount(w.state ?? undefined, a.asset)} pieces)</button>
             ))}
           </section>
         ) : null}

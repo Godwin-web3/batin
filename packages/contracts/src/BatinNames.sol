@@ -21,6 +21,7 @@ contract BatinNames {
     }
 
     mapping(bytes32 => Record) private _records;
+    mapping(bytes32 => uint256) public nonces;
 
     event NameClaimed(bytes32 indexed node, string name, uint256 ownerPub, uint256 viewX, uint256 viewY);
     event NameMoved(bytes32 indexed node, string name, uint256 ownerPub, uint256 viewX, uint256 viewY);
@@ -38,7 +39,7 @@ contract BatinNames {
 
     /// @notice Claim `name` for the Batin address (ownerPub, viewX, viewY).
     ///         The signature is a BabyJubJub Schnorr signature by that viewing key over
-    ///         "batin-name-v1" || name || ownerPub || viewX || viewY || Rx || Ry.
+    ///         label || chainid || this || node || nonce || ownerPub || viewX || viewY || Rx || Ry (domain-separated, replay-proof).
     function claim(
         string calldata name,
         uint256 ownerPub,
@@ -50,7 +51,8 @@ contract BatinNames {
     ) external {
         bytes32 node = _checked(name);
         if (_records[node].viewX != 0 || _records[node].viewY != 0) revert Taken();
-        if (!_sig("batin-name-v1", name, ownerPub, viewX, viewY, viewX, viewY, sigRx, sigRy, sigS)) revert BadSignature();
+        if (ownerPub == 0 || !_validPoint(viewX, viewY)) revert BadKey();
+        if (!_sig("batin-name-v1", node, ownerPub, viewX, viewY, viewX, viewY, sigRx, sigRy, sigS)) revert BadSignature();
         _records[node] = Record(ownerPub, viewX, viewY);
         emit NameClaimed(node, name, ownerPub, viewX, viewY);
     }
@@ -70,9 +72,11 @@ contract BatinNames {
         bytes32 node = _checked(name);
         Record storage cur = _records[node];
         if (cur.viewX == 0 && cur.viewY == 0) revert Unknown();
-        if (!_sig("batin-name-move-v1", name, newOwner, newX, newY, cur.viewX, cur.viewY, sigRx, sigRy, sigS)) {
+        if (newOwner == 0 || !_validPoint(newX, newY)) revert BadKey();
+        if (!_sig("batin-name-move-v1", node, newOwner, newX, newY, cur.viewX, cur.viewY, sigRx, sigRy, sigS)) {
             revert BadSignature();
         }
+        nonces[node]++;
         _records[node] = Record(newOwner, newX, newY);
         emit NameMoved(node, name, newOwner, newX, newY);
     }
@@ -100,30 +104,25 @@ contract BatinNames {
     }
 
     /// @dev Schnorr under the viewing key (ax, ay). `label` separates a claim from a move.
-    function _sig(
-        string memory label,
-        string calldata name,
-        uint256 ownerPub,
-        uint256 pointX,
-        uint256 pointY,
-        uint256 ax,
-        uint256 ay,
-        uint256 rx,
-        uint256 ry,
-        uint256 s
-    ) private view returns (bool) {
-        if (ownerPub >= BabyJubJub.Q || s == 0 || s >= BabyJubJub.L) return false;
-        if (!BabyJubJub.onCurve(ax, ay) || !BabyJubJub.onCurve(rx, ry)) return false;
-        if (ax == 0 && ay == 1) return false;
-        if (rx == 0 && ry == 1) return false;
-        // R is s·B − e·A once the equation holds, so it is in the subgroup whenever A is.
-        if (!BabyJubJub.inSubgroup(ax, ay)) return false;
-        uint256 e = uint256(keccak256(abi.encodePacked(label, name, ownerPub, pointX, pointY, rx, ry))) % BabyJubJub.L;
+    function _validPoint(uint256 x, uint256 y) private view returns (bool) {
+        return BabyJubJub.onCurve(x, y) && !(x == 0 && y == 1) && BabyJubJub.inSubgroup(x, y);
+    }
+    struct SigInput { string label; bytes32 node; uint256 ownerPub; uint256 pointX; uint256 pointY; uint256 ax; uint256 ay; uint256 rx; uint256 ry; uint256 s; }
+    function _sig(string memory label, bytes32 node, uint256 ownerPub, uint256 pointX, uint256 pointY,
+        uint256 ax, uint256 ay, uint256 rx, uint256 ry, uint256 s) private view returns (bool)
+    {
+        return _sig2(SigInput(label, node, ownerPub, pointX, pointY, ax, ay, rx, ry, s));
+    }
+    function _sig2(SigInput memory i) private view returns (bool) {
+        if (i.ownerPub >= BabyJubJub.Q || i.s == 0 || i.s >= BabyJubJub.L) return false;
+        if (!_validPoint(i.ax, i.ay) || !BabyJubJub.onCurve(i.rx, i.ry) || (i.rx == 0 && i.ry == 1)) return false;
+        bytes32 domain = keccak256(abi.encode(i.label, block.chainid, address(this), i.node, nonces[i.node]));
+        uint256 e = uint256(keccak256(abi.encode(domain, i.ownerPub, i.pointX, i.pointY, i.rx, i.ry))) % BabyJubJub.L;
         if (e == 0) e = 1;
         (uint256 bx, uint256 by) = BabyJubJub.base();
-        (uint256 sx, uint256 sy) = BabyJubJub.mul(bx, by, s);
-        (uint256 ex, uint256 ey) = BabyJubJub.mul(ax, ay, e);
-        (uint256 rhsX, uint256 rhsY) = BabyJubJub.add(rx, ry, ex, ey);
+        (uint256 sx, uint256 sy) = BabyJubJub.mul(bx, by, i.s);
+        (uint256 ex, uint256 ey) = BabyJubJub.mul(i.ax, i.ay, e);
+        (uint256 rhsX, uint256 rhsY) = BabyJubJub.add(i.rx, i.ry, ex, ey);
         return sx == rhsX && sy == rhsY;
     }
 }

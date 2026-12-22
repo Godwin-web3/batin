@@ -38,8 +38,12 @@ export const DEPLOY_TXS = {
 export const ASSETS = {
   1: { id: 1n, symbol: "SEI", name: "Sei", decimals: 18, minUnshieldFee: 10n ** 16n, presets: ["0.1", "0.5", "1", "5"] },
   2: { id: 2n, symbol: "USDC", name: "USD Coin (testnet)", decimals: 6, minUnshieldFee: 50_000n, presets: ["1", "5", "10", "50"] },
+  // Multi-asset pool registry (docs/multi-asset-pool.md). cNGN fee/presets
+  // are nominal naira, never copied from USDC values.
+  3: { id: 3n, symbol: "USDG", name: "Global Dollar", decimals: 6, minUnshieldFee: 50_000n, presets: ["1", "5", "10", "50"] },
+  4: { id: 4n, symbol: "cNGN", name: "cNGN", decimals: 6, minUnshieldFee: 75_000_000n, presets: ["1000", "5000", "10000", "50000"] },
 } as const;
-export type AssetId = 1 | 2;
+export type AssetId = 1 | 2 | 3 | 4;
 
 export const addr = (a: string) => `${NETWORK.explorer}/address/${a}`;
 export const txUrl = (h: string) => `${NETWORK.explorer}/tx/${h}`;
@@ -79,10 +83,16 @@ export const BASE_NETWORK = {
   explorer: "https://sepolia.basescan.org",
 } as const;
 export const BASE_CONTRACTS = {
-  pool: "0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27",
+  // Redeployed 2026-12-21: depth-27 multi-asset pool, instant shield, no ASP
+  // (native ETH 1, USDC 2, MockUSDG 3; leaf fee 0, no sunset). The 15 Dec
+  // depth-20 pool 0x8C60…ecB27 is superseded — old-shield rescue only.
+  pool: "0xCbdDF68bb92B75e094533de26b0e287b9fB435BF",
   usdc: "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
-  wrapper: "0x0a69AAEe3E0eB235188A549D8bd73AF793433879",
-  deployBlock: 72085444,
+  mockUsdg: "0xE7fC362c1389BfbA9c799E312f31F2F746a53361",
+  wrapper: "0x3aeA3E8a51e4A8724c7aC6dbAEaB12Be4e8Bdf28",
+  deployBlock: 74840287,
+  depth: 27,
+  generation: 3,
 } as const;
 export const baseTxUrl = (h: string) => `${BASE_NETWORK.explorer}/tx/${h}`;
 
@@ -182,3 +192,102 @@ export const CELO_CONTRACTS = {
 export const celoTxUrl = (h: string) => `${CELO_NETWORK.explorer}/tx/${h}`;
 /** Viem chain object from the SDK, like BASE_SEPOLIA/ELYSIUM_TESTNET/BNB_TESTNET. */
 export { CELO_SEPOLIA } from "@batin/sdk";
+
+/**
+ * Per-chain asset registry: the one place that says which assets each
+ * deployed pool actually holds (docs/multi-asset-pool.md). Every screen's
+ * asset list, Home row, shield-address watcher and status read is driven
+ * from here, so a redeploy that adds an asset (USDG on Base, cNGN after
+ * the issuer talk) is a registry entry, not a screen rewrite.
+ *
+ * Rules that keep this honest:
+ * - Only list an asset once its pool is deployed with that asset in the
+ *   constructor allowlist and `token` is the exact token the pool
+ *   registered for the id (clients verify assetToken(id) against this).
+ *   Listing an undeployed asset would show fake money routes.
+ * - `usdTotal` is only for dollar stablecoins with real value: USDC and
+ *   USDG. cNGN is naira and must NEVER be folded into the dollar total;
+ *   MockUSDC and native gas assets never count either. sumUsdTotal
+ *   (lib/wallet/asset-rows) enforces this even if an entry is wrong.
+ * - `escrow` is the per-asset EscrowShield factory (one per asset per
+ *   chain). Absent means no fixed shield address is deployed for that
+ *   asset yet, so the app must not publish one. The old single-factory
+ *   escrows stay paused (components/app/Deposit.tsx).
+ * - `autoShieldMin` is the smallest public balance the watcher shields
+ *   by itself, in the asset's own units (cNGN: naira, not dollars).
+ */
+export type ChainKey = "sei" | "base" | "stellar" | "elysium" | "bnb" | "celo";
+
+export interface ChainAsset {
+  asset: AssetId;
+  /** Symbol on this chain (MockUSDC on Elysium/BNB, XLM for Stellar native). */
+  symbol: string;
+  /** Decimals on this chain; defaults to ASSETS[asset].decimals. Stellar is 7. */
+  decimals?: number;
+  /** ERC-20/SAC token the pool registered for this id; null for native. */
+  token: string | null;
+  /** Test money with no value (MockUSDC). Never in any total. */
+  mock?: boolean;
+  /** Counts toward the unified dollar total. Dollar stablecoins only. */
+  usdTotal?: boolean;
+  /** Watcher auto-shield floor in raw units; absent = never auto-shield. */
+  autoShieldMin?: bigint;
+  /** Per-asset escrow factory, once deployed. See rules above. */
+  escrow?: { factory: string; poseidon5: string; maxFeeAbs: bigint };
+}
+
+export const CHAIN_ASSETS: Record<ChainKey, readonly ChainAsset[]> = {
+  // Sei Atlantic-2 pool: native SEI + Circle testnet USDC.
+  sei: [
+    { asset: 2, symbol: "USDC", token: CONTRACTS.usdc, usdTotal: true, autoShieldMin: 500_000n },
+    { asset: 1, symbol: "SEI", token: null },
+  ],
+  // Base Sepolia depth-27 multi-asset pool (2026-12-21): Circle testnet
+  // USDC + MockUSDG (mock, never in totals), each with its per-asset
+  // escrow factory. Native ETH (1) is in the pool allowlist but has no
+  // escrow/UI route yet, so it is not listed as a holdable asset here.
+  base: [
+    { asset: 2, symbol: "USDC", token: BASE_CONTRACTS.usdc, usdTotal: true, autoShieldMin: 500_000n,
+      escrow: { factory: "0x188F5828d11f6c9b3E093F6dd9e3CFf81E7Bc3A1", poseidon5: "0xc479ABfb05501EBAdC2B11973Da8360641e98cd2", maxFeeAbs: 1_000_000n } },
+    { asset: 3, symbol: "USDG", token: BASE_CONTRACTS.mockUsdg, mock: true, autoShieldMin: 500_000n,
+      escrow: { factory: "0xbE26214FF631b5D8BaBaaD3E80A0f5d96286f605", poseidon5: "0xc479ABfb05501EBAdC2B11973Da8360641e98cd2", maxFeeAbs: 1_000_000n } },
+  ],
+  // Stellar testnet pool: USDC + XLM, 7 decimals. XLM is never
+  // auto-shielded (the deposit account needs its reserve).
+  stellar: [
+    { asset: 2, symbol: "USDC", decimals: 7, token: STELLAR_CONTRACTS.usdcSac, usdTotal: true, autoShieldMin: 5_000_000n },
+    { asset: 1, symbol: "XLM", decimals: 7, token: STELLAR_CONTRACTS.xlmSac },
+  ],
+  elysium: [
+    { asset: 2, symbol: "MockUSDC", token: ELYSIUM_CONTRACTS.usdc, mock: true, autoShieldMin: 500_000n },
+  ],
+  bnb: [
+    { asset: 2, symbol: "MockUSDC", token: BNB_CONTRACTS.usdc, mock: true, autoShieldMin: 500_000n },
+  ],
+  celo: [
+    { asset: 2, symbol: "USDC", token: CELO_CONTRACTS.usdc, usdTotal: true, autoShieldMin: 500_000n },
+  ],
+};
+
+export const chainAssets = (chain: ChainKey): readonly ChainAsset[] => CHAIN_ASSETS[chain];
+
+export const chainAsset = (chain: ChainKey, asset: number): ChainAsset | undefined =>
+  CHAIN_ASSETS[chain].find((a) => a.asset === asset);
+
+export const isChainAsset = (chain: ChainKey, asset: number): boolean => !!chainAsset(chain, asset);
+
+/** Symbol for an asset on a chain. Unknown ids stay unknown — never
+ *  relabelled as a known asset (docs/multi-asset-pool.md). */
+export const chainAssetSymbol = (chain: ChainKey, asset: number): string =>
+  chainAsset(chain, asset)?.symbol ?? (ASSETS[asset as AssetId]?.symbol ?? `asset ${asset}`);
+
+export const chainAssetDecimals = (chain: ChainKey, asset: AssetId): number =>
+  chainAsset(chain, asset)?.decimals ?? ASSETS[asset].decimals;
+
+/** True when this (chain, asset) may count toward the dollar total. */
+export const countsInUsdTotal = (chain: ChainKey, asset: number): boolean => {
+  const a = chainAsset(chain, asset);
+  return !!a?.usdTotal && !a.mock && asset !== 4 && asset !== 1;
+};
+
+export const isAssetId = (n: number): n is AssetId => n === 1 || n === 2 || n === 3 || n === 4;

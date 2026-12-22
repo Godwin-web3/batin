@@ -2,7 +2,7 @@
 // Phase 1 of private Base claiming. NOT FOR PRODUCTION: single-party trusted setup, unaudited.
 //
 // Proves the Base Sepolia pool (deployments/base-sepolia.json) end to end with the real SDK
-// (BatinWallet, opt-in pool/chainId), real Groth16 proofs (packages/circuits/build, the same
+// (BatinWallet, opt-in pool/chainId), real Groth16 proofs (packages/circuits/legacy-depth20, the same
 // wasm/zkey hashes the web app serves), the solver wallet as funder + ASP poster, and the
 // solver's ASP approval helper (packages/solver/src/aspApprove.ts). No simulation: every step
 // is a mined Base Sepolia transaction and balances are asserted before/after.
@@ -79,9 +79,11 @@ const wallet = createWalletClient({ chain: BASE_SEPOLIA, transport: http(RPC), a
 if ((await pub.getChainId()) !== 84532) throw new Error("refusing to run: not Base Sepolia (84532)");
 
 const usdcOf = (a: Hex) => pub.readContract({ address: USDC, abi: ERC20, functionName: "balanceOf", args: [a] });
-const BUILD = new URL("../../circuits/build/", import.meta.url).pathname;
+// Deployed testnet pools are depth 20 / 11-input: prove with the legacy
+// artifacts, never packages/circuits/build (depth-27 candidate).
+const BUILD = new URL("../../circuits/legacy-depth20/", import.meta.url).pathname;
 const prover = async (input: Record<string, unknown>) =>
-  snarkjs.groth16.fullProve(input, BUILD + "main_joinsplit_js/main_joinsplit.wasm", BUILD + "joinsplit_final.zkey");
+  snarkjs.groth16.fullProve(input, BUILD + "main_joinsplit.wasm", BUILD + "joinsplit_final.zkey");
 
 const batin = new BatinWallet(deriveKeys(seed), {
   client: pub, prover, pool: POOL, chainId: BASE_SEPOLIA_DEPLOYMENT.chainId,

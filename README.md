@@ -27,9 +27,9 @@ behind a passkey, with no seed phrase to write down.
 > use testnet USDC; Elysium and BNB use MockUSDC. See
 > [docs/architecture.md](docs/architecture.md) for trust and privacy limits.
 
-Depth-27 circuit, emergency-exit and variable-insertion code is merged in
-this repo, but depth-27 pools are **not live yet**; the live testnet pools
-below remain depth 20. No Batin token has launched.
+Base Sepolia runs the depth-27 multi-asset instant-shield pool (redeployed
+2026-12-21, preview cutover pending phone check); the other live testnet
+pools below remain depth 20. No Batin token has launched.
 
 Spec: [`spec/Spec-v2.1.md`](spec/Spec-v2.1.md). Build log: [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -38,7 +38,7 @@ Spec: [`spec/Spec-v2.1.md`](spec/Spec-v2.1.md). Build log: [`CHANGELOG.md`](CHAN
 | Chain | Pool | Assets | Send | Claim into | Cross-chain |
 |---|---|---|---|---|---|
 | Sei Atlantic-2 (1328) | `0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D` | SEI, USDC | yes | private / public | origin for solver + CCTP routes |
-| Base Sepolia (84532) | `0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27` | ETH, USDC | yes | private / public | CCTP in from Sei + Stellar (wrapper v2) |
+| Base Sepolia (84532) | `0xCbdDF68bb92B75e094533de26b0e287b9fB435BF` (depth 27; old depth-20 pool `0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27` rescue only) | ETH, USDC, USDG (mock) | yes | private / public | CCTP in from Sei + Stellar (new wrapper) |
 | Elysium testnet (99801) | `0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca` | HYPE, MockUSDC | yes | private | solver relay |
 | Stellar testnet | `CBS5ID4Y7X4GMMDOBPVRWV7AYHMALE5ZJ7ZIP75S4WQUO5BZYD4CP6K5` | XLM, USDC | yes | private | CCTP in from Sei; out to Base private |
 | BNB Chain testnet (97) | `0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca` | tBNB, MockUSDC | yes | private / public | solver relay (no CCTP) |
@@ -150,7 +150,7 @@ the repo, never from the command line or git.
   [docs/threat-model.md](docs/threat-model.md),
   [docs/trusted-setup-ceremony-plan.md](docs/trusted-setup-ceremony-plan.md) and
   [docs/audit-scope.md](docs/audit-scope.md). No audit or ceremony has started.
-  USDC only; Relay-first hybrid routing planned for cross-chain arrival,
+  Stablecoin-agnostic (USDC default; USDG/cNGN possible, one pool per chain+asset — docs/stablecoin-agnostic.md); Relay-first hybrid routing planned for cross-chain arrival,
   with CCTP where native settlement matters.
 
 ## Licence

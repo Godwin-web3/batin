@@ -10,11 +10,15 @@ import { ShareCopy, Steps } from "./ui";
 import type { Step } from "@/lib/wallet/engine";
 import { fmt } from "@/lib/wallet/engine";
 import { fmtStellar } from "@/lib/wallet/stellar-adapter";
-import { decodeAddress, escrowShieldAddress } from "@batin/sdk";
+import { decodeAddress, escrowShieldAddress, escrowShieldAddressV2 } from "@batin/sdk";
+import { CONTRACTS, BASE_CONTRACTS, ELYSIUM_CONTRACTS, BNB_CONTRACTS, CELO_CONTRACTS, chainAssets, chainAsset, chainAssetSymbol, type AssetId, type ChainKey } from "@/lib/config";
 
-/** Permissionless escrow shield factories: address is CREATE2-derived on
- *  this device from the batin1 address — no server call, works offline,
- *  anyone can sweep it into the pool for a capped fee, note bound to you. */
+/** Old single-asset escrow factories (USDC only, paused — see
+ *  OldEscrowWarning). Kept so the watcher keeps sweeping arrivals at old
+ *  addresses; never published. The fixed generation is one factory per
+ *  asset in the registry (ChainAsset.escrow): a receiver has one shield
+ *  address per asset per chain, labelled, never reused across assets —
+ *  a wrong-token send to an escrow is not rescuable. */
 const ESCROW: Record<string, { factory: string; pool: string; usdc: string; poseidon5: string }> = {
   sei: { factory: "0x5fd3ef1d3ba08ead04c2b1b8ed330d0d4cc740fb", pool: "0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D", usdc: "0x4fCF1784B31630811181f670Aea7A7bEF803eaED", poseidon5: "0xd87c6a7530d172f84053fd8e78be031523c3749b" },
   base: { factory: "0x7831446973ee1b2cac98350aa84a0fd3f9e0d912", pool: "0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27", usdc: "0x036CbD53842c5426634e7929541eC2318f3dCF7e", poseidon5: "0xd35e3ca3766cf55c67e1324868d4408d1ed706c0" },
@@ -22,14 +26,38 @@ const ESCROW: Record<string, { factory: string; pool: string; usdc: string; pose
   bnb: { factory: "0xd6fcd7ecd8b59039746d7c2c2e8168ba07577f0f", pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca", usdc: "0x6A57A748771f2d499E4B499B51075feB382218A2", poseidon5: "0x2ef273470de68ca8642112b82c61e61dbf8eccf4" },
   celo: { factory: "0xfa9fb7bc847068e5edf177152a6c7c51c1c1ed5a", pool: "0x4451f9364AC7CF3f4a1791b6C613F471A969AB45", usdc: "0x01C5C0122039549AD1493B8220cABEdD739BC44E", poseidon5: "0xbca5205e087f3e7187a13e9c38ae8cf9faafa47f" },
 };
-export function derivedEscrowAddress(chain: string, receiver: string | null): string | null {
-  const cfg = ESCROW[chain];
-  if (!cfg || !receiver) return null;
-  try { return escrowShieldAddress(cfg, decodeAddress(receiver).ownerPub, 0n); } catch { return null; }
+const POOL_OF: Record<string, string> = {
+  sei: CONTRACTS.pool, base: BASE_CONTRACTS.pool, elysium: ELYSIUM_CONTRACTS.pool,
+  bnb: BNB_CONTRACTS.pool, celo: CELO_CONTRACTS.pool,
+};
+
+/** Shield address for one (chain, asset): the per-asset factory from the
+ *  registry when deployed, else the old USDC escrow (watcher only, paused
+ *  for publishing). Null when neither exists — never invent an address. */
+export function derivedEscrowAddress(chain: string, receiver: string | null, asset: AssetId = 2): string | null {
+  if (!receiver) return null;
+  const reg = chainAsset(chain as ChainKey, asset);
+  try {
+    const d = decodeAddress(receiver);
+    if (reg?.escrow && reg.token && POOL_OF[chain]) {
+      return escrowShieldAddressV2(
+        { factory: reg.escrow.factory, pool: POOL_OF[chain], assetId: BigInt(asset), token: reg.token, maxFeeAbs: reg.escrow.maxFeeAbs, poseidon5: reg.escrow.poseidon5 },
+        d.ownerPub, d.viewPub, 0n,
+      );
+    }
+    if (asset !== 2) return null;
+    const cfg = ESCROW[chain];
+    if (!cfg) return null;
+    return escrowShieldAddress(cfg, d.ownerPub, d.viewPub, 0n);
+  } catch { return null; }
 }
 
+/** True when a fixed per-asset shield address may be published. */
+export const shieldPublishable = (chain: string, asset: AssetId): boolean =>
+  !!chainAsset(chain as ChainKey, asset)?.escrow;
+
 const NAME: Record<DepositChain, string> = { base: "Base", elysium: "Elysium", stellar: "Stellar", bnb: "BNB", celo: "Celo" };
-const TOKEN: Record<DepositChain, string> = { base: "USDC", elysium: "MockUSDC (test, no value)", stellar: "USDC", bnb: "MockUSDC (test, no value)", celo: "USDC" };
+const tokenList = (chain: ChainKey): string => chainAssets(chain).filter((a) => a.token).map((a) => a.mock ? `${a.symbol} (test, no value)` : a.symbol).join(" or ");
 
 
 /** Shield address (all six chains): plain-send USDC from any exchange or
@@ -38,7 +66,8 @@ const TOKEN: Record<DepositChain, string> = { base: "USDC", elysium: "MockUSDC (
  *  shows instantly and survives reloads. */
 const SHIELD_CACHE = "batin.v1.shield-addresses";
 export type ShieldSlot = { id: string; label: string; mode: string; expiresAt: string | null; status: string; shieldAddresses: Record<string, string> };
-export function useShieldAddress(chain: DepositChain | "sei"): { shield: string | null; slots: ShieldSlot[]; error: string | null; retry: () => void; act: (body: Record<string, unknown>) => Promise<string | null> } {
+export function useShieldAddress(chain: DepositChain | "sei", asset: AssetId = 2): { shield: string | null; slots: ShieldSlot[]; error: string | null; retry: () => void; act: (body: Record<string, unknown>) => Promise<string | null> } {
+  const slotKey = `${chain}:${asset}`;
   const w = useWallet();
   const [shield, setShield] = useState<string | null>(null);
   const [slots, setSlots] = useState<ShieldSlot[]>([]);
@@ -47,46 +76,52 @@ export function useShieldAddress(chain: DepositChain | "sei"): { shield: string 
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!receiver) return;
-    const derived = derivedEscrowAddress(chain, receiver);
+    const derived = derivedEscrowAddress(chain, receiver, asset);
     if (derived) { setShield(derived); setError(null); }
     try {
       const c = JSON.parse(localStorage.getItem(SHIELD_CACHE) ?? "{}");
-      if (!derived && c.receiver === receiver && c.vaults?.[chain]) setShield(c.vaults[chain]);
+      const cached = c.vaults?.[slotKey] ?? (asset === 2 ? c.vaults?.[chain] : undefined);
+      if (!derived && c.receiver === receiver && cached) setShield(cached);
     } catch {}
     let live = true;
     let auth: unknown;
     try { auth = w.signShield("standing"); } catch { /* locked: derived escrow still shows */ }
+    // Register this (chain, asset) with the watcher. The solver keys
+    // shield addresses per asset; older responses keyed by chain only are
+    // read as the USDC entry.
     fetch("/api/solver/shield-address", {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ receiver, auth }),
+      body: JSON.stringify({ receiver, auth, chain, assetId: asset }),
     }).then(async (r) => {
       const j = await r.json().catch(() => ({}));
       if (!live) return;
-      if (r.ok && j.shieldAddresses?.[chain]) {
+      const mine = j.shieldAddresses?.[slotKey] ?? (asset === 2 ? j.shieldAddresses?.[chain] : undefined);
+      if (r.ok && mine) {
         // EVM standing address is the client-derived escrow; solver only
         // registers the watcher + rotating slots. Never let a stale solver
         // response replace the derived address.
-        if (!derivedEscrowAddress(chain, receiver)) setShield(j.shieldAddresses[chain]);
+        if (!derivedEscrowAddress(chain, receiver, asset)) setShield(mine);
         setSlots(j.slots ?? []); setError(null);
         try { localStorage.setItem(SHIELD_CACHE, JSON.stringify({ receiver, vaults: j.shieldAddresses })); } catch {}
-      } else if (!shield && !derivedEscrowAddress(chain, receiver)) {
+      } else if (!shield && !derivedEscrowAddress(chain, receiver, asset)) {
         setError("Shield address couldn't load. Check connection and reopen Add. The fallback address below still works.");
       }
-    }).catch(() => { if (live && !shield && !derivedEscrowAddress(chain, receiver)) setError("Shield address couldn't load. Check connection and reopen Add. The fallback address below still works."); });
+    }).catch(() => { if (live && !shield && !derivedEscrowAddress(chain, receiver, asset)) setError("Shield address couldn't load. Check connection and reopen Add. The fallback address below still works."); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [receiver, chain, attempt]);
+  }, [receiver, chain, asset, attempt]);
   const act = async (body: Record<string, unknown>): Promise<string | null> => {
     try {
       const action = String(body.action ?? "standing");
       const auth = w.signShield(action, String(body.slotId ?? ""));
       const r = await fetch("/api/solver/shield-address", {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ receiver, ...body, auth }),
+        body: JSON.stringify({ receiver, chain, assetId: asset, ...body, auth }),
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) return j.error ?? "That didn't work. Try again.";
-      if (j.shieldAddresses?.[chain]) setShield(j.shieldAddresses[chain]);
+      const mine = j.shieldAddresses?.[slotKey] ?? (asset === 2 ? j.shieldAddresses?.[chain] : undefined);
+      if (mine) setShield(mine);
       setSlots(j.slots ?? []);
       try { localStorage.setItem(SHIELD_CACHE, JSON.stringify({ receiver, vaults: j.shieldAddresses })); } catch {}
       return null;
@@ -95,6 +130,14 @@ export function useShieldAddress(chain: DepositChain | "sei"): { shield: string 
   return { shield, slots, error, act, retry: () => { setError(null); setAttempt((a) => a + 1); } };
 }
 
+
+/** Registers one (chain, asset) shield address with the watcher and
+ *  renders nothing. One per registry token asset, so arrivals in any
+ *  listed asset keep being swept even while publishing is paused. */
+export function ShieldWatch({ chain, asset }: { chain: DepositChain | "sei"; asset: AssetId }) {
+  useShieldAddress(chain, asset);
+  return null;
+}
 
 /** Old EVM escrow shield addresses are vulnerable to the sweep/refund fee
  *  drain (docs/escrow-drain-audit-fix.md) and the fixed escrow is not
@@ -224,7 +267,7 @@ export function DepositTrackerBanner() {
   if (a.auto.s === "moving" || a.auto.s === "gas" || a.auto.s === "approval" || a.auto.s === "stuck") {
     const st = a.auto;
     items.push(<DepositTracker key="sei" chainName="Sei"
-      amountLabel={st.s === "stuck" ? undefined : `${fmt(st.amount, st.asset)} ${st.asset === 1 ? "SEI" : "USDC"}`}
+      amountLabel={st.s === "stuck" ? undefined : `${fmt(st.amount, st.asset)} ${chainAssetSymbol("sei", st.asset)}`}
       stage={st.s === "stuck" ? "error" : st.s === "approval" ? "approval" : st.s === "gas" ? "received" : st.stage === "received" ? "received" : "moving"}
       detail={st.s === "stuck" ? st.message : st.s === "approval" ? "Waiting for the testnet approval service" : st.s === "gas" ? "Getting gas from the testnet sponsor" : st.detail} />);
   }
@@ -232,12 +275,31 @@ export function DepositTrackerBanner() {
     const d = a.chains[chain];
     if (!["detected", "gas", "shielding", "approval", "stuck"].includes(d.status)) return;
     items.push(<DepositTracker key={chain} chainName={NAME[chain]}
-      amountLabel={`${fmt(d.amount ?? 0n, 2, 2)} ${chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"}`}
+      amountLabel={`${fmt(d.amount ?? 0n, d.asset ?? 2, 2)} ${chainAssetSymbol(chain, d.asset ?? 2)}`}
       stage={d.status === "stuck" ? "error" : d.status === "approval" ? "approval" : d.status === "detected" || d.status === "gas" ? "received" : "moving"}
       detail={d.status === "stuck" ? d.message : d.status === "gas" ? "Getting gas from the testnet sponsor" : d.detail ?? "Shielding into your private balance"} />);
   });
   if (!items.length) return null;
   return <section className="notice" aria-label="Deposit in progress">{items}</section>;
+}
+
+/** One publishable per-asset shield address row. The address is bound to
+ *  this asset on-chain: sending another token to it is not rescuable, and
+ *  the label says so. */
+function ShieldAssetRow({ chain, asset, say }: { chain: DepositChain; asset: AssetId; say: (m: string) => void }) {
+  const { shield, error, retry } = useShieldAddress(chain, asset);
+  const sym = chainAssetSymbol(chain, asset);
+  return (
+    <div>
+      <p className="tiny" style={{ margin: 0 }}><strong>{sym} shield address.</strong> Send only {sym} on {NAME[chain]} testnet to this address. Another token sent here can&apos;t be rescued.{asset === 4 ? " cNGN is naira, not dollars." : ""}</p>
+      {shield
+        ? <p className="addr evm" style={{ wordBreak: "break-all" }}>{shield}</p>
+        : error
+          ? <><p className="field err" role="alert">{error}</p><button className="btn ghost" type="button" onClick={retry}>Retry</button></>
+          : <p className="tiny">Loading your {sym} shield address…</p>}
+      {shield ? <ShareCopy value={shield} toast={say} label={`Copy ${NAME[chain]} ${sym} shield address`} /> : null}
+    </div>
+  );
 }
 
 export function DepositCard({ chain, say, compact, minimal }: {
@@ -252,29 +314,42 @@ export function DepositCard({ chain, say, compact, minimal }: {
   const name = NAME[chain];
   const shieldHook = useShieldAddress(chain);
   const { shield, error: shieldError, retry: retryShield } = shieldHook;
-  // EVM shield address is an old vulnerable escrow: never publish it.
-  // Stellar's operator-swept shield address is unaffected.
-  const oldEscrow = chain !== "stellar";
+  // Per-asset shield addresses: publishable only where a fixed per-asset
+  // factory is in the registry. Everywhere else the old escrow stays
+  // paused and unpublished; the watcher still registers per asset.
+  const tokenAssets = chainAssets(chain).filter((x) => x.token);
+  const publishable = chain === "stellar" ? [] : tokenAssets.filter((x) => shieldPublishable(chain, x.asset));
+  const paused = chain !== "stellar" && publishable.length < tokenAssets.length;
+  const oldEscrow = paused;
   const hasShield = true;
   const native = d.publicNative === null ? null
     : chain === "stellar" ? fmtStellar(d.publicNative)
     : (Number(d.publicNative) / 1e18).toFixed(6).replace(/0+$/, "").replace(/\.$/, ".0");
+  const pubOf = (asset: AssetId) => d.publicByAsset?.[asset] ?? (asset === 2 ? d.publicUsdc : null);
+  const pubLine = tokenAssets
+    .map((x) => ({ x, v: pubOf(x.asset) }))
+    .filter(({ v }) => v !== null && v > 0n)
+    .map(({ x, v }) => `${fmt(v!, x.asset, 2)} ${x.symbol}`)
+    .join(" · ");
+  const actSym = chainAssetSymbol(chain, d.asset ?? 2);
   return (
     <section className="fund" aria-label={oldEscrow ? `Backup address on ${name}, shield address paused` : hasShield ? `Shield address on ${name}` : `Deposit address on ${name}`}>
+      {tokenAssets.map((x) => <ShieldWatch key={x.asset} chain={chain} asset={x.asset} />)}
       <div className="h-sec">
         <h3>{compact ? `${name}` : oldEscrow ? `Your backup address on ${name}` : `Your shield address on ${name}`}</h3>
-        {d.publicUsdc !== null && d.publicUsdc > 0n
-          ? <span className="tiny">{fmt(d.publicUsdc, 2, 2)} {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"} on your backup address{minimal ? ". See Settings" : ""}</span>
+        {pubLine
+          ? <span className="tiny">{pubLine} on your backup address{minimal ? ". See Settings" : ""}</span>
           : null}
       </div>
+      {publishable.map((x) => <ShieldAssetRow key={x.asset} chain={chain} asset={x.asset} say={say} />)}
       {oldEscrow ? (
         <>
           <OldEscrowWarning chainName={name} short={compact} />
           <p className="muted" style={{ margin: 0 }}>
-            For now, send {TOKEN[chain]} on {name} testnet to your backup
+            For now, send {tokenList(chain)} on {name} testnet to your backup
             address below, with Batin open. It stays public until Batin moves
             it into your private balance.
-            {compact ? null : <> 0.5 {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"} or more. Another network or token won&apos;t arrive. Same address as Sei on another network, so check the network first.</>}
+            {compact ? null : <> Another network or token won&apos;t arrive. Same address as Sei on another network, so check the network first.</>}
           </p>
           {address
             ? <p className="addr evm" style={{ wordBreak: "break-all" }}>{address}</p>
@@ -282,10 +357,10 @@ export function DepositCard({ chain, say, compact, minimal }: {
           {address ? <ShareCopy value={address} toast={say} label={`Copy ${name} backup address`} /> : null}
           {minimal ? null : <ShieldRotation chain={chain} say={say} hook={shieldHook} />}
         </>
-      ) : hasShield ? (
+      ) : chain === "stellar" ? (
         <>
           <p className="muted" style={{ margin: 0 }}>
-            Send {TOKEN[chain]} on {name} testnet. It turns private by itself.
+            Send {tokenList(chain)} on {name} testnet. It turns private by itself.
             {compact ? null : <> 0.5 USDC or more. Another network or token won&apos;t arrive.</>}
           </p>
           {shield
@@ -305,22 +380,10 @@ export function DepositCard({ chain, say, compact, minimal }: {
             <p className="tiny">Your own Stellar account with its USDC trustline. Money here stays public until Batin moves it with the app open.</p>
           </details>}
         </>
-      ) : (
-        <>
-          {!compact ? (
-            <p className="muted" style={{ margin: 0 }}>
-              Send {TOKEN[chain]} on {name} testnet to your address below{a.enabled ? ". It turns private by itself." : ", then move it in below."}
-            </p>
-          ) : null}
-          {address
-            ? <p className="addr evm" style={{ wordBreak: "break-all" }}>{address}</p>
-            : <p className="tiny">Setting up your Stellar deposit account…</p>}
-          {address ? <ShareCopy value={address} toast={say} label={`Copy ${name} deposit address`} /> : null}
-        </>
-      )}
-      {d.publicUsdc !== null && (!minimal || d.publicUsdc > 0n) ? (
+      ) : null}
+      {d.publicUsdc !== null && (!minimal || pubLine) ? (
         <p className="tiny">
-          Public balance: {fmt(d.publicUsdc, 2, 2)} {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"}
+          Public balance: {tokenAssets.map((x) => `${fmt(pubOf(x.asset) ?? 0n, x.asset, 2)} ${x.symbol}`).join(" · ")}
           {native !== null ? <> · {native} {d.nativeSym}</> : null}
           {chain === "stellar" && d.ready ? " · account + USDC trustline ready" : ""}
           . Public means not private yet.
@@ -328,7 +391,7 @@ export function DepositCard({ chain, say, compact, minimal }: {
       ) : null}
       {["detected", "gas", "shielding", "approval", "private", "stuck", "paused"].includes(d.status) ? (
         <DepositTracker chainName={name}
-          amountLabel={`${fmt(d.amount ?? 0n, 2, 2)} ${chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"}`}
+          amountLabel={`${fmt(d.amount ?? 0n, d.asset ?? 2, 2)} ${actSym}`}
           stage={d.status === "private" ? "private" : d.status === "stuck" ? "error" : d.status === "paused" ? "paused" : d.status === "approval" ? "approval" : d.status === "shielding" ? "moving" : "received"}
           detail={d.status === "gas" ? `No ${d.nativeSym} for gas. Batin asked the testnet gas sponsor`
             : d.status === "detected" ? "Shielding starts in a moment"
@@ -339,9 +402,9 @@ export function DepositCard({ chain, say, compact, minimal }: {
           progress={w.prove} />
       ) : null}
       {d.status === "private" ? (
-        <div className="notice ok" role="status"><p><strong>{fmt(d.amount ?? 0n, 2, 2)} {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"} is now private on {name}.</strong></p></div>
+        <div className="notice ok" role="status"><p><strong>{fmt(d.amount ?? 0n, d.asset ?? 2, 2)} {actSym} is now private on {name}.</strong></p></div>
       ) : null}
-      {d.status === "small" ? <p className="tiny">It moves in from 0.5 USDC up. It isn&apos;t lost.</p> : null}
+      {d.status === "small" ? <p className="tiny">It moves in once there is enough {actSym}. It isn&apos;t lost.</p> : null}
       {d.status === "stuck" ? (
         <div className="notice rubric" role="alert">
           <p><strong>{d.message ?? "Auto-shield didn't finish."}</strong></p>
@@ -350,7 +413,7 @@ export function DepositCard({ chain, say, compact, minimal }: {
       ) : null}
       {d.status === "paused" ? (
         <div className="notice" role="status">
-          <p><strong>{fmt(d.amount ?? 0n, 2, 2)} {chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC"} refunded here.</strong></p>
+          <p><strong>{fmt(d.amount ?? 0n, d.asset ?? 2, 2)} {actSym} refunded here.</strong></p>
           <div className="row"><button className="btn ghost" onClick={() => a.retryChain(chain)}>Shield it now</button></div>
         </div>
       ) : null}

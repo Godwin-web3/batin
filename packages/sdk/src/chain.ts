@@ -3,7 +3,7 @@
 // private-Base-claiming testnet pool: a SEPARATE anonymity set, never the default. Clients
 // must opt in explicitly (pool + chainId + allowOtherPool) to touch it.
 import { createPublicClient, http, defineChain, parseAbiItem, type Chain, type PublicClient, type Hex } from "viem";
-import { BATIN_POOL_ABI, BATIN_POOL_ABI_V2 } from "./abi.ts";
+import { BATIN_POOL_ABI, BATIN_POOL_ABI_V2, BATIN_POOL_ABI_V3 } from "./abi.ts";
 import { from0x } from "./bytes.ts";
 import type { PoolEvents } from "./scan.ts";
 import type { ProvedTx } from "./tx.ts";
@@ -35,15 +35,25 @@ export const BASE_SEPOLIA: Chain = defineChain({
   testnet: true,
 });
 
-/** Base Sepolia deployment (NOT FOR PRODUCTION), 15 Dec 2026. Phase 1 of private Base claiming.
- *  Separate anonymity set from DEPLOYMENT: pass pool/chainId/fromBlock and allowOtherPool to use it.
- *  Record: deployments/base-sepolia.json. ASP poster is the solver wallet. */
+/** Base Sepolia deployment (NOT FOR PRODUCTION), redeployed 21 Dec 2026:
+ *  depth-27 multi-asset pool (native ETH id 1, USDC id 2, MockUSDG id 3),
+ *  instant shield, no ASP. Separate anonymity set from DEPLOYMENT: pass
+ *  pool/chainId/fromBlock, depth 27, variableOutputs and allowOtherPool.
+ *  Record: deployments/base-sepolia.json. The 15 Dec depth-20 pool
+ *  0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27 is superseded (old-shield
+ *  rescue only). */
 export const BASE_SEPOLIA_DEPLOYMENT = {
   chainId: 84532n,
-  pool: "0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27" as Hex,
-  deployBlock: 72085444n,
+  pool: "0xCbdDF68bb92B75e094533de26b0e287b9fB435BF" as Hex,
+  deployBlock: 74840287n,
   usdc: "0x036CbD53842c5426634e7929541eC2318f3dCF7e" as Hex,
-  treeDepth: 20,
+  mockUsdg: "0xE7fC362c1389BfbA9c799E312f31F2F746a53361" as Hex,
+  verifier: "0x5248725894242467dE2e81acff983C37D0fE5C8E" as Hex,
+  cctpWrapper: "0x3aeA3E8a51e4A8724c7aC6dbAEaB12Be4e8Bdf28" as Hex,
+  poseidon5: "0xc479ABfb05501EBAdC2B11973Da8360641e98cd2" as Hex,
+  escrowFactoryUsdc: "0x188F5828d11f6c9b3E093F6dd9e3CFf81E7Bc3A1" as Hex,
+  escrowFactoryUsdg: "0xbE26214FF631b5D8BaBaaD3E80A0f5d96286f605" as Hex,
+  treeDepth: 27,
 } as const;
 
 /** Elysium testnet (99801), Kinetiq's Arbitrum Orbit L2 settling to HyperEVM.
@@ -118,6 +128,8 @@ const EV = {
   pendingCount: parseAbiItem("event DepositOutputCount(uint256 indexed id, uint256 outputCount)"),
   approved: parseAbiItem("event DepositApproved(uint256 indexed id, uint256 firstLeafIndex)"),
   refunded: parseAbiItem("event DepositRefunded(uint256 indexed id, address indexed depositor, uint256 assetId, uint256 amount)"),
+  // Instant-shield pools (no ASP): leaves insert in the shield tx itself.
+  shielded: parseAbiItem("event Shielded(address indexed depositor, uint256 indexed assetId, uint256 amount, uint256 firstLeafIndex, uint256 outputCount, bytes32 commitment0, bytes32 commitment1, bytes encryptedOutput0, bytes encryptedOutput1)"),
   commitment: parseAbiItem("event NewCommitment(bytes32 indexed commitment, uint256 indexed leafIndex, bytes encryptedOutput)"),
   nullifier: parseAbiItem("event NewNullifier(bytes32 indexed nullifier)"),
 };
@@ -147,6 +159,12 @@ export async function fetchPoolEvents(
           else ev.depositOutputCounts?.set(x.id, x.outputCount);
           break;
         }
+        case "Shielded":
+          // Represented as an instantly-approved deposit keyed by its first
+          // leaf index (instant pools have no deposit id / pending state).
+          ev.deposits.push({ id: x.firstLeafIndex, depositor: x.depositor, assetId: x.assetId, amount: x.amount, c0: BigInt(x.commitment0), c1: BigInt(x.commitment1), enc0: from0x(x.encryptedOutput0), enc1: from0x(x.encryptedOutput1), outputCount: x.outputCount });
+          ev.approved.push({ id: x.firstLeafIndex, firstLeafIndex: x.firstLeafIndex });
+          break;
         case "DepositApproved":
           ev.approved.push({ id: x.id, firstLeafIndex: x.firstLeafIndex });
           break;
@@ -166,6 +184,31 @@ export async function fetchPoolEvents(
     if (d.outputCount === undefined) d.outputCount = ev.depositOutputCounts?.get(d.id);
   }
   return ev;
+}
+
+/** Swept events from one of the receiver's own EscrowShield contracts, for
+ *  garbage-ciphertext note recovery in scan (Dave #11). Merge the result
+ *  into PoolEvents.escrowSweeps before scanning. The escrow's asset id is
+ *  read from the contract so a sweep can never be mislabelled by the caller. */
+export async function fetchEscrowSweeps(
+  client: PublicClient, escrow: Hex, fromBlock: bigint, chunk = 2000n, toBlock?: bigint,
+): Promise<NonNullable<PoolEvents["escrowSweeps"]>> {
+  const assetId = (await client.readContract({
+    address: escrow,
+    abi: [parseAbiItem("function assetId() view returns (uint256)")],
+    functionName: "assetId",
+  })) as bigint;
+  const swept = parseAbiItem("event Swept(address indexed sweeper, uint256 netAmount, uint256 fee, uint256 firstLeafIndex, uint256 blinding)");
+  const latest = toBlock ?? (await client.getBlockNumber());
+  const out: NonNullable<PoolEvents["escrowSweeps"]> = [];
+  for (let a = fromBlock; a <= latest; a += chunk) {
+    const b = a + chunk - 1n > latest ? latest : a + chunk - 1n;
+    const logs = await client.getLogs({ address: escrow, event: swept, fromBlock: a, toBlock: b, strict: true });
+    for (const l of logs as any[]) {
+      out.push({ leafIndex: Number(l.args.firstLeafIndex), assetId, amount: l.args.netAmount, blinding: l.args.blinding });
+    }
+  }
+  return out;
 }
 
 const h32 = (x: bigint) => ("0x" + x.toString(16).padStart(64, "0")) as Hex;
@@ -192,13 +235,35 @@ export function callArgs(t: ProvedTx) {
   ] as const;
 }
 
-/** Pool ABI matching the tx's circuit generation. Legacy deployed pools are
- *  11-input (BATIN_POOL_ABI); new depth-27 pools are 12-input with
- *  outputCount/emergencyExit (BATIN_POOL_ABI_V2). Mixing them reverts on
- *  selector mismatch, so submitters must route through here. */
-export function poolAbiFor(t: ProvedTx) {
-  return t.outputCount === undefined ? BATIN_POOL_ABI : BATIN_POOL_ABI_V2;
+/** Pool ABI matching the tx's circuit/contract generation. Legacy deployed
+ *  pools are 11-input (BATIN_POOL_ABI); depth-27 instant-shield pools are
+ *  12-input (BATIN_POOL_ABI_V2); shared multi-asset pools are generation 3
+ *  (BATIN_POOL_ABI_V3: asset allowlist views, indexed assetId events;
+ *  shield/transact/emergencyExit selectors unchanged from V2). Generation
+ *  is a property of the target pool, not the proof, so callers targeting a
+ *  multi-asset pool must pass generation 3 explicitly — defaulting keeps
+ *  existing submitters on their current pools. */
+export function poolAbiFor(t: ProvedTx, generation: 1 | 2 | 3 = 2) {
+  if (t.outputCount === undefined) return BATIN_POOL_ABI;
+  return generation === 3 ? BATIN_POOL_ABI_V3 : BATIN_POOL_ABI_V2;
 }
+
+/** Robinhood Chain testnet (46630), Arbitrum Orbit L2. The dollar asset is
+ *  USDG (id 3), not USDC. No Batin deployment yet: DeployRobinhoodTestnet
+ *  wires native + MockUSDG; mainnet (4663) uses verified Paxos USDG. */
+export const ROBINHOOD_TESTNET: Chain = defineChain({
+  id: 46630, name: "Robinhood Chain testnet", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+  rpcUrls: { default: { http: ["https://rpc.testnet.chain.robinhood.com"] } },
+  blockExplorers: { default: { name: "Robinhood Chain testnet explorer", url: "https://explorer.testnet.chain.robinhood.com" } },
+  testnet: true,
+});
+
+/** Robinhood Chain mainnet (4663). USDG id 3; see MAINNET_ASSET_TOKENS. */
+export const ROBINHOOD_MAINNET: Chain = defineChain({
+  id: 4663, name: "Robinhood Chain", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+  rpcUrls: { default: { http: ["https://rpc.mainnet.chain.robinhood.com"] } },
+  blockExplorers: { default: { name: "Robinhood Chain explorer", url: "https://robinhoodchain.blockscout.com" } },
+});
 
 /** Pool function a proved tx must be submitted to. */
 export function poolFunctionName(t: ProvedTx): "shield" | "transact" | "emergencyExit" {

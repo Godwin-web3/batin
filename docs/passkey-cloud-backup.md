@@ -67,3 +67,18 @@ Implemented behind one `BackupStore` interface (`apps/web/lib/server/backup-stor
 - Cross-device passkey sync is untested here (needs real phone + laptop on one hostname).
 - Recovery phrase and social recovery are later options; file + passkey cover v1.
 - Delete-from-Settings UI (API + client helper exist; no button yet).
+
+## PRF output length and rollback (Dave report track J)
+
+- A PRF result shorter than 32 bytes is refused everywhere it would seal or
+  open a seed (`assertPrfOutput` in the SDK): HKDF would stretch it, but the
+  seed would only have that much entropy behind it.
+- `prfUnwrap` also checks the sealed shape exactly (12-byte IV, 48-byte
+  ciphertext = 32-byte seed + GCM tag), mirroring `passUnwrap`.
+- Rollback: the web client remembers the newest backup `createdAt` it has
+  uploaded or downloaded per credential and refuses an older blob from the
+  server. A fresh device has no such memory, so a malicious/stale server
+  could still serve it an old seed; closing that needs a monotonic counter
+  the client can verify independently (e.g. anchored on-chain), not done.
+  Blobs with a far-future `createdAt` are rejected so they cannot win every
+  rollback comparison.

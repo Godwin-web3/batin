@@ -63,9 +63,11 @@ const ely = publicClient(ELYSIUM_TESTNET.rpcUrls.default.http[0], ELYSIUM_TESTNE
 if ((await sei.getChainId()) !== 1328 || (await ely.getChainId()) !== 99801) throw new Error("testnet only");
 const seiWallet = (a: any) => createWalletClient({ account: a, chain: ATLANTIC_2, transport: http(ATLANTIC_2.rpcUrls.default.http[0]) });
 const elyWallet = (a: any) => createWalletClient({ account: a, chain: ELYSIUM_TESTNET, transport: http(ELYSIUM_TESTNET.rpcUrls.default.http[0]) });
-const BUILD = new URL("../../circuits/build/", import.meta.url).pathname;
+// Deployed testnet pools are depth 20 / 11-input: prove with the legacy
+// artifacts, never packages/circuits/build (depth-27 candidate).
+const BUILD = new URL("../../circuits/legacy-depth20/", import.meta.url).pathname;
 const prover = async (input: Record<string, unknown>) =>
-  snarkjs.groth16.fullProve(input, BUILD + "main_joinsplit_js/main_joinsplit.wasm", BUILD + "joinsplit_final.zkey");
+  snarkjs.groth16.fullProve(input, BUILD + "main_joinsplit.wasm", BUILD + "joinsplit_final.zkey");
 const elyOpen = (seedHex: string) => new BatinWallet(deriveKeys(Buffer.from(seedHex, "hex")), {
   client: ely, prover, pool: ELYSIUM_TESTNET_DEPLOYMENT.pool, chainId: 99801n,
   fromBlock: ELYSIUM_TESTNET_DEPLOYMENT.deployBlock, allowOtherPool: true,

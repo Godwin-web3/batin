@@ -4,7 +4,7 @@ import { useWallet } from "../WalletProvider";
 import { ChainMark, AssetMark, short, haptic } from "../ui";
 import { IconIn, IconOut, IconSend, IconReceive, IconSync, IconLink, IconShield, IconUndo, IconMerge } from "../icons";
 import { fmt, deposit, withdraw, refund, combine } from "@/lib/wallet/engine";
-import { ASSETS, txUrl, baseTxUrl, stellarTxUrl, elysiumTxUrl, bnbTxUrl, celoTxUrl, SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, type AssetId } from "@/lib/config";
+import { ASSETS, txUrl, baseTxUrl, stellarTxUrl, elysiumTxUrl, bnbTxUrl, celoTxUrl, SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, type AssetId, type ChainKey, chainAssetSymbol } from "@/lib/config";
 import type { Activity } from "@/lib/wallet/activity";
 import { Add } from "./Add";
 import { Send } from "./Send";
@@ -43,8 +43,10 @@ export const KIND_LABEL: Record<Activity["kind"], string> = {
 };
 
 
-export function Amount({ v, a }: { v: bigint; a: AssetId }) {
-  return <>{fmt(v, a)} <span className="sym">{ASSETS[a].symbol}</span></>;
+export function Amount({ v, a, chain }: { v: bigint; a: AssetId; chain?: string }) {
+  // Chain-aware symbol: MockUSDC on a mock chain never reads as USDC.
+  const sym = chain ? chainAssetSymbol(chain as ChainKey, a) : ASSETS[a].symbol;
+  return <>{fmt(v, a)} <span className="sym">{sym}</span></>;
 }
 
 
@@ -141,7 +143,7 @@ export function ActivityList({ items, hasMoney }: { items: Activity[]; hasMoney?
         const [st, tone] = KIND_STATUS[a.kind];
         return (
           <li key={a.at + i}>
-            <span className={`fi ${dir}`} aria-hidden="true"><AssetMark chain={a.chain ?? "sei"} sym={a.asset ? ASSETS[a.asset].symbol : "USDC"} size={38} /><span className="fi-dir"><Icon /></span></span>
+            <span className={`fi ${dir}`} aria-hidden="true"><AssetMark chain={a.chain ?? "sei"} sym={a.asset ? chainAssetSymbol((a.chain ?? "sei") as ChainKey, a.asset) : "USDC"} size={38} /><span className="fi-dir"><Icon /></span></span>
             <span className="ft">
               <b>{KIND_LABEL[a.kind]}</b>
               {a.note || a.to ? <small className="fsub">{a.note ? a.note.replace(/^automatic, from your (funding account|deposit address)$/, "Added automatically").replace(/^private (Base|Elysium|BNB|Celo) balance$/, "From your $1 balance").replace(/^payroll: /, "Team · ").replace(/^deposit:(sei|base|elysium|bnb|celo|stellar):(\d+)$/, (_m, c) => `On ${CHAIN_NAME[c as ChainChoice]}`) : `${dir === "in" ? "From" : "To"} ${a.to}`}</small> : null}
@@ -158,7 +160,7 @@ export function ActivityList({ items, hasMoney }: { items: Activity[]; hasMoney?
                 : <> · <a href={txUrl(a.hash)} rel="noreferrer">Seiscan</a></>) : null}</small>
             </span>
             <span className="fv">
-              {a.asset && a.amount ? <span className={`fa ${dir}`}>{dir === "in" ? "+" : dir === "out" ? "−" : ""}{fmt(BigInt(a.amount), a.asset)} <span className="sym">{ASSETS[a.asset].symbol}</span></span> : null}
+              {a.asset && a.amount ? <span className={`fa ${dir}`}>{dir === "in" ? "+" : dir === "out" ? "−" : ""}{fmt(BigInt(a.amount), a.asset)} <span className="sym">{chainAssetSymbol((a.chain ?? "sei") as ChainKey, a.asset)}</span></span> : null}
               {st ? <span className={`pill ${tone}`}>{st}</span> : <span className="fch">{CHAIN_NAME[(a.chain ?? "sei") as ChainChoice]}</span>}
             </span>
           </li>

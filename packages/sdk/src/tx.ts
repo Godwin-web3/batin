@@ -6,8 +6,9 @@ import { noteCommitment, type Note } from "./poseidon.ts";
 import { encryptNote, selfCheck, KIND_NOTE, KIND_LINK, type Plaintext } from "./noteenc.ts";
 import { linkKeys, linkNote, type Link } from "./link.ts";
 import { fromBE, hex0x } from "./bytes.ts";
-import { ASSET_NONE, ASSET_SEI, ASSET_USDC } from "./constants.ts";
-import type { AccountKeys, Address } from "./keys.ts";
+import { ASSET_NATIVE, ASSET_NONE } from "./constants.ts";
+import { isStablecoinAsset } from "./assets.ts";
+import { validateAddress, type AccountKeys, type Address } from "./keys.ts";
 import type { OwnedNote } from "./scan.ts";
 
 export const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
@@ -87,6 +88,7 @@ export function buildTx(plan: TxPlan, me: AccountKeys, leaves: readonly bigint[]
       ownView = me.viewKey;
     } else {
       const blinding = o.to.blinding ?? randomField();
+      validateAddress(o.to.address); // Dave #8: object-form addresses get string-form checks
       owner = o.to.address.ownerPub;
       V = o.to.address.viewPub;
       note = { tokenId: plan.tokenId, amount: o.amount, ownerPub: owner, blinding };
@@ -160,16 +162,16 @@ const total = (sel: OwnedNote[]) => sel.reduce((s, n) => s + n.note.amount, 0n);
 /** Exact msg.value a pool.shield call must carry. The pool charges its
  *  anti-spam leafFeeWei on shield (approval inserts the leaves), reverting
  *  BadLeafFee on any other value: USDC shields send the fee alone (the amount
- *  is pulled with transferFrom), native-asset (ASSET_SEI) shields send
+ *  is pulled with transferFrom), native-asset shields send
  *  amount + fee. Read leafFeeWei from the pool (leafFeeWei()) rather than
  *  hardcoding it; it is 0 on pools deployed without the fee. Call sites that
  *  sweep an escrow/vault forward this same value to sweep(). */
 export function shieldValue(assetId: bigint, amount: bigint, leafFeeWei: bigint): bigint {
   if (amount <= 0n) throw new Error("shield amount must be positive");
   if (leafFeeWei < 0n) throw new Error("leaf fee cannot be negative");
-  if (assetId === ASSET_USDC) return leafFeeWei;
-  if (assetId === ASSET_SEI) return amount + leafFeeWei;
-  throw new Error("shield asset must be SEI (1) or USDC (2)");
+  if (isStablecoinAsset(assetId)) return leafFeeWei;
+  if (assetId === ASSET_NATIVE) return amount + leafFeeWei;
+  throw new Error(`shield asset must be native (1) or a stablecoin (2 USDC, 3 USDG, 4 cNGN), got ${assetId}`);
 }
 
 export function planShield(me: AccountKeys, tokenId: bigint, amount: bigint, opts: OutputCountOpts = {}): TxPlan {

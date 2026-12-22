@@ -31,7 +31,9 @@ function sendTx(over: Record<string, unknown> = {}): any {
 
 test("relay sponsors fee-0 USDC unshields naming the solver (unchanged)", () => {
   assert.doesNotThrow(() => checkBaseSponsored(tx(), RELAYER));
-  assert.throws(() => checkBaseSponsored(tx({ publicAssetId: 1n }), RELAYER), /Only USDC/);
+  assert.throws(() => checkBaseSponsored(tx({ publicAssetId: 1n }), RELAYER), /Only stablecoin/);
+  assert.doesNotThrow(() => checkBaseSponsored(tx({ publicAssetId: 3n }), RELAYER)); // USDG
+  assert.doesNotThrow(() => checkBaseSponsored(tx({ publicAssetId: 4n }), RELAYER)); // cNGN
   assert.throws(() => checkBaseSponsored(tx({ fee: 1n }), RELAYER), /fee 0/);
   assert.throws(
     () => checkBaseSponsored(tx({ ext: { recipient: ZERO, relayer: RELAYER } }), RELAYER),
@@ -106,24 +108,30 @@ function relayWithApprove(approve: (opts: ApproveOptions) => Promise<Hex>, over 
   const calls: ApproveOptions[] = [];
   const relay = new BaseRelay({
     evmPrivateKey: TEST_KEY,
+    // ASP approval tests pin the legacy generation; Base defaults to
+    // gen-3 instant-shield (no ASP) since the 2026-12-21 redeploy.
+    generation: 1,
     approveDeposits: async (opts) => { calls.push(opts); return approve(opts); },
     ...over,
   });
   return { relay, calls };
 }
 
-test("BaseRelay defaults: Base Sepolia info with send/approve capabilities", () => {
-  const { relay } = relayWithApprove(async () => ("0x" + "ab".repeat(32)) as Hex);
+test("BaseRelay defaults: Base Sepolia gen-3 pool, instant shield, no ASP", async () => {
+  const { relay, calls } = relayWithApprove(async () => ("0x" + "ab".repeat(32)) as Hex, { generation: undefined });
   const info = relay.info();
   assert.equal(info.relayer, TEST_ADDR);
   assert.equal(info.chainId, 84532);
-  assert.equal(info.pool, "0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27");
+  assert.equal(info.pool, "0xCbdDF68bb92B75e094533de26b0e287b9fB435BF");
   assert.equal(info.fee, "0");
   assert.equal(info.publicAssetId, 2);
   assert.equal(info.testnetOnly, true);
   assert.deepEqual(info.capabilities, {
-    privateSend: true, unshield: true, aspApprove: true, shield: false, depositGas: true,
+    privateSend: true, unshield: true, aspApprove: false, shield: false, depositGas: true,
   });
+  // approveDeposit is an idempotent no-op on the instant-shield pool.
+  assert.deepEqual(await relay.approveDeposit("7", [C0, C1]), { hash: null, alreadyApproved: true, id: "7" });
+  assert.equal(calls.length, 0);
   assert.match(info.note, /private sends/);
   assert.match(info.note, /Shields are never sponsored/);
 });

@@ -4,6 +4,39 @@
 
 There are two setups. The **live Atlantic-2 pool still verifies the 17 Nov 2026 keys** (12 public inputs). The **27 Nov 2026 rebuild** is the circuit with `aspRoot` removed (11 public inputs). It is not deployed, and the web app does not serve it. A proof from the new key fails on the live pool.
 
+## 21 Dec 2026 — depth-27 candidate with shield-dummy-only rule (Dave finding 4)
+
+Branch `fix/dave-circuit-shield-dummy`. Not deployed; the web app does not
+serve these artifacts to the wallet (bench page only). Supersedes the
+outputCount setup below: `extAmount > 0 ⇒ sumIns = 0` in-circuit, so a
+shield cannot also burn a real note.
+
+| Step | Detail |
+|---|---|
+| Tools | circom 2.1.9, snarkjs 0.7.4 (pinned in package.json) |
+| Circuit | `circuits/main_joinsplit.circom`, `JoinSplit(27)`, 16,006 constraints (+4), 12 public inputs (incl. `outputCount`) |
+| Circuit hash | `75fed195 8f8d4415 57d3b8a4 c76b25ee 9a2c2ace 70412554 f1cb25f8 be4d9014 c0162cd9 bfa20d7f cc2f0d74 55bfad8e 6909b69e 925e7170 58cdbf99 785eb411` |
+| Phase 1 | Reused the depth-27 setup's verified `pot15_final.ptau` (sha256 `91630efc116e376fe4f10345b0fe9051f99fd1f8c8fc3af78b1b4645d7108564`; phase 1 is circuit-independent; single-party testnet ptau, see depth-27 phase). No ptau is committed to git; it lives in the depth-27 worktree's `setup/work/`. |
+| Phase 2 | `groth16 setup`, 1 contribution (urandom entropy), then the fixed public beacon `0102…1e1f` with 2^10 iterations. `zkey verify` passed 21 Dec 2026 (`ZKey Ok`). |
+| Reproduce | `bash setup/run-setup.sh` with circom 2.1.9 on PATH (reuses an existing verified `setup/work/pot15_final.ptau` if present). This produces *different* keys, so the verifier must be regenerated with them. The wasm/zkey are committed as real binaries in `build/`; legacy depth-20 binaries live in `legacy-depth20/`. |
+
+Artifacts (sha256):
+
+| File | bytes | sha256 |
+|---|---|---|
+| `build/joinsplit_final.zkey` | 10,590,769 | `150be03d53c9420ad632aaf8bf251d7bfc8f9b68bf6e72329d88ea8660a7faab` |
+| `build/verification_key.json` | 4,939 | `54581e81aa38fc5da768fc68953e5cc14d784205dbce75aeff5f58afd52efc9b` |
+| `build/main_joinsplit_js/main_joinsplit.wasm` | 3,203,865 | `7c26260c970cf3f33cfdf66965ce172d0741ac68d779d6d24a8af7df1e387618` |
+| `build/main_joinsplit.r1cs` (not committed) | 8,294,524 | `41047af8ef0c294be55f3b5ab3e1905b8e4b7320bcfcce49e295c1e4d5d5a880` |
+
+Phase-2 contribution #1 (single party, NOT FOR PRODUCTION):
+`0e1c04d3 b5027ab3 ae5339a1 18856e9c b001ae1e 75d4b162 ad422893 c0f6ed73 3d700998 0d0a0cc8 1eaab35b e386f4fa 56472d12 fcdbf58c 60c2964b 224a6a7f`
+
+Phase-2 contribution #2, beacon `0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f`, 2^10 iterations, name `batin phase2 beacon (testnet only)`:
+`42aae24b 067f763e 4abaa3da f707c011 86b8a56d 98e4254d 0340a271 f0d932f3 6227890b d828eb88 0f44b7dc 9920a44f 78b0b5ee a9475ec2 9fba2bc2 ba739a83`
+
+`packages/contracts/src/JoinSplitVerifier.sol` was exported from this zkey (`nPublic` 12).
+
 ## 21 Dec 2026 — depth-27 candidate with outputCount (emergency exit + variable insertion)
 
 Preview branch `feat/emergency-exit-variable-insertion`. Not deployed; the

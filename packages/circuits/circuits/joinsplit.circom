@@ -155,6 +155,25 @@ template JoinSplit(levels) {
     sumInsZero.in <== sumIns;
     isNone.out * sumInsZero.out === 0;
 
+    // Shield is dummy-only: extAmount > 0 => sumIns = 0. Without this a
+    // shield proof can also burn a real note (ins + extAmount = outs), but
+    // the shield callers only account for extAmount: the pool credits
+    // backing and pulls exactly extAmount, EscrowShield.sweep checks only
+    // outputCommitment[0] against the swept net, and the CCTP wrapper's
+    // refund path returns only extAmount. The burned note's value would
+    // land in an unchecked second output (or vanish on a refund) instead
+    // of being a plain deposit. A shield must be a pure deposit; combining
+    // a deposit with a spend takes two transactions.
+    // Sign from the range check above: extAmount + 2^96 in [0, 2^97), so
+    // bit 96 is 1 exactly for extAmount in [0, 2^96) and 0 for the
+    // field-encoded negatives (r - x) used by unshield/exit. Excluding
+    // extAmount = 0 (private transfer, real inputs required above) leaves
+    // extPositive = 1 iff extAmount > 0.
+    component extZero = IsZero();
+    extZero.in <== extAmount;
+    signal extPositive <== extRange.out[AMOUNT_BITS] * (1 - extZero.out);
+    extPositive * sumIns === 0;
+
     // Variable insertion + emergency exit: outputCount in {0,1,2}, and every
     // output past the count is zero-amount, so the pool inserts exactly the
     // first outputCount commitments and value cannot hide in a skipped leaf.

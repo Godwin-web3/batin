@@ -11,7 +11,7 @@
 import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { b64url, fromB64url, concat, utf8ToBytes } from "./bytes.ts";
-import { prfWrap, prfUnwrap, type Wrapped } from "./keys.ts";
+import { assertPrfOutput, prfWrap, prfUnwrap, type Wrapped } from "./keys.ts";
 
 export interface CloudBackupBlob {
   format: "batin-passkey-backup";
@@ -30,6 +30,7 @@ export function cloudLookupId(credentialId: Uint8Array): string {
 
 /** Proof-of-passkey token for writes. Derived from the PRF output; never stored raw server-side. */
 export function cloudWriteToken(prfOutput: Uint8Array): string {
+  assertPrfOutput(prfOutput);
   return b64url(hkdf(sha256, prfOutput, undefined, WRITE_INFO, 32));
 }
 
@@ -59,9 +60,18 @@ export async function makeCloudBackup(
 export async function openCloudBackup(
   blob: CloudBackupBlob,
   prf: { credentialId: Uint8Array; prfOutput: Uint8Array },
+  opts: { minCreatedAt?: string } = {},
 ): Promise<Uint8Array> {
   const bad = validateCloudBackup(blob);
   if (bad) throw new Error(bad);
+  // Rollback guard: a server (or a stale mirror) serving an older blob would
+  // silently restore an older seed. Callers that have seen a newer backup for
+  // this credential pass its createdAt; anything older is refused. A fresh
+  // device has no memory to compare against — that residual is inherent to
+  // server-held backups and is documented in docs/passkey-cloud-backup.md.
+  if (opts.minCreatedAt && Date.parse(blob.createdAt) < Date.parse(opts.minCreatedAt)) {
+    throw new Error("backup is older than the newest backup this device has seen; refusing a rollback");
+  }
   const seed = await prfUnwrap(blob.prfWrapped, prf.prfOutput, prf.credentialId);
   if (seed.length !== 32) throw new Error("backup did not contain a wallet seed");
   return seed;
@@ -79,6 +89,8 @@ export function validateCloudBackup(blob: unknown): string | null {
   const b = blob as Record<string, unknown>;
   if (b.format !== "batin-passkey-backup" || b.version !== 1) return "unknown backup format";
   if (typeof b.createdAt !== "string" || b.createdAt.length > 40 || Number.isNaN(Date.parse(b.createdAt))) return "bad createdAt";
+  // A far-future createdAt would win every rollback comparison forever.
+  if (Date.parse(b.createdAt) > Date.now() + 24 * 3600_000) return "createdAt in the future";
   const w = b.prfWrapped as Record<string, unknown> | undefined;
   if (!w || typeof w !== "object") return "missing sealed seed";
   if (!b64urlLen(w.iv, 12)) return "bad iv";

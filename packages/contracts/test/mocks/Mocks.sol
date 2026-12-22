@@ -61,9 +61,6 @@ contract RejectingReceiver {
     }
 }
 
-interface IRefund {
-    function refund(uint256 id) external;
-}
 
 /// @dev On receiving SEI, tries to re-enter the pool. Records the revert selector.
 contract ReentrantReceiver {
@@ -71,10 +68,16 @@ contract ReentrantReceiver {
     bool public reentered;
 
     receive() external payable {
-        try IRefund(msg.sender).refund(2) {
-            reentered = true;
-        } catch (bytes memory err) {
-            lastError = bytes4(err);
+        // Re-enter shield() with valid zero ABI; the guard must reject first.
+        bytes memory data = new bytes(4 + 23 * 32);
+        data[0] = 0x29; data[1] = 0xd8; data[2] = 0xb5; data[3] = 0xbb;
+        assembly {
+            mstore(add(data, 36), 0) // placeholder overwritten below
+            mstore(add(data, add(36, mul(19, 32))), 128)
+            mstore(add(data, add(36, mul(20, 32))), 160)
         }
+        (bool ok, bytes memory err) = msg.sender.call(data);
+        if (ok) reentered = true;
+        else if (err.length >= 4) lastError = bytes4(err);
     }
 }

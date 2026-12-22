@@ -59,8 +59,8 @@ async function send(label: string, hash: Hex) {
 const receiverKeys = deriveKeys(seed);
 const ownerPub = receiverKeys.ownerPub;
 // 1. Client-side derivation, zero server calls; cross-check factory view.
-const escrow = escrowShieldAddress({ factory: FACTORY, pool: POOL, usdc: USDC, poseidon5: POSEIDON5 }, ownerPub, 0n) as Hex;
-const onChain = await pub.readContract({ address: FACTORY, abi: FACTORY_ABI, functionName: "escrowAddress", args: [ownerPub, 0n] });
+const escrow = escrowShieldAddress({ factory: FACTORY, pool: POOL, usdc: USDC, poseidon5: POSEIDON5 }, ownerPub, receiverKeys.viewPub, 0n) as Hex;
+const onChain = await pub.readContract({ address: FACTORY, abi: FACTORY_ABI, functionName: "escrowAddress", args: [ownerPub, receiverKeys.viewPub[0], receiverKeys.viewPub[1], 0n] });
 console.log(`escrow derived client-side ${escrow}; factory view ${onChain}; match ${escrow.toLowerCase() === onChain.toLowerCase()}`);
 if (escrow.toLowerCase() !== onChain.toLowerCase()) throw new Error("derivation mismatch");
 
@@ -71,10 +71,12 @@ await send("fund escrow", await solverWallet.writeContract({ address: USDC, abi:
 await send("fund sweeper gas", await solverWallet.sendTransaction({ to: sweeper.address, value: 2_000_000_000_000_000n }));
 
 // 3. Fresh sweeper deploys escrow + sweeps. Proof binds note to receiver.
-await send("sweeper deploys escrow", await sweeperWallet.writeContract({ address: FACTORY, abi: FACTORY_ABI, functionName: "deploy", args: [ownerPub, 0n] }));
-const BUILD = new URL("../../circuits/build/", import.meta.url).pathname;
+await send("sweeper deploys escrow", await sweeperWallet.writeContract({ address: FACTORY, abi: FACTORY_ABI, functionName: "deploy", args: [ownerPub, receiverKeys.viewPub[0], receiverKeys.viewPub[1], 0n] }));
+// Deployed testnet pools are depth 20 / 11-input: prove with the legacy
+// artifacts, never packages/circuits/build (depth-27 candidate).
+const BUILD = new URL("../../circuits/legacy-depth20/", import.meta.url).pathname;
 const prover = async (input: Record<string, unknown>) =>
-  snarkjs.groth16.fullProve(input, BUILD + "main_joinsplit_js/main_joinsplit.wasm", BUILD + "joinsplit_final.zkey");
+  snarkjs.groth16.fullProve(input, BUILD + "main_joinsplit.wasm", BUILD + "joinsplit_final.zkey");
 const sweeperBatin = new BatinWallet(deriveKeys(generateSeed()), {
   client: pub, prover, pool: POOL, chainId: BASE_SEPOLIA_DEPLOYMENT.chainId,
   fromBlock: BASE_SEPOLIA_DEPLOYMENT.deployBlock, allowOtherPool: true, useArchive: false, logChunk: 10_000n,

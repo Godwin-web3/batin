@@ -333,6 +333,21 @@ export function stellarArchiveIntegrity(events: readonly RawStellarEvent[]): Ste
 }
 
 function assertIntegrityOk(integrity: StellarArchiveIntegrity, what: string): void {
+  // Dave #7: rootMatches=null means the leaves are NOT authenticated (no
+  // root_added, or its next_index does not cover exactly these leaves —
+  // e.g. extra leaves appended past the last root, or a stripped root).
+  // Accepting that served unauthenticated leaves as good. Refuse whenever
+  // there are leaves to authenticate; null is only OK for an empty pool.
+  // Residual: root_added itself comes from the archive, so a wholly forged
+  // archive can be self-consistent — callers with a signer must still check
+  // the computed root against the pool (wallet sync does: current_root /
+  // is_known_root). Ciphertext/nullifier/deposit events are not covered by
+  // the root at all; see docs/archive-trust.md.
+  if (integrity.leafCount > 0 && integrity.rootMatches === null)
+    throw new Error(
+      `${what}: ${integrity.leafCount} archived leaves are not authenticated by a root_added ` +
+        `covering exactly them (last root next_index=${integrity.lastRootNextIndex}); refusing`,
+    );
   if (integrity.rootMatches === false)
     throw new Error(
       `${what}: archived leaves hash to ${integrity.computedRoot}, ` +

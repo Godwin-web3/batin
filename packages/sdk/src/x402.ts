@@ -36,7 +36,7 @@ const b64 = (s: string) => (typeof Buffer !== "undefined" ? Buffer.from(s, "utf8
 const unb64 = (s: string) => (typeof Buffer !== "undefined" ? Buffer.from(s, "base64").toString("utf8") : decodeURIComponent(escape(atob(s))));
 
 export function paymentRequired(o: { tokenId: bigint; amount: bigint; resource: string; description?: string; mimeType?: string }): PaymentRequired {
-  if (o.tokenId !== 1n && o.tokenId !== 2n) throw new TypeError("tokenId must be 1 (SEI) or 2 (USDC)");
+  if (o.tokenId < 1n || o.tokenId > 4n) throw new TypeError("tokenId must be 1 (native), 2 (USDC), 3 (USDG) or 4 (cNGN)");
   if (o.amount <= 0n) throw new RangeError("amount must be above zero");
   return {
     x402Version: 1, error: "payment required",

@@ -7,7 +7,7 @@ import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { scryptAsync } from "@noble/hashes/scrypt.js";
-import { B8, mul, packPoint, unpackPoint, SUBORDER, type Point } from "./babyjub.ts";
+import { B8, mul, packPoint, unpackPoint, isPrimeOrderPoint, SUBORDER, type Point } from "./babyjub.ts";
 import { concat, toBE, fromBE, b64url, fromB64url, randomBytes, utf8ToBytes, equalBytes } from "./bytes.ts";
 import { FIELD } from "./constants.ts";
 import { ownerPub as ownerPubOf } from "./poseidon.ts";
@@ -39,7 +39,24 @@ export interface Address {
   ownerPub: bigint;
   viewPub: Point;
 }
+/**
+ * Validate an object-form address exactly as decodeAddress validates the
+ * string form (Dave #8): ownerPub a nonzero field element, viewPub a
+ * canonical non-identity prime-order point. Every path that accepts an
+ * Address object (encode, pay/shield plans via encryptNote, requests,
+ * escrow derivation) must run this before any note is created for it —
+ * otherwise ownerPub >= FIELD is silently reduced by Poseidon and a
+ * small-subgroup viewPub makes the note key brute-forceable.
+ */
+export function validateAddress(a: Address): Address {
+  if (!a || typeof a.ownerPub !== "bigint" || a.ownerPub <= 0n || a.ownerPub >= FIELD)
+    throw new TypeError("ownerPub not in field");
+  if (!isPrimeOrderPoint(a.viewPub))
+    throw new TypeError("viewPub is not a valid subgroup point");
+  return a;
+}
 export function encodeAddress(a: Address): string {
+  validateAddress(a);
   const body = concat(toBE(a.ownerPub, 32), packPoint(a.viewPub));
   return "batin1" + b64url(concat(body, keccak_256(body).slice(0, 4)));
 }
@@ -50,7 +67,7 @@ export function decodeAddress(s: string): Address {
   const body = raw.subarray(0, 64);
   if (!equalBytes(raw.subarray(64), keccak_256(body).slice(0, 4))) throw new TypeError("bad address checksum");
   const ownerPub = fromBE(body.subarray(0, 32));
-  if (ownerPub >= FIELD) throw new TypeError("ownerPub not in field");
+  if (ownerPub <= 0n || ownerPub >= FIELD) throw new TypeError("ownerPub not in field");
   const viewPub = unpackPoint(body.subarray(32));
   if (!viewPub) throw new TypeError("viewPub is not a valid subgroup point");
   return { ownerPub, viewPub };
@@ -81,14 +98,38 @@ async function aesGcm(mode: "encrypt" | "decrypt", key: Uint8Array, iv: Uint8Arr
 export interface Wrapped { iv: string; ct: string } // base64url
 export interface PassWrapped extends Wrapped { salt: string; N: number; r: number; p: number }
 
+/** A WebAuthn PRF result is 32 bytes. Anything shorter is a broken or hostile
+ *  authenticator/browser path: HKDF would still stretch it into a key, but
+ *  with only that much entropy behind the seed, so refuse it outright. */
+export function assertPrfOutput(prfOutput: Uint8Array): void {
+  if (!(prfOutput instanceof Uint8Array) || prfOutput.length < 32) {
+    throw new Error("passkey PRF output too short; refusing to seal or open the wallet with it");
+  }
+}
+function assertCredentialId(credentialId: Uint8Array): void {
+  if (!(credentialId instanceof Uint8Array) || credentialId.length === 0 || credentialId.length > 1024) {
+    throw new Error("bad credential id");
+  }
+}
+
 /** wrapKey = HKDF-SHA256(prfOutput, info="seed-wrap", L=32); AES-256-GCM, ad = "spp-seed-v1" || credentialId. */
 export async function prfWrap(seed: Uint8Array, prfOutput: Uint8Array, credentialId: Uint8Array, iv = randomBytes(12)): Promise<Wrapped> {
+  assertPrfOutput(prfOutput); assertCredentialId(credentialId);
+  if (seed.length !== 32) throw new TypeError("seed must be 32 bytes");
+  if (iv.length !== 12) throw new Error("iv must be 12 bytes");
   const wk = hkdf(sha256, prfOutput, undefined, utf8ToBytes("seed-wrap"), 32);
   return { iv: b64url(iv), ct: b64url(await aesGcm("encrypt", wk, iv, seed, concat(SEED_AD, credentialId))) };
 }
 export async function prfUnwrap(w: Wrapped, prfOutput: Uint8Array, credentialId: Uint8Array): Promise<Uint8Array> {
+  assertPrfOutput(prfOutput); assertCredentialId(credentialId);
+  const iv = fromB64url(w.iv); const ct = fromB64url(w.ct);
+  // Exactly the 32-byte seed plus the 16-byte GCM tag; anything else is not a
+  // seed wrap this app made (mirrors the passUnwrap shape check).
+  if (iv.length !== 12 || ct.length !== 48) throw new Error("bad sealed seed shape");
   const wk = hkdf(sha256, prfOutput, undefined, utf8ToBytes("seed-wrap"), 32);
-  return aesGcm("decrypt", wk, fromB64url(w.iv), fromB64url(w.ct), concat(SEED_AD, credentialId));
+  const seed = await aesGcm("decrypt", wk, iv, ct, concat(SEED_AD, credentialId));
+  if (seed.length !== 32) throw new Error("sealed blob did not contain a wallet seed");
+  return seed;
 }
 
 /** passWrapped = AES-256-GCM(scrypt(passphrase, salt16, N=2^17, r=8, p=1), seed), ad = "spp-seed-v1" || "pass". */

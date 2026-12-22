@@ -35,7 +35,7 @@ export async function POST(req: Request) {
     limits.names.putBack(who);
     return j(400, { code: "BadRequest", error: "That claim is not readable." });
   }
-  if (!verifyNameSig("batin-name-v1", proof) || proof.signerX !== proof.viewX || proof.signerY !== proof.viewY) {
+  if (!verifyNameSig("batin-name-v1", proof, { chainId: BigInt(NETWORK.chainId), contract: CONTRACTS.names, nonce: 0n }) || proof.signerX !== proof.viewX || proof.signerY !== proof.viewY) {
     limits.names.putBack(who);
     return j(400, { code: "BadSignature", error: "This name is not signed by that Batin address." });
   }

@@ -36,8 +36,8 @@ export function notesForMatch(state: ScanResult | null): IncomingNoteRef[] {
   for (const n of state.notes) {
     if (n.kind !== "note" || n.note.amount <= 0n) continue;
     const tokenId = Number(n.note.tokenId);
-    if (tokenId !== 1 && tokenId !== 2) continue;
-    out.push({ commitment: n.commitment.toString(), leafIndex: n.leafIndex, tokenId, amount: n.note.amount.toString() });
+    if (tokenId < 1 || tokenId > 4) continue; // known assets only; unknown ids never match a request
+    out.push({ commitment: n.commitment.toString(), leafIndex: n.leafIndex, tokenId: tokenId as 1 | 2 | 3 | 4, amount: n.note.amount.toString() });
   }
   return out;
 }

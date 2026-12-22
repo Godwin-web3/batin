@@ -9,7 +9,7 @@ import { FundingCard } from "../Funding";
 import { useAuto } from "../AutoShield";
 import { DepositCard } from "../Deposit";
 import { fmt, parseAmount, deposit, refund, connectInjected, publicBalances, explain, depositBase, connectInjectedBase, publicBaseBalances, type Funder } from "@/lib/wallet/engine";
-import { ASSETS, txUrl, baseTxUrl, SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, type AssetId } from "@/lib/config";
+import { ASSETS, txUrl, baseTxUrl, SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, chainAssets, chainAsset, type AssetId } from "@/lib/config";
 import { StellarAddForm } from "../Stellar";
 import { ElysiumAddForm } from "../Elysium";
 import { BNBAddForm } from "../Bnb";
@@ -23,9 +23,11 @@ import { Send } from "./Send";
 export function BaseAddForm({ back, header }: { back: () => void; header?: React.ReactNode }) {
   const w = useWallet();
   const op = useOp();
+  const [asset, setAsset] = useState<AssetId>(2);
+  const reg = chainAsset("base", asset) ?? chainAssets("base")[0];
   const [amount, setAmount] = useState("");
   const [connected, setConnected] = useState<Hex | null>(null);
-  const [pub, setPub] = useState<{ eth: bigint; usdc: bigint } | null>(null);
+  const [pub, setPub] = useState<{ eth: bigint; usdc: bigint; byAsset: Record<number, bigint> } | null>(null);
   const [done, setDone] = useState<{ id: bigint; hash: string; from: Hex } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const hasInjected = typeof window !== "undefined" && !!(window as any).ethereum;
@@ -43,19 +45,19 @@ export function BaseAddForm({ back, header }: { back: () => void; header?: React
   const start = async () => {
     setErr(null);
     let v: bigint;
-    try { v = parseAmount(amount, 2); } catch (e) { return setErr(explain(e).message); }
-    const over = capProblem(2, v);
+    try { v = parseAmount(amount, reg.asset); } catch (e) { return setErr(explain(e).message); }
+    const over = capProblem(reg.asset, v);
     if (over) return setErr(over);
     if (!w.baseWallet) return setErr("Wallet is locked.");
     const defs = [
       { id: "check", label: "Check your Base wallet" }, { id: "sync", label: "Read the Base pool" }, { id: "prove", label: "Prove the deposit on this device" },
-      { id: "allow", label: "Allow the pool to take USDC" }, { id: "submit", label: "Submit the deposit from your wallet" },
+      { id: "allow", label: `Allow the pool to take ${reg.symbol}` }, { id: "submit", label: "Submit the deposit from your wallet" },
       { id: "approve", label: "Approval (testnet service)" }, { id: "final", label: "Update your Base balance" },
     ];
-    const r = await op.run(defs, (rep) => depositBase(w.baseWallet!, v, rep));
+    const r = await op.run(defs, (rep) => depositBase(w.baseWallet!, v, rep, undefined, reg.asset));
     if (r) {
-      await w.log({ kind: "deposit", asset: 2, amount: v.toString(), hash: r.hash, note: "private Base balance", chain: "base" });
-      if (r.approvedHash) await w.log({ kind: "approval", asset: 2, amount: v.toString(), hash: r.approvedHash, note: "private Base balance", chain: "base" });
+      await w.log({ kind: "deposit", asset: reg.asset, amount: v.toString(), hash: r.hash, note: "private Base balance", chain: "base" });
+      if (r.approvedHash) await w.log({ kind: "approval", asset: reg.asset, amount: v.toString(), hash: r.approvedHash, note: "private Base balance", chain: "base" });
       w.refreshBase();
       setDone({ id: r.id, hash: r.hash, from: r.from });
       if (w.baseWallet) setPub(await publicBaseBalances(w.baseWallet.client, r.from).catch(() => null));
@@ -71,7 +73,7 @@ export function BaseAddForm({ back, header }: { back: () => void; header?: React
       {done ? (
         <div className="result">
           <Success />
-          <p className="big">{amount} USDC is now private on Base.</p>
+          <p className="big">{amount} {reg.symbol} is now private on Base.</p>
           <p className="muted">The deposit is public. What you do next is private. <a href={baseTxUrl(done.hash)}>View on Basescan</a></p>
           <button className="btn block" onClick={back}>Done</button>
         </div>
@@ -85,7 +87,7 @@ export function BaseAddForm({ back, header }: { back: () => void; header?: React
     <Top title="Add funds" onBack={back} />
     <div className="app-col"><div className="screen">
       {header}
-      <p className="intro">Move USDC from a Base wallet into your private balance.</p>
+      <p className="intro">Move {reg.symbol} from a Base wallet into your private balance.</p>
       <DepositCard chain="base" say={() => {}} />
       <div className="field">
         <span className="lab">Or from a wallet app (optional)</span>
@@ -98,11 +100,12 @@ export function BaseAddForm({ back, header }: { back: () => void; header?: React
           </>
         )}
       </div>
-      {pub ? <dl className="kv"><dt>Available ETH (gas)</dt><dd>{fmt(pub.eth, 1, 6)}</dd><dt>Available USDC</dt><dd>{fmt(pub.usdc, 2)}</dd></dl> : null}
-      <AmountField asset={2} value={amount} onChange={setAmount} max={pub?.usdc}
-        help={<>USDC on Base Sepolia only. Not Sei USDC. Testnet limit: {CAP_TEXT[2].deposit} per deposit. You need a little Base Sepolia ETH for gas; testnet USDC comes from Circle&apos;s faucet (Base Sepolia).</>} />
+      {pub ? <dl className="kv"><dt>Available ETH (gas)</dt><dd>{fmt(pub.eth, 1, 6)}</dd>{chainAssets("base").filter((a) => a.token).map((a) => <span key={a.asset} style={{ display: "contents" }}><dt>Available {a.symbol}</dt><dd>{fmt(pub.byAsset[a.asset] ?? 0n, a.asset)}</dd></span>)}</dl> : null}
+      <AssetSeg value={reg.asset} assets={chainAssets("base")} onChange={(a) => { setAsset(a); setAmount(""); setErr(null); }} />
+      <AmountField asset={reg.asset} value={amount} onChange={setAmount} max={pub?.byAsset[reg.asset]}
+        help={<>{reg.symbol} on Base Sepolia only. Not Sei {reg.symbol}.{CAP_TEXT[reg.asset] ? <> Testnet limit: {CAP_TEXT[reg.asset]!.deposit} per deposit.</> : null} You need a little Base Sepolia ETH for gas{reg.asset === 2 ? "; testnet USDC comes from Circle's faucet (Base Sepolia)" : ""}.{reg.asset === 4 ? " cNGN is naira, not dollars." : ""}</>} />
       {err ? <p className="field err" role="alert">{err}</p> : null}
-      <button className="btn block" onClick={start} disabled={!connected}>Deposit {amount || ""} USDC on Base</button>
+      <button className="btn block" onClick={start} disabled={!connected}>Deposit {amount || ""} {reg.symbol} on Base</button>
       {!connected ? <p className="tiny">Manual deposit needs a connected wallet app. The deposit address above needs none.</p> : null}
     </div></div>
     </>
@@ -117,7 +120,8 @@ export function Add({ back, initialChain = "sei", goReceive }: { back: () => voi
   const [chain, setChain] = useState<ChainChoice>(
     (initialChain === "base" && !SOLVER_URL) || (initialChain === "stellar" && !STELLAR_ENABLED) || (initialChain === "elysium" && !ELYSIUM_ENABLED) || (initialChain === "bnb" && !BNB_ENABLED) || (initialChain === "celo" && !CELO_ENABLED) ? "sei" : initialChain,
   );
-  const [asset, setAsset] = useState<AssetId>(1);
+  const [asset, setAsset] = useState<AssetId>(2);
+  const reg = chainAsset("sei", asset) ?? chainAssets("sei")[0];
   const [amount, setAmount] = useState("");
   const [src, setSrc] = useState<"entry" | "injected">("entry");
   const [injected, setInjected] = useState<Funder | null>(null);
@@ -125,7 +129,7 @@ export function Add({ back, initialChain = "sei", goReceive }: { back: () => voi
   const [manual, setManual] = useState(false);
   const showForm = src === "injected" ? injected?.kind === "injected" : (!auto.enabled || manual);
   useEffect(() => { if (!(src === "entry" && manual)) return; auto.hold(true); return () => auto.hold(false); /* eslint-disable-next-line */ }, [src, manual]);
-  const [pub, setPub] = useState<{ sei: bigint; usdc: bigint } | null>(null);
+  const [pub, setPub] = useState<{ sei: bigint; usdc: bigint; byAsset: Record<number, bigint> } | null>(null);
   const [hold, setHold] = useState(false);
   const [done, setDone] = useState<{ id: bigint; hash: string; held: boolean } | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -137,21 +141,21 @@ export function Add({ back, initialChain = "sei", goReceive }: { back: () => voi
   const start = async () => {
     setErr(null);
     let v: bigint;
-    try { v = parseAmount(amount, asset); } catch (e) { return setErr(explain(e).message); }
-    const over = capProblem(asset, v);
+    try { v = parseAmount(amount, reg.asset); } catch (e) { return setErr(explain(e).message); }
+    const over = capProblem(reg.asset, v);
     if (over) return setErr(over);
-    auto.clearSuppress("sei", asset); // explicit manual shield overrides refund pause
+    auto.clearSuppress("sei", reg.asset); // explicit manual shield overrides refund pause
     const f: Funder | null = src === "entry" ? (w.entry ? { kind: "entry", account: w.entry } : null) : injected;
     if (!f) return setErr(src === "injected" ? "Connect your browser wallet first." : "Unlock the wallet first.");
     const defs = [
       { id: "check", label: "Check the funding account" }, { id: "sync", label: "Read the pool" }, { id: "prove", label: "Prove the deposit on this device" },
-      ...(asset === 2 ? [{ id: "allow", label: "Allow the pool to take USDC" }] : []),
+      ...(reg.token ? [{ id: "allow", label: `Allow the pool to take ${reg.symbol}` }] : []),
       { id: "submit", label: "Submit the deposit" }, { id: "approve", label: "Approval (testnet service)" }, { id: "final", label: "Update your balance" },
     ];
-    const r = await op.run(defs, (rep) => deposit(w.wallet!, f, asset, v, rep, { holdForRefundTest: hold }));
+    const r = await op.run(defs, (rep) => deposit(w.wallet!, f, reg.asset, v, rep, { holdForRefundTest: hold }));
     if (r) {
-      await w.log({ kind: "deposit", asset, amount: v.toString(), hash: r.hash, note: hold ? "held for refund test" : undefined });
-      if (r.approvedHash) await w.log({ kind: "approval", asset, amount: v.toString(), hash: r.approvedHash });
+      await w.log({ kind: "deposit", asset: reg.asset, amount: v.toString(), hash: r.hash, note: hold ? "held for refund test" : undefined });
+      if (r.approvedHash) await w.log({ kind: "approval", asset: reg.asset, amount: v.toString(), hash: r.approvedHash });
       w.refresh(); refresh();
       setDone({ id: r.id, hash: r.hash, held: hold });
     }
@@ -200,7 +204,7 @@ export function Add({ back, initialChain = "sei", goReceive }: { back: () => voi
         {done ? (
           <div className="result">
             <Success tone={done.held ? "wait" : "ok"} />
-            <p className="big">{amount} {ASSETS[asset].symbol} {done.held ? "is pending, held for your refund test." : "is now private."}</p>
+            <p className="big">{amount} {reg.symbol} {done.held ? "is pending, held for your refund test." : "is now private."}</p>
             <p className="muted">The deposit is public. What you do next is private. <a href={txUrl(done.hash)}>View the deposit</a></p>
             <button className="btn block" onClick={back}>Done</button>
           </div>
@@ -241,16 +245,16 @@ export function Add({ back, initialChain = "sei", goReceive }: { back: () => voi
           </div>
         )}
         {showForm ? (<>
-        {pub ? <dl className="kv"><dt>Available SEI</dt><dd>{fmt(pub.sei, 1)}</dd><dt>Available USDC</dt><dd>{fmt(pub.usdc, 2)}</dd></dl> : null}
-        <AssetSeg value={asset} onChange={(a) => { setAsset(a); setAmount(""); }} />
-        <AmountField asset={asset} value={amount} onChange={setAmount}
-          help={<>Round amounts are harder to trace. Testnet limits: {CAP_TEXT[asset].deposit} per deposit, {CAP_TEXT[asset].pool} in the whole pool. Gas is about 0.05 SEI{asset === 2 ? " plus a one-time USDC approval" : ""}.</>} />
+        {pub ? <dl className="kv"><dt>Available SEI</dt><dd>{fmt(pub.sei, 1)}</dd>{chainAssets("sei").filter((a) => a.token).map((a) => <span key={a.asset} style={{ display: "contents" }}><dt>Available {a.symbol}</dt><dd>{fmt(pub.byAsset[a.asset] ?? 0n, a.asset)}</dd></span>)}</dl> : null}
+        <AssetSeg value={reg.asset} assets={chainAssets("sei")} onChange={(a) => { setAsset(a); setAmount(""); setErr(null); }} />
+        <AmountField asset={reg.asset} value={amount} onChange={setAmount}
+          help={<>Round amounts are harder to trace.{CAP_TEXT[reg.asset] ? <> Testnet limits: {CAP_TEXT[reg.asset]!.deposit} per deposit, {CAP_TEXT[reg.asset]!.pool} in the whole pool.</> : null} Gas is about 0.05 SEI{reg.token ? ` plus a one-time ${reg.symbol} approval` : ""}.{reg.asset === 4 ? " cNGN is naira, not dollars." : ""}</>} />
         <details className="more">
           <summary>Testnet options</summary>
           <label className="check" style={{ marginTop: 8 }}><input type="checkbox" checked={hold} onChange={(e) => setHold(e.target.checked)} /> Don&apos;t ask for approval yet. The deposit stays pending so you can try a refund. (A daily sweep approves leftovers.)</label>
         </details>
         {err ? <p className="field err" role="alert">{err}</p> : null}
-        <button className="btn block" onClick={start}>Deposit {amount || ""} {ASSETS[asset].symbol}</button>
+        <button className="btn block" onClick={start}>Deposit {amount || ""} {reg.symbol}</button>
         </>) : null}
       </div></div>
       {toast}

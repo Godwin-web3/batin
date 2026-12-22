@@ -1,6 +1,7 @@
 # Depth 27 + anti-spam (phase 1)
 
-Status: merged to main 2026-12-21 with base64 circuit artifacts for now.
+Status: merged to main 2026-12-21; depth-27 artifacts are real binaries
+in `packages/circuits/build/` (base64 preview encoding removed).
 Code only: no new pool deployed. Testnet only, unaudited. The depth-27
 proving artifacts in `packages/circuits/build/` come from the repo's
 single-operator testnet setup script; mainnet needs the public multi-party
@@ -27,8 +28,10 @@ depth; new pools are deployed at 27 and clients cut over per pool.
 
 ## Implemented in this phase
 
-1. **Circuit `JoinSplit(27)`** (`packages/circuits/circuits/`): 15,997
-   non-linear constraints (depth 20: 12,606), still 11 public inputs.
+1. **Circuit `JoinSplit(27)`** (`packages/circuits/circuits/`): 16,002
+   non-linear constraints (depth 20: 12,606), 12 public inputs including
+   `outputCount` (variable insertion / emergency exit, follow-up phase
+   below; phase 1 alone was 15,997 constraints / 11 public inputs).
 2. **Dummy-only ban**: when `publicAssetId = 0` (private transfer/claim),
    `sumIns > 0` is enforced in-circuit (`isNone.out * sumInsZero.out === 0`)
    and refused early by the SDK builders. Shield keeps dummy inputs (real
@@ -59,16 +62,15 @@ depth; new pools are deployed at 27 and clients cut over per pool.
    `BatinWallet` take `depth` (wallet default 20, matching deployed pools);
    chain deployment records carry `treeDepth: 20`.
 5. **Artifacts**: depth-27 wasm/zkey/vkey regenerated with the testnet
-   single-operator setup; `JoinSplitVerifier.sol` regenerated. The real
-   depth-27 wasm/zkey are on this branch only as base64 text (see below);
-   `packages/circuits/build/joinsplit_final.zkey` and
-   `build/main_joinsplit_js/main_joinsplit.wasm` are still the depth-20
-   artifacts, beside the depth-27 `build/verification_key.json`. Do not
-   trust `build/` by filename until real binaries replace the base64 parts.
-   Depth-20
-   artifacts preserved in `packages/circuits/legacy-depth20/`; the web build
-   keeps serving legacy artifacts to the live testnet app and publishes the
-   depth-27 candidate separately for phone benchmarking.
+   single-operator setup; `JoinSplitVerifier.sol` regenerated. Real
+   depth-27 binaries are committed in `packages/circuits/build/`
+   (`main_joinsplit_js/main_joinsplit.wasm` 3,203,587 B sha256
+   `02029451…`, `joinsplit_final.zkey` 10,585,101 B sha256 `e6067420…`,
+   12-input `verification_key.json`). Depth-20 artifacts are preserved
+   under their own names in `packages/circuits/legacy-depth20/`; the web
+   build keeps serving legacy artifacts to the live testnet app and
+   publishes the depth-27 candidate separately for phone benchmarking.
+   `prepare-assets.mjs` hash-pins both sets and refuses mismatches.
 6. **Tests**: circuit dummy-only rejection + leafIndex bound at 2^27, SDK
    depth-27/20 witness shapes, contract leaf-fee exactness/sponsor/locking.
 
@@ -149,14 +151,12 @@ Phone check for Godwin (preview): open `/bench/prove`, enter the phone
 model, tap Run benchmark, screenshot the result; then tap "Depth 27,
 4 threads" and screenshot that too. Note tab kill or heat.
 
-## Preview push artifact encoding (temporary, clean before merge)
+## Artifact encoding (resolved)
 
-The branch was pushed through a text-only snapshot route that cannot carry
-binary files. Depth-27 wasm/zkey therefore travel as base64 text in
-`packages/circuits/build/depth27-artifacts/` (with `manifest.json` sha256
-pins); `apps/web/scripts/prepare-assets.mjs` decodes and hash-verifies them
-at build time. Legacy depth-20 binaries are not re-pushed: they are
-byte-identical to the artifacts already on main, and prepare-assets falls
-back to those with pinned-hash checks. Before merging to main: push the real
-binaries with a normal git push, delete `depth27-artifacts/`, and remove the
-decode/fallback paths from prepare-assets.
+The preview branch originally travelled through a text-only snapshot route
+that could not carry binary files, so depth-27 wasm/zkey shipped as base64
+text. That is resolved: real binaries are committed in
+`packages/circuits/build/`, depth-20 binaries in
+`packages/circuits/legacy-depth20/`, the base64 parts are deleted, and
+`apps/web/scripts/prepare-assets.mjs` has no decode/fallback path — it
+hash-pins both artifact sets and fails the build on any mismatch.

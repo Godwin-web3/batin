@@ -16,6 +16,15 @@ Testnet only, unaudited, single-party trusted setup. Not for real funds.
   outside the repo only.
 - Stellar pool is Soroban (Rust), not here; see `deployments/stellar-testnet.json`.
 
+- `src/Poseidon5Pin.sol` — bytecode + functional pin for the circomlib
+  Poseidon5 escrow commitment hasher (runtime codehash `0xa8ed314c…`,
+  creation sha256 `4e2f87a3…`, `poseidon([1,2,3,4,5])` vector), enforced
+  in the `EscrowShieldFactory` constructor and the deploy scripts.
+- `test/ForkBaseRobinhood.t.sol` — permanent Base (8453) / Robinhood
+  (4663) mainnet fork tests for the DeployMainnet shape; skip gracefully
+  without `BASE_RPC_URL` / `ROBINHOOD_RPC_URL`. Fork-local, no broadcast.
+
 ```sh
 forge test
+BASE_RPC_URL=... ROBINHOOD_RPC_URL=... forge test --match-contract ForkBaseRobinhood -vv
 ```

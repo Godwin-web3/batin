@@ -55,7 +55,7 @@ export interface StoredLine {
 export interface PayrollRun {
   id: string;
   at: string;
-  asset: 1 | 2;
+  asset: 1 | 2 | 3 | 4;
   chain?: PayrollChain;
   employer?: string;
   period?: string;
@@ -65,7 +65,7 @@ export interface PayrollRun {
 
 export interface PayrollBook {
   draft: string;
-  asset: 1 | 2;
+  asset: 1 | 2 | 3 | 4;
   chain?: PayrollChain;
   employer?: string;
   period?: string;

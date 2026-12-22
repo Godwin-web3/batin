@@ -8,8 +8,7 @@ import {
 } from "../../sdk/src/index.ts";
 import { lifecycle, note, alice, bob, spendable, CHAIN_ID, POOL, ZERO_ADDR, fakeCiphertext, type Scenario } from "./scenarios.ts";
 
-const WASM = new URL("../build/main_joinsplit_js/main_joinsplit.wasm", import.meta.url).pathname;
-const ZKEY = new URL("../build/joinsplit_final.zkey", import.meta.url).pathname;
+import { WASM, ZKEY } from "./artifacts.ts";
 const VKEY = JSON.parse(readFileSync(new URL("../build/verification_key.json", import.meta.url), "utf8"));
 const CIRCUIT_SRC = readFileSync(new URL("../circuits/joinsplit.circom", import.meta.url), "utf8");
 
@@ -55,6 +54,7 @@ const C = {
   noneFee: () => at("isNone.out * fee === 0"),
   assetMatch: () => at("(1 - isNone.out) * (tokenId - publicAssetId) === 0"),
   dummyBan: () => at("isNone.out * sumInsZero.out === 0"),
+  shieldDummy: () => at("extPositive * sumIns === 0"),
   ocRange: () => at("ocProd * (outputCount - 2) === 0"),
   ocSkip0: () => at("ocSkip0 * outAmount[0] === 0"),
   ocSkip1: () => at("(2 - outputCount) * outAmount[1] === 0"),
@@ -267,8 +267,15 @@ describe("constraint violations: witness generation must fail", () => {
     const tr = sc("transfer");
     const less = [tr.params.outputs[0], { ...tr.params.outputs[1], amount: tr.params.outputs[1].amount - 1n }] as typeof tr.params.outputs;
     await rejects(buildJoinSplit({ ...tr.params, outputs: less, extAmount: -1n }).input, C.noneExt());
-    const more = [tr.params.outputs[0], { ...tr.params.outputs[1], amount: tr.params.outputs[1].amount + 1n }] as typeof tr.params.outputs;
-    await rejects(buildJoinSplit({ ...tr.params, outputs: more, extAmount: 1n }).input, C.noneExt());
+    // Positive sign hand-built: the SDK builder now refuses extAmount > 0
+    // with a real input (shield-dummy-only) before the circuit sees it.
+    const { poseidon } = await import("../../sdk/src/poseidon.ts");
+    const input = clone(tr.witness.input);
+    input.extAmount = "1";
+    input.outAmount = [s(tr.params.outputs[0].amount), s(tr.params.outputs[1].amount + 1n)];
+    input.outputCommitment[1] = s(poseidon([TAG_COMMITMENT, ASSET_USDC,
+      tr.params.outputs[1].amount + 1n, tr.params.outputs[1].ownerPub, tr.params.outputs[1].blinding]));
+    await rejects(input, C.noneExt());
   });
 
   test("publicAssetId != private tokenId fails (unshield USDC labelled as SEI)", async () => {
@@ -292,6 +299,38 @@ describe("constraint violations: witness generation must fail", () => {
     await rejects(input, C.dummyBan());
     // Shield shape (public asset, dummy inputs, real extAmount) stays valid:
     assert.ok(await witnessOk(sc("shield").witness.input));
+  });
+
+  test("shield burning a real note fails (extAmount > 0 => dummy inputs only)", async () => {
+    // Dave finding 4: a shield proof that also spends a real note balances
+    // by conservation (10M in + 1M extAmount = 4M + 7M out), but shield
+    // callers account only for extAmount (pool backing/pull, escrow sweep
+    // checks outputCommitment[0] only, CCTP refund returns extAmount only),
+    // so the burned note's value escapes that accounting. Hand-built from
+    // the transfer witness because the SDK builder now refuses this shape.
+    const { poseidon } = await import("../../sdk/src/poseidon.ts");
+    const tr = sc("transfer"); // spends alice's real 10M note at leaf 0
+    for (const outs of [[4_000_000n, 7_000_000n], [1_000_000n, 10_000_000n]] as const) {
+      // second shape is the escrow-sweep form: output 0 equals extAmount
+      // (passes the sweep commitment check), output 1 pockets the real note.
+      const input = clone(tr.witness.input);
+      input.extAmount = "1000000";
+      input.publicAssetId = s(ASSET_USDC);
+      input.outAmount = outs.map(s);
+      input.outputCommitment = tr.params.outputs.map((o, i) =>
+        s(poseidon([TAG_COMMITMENT, ASSET_USDC, outs[i], o.ownerPub, o.blinding])));
+      await rejects(input, C.shieldDummy());
+    }
+    // The SDK builder mirrors the circuit and refuses to build it at all.
+    assert.throws(
+      () => buildJoinSplit({ ...tr.params, extAmount: 1_000_000n, publicAssetId: ASSET_USDC }),
+      /shield must use dummy inputs only/,
+    );
+    // Honest shapes stay valid: dummy-input shield (extAmount > 0),
+    // real-input transfer (extAmount = 0), unshield and exit (extAmount < 0).
+    for (const name of ["shield", "transfer", "unshield", "exit"]) {
+      assert.ok(await witnessOk(sc(name).witness.input), name);
+    }
   });
 
   test("outputCount: value hiding in a skipped output fails", async () => {

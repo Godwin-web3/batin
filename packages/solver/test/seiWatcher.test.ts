@@ -206,7 +206,7 @@ test("SEI note (tokenId 1) instead of USDC fails the quote", async () => {
   scanner.notesByQuote.set(quote.id, [note({ amount: 10000000n, tokenId: 1n })]);
   await watcher.pollOnce();
   assert.equal(solver.ledger.data.quotes[quote.id].status, "failed");
-  assert.match(solver.ledger.data.quotes[quote.id].lastError ?? "", /not USDC/);
+  assert.match(solver.ledger.data.quotes[quote.id].lastError ?? "", /does not match quoted assetId 2/);
   assert.equal(adapter.payments.size, 0);
 });
 

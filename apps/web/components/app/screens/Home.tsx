@@ -13,7 +13,8 @@ import { useAuto } from "../AutoShield";
 import { DepositCard, DepositTrackerBanner } from "../Deposit";
 import { AddPasskeyNotice } from "../Onboarding";
 import { fmt, deposit, withdraw, refund, explain } from "@/lib/wallet/engine";
-import { ASSETS, SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, type AssetId } from "@/lib/config";
+import { ASSETS, SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, chainAssets, type AssetId, type ChainKey } from "@/lib/config";
+import { sumUsdTotal, extraBalances, unlistedSymbol, unlistedNote } from "@/lib/wallet/asset-rows";
 import { StellarBalanceCard } from "../Stellar";
 import { fmtStellar, stellar7ToUsdc6 } from "@/lib/wallet/stellar-adapter";
 import { ElysiumBalanceCard } from "../Elysium";
@@ -42,56 +43,106 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
   const [showEmpty, setShowEmpty] = useState(false);
   const gc: GoChain = goChain ?? ((v) => go(v));
 
+  // Per-asset balances per chain, driven by CHAIN_ASSETS. The unified
+  // total is dollars only (USDC and USDG with real value): cNGN, MockUSDC,
+  // native assets and unknown ids never count (lib/wallet/asset-rows).
+  const chainBalances: Record<ChainKey, Record<string, bigint> | null> = {
+    sei: st ? st.balances : null,
+    base: SOLVER_URL ? (w.baseState ? w.baseState.balances : null) : null,
+    stellar: null, // Stellar balances are 7dp and shaped differently; handled below
+    elysium: ELYSIUM_ENABLED ? (w.elysiumState ? w.elysiumState.balances : null) : null,
+    bnb: BNB_ENABLED ? (w.bnbState ? w.bnbState.balances : null) : null,
+    celo: CELO_ENABLED ? (w.celoState ? w.celoState.balances : null) : null,
+  };
+  const chainOn: Record<ChainKey, boolean> = {
+    sei: true, base: !!SOLVER_URL, stellar: STELLAR_ENABLED,
+    elysium: ELYSIUM_ENABLED, bnb: BNB_ENABLED, celo: CELO_ENABLED,
+  };
+  const stellarUsdc6 = STELLAR_ENABLED ? (w.stellarBalance ? stellar7ToUsdc6(w.stellarBalance.usdc) : null) : null;
+  const { total, known: totalKnown } = sumUsdTotal([
+    ...(Object.keys(chainBalances) as ChainKey[])
+      .filter((c) => c !== "stellar" && chainOn[c])
+      .flatMap((c) => chainAssets(c).map((a) => ({
+        asset: a.asset, usdTotal: a.usdTotal, mock: a.mock,
+        amount: chainBalances[c] ? (chainBalances[c]![String(a.asset)] ?? 0n) : null,
+      }))),
+    ...(STELLAR_ENABLED ? [{ asset: 2, usdTotal: true, amount: stellarUsdc6 }] : []),
+  ]);
   const seiUsdc = st ? bal(2) : null;
-  const baseUsdc = SOLVER_URL ? (w.baseState ? w.baseState.balances["2"] ?? 0n : null) : null;
-  const stellarUsdc = STELLAR_ENABLED ? (w.stellarBalance ? stellar7ToUsdc6(w.stellarBalance.usdc) : null) : null;
-  const elysiumMock = ELYSIUM_ENABLED ? (w.elysiumState ? w.elysiumState.balances["2"] ?? 0n : null) : null;
-  const bnbMock = BNB_ENABLED ? (w.bnbState ? w.bnbState.balances["2"] ?? 0n : null) : null;
-  const celoUsdc = CELO_ENABLED ? (w.celoState ? w.celoState.balances["2"] ?? 0n : null) : null;
-  // Unified total: real testnet USDC only (Sei/Base/Stellar/Celo). MockUSDC
-  // (Elysium/BNB) has no value and is never summed in. With the Celo flag on,
-  // the total stays hidden until Celo syncs — no partial sums, like Base.
-  const parts = [seiUsdc, ...(SOLVER_URL ? [baseUsdc] : []), ...(STELLAR_ENABLED ? [stellarUsdc] : []), ...(CELO_ENABLED ? [celoUsdc] : [])];
-  const totalKnown = parts.every((p) => p !== null);
-  const total = parts.reduce<bigint>((s, p) => s + (p ?? 0n), 0n);
-  const anyMoney = total > 0n || bal(1) > 0n || (w.stellarBalance?.xlm ?? 0n) > 0n || (elysiumMock ?? 0n) > 0n || (bnbMock ?? 0n) > 0n || (celoUsdc ?? 0n) > 0n;
+  const baseUsdc = chainBalances.base ? (chainBalances.base["2"] ?? 0n) : null;
+  const celoUsdc = chainBalances.celo ? (chainBalances.celo["2"] ?? 0n) : null;
+  const anyMoney = total > 0n
+    || (Object.keys(chainBalances) as ChainKey[]).some((c) => chainBalances[c] && Object.values(chainBalances[c]!).some((v) => v > 0n))
+    || (w.stellarBalance?.usdc ?? 0n) > 0n || (w.stellarBalance?.xlm ?? 0n) > 0n;
   const empty = totalKnown && !anyMoney && pending.length === 0;
   // remember the confirmed total, so the next open shows it at once while every chain is read again
   useEffect(() => { if (totalKnown) w.rememberTotal(total); }, [totalKnown, total]); // eslint-disable-line react-hooks/exhaustive-deps
   const showFund = empty || !["watching", "off"].includes(auto.auto.s);
   const act = (v: View) => () => { haptic(); go(v); };
   // Send/Withdraw open on the chain holding the most USDC, never silently Sei.
-  const richest: ChainChoice = ([["sei", seiUsdc], ["base", baseUsdc], ["stellar", stellarUsdc], ["celo", celoUsdc]] as [ChainChoice, bigint | null][])
+  const richest: ChainChoice = ([["sei", seiUsdc], ["base", baseUsdc], ["stellar", stellarUsdc6], ["celo", celoUsdc]] as [ChainChoice, bigint | null][])
     .filter(([c, v]) => chainAvailable(c) && v !== null)
     .sort((a, b) => (b[1]! > a[1]! ? 1 : -1))[0]?.[0] ?? "sei";
   const payday = w.payroll.schedule && w.payroll.draft?.trim() ? duePayday(w.payroll.schedule) : null;
 
-  const pubBadge = (c: "base" | "elysium" | "stellar" | "bnb" | "celo") => {
+  const pubBadge = (c: "base" | "elysium" | "stellar" | "bnb" | "celo", asset: AssetId, sym: string) => {
     const d = auto.chains[c];
-    if (d.publicUsdc === null || d.publicUsdc === 0n) return undefined;
-    const sym = c === "elysium" || c === "bnb" ? "MockUSDC" : "USDC";
+    const pub = d.publicByAsset?.[asset] ?? (asset === 2 ? d.publicUsdc : null);
+    if (pub === null || pub === undefined || pub === 0n) return undefined;
     return d.status === "shielding" || d.status === "gas" || d.status === "detected"
-      ? `${fmt(d.publicUsdc, 2, 2)} ${sym} public. Shielding`
-      : `${fmt(d.publicUsdc, 2, 2)} ${sym} public on deposit address`;
+      ? `${fmt(pub, asset, 2)} ${sym} public. Shielding`
+      : `${fmt(pub, asset, 2)} ${sym} public on deposit address`;
   };
-  const rows: AssetRow[] = [
-    { key: "sei-usdc", chain: "sei", title: "USDC · Sei", sub: arrivingUsdc > 0n ? `${fmt(arrivingUsdc, 2, 2)} USDC arriving. Waiting for approval, not spendable yet` : pending.length ? `${pending.length} deposit${pending.length === 1 ? "" : "s"} waiting for approval` : "Private balance", amount: seiUsdc === null ? null : fmt(seiUsdc, 2), sym: "USDC", zero: seiUsdc === 0n, badge: openLinks.length ? `${openLinks.length} unclaimed link${openLinks.length === 1 ? "" : "s"}` : undefined },
-    SOLVER_URL
-      ? { key: "base", chain: "base" as ChainChoice, title: "USDC · Base", sub: w.baseSyncError ? "Couldn't sync. Tap to retry" : "Private balance · Base Sepolia", amount: baseUsdc === null ? null : fmt(baseUsdc, 2), sym: "USDC", zero: baseUsdc === 0n && !pubBadge("base"), badge: pubBadge("base") }
-      : { key: "base", chain: "base" as ChainChoice, title: "USDC · Base", sub: "Unavailable in this build. Any balance there is not shown, not gone", amount: null, sym: "USDC", zero: false, unavailable: true },
-    STELLAR_ENABLED
-      ? { key: "stellar", chain: "stellar" as ChainChoice, title: "USDC · Stellar", sub: w.stellarSyncError ? "Couldn't sync. Tap to retry" : "Private balance · Stellar testnet", amount: w.stellarBalance ? fmtStellar(w.stellarBalance.usdc) : null, sym: "USDC", zero: w.stellarBalance?.usdc === 0n && !pubBadge("stellar"), badge: pubBadge("stellar") }
-      : { key: "stellar", chain: "stellar" as ChainChoice, title: "USDC · Stellar", sub: "Unavailable in this build. Any balance there is not shown, not gone", amount: null, sym: "USDC", zero: false, unavailable: true },
-    ELYSIUM_ENABLED
-      ? { key: "elysium", chain: "elysium" as ChainChoice, title: "MockUSDC · Elysium", sub: w.elysiumSyncError ? "Couldn't sync. Tap to retry" : "Test money, no value · not in your total", amount: elysiumMock === null ? null : fmt(elysiumMock, 2), sym: "MockUSDC", zero: elysiumMock === 0n && !pubBadge("elysium"), badge: pubBadge("elysium") }
-      : { key: "elysium", chain: "elysium" as ChainChoice, title: "MockUSDC · Elysium", sub: "Unavailable in this build. Any balance there is not shown, not gone", amount: null, sym: "MockUSDC", zero: false, unavailable: true },
-    BNB_ENABLED
-      ? { key: "bnb", chain: "bnb" as ChainChoice, title: "MockUSDC · BNB", sub: w.bnbSyncError ? "Couldn't sync. Tap to retry" : "Test money, no value · not in your total", amount: bnbMock === null ? null : fmt(bnbMock, 2), sym: "MockUSDC", zero: bnbMock === 0n && !pubBadge("bnb"), badge: pubBadge("bnb") }
-      : { key: "bnb", chain: "bnb" as ChainChoice, title: "MockUSDC · BNB", sub: "Unavailable in this build. Any balance there is not shown, not gone", amount: null, sym: "MockUSDC", zero: false, unavailable: true },
-    CELO_ENABLED
-      ? { key: "celo", chain: "celo" as ChainChoice, title: "USDC · Celo", sub: w.celoSyncError ? "Couldn't sync. Tap to retry" : "Private balance · Celo Sepolia", amount: celoUsdc === null ? null : fmt(celoUsdc, 2), sym: "USDC", zero: celoUsdc === 0n && !pubBadge("celo"), badge: pubBadge("celo") }
-      : { key: "celo", chain: "celo" as ChainChoice, title: "USDC · Celo", sub: "Unavailable in this build. Any balance there is not shown, not gone", amount: null, sym: "USDC", zero: false, unavailable: true },
-  ];
+  const CHAIN_LABEL: Record<ChainKey, string> = { sei: "Sei", base: "Base", stellar: "Stellar", elysium: "Elysium", bnb: "BNB", celo: "Celo" };
+  const syncErr: Record<ChainKey, string | null> = {
+    sei: w.syncError, base: w.baseSyncError, stellar: w.stellarSyncError,
+    elysium: w.elysiumSyncError, bnb: w.bnbSyncError, celo: w.celoSyncError,
+  };
+  const rows: AssetRow[] = (Object.keys(chainBalances) as ChainKey[]).flatMap((chain) => {
+    const listed = chainAssets(chain);
+    if (!chainOn[chain]) {
+      // One unavailable row per chain, named for its first registry asset.
+      const a = listed[0];
+      return [{ key: chain, chain: chain as ChainChoice, title: `${a.symbol} · ${CHAIN_LABEL[chain]}`, sub: "Unavailable in this build. Any balance there is not shown, not gone", amount: null, sym: a.symbol, zero: false, unavailable: true }];
+    }
+    const out: AssetRow[] = listed.map((a) => {
+      const isStellar = chain === "stellar";
+      const raw = isStellar
+        ? (w.stellarBalance ? (a.asset === 2 ? w.stellarBalance.usdc : w.stellarBalance.xlm) : null)
+        : chainBalances[chain] ? (chainBalances[chain]![String(a.asset)] ?? 0n) : null;
+      const badge = chain !== "sei" ? pubBadge(chain, a.asset, a.symbol) : undefined;
+      const arriving = chain === "sei"
+        ? pending.filter((d) => Number(d.assetId) === a.asset).reduce((sum, d) => sum + d.amount, 0n)
+        : 0n;
+      const sub = syncErr[chain] ? "Couldn't sync. Tap to retry"
+        : arriving > 0n ? `${fmt(arriving, a.asset, 2)} ${a.symbol} arriving. Waiting for approval, not spendable yet`
+        : a.mock ? "Test money, no value · not in your total"
+        : a.asset === 4 ? "Naira balance · not in your dollar total"
+        : chain === "sei" && pending.length && a.asset === 2 ? `${pending.length} deposit${pending.length === 1 ? "" : "s"} waiting for approval`
+        : `Private balance · ${CHAIN_LABEL[chain]}${chain === "base" || chain === "celo" ? " Sepolia" : chain === "sei" ? "" : " testnet"}`;
+      return {
+        key: `${chain}-${a.asset}`, chain: chain as ChainChoice,
+        title: `${a.symbol} · ${CHAIN_LABEL[chain]}`, sub,
+        amount: raw === null ? null : isStellar ? fmtStellar(raw) : fmt(raw, a.asset),
+        sym: a.symbol, zero: raw === 0n && !badge, badge,
+      };
+    });
+    // Balances in assets this build doesn't list for the chain (cNGN
+    // before its registry entry, unknown ids) still get a row: money is
+    // never hidden, and never folded into the dollar total.
+    if (chain !== "stellar") {
+      for (const extra of extraBalances(chainBalances[chain] ?? undefined, listed.map((a) => a.asset))) {
+        const sym = unlistedSymbol(extra.asset);
+        out.push({
+          key: `${chain}-x${extra.asset}`, chain: chain as ChainChoice,
+          title: `${sym} · ${CHAIN_LABEL[chain]}`, sub: unlistedNote(extra.asset),
+          amount: extra.asset >= 1 && extra.asset <= 4 ? fmt(extra.amount, extra.asset as AssetId) : extra.amount.toString(),
+          sym, zero: false,
+        });
+      }
+    }
+    return out;
+  });
   const visibleRows = rows.filter((r) => showEmpty || empty || !r.zero || r.unavailable);
   const hiddenCount = rows.length - visibleRows.length;
 
@@ -327,7 +378,11 @@ export function ChainDetail({ chain, back, go, goChain }: { chain: ChainChoice; 
             <div className="vault-head"><p className="label">Private balance · Sei</p>
               <button type="button" className="textbtn" onClick={() => w.sync()} disabled={w.syncing}>{w.syncing ? "Syncing…" : "Sync"}</button></div>
             <div className="row"><span className="amt">{w.conceal ? <span className="concealed" aria-label="hidden" /> : w.state ? fmt(w.state.balances["2"] ?? 0n, 2) : "…"}</span><span className="sym">USDC</span></div>
-            {(w.state?.balances["1"] ?? 0n) > 0n ? <p className="tiny">Plus {w.conceal ? "•••" : fmt(w.state!.balances["1"] ?? 0n, 1)} SEI private. </p> : null}
+            {chainAssets("sei").filter((a) => a.asset !== 2).map((a) => (w.state?.balances[String(a.asset)] ?? 0n) > 0n
+              ? <p className="tiny" key={a.asset}>Plus {w.conceal ? "•••" : fmt(w.state!.balances[String(a.asset)] ?? 0n, a.asset)} {a.symbol} private{a.asset === 4 ? " · naira, not in your dollar total" : ""}. </p> : null)}
+            {extraBalances(w.state?.balances, chainAssets("sei").map((a) => a.asset)).map((x) => (
+              <p className="tiny" key={x.asset}>Plus {w.conceal ? "•••" : x.asset >= 1 && x.asset <= 4 ? fmt(x.amount, x.asset as AssetId) : x.amount.toString()} {unlistedSymbol(x.asset)} private · {unlistedNote(x.asset).toLowerCase()}. </p>
+            ))}
             {(w.state?.deposits ?? []).filter((d) => d.mine && d.state === "pending" && Number(d.assetId) === 2).reduce((s, d) => s + d.amount, 0n) > 0n
               ? <p className="tiny" role="status"><strong>{fmt((w.state?.deposits ?? []).filter((d) => d.mine && d.state === "pending" && Number(d.assetId) === 2).reduce((s, d) => s + d.amount, 0n), 2, 2)} USDC arriving</strong>, waiting for approval.</p>
               : null}
@@ -362,6 +417,11 @@ export function BaseBalanceCard({ goChain }: { goChain: GoChain }) {
         <span className="amt">{w.conceal ? <span className="concealed" aria-label="hidden" /> : w.baseState ? fmt(bal, 2) : "…"}</span>
         <span className="sym">USDC</span>
       </div>
+      {chainAssets("base").filter((a) => a.asset !== 2).map((a) => (w.baseState?.balances[String(a.asset)] ?? 0n) > 0n
+        ? <p className="tiny" key={a.asset}>Plus {w.conceal ? "•••" : fmt(w.baseState!.balances[String(a.asset)] ?? 0n, a.asset)} {a.symbol} private{a.asset === 4 ? " · naira, not in your dollar total" : ""}. </p> : null)}
+      {extraBalances(w.baseState?.balances, chainAssets("base").map((a) => a.asset)).map((x) => (
+        <p className="tiny" key={x.asset}>Plus {w.conceal ? "•••" : x.asset >= 1 && x.asset <= 4 ? fmt(x.amount, x.asset as AssetId) : x.amount.toString()} {unlistedSymbol(x.asset)} private · {unlistedNote(x.asset).toLowerCase()}. </p>
+      ))}
       <p className="tiny">
         {w.baseSyncError
           ? "Couldn't read the Base pool just now. Your money is safe. Tap Sync to retry."

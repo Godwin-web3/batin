@@ -38,10 +38,17 @@ export const MAINNET_TREE_DEPTH = 27;
 /** Largest depth the generated Solidity zeros table supports. */
 export const MAX_DEPTH = 32;
 
-/** Asset ids (Spec v2.1 section 2). 0 is reserved for "no public asset". */
+/** Asset ids (docs/multi-asset-pool.md). 0 is reserved for "no public
+ *  asset" (private transfer hides the asset). Ids are semantic and shared
+ *  across chains; each pool's constructor allowlist binds id -> token.
+ *  Only 6-decimal stablecoins are allowlistable on mainnet pools. */
 export const ASSET_NONE = 0n;
-export const ASSET_SEI = 1n;
+export const ASSET_NATIVE = 1n;
+/** Legacy alias: id 1 was named for Sei; it is the chain's native asset. */
+export const ASSET_SEI = ASSET_NATIVE;
 export const ASSET_USDC = 2n;
+export const ASSET_USDG = 3n;
+export const ASSET_CNGN = 4n;
 
 /** Range-check width for amounts and fees. */
 export const AMOUNT_BITS = 96n;

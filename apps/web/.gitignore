@@ -13,3 +13,4 @@ lib/circuit-manifest.json
 # local test output
 e2e-results/tmp/
 .vercel
+lib/circuit-manifest-depth27.json

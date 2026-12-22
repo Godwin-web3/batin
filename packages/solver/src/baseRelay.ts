@@ -87,25 +87,28 @@ export const celoChain: Chain = defineChain({
 
 /**
  * Pure gate: is this proved tx sponsorable for `relayer`? Private sends
- * (extAmount == 0, zero recipient) and USDC unshields (extAmount < 0,
+ * (extAmount == 0, zero recipient) and stablecoin unshields (extAmount < 0,
  * non-zero recipient) at fee 0 naming the solver as relayer. Never shields.
+ * The sponsor pays gas only; which stablecoin leaves does not change its
+ * risk, so USDC/USD G/cNGN unshields are all sponsorable.
  */
 export function checkBaseSponsored(tx: ProvedTx, relayer: string): void {
   if (tx.extAmount > 0n) {
     throw new SolverError(
       "SHIELD_NOT_SPONSORED",
-      "Shields (deposits) are never sponsored; only private sends and USDC withdrawals are.",
+      "Shields (deposits) are never sponsored; only private sends and stablecoin withdrawals are.",
       422,
     );
   }
   // Private sends carry publicAssetId 0 (ASSET_NONE — nothing public moves;
-  // SDK planPay/planClaim). Unshields name the public asset leaving: USDC (2).
+  // SDK planPay/planClaim). Unshields name the public asset leaving:
+  // a stablecoin (2 USDC, 3 USDG, 4 cNGN).
   if (tx.extAmount === 0n) {
     if (tx.publicAssetId !== 0n) {
       throw new SolverError("NOT_PRIVATE_SEND", "Private sends (extAmount 0) must carry publicAssetId 0.", 422);
     }
-  } else if (tx.publicAssetId !== 2n) {
-    throw new SolverError("NOT_USDC", "Only USDC withdrawals are sponsored.", 422);
+  } else if (tx.publicAssetId !== 2n && tx.publicAssetId !== 3n && tx.publicAssetId !== 4n) {
+    throw new SolverError("NOT_STABLECOIN", "Only stablecoin withdrawals are sponsored.", 422);
   }
   if (tx.fee !== 0n) throw new SolverError("FEE_NOT_ZERO", "Sponsored transactions must carry fee 0.", 422);
   const recipient = tx.ext?.recipient ?? "";
@@ -166,6 +169,9 @@ export interface BaseRelayOptions {
   token?: Hex;
   /** Native-token drip for one approve+shield. Default 0.001. */
   dripWei?: bigint;
+  /** Pool ABI generation. 3 = multi-asset instant-shield (no ASP/pending);
+   *  default: 3 for Base Sepolia (2026-12-21 redeploy), 1 elsewhere. */
+  generation?: 1 | 2 | 3;
 }
 
 const ERC20_BALANCE = parseAbi(["function balanceOf(address) view returns (uint256)"]);
@@ -205,6 +211,7 @@ export class BaseRelay {
   #approve: typeof approveDeposits;
   #token: Hex;
   #dripWei: bigint;
+  readonly generation: 1 | 2 | 3;
   #drips = new Map<string, number>();
   // Sponsor abuse bounds (mirror the Sei web relay): a valid dummy private
   // transfer costs the sponsor gas, so sponsored sends get a daily cap and
@@ -234,6 +241,7 @@ export class BaseRelay {
       : this.chainId === BNB_CHAIN_ID ? BNB_TESTNET_DEPLOYMENT.usdc
       : this.chainId === CELO_CHAIN_ID ? CELO_SEPOLIA_DEPLOYMENT.usdc : BASE_SEPOLIA_DEPLOYMENT.usdc);
     this.#dripWei = opts.dripWei ?? 10n ** 15n; // 0.001 native: approve+shield with headroom
+    this.generation = opts.generation ?? (this.chainId === 84532 ? 3 : 1);
   }
 
   info() {
@@ -248,7 +256,7 @@ export class BaseRelay {
       capabilities: {
         privateSend: true, // extAmount == 0: transfer / claim-link / claim
         unshield: true, // extAmount < 0: USDC withdrawal
-        aspApprove: true, // POST approve for pending deposits
+        aspApprove: this.generation !== 3, // gen-3 pools shield instantly, no ASP
         shield: false, // the shield tx itself is submitted by the depositor
         depositGas: true, // POST gas: tiny native drip so a deposit account can shield
       },
@@ -298,7 +306,7 @@ export class BaseRelay {
     let request: unknown;
     try {
       ({ request } = await pub.simulateContract({
-        address: this.pool, abi: poolAbiFor(tx), functionName: poolFunctionName(tx),
+        address: this.pool, abi: poolAbiFor(tx, this.generation), functionName: poolFunctionName(tx),
         args: callArgs(tx) as any, account: this.#account, value,
       }));
     } catch (e: any) {
@@ -427,6 +435,11 @@ export class BaseRelay {
     id: unknown,
     commitments: unknown,
   ): Promise<{ hash: Hex | null; alreadyApproved: boolean; id: string }> {
+    if (this.generation === 3) {
+      // Instant-shield pool: leaves inserted in the shield tx, nothing to
+      // approve. Idempotent success so legacy clients retrying are safe.
+      return { hash: null, alreadyApproved: true, id: String(id) };
+    }
     // Recovery path: a client that was killed/tab-switched mid-shield may
     // only know the deposit id. Commitments are public in the
     // DepositPending event, so look them up on-chain instead of stranding

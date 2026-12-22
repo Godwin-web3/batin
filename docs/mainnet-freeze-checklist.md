@@ -47,8 +47,8 @@ recorded design change:
   change always means a new pool and a client cutover. Existing notes never
   move by themselves.
 - Depth is per-pool. Deployed testnet pools are depth 20; the mainnet
-  candidate is depth 27 (`JoinSplit(27)`, 15,997 constraints, 11 public
-  inputs, dummy-only private spends banned). Circuit, verifier, pool
+  candidate is depth 27 (`JoinSplit(27)`, 16,002 constraints, 12 public
+  inputs including `outputCount`, dummy-only private spends banned). Circuit, verifier, pool
   `levels`, SDK witness depth, and proving artifacts must all match.
 - **No required operator in the money path** is the direction Godwin set
   (permissionless-relayer-escrow.md). Any mainnet lane that still needs a
@@ -70,20 +70,19 @@ recorded design change:
   ~13 s for now on 2026-12-21. The earlier "<8 s warmed, ideally <5 s"
   target in depth27-antispam.md is **not met**; deeper prover optimisation
   is deferred, and that deferral is a recorded decision, not a pass.
-- **Artifact state is mixed and must not be trusted by filename.**
-  `packages/circuits/build/joinsplit_final.zkey` and
-  `build/main_joinsplit_js/main_joinsplit.wasm` are still the depth-20
-  artifacts (sha256 `a1a6e0bc…` / `e6b020ae…`, matching the 27 Nov 2026
-  transcript), while `build/verification_key.json` and
-  `packages/contracts/src/JoinSplitVerifier.sol` are the depth-27 candidate.
-  The real depth-27 wasm/zkey travel only as base64 text in
-  `packages/circuits/build/depth27-artifacts/` (manifest sha256 pins:
-  wasm `5504a893…`, zkey `70aca5a8…`) because the preview push route could
-  not carry binaries; `apps/web/scripts/prepare-assets.mjs` decodes and
-  hash-verifies them at build time. Before any merge: push real binaries,
-  delete `depth27-artifacts/`, remove the decode/fallback paths, and make
-  `build/` contain exactly one circuit's artifact set. Until then, any doc
-  sentence of the form "`build/` is the depth-27 candidate" is wrong.
+- **Artifact state is un-mixed.** `packages/circuits/build/` contains
+  exactly the depth-27 candidate set as real binaries
+  (`main_joinsplit_js/main_joinsplit.wasm` 3,203,865 B sha256
+  `7c26260c…`, `joinsplit_final.zkey` 10,590,769 B sha256 `150be03d…`
+  (shield-dummy-only circuit, 16,006 constraints),
+  12-input `verification_key.json`, matching
+  `packages/contracts/src/JoinSplitVerifier.sol`). Depth-20 artifacts
+  live under their own names in `packages/circuits/legacy-depth20/`
+  (wasm sha256 `e6b020ae…`, zkey `a1a6e0bc…`, 11-input vkey). The base64
+  preview parts and the prepare-assets decode/fallback paths are
+  deleted; prepare-assets, the solver and the e2e smoke scripts pin /
+  point at the correct set per pool depth. A signed hash manifest for
+  the ceremony artifacts is still a launch gate (G12).
 - Designed only, not implemented: variable insertion and the no-insertion
   emergency exit (depth27-antispam.md). Both change public inputs, so both
   must be decided — built or explicitly dropped — **before circuit freeze**.
@@ -114,7 +113,7 @@ Any single NO-GO row keeps mainnet closed; there is no averaging.
 
 | # | Gate | Pass evidence |
 |---|---|---|
-| G1 | Launch shape decided: chains, per-chain pools vs shared anonymity pool, assets (USDC only vs native), Stellar in/out. | D1, D7, D10 recorded. If shared pool: root/nullifier anchoring design written and in audit scope. |
+| G1 | Launch shape decided: chains, per-chain pools vs shared anonymity pool, assets, Stellar in/out. Multi-asset shared pool per chain decided 2026-12-21 and implemented on feat/multi-asset-pool (docs/multi-asset-pool.md); asset set per chain generation must be final before deploy (allowlist is constructor-only). | D1, D7, D10 recorded; per-chain asset set + caps signed off. Cross-chain shared anonymity pool remains design-only, out of beta scope. |
 | G2 | Emergency exit built and tested (no-insertion withdrawal, usable before the tree is full), or Godwin records accepting lock-in risk in writing. | Code + tests on the freeze branch; threat model updated. Default without the record: NO-GO. |
 | G3 | Variable insertion decided in or out. If in: public `outputCount`/`isZero` design privacy-reviewed, scanner/archive/event formats updated. | D2 recorded; if in, code + tests before circuit freeze. |
 | G4 | ASP model decided and built: who can approve, threshold, policy, refusal handling, ragequit path for every deposit route (direct, escrow, CCTP wrapper, Stellar). | D3 recorded; implementation + tests; UI copy states the trust. |
@@ -130,7 +129,7 @@ Any single NO-GO row keeps mainnet closed; there is no averaging.
 | G9 | Circuit freeze commit named; reproducible build produces the published `r1cs`/`wasm` hashes on a clean machine; constraint count and public inputs documented. | Freeze record in the ceremony transcript. |
 | G10 | Independent circuit audit passed on the frozen circuit (audit-scope.md Track A), all critical/high findings fixed and re-reviewed. Fixes after freeze restart G9. | Published report + remediation diff. |
 | G11 | Ceremony run per trusted-setup-ceremony-plan.md: Perpetual Powers of Tau Phase 1 hash-checked, ≥10 independent Phase 2 contributors, drand beacon committed in advance, every contribution verified, transcript published. | Transcript with contribution hashes, artifact hashes, verifier export. |
-| G12 | Final artifacts are real binaries with a signed hash manifest; base64 preview artifacts and decode paths deleted; app/SDK pin the ceremony hashes and refuse mismatches. | Manifest in repo + app build check. |
+| G12 | Final artifacts are real binaries with a signed hash manifest (testnet sets already are real binaries, hash-pinned in prepare-assets; ceremony set still needs the signed manifest); app/SDK pin the ceremony hashes and refuse mismatches. | Manifest in repo + app build check. |
 | G13 | Verifier generated from the final zkey, deployed, source-verified, and proven against: a proof made with the ceremony zkey verifies on-chain, and a proof from the old testnet keys does not. | Deployment record with txs. |
 
 ### 3.3 Code and operations gates
@@ -401,3 +400,73 @@ Recommendations are the checklist author's, for Godwin to accept or replace.
 - **D15 — Licences.** Circuits/verifier GPL-3.0 (circomlib), SDK Apache-2.0,
   rest unlicensed today. Confirm before publishing audit/ceremony artifacts
   and any mainnet source. Spec §14.
+
+## Contract-freeze audit 2026-12-21 (branch fix/contract-freeze-audit)
+
+Verdict: **NO-GO mainnet deploy as-is; must-fix contract items below are
+implemented on this branch, offchain launch gates remain.** No mainnet deploy
+was done. Base first (8453, USDC 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913),
+Sei second (1329, USDC 0xe15fC38F6D8c56aF07bbCBe3BAf5708A2Bf42392); re-verify
+both against Circle docs + on-chain symbol/decimals at deploy (script asserts).
+
+### Must-fix before deploy — done on this branch
+- ASP removed end-to-end in pool: no poster/pending/approve/refund; shield
+  inserts instantly, emits Shielded + NewCommitment with ciphertext.
+  EmergencyExit is canonical (no duplicate Unshield).
+- Named BatinPool.Params constructor with guards: nonzero/code-checked
+  verifier+USDC, levels 2..27 (deploy script pins 27), USDC decimals==6,
+  caps sane (poolCap>=maxDeposit, maxDepositUsdc<=1M USDC), minDepositUsdc,
+  leafFee<=0.01 ether, sunset 30..730 days or 0, constructor securityNotice
+  (no permanent testnet copy on mainnet). ASSET_SEI renamed ASSET_NATIVE;
+  mainnet script disables native (USDC-only beta).
+- Sunset/cap escrow trap closed: escrow binds ownerPub+view key, signed
+  escape() (chain/escrow/recipient/nonce-bound, replay-proof) opens only
+  after sunset or cap-full. No refund loop surface.
+- BatinNames replay closed: domain-separated signature (label, chainId,
+  contract, node, nonce), nonce increments on move, ownerPub nonzero,
+  view/target point on-curve non-identity subgroup-checked. SDK signName/
+  signNameMove/verifyNameSig take explicit NameDomain; vector regenerated.
+- CCTP wrapper: after domain/caller/recipient checks it never reverts
+  before mint — bad hook/args mint-and-hold for rescue instead of stranding
+  the burn. securityNotice constructor-supplied.
+- SDK pins regenerated: escrow creation code + derivation include view key
+  (range/address validation, throws instead of truncating), pool V2 +
+  escrow ABIs regenerated from forge artifacts. Callers (web Deposit,
+  solver shieldAddress, e2e) updated. **All shield addresses change again:
+  publish only new-generation addresses, atomically with new factories.**
+- Relayer policy accepts 12-signal freeze txs (outputCount 0..2 checked),
+  so emergency exits are relayable; legacy 11 still accepted.
+- DeployMainnet.s.sol: chain guard 8453/1329, verified USDC, on-chain
+  symbol/decimals assert, env-required leaf fee (nonzero)/sunset/caps/
+  Poseidon5/tag, levels 27, post-deploy immutable readback. Not run.
+
+### Must-fix before deploy — still open (decisions/gates)
+- Ceremony verifier (real Phase 2, contributor count discrepancy 5 vs 10 to
+  resolve), signed hash manifest for the ceremony artifacts, app/SDK
+  pin-and-refuse-mismatch. (Testnet artifacts are already real binaries;
+  base64 encoding is gone.)
+- View-tag decision: 113-byte ciphertext kept (O(pool) scan). Accept for
+  beta scale in writing or change format pre-freeze — later = new pool.
+- Caps/leaf-fee/sunset values: Godwin to confirm (beta proposal $2,500 pool
+  / $50 tx, leaf fee ~$0.001, sunset date) with USD basis recorded.
+- EVM version (prague) compatibility: permanent Base/Robinhood fork tests
+  are committed (`ForkBaseRobinhood.t.sol`, skip without
+  `BASE_RPC_URL`/`ROBINHOOD_RPC_URL`) and must be run against live RPCs
+  before broadcast; Sei fork test still open. Real Poseidon5 integration
+  test + bytecode/functional pin are done (`Poseidon5Pin`, enforced in
+  the factory constructor and deploy scripts). CCTP mainnet
+  TokenMessengerWithFees + Iris URL from Circle docs; wrapper leaf-fee
+  float sizing/alerts.
+- ShieldVault provably absent from mainnet bundle/config/UI/solver.
+- Stellar scoped OUT of mainnet beta until source/depth27/roles/escrow/
+  exit/audit gates pass.
+- Independent audit of frozen commit; Relay integration (not in repo) —
+  Relay fills escrow address only, never calls pool.shield.
+
+### Can change offchain (launch-gating, not redeploy-forcing)
+- App pool registry/depth-27 wiring, archive schema (outputCount, depth,
+  ciphertext binding, completeness, reorg/finality), scanner garbage-
+  ciphertext recovery, watcher sweep minimums/rate limits, migration/
+  successor-pool UX + sunset warnings, monitoring/alerts (pool fill,
+  sunset, archive freshness, sponsor burn), solver ASP-route deletion,
+  names squatting policy, generation config single-source per chain.

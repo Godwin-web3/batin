@@ -40,7 +40,16 @@ import { SolverError } from "./errors.ts";
 import type {
   PayoutAdapter, PrivateBaseAdapter, PrivateStellarAdapter, PrivateElysiumAdapter, PrivateBnbAdapter, PrivateCeloAdapter, QuoteMode, SeiWatcher,
 } from "./types.ts";
-import { CctpPrivateBaseExecutor, MockPrivateBaseAdapter, createSnarkjsProver } from "./cctp.ts";
+import {
+  CctpPrivateBaseExecutor, MockPrivateBaseAdapter, createSnarkjsProver,
+  BASE_CIRCUIT_WASM_SHA256, BASE_CIRCUIT_ZKEY_SHA256,
+} from "./cctp.ts";
+
+/** Depth-27 prover for the redeployed Base Sepolia pool. */
+const baseProver = (config: SolverConfig) => createSnarkjsProver({
+  wasmPath: config.baseCircuitWasmPath, zkeyPath: config.baseCircuitZkeyPath,
+  wasmSha256: BASE_CIRCUIT_WASM_SHA256, zkeySha256: BASE_CIRCUIT_ZKEY_SHA256,
+});
 import {
   MockPrivateStellarAdapter, PrivateStellarExecutor,
   loadStellarKeypair, makeStellarRouteAdapters,
@@ -52,7 +61,7 @@ import { MockPrivateElysiumAdapter, PrivateElysiumExecutor } from "./privateElys
 import { MockPrivateBnbAdapter, PrivateBnbExecutor } from "./privateBnb.ts";
 import { MockPrivateCeloAdapter, PrivateCeloExecutor } from "./privateCelo.ts";
 import { ShieldRequester } from "./shieldRequest.ts";
-import { ShieldAddresses } from "./shieldAddress.ts";
+import { ShieldAddresses, parseEscrowRegistry } from "./shieldAddress.ts";
 import path from "node:path";
 
 function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
@@ -261,6 +270,7 @@ export function createSolverServer(opts: {
           chainId: (body.chainId as number | undefined) ?? 0,
           destinationAddress: body.destinationAddress as string | undefined,
           amount: body.amount as string,
+          assetId: body.assetId as number | undefined,
           mode: body.mode as QuoteMode | undefined,
           batinAddress: body.batinAddress as string | undefined,
           idempotencyKey:
@@ -429,7 +439,8 @@ export async function buildSolver(config: SolverConfig): Promise<Solver> {
         sponsorUrl: config.sponsorUrl,
         relayerUrl: config.relayerUrl,
         feeCapUsdc: config.cctpFeeCapUsdc,
-        prover: createSnarkjsProver({ wasmPath: config.circuitWasmPath, zkeyPath: config.circuitZkeyPath }),
+        prover: baseProver(config),
+        seiProver: createSnarkjsProver({ wasmPath: config.circuitWasmPath, zkeyPath: config.circuitZkeyPath }),
       });
     }
   }
@@ -640,6 +651,7 @@ export function buildShieldRequester(config: SolverConfig): ShieldRequester | nu
   return new ShieldRequester({
     seed: loadSolverSeed(config),
     prover: createSnarkjsProver({ wasmPath: config.circuitWasmPath, zkeyPath: config.circuitZkeyPath }),
+    baseProver: baseProver(config),
     rpcs: { sei: config.seiRpcUrl, base: config.rpcUrls[84532], elysium: config.elysiumRpcUrl, bnb: config.bnbRpcUrl, celo: config.celoRpcUrl },
   });
 }
@@ -665,6 +677,7 @@ export function buildShieldAddresses(
     prover,
     groth16: createSnarkjsProver({ wasmPath: config.circuitWasmPath, zkeyPath: config.circuitZkeyPath }),
     stellarAsp,
+    escrowRegistry: parseEscrowRegistry(config.escrowRegistryJson),
     approve: async (chain, id, commitments) => {
       if (chain === "sei") {
         // Sei ASP poster lives behind the web approval route (same gate:

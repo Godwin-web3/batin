@@ -19,7 +19,7 @@
 import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { chacha20poly1305 } from "@noble/ciphers/chacha.js";
-import { B8, mul, packPoint, unpackPoint, randomScalar, eqPoint, type Point } from "./babyjub.ts";
+import { B8, mul, packPoint, unpackPoint, randomScalar, eqPoint, isPrimeOrderPoint, type Point } from "./babyjub.ts";
 import { concat, toBE, fromBE, utf8ToBytes, from0x } from "./bytes.ts";
 import { FIELD } from "./constants.ts";
 import { noteCommitment, ownerPub as ownerPubOf, type Note } from "./poseidon.ts";
@@ -96,6 +96,9 @@ export interface Encrypted {
 }
 
 function encryptWithAd(pt: Plaintext, V: Point, ad: Uint8Array, e: bigint): Encrypted {
+  // Dave #8: never ECDH to an off-curve/small-subgroup viewPub, whoever built
+  // the Address object. This is the choke point for EVM + Stellar plans.
+  if (!isPrimeOrderPoint(V)) throw new TypeError("viewPub is not a valid subgroup point");
   const E = mul(B8, e);
   const S = mul(V, e);
   const { key, nonce } = kdf(S, E, V);

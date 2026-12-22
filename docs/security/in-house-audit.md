@@ -1,0 +1,180 @@
+# Batin in-house audit record
+
+**Status: testnet only, unaudited by any independent firm. This is an
+in-house record, not an audit result.** It consolidates (a) in-house
+security work on 2026-12-21 and (b) a private external review by Dave,
+received 2026-12-21, so every finding has one severity, one status, and
+one residual-risk statement. Nothing here clears mainnet: the gates in
+[../mainnet-freeze-checklist.md](../mainnet-freeze-checklist.md) and the
+independent audit scoped in [../audit-scope.md](../audit-scope.md) still
+stand.
+
+## How to read this
+
+- **Base for this record:** `feat/multi-asset-pool` at `16ab795`
+  (2026-12-21). Statuses are judged against that commit's ancestry.
+- **Dave's review base:** repo HEAD `806fb90` (2026-12-21), a parallel
+  line that does **not** contain the contract-freeze fixes in `7702e2c`.
+  Several Dave findings were therefore already fixed on this branch
+  before his report arrived; those are marked **Already fixed** and
+  still need his re-test on the merged code, not just our word.
+- **Fixed** = fix is in `16ab795` ancestry, with the commit named.
+- **Open — pending verification** = a fix track was still running when
+  this record was written. Updated 2026-12-21 (integration
+  `feat/pre-redeploy-integration`): all Dave fix tracks landed and merged
+  (commits named per row); Dave re-test on merged code still pending.
+- **Open** = no fix landed or in flight that we can point to.
+- Severities are the reporter's, with honest bounds kept. A conditional
+  severity stays conditional; it is not rounded up or down.
+- Dates are 2026-12-21 unless stated. All work below happened that day;
+  earlier history is in [../escrow-drain-audit-fix.md](../escrow-drain-audit-fix.md)
+  and the freeze checklist.
+
+## Summary
+
+No unauthenticated pool drain and no circuit soundness Critical/High
+were found by Dave, and none are known in-house. The serious breaks
+found were around the pool, not in it: an escrow fee-drain loop
+(proven, fixed), an SDK scan cache that leaks notes across wallets in
+multi-wallet processes (proven, fix pending), replayable name-move
+signatures (proven on Dave's base, already fixed here), wrapper/ASP
+fund lock-in (proven on Dave's base, designed out here by removing the
+ASP), and a circuit shape that lets a shield spend a real note and
+strand its value on refund (proven, fix pending, must land before the
+ceremony freeze because it changes the R1CS).
+
+Known and excluded from Dave's scope, still true: the trusted setup is
+single-party (its operator could forge proofs) until the ceremony in
+[../trusted-setup-ceremony-plan.md](../trusted-setup-ceremony-plan.md)
+runs, and live testnet pools/escrows predate several fixes below —
+fixed code is not deployed code until redeploy and re-derivation.
+
+## Dave's findings (private report, 2026-12-21, base `806fb90`)
+
+Top four were confirmed by Dave with executed PoCs on the actual code,
+not code reading. #5–#11 were not PoC-confirmed to the same level.
+PoC scripts/outputs are held by Dave; he offered to share and to
+re-test fixes.
+
+| # | Finding | Severity | Status at `16ab795` | Fix commit / test | Residual risk |
+|---|---------|----------|---------------------|-------------------|---------------|
+| D1 | SDK scan memo keyed by public `ownerPub` + 32-bit hash, not `viewKey`: second scanner in a multi-wallet/server process gets victim's cached plaintexts incl. `linkSecret` and derived link `spendKey`; reverse order caches `null` and silently hides victim's balance (`scan.ts`) | High (conditional) | **Fixed** (pending Dave re-test) | `6f696c9` — scan memo keyed by viewKey hash, no cross-key negative caching; `packages/sdk/test/dave-sdk.test.ts` two-wallet regression both directions | Single-user browser use unaffected. Any server/relayer/multi-account deployment of the SDK is unsafe until fixed. Memo hash collisions can still hide notes until widened |
+| D2 | `BatinNames` move signature has no nonce/chainId/contract: old public signature replays forever, incl. cross-deployment/cross-chain, redirecting future payments to a previously signed destination | Medium-High | **Already fixed** on this branch; Dave's base lacked it. Pending Dave re-test on merged code | `7702e2c` — domain-separated signature (label, chainId, contract, node, per-name nonce, nonce increments on move, on-curve/subgroup checks); SDK `NameDomain`; `packages/contracts/test/BatinNames.t.sol`, `packages/sdk/test/name.test.ts`, regenerated `test-vectors/name-claim.json` | Replay can only target a previously signed destination, never arbitrary — but that bound only matters for names moved before the fix on old deployments. Old `BatinNames` deployments remain replayable; do not reuse them |
+| D3 | CCTP wrapper is depositor of record with no wrapper refund: if ASP never approves, receiver funds sit PENDING forever; `rescue` excludes unapproved shields | Medium-High (conditional) | **Already fixed by design removal**; pending verification (`fix/dave-contracts` touching wrapper tests) | `7702e2c` — ASP removed from pool (no poster/pending/approve/refund; shield inserts instantly), wrapper mint-and-hold on bad hook/args (never strands a burn, funds held for rescue). Tests: `CctpShieldWrapper.t.sol`, `BatinPool.t.sol` | The lock-in path is gone because PENDING no longer exists. New residual: wrapper owner can rescue held USDC — an explicit trust point, needs monitoring and a re-issue procedure. Leaf-fee float must stay funded or shields land in `ShieldFailed` hold |
+| D4 | Shield-shaped proof (`extAmount > 0`) can also spend a real approved note; pool marks nullifier spent, records PENDING of `extAmount` only; refund returns `extAmount` only, real note value locked, `backingTotal` overstated. Full Groth16 proof verified under committed depth-27 vkey | Medium | **Fixed** (pending Dave re-test) | `f05b470` — circuit enforces `extAmount > 0 ⇒ sumIns = 0` (16,006 constraints, new verifier/artifacts; real binaries in `build/` after integration), SDK builder mirror guard, negative circuit test. Deployed depth-20 pools predate the rule; successor pools carry it (Base Sepolia redeploy 2026-12-21) | Needs the note's spend key — no third-party theft; it is irreversible self-loss plus broken exit/accounting guarantees. **Changes the R1CS: must land before ceremony freeze**, or the ceremony proves the wrong circuit |
+| D5 | Escrow sunset lock: recovery re-sweeps into same pool; after `depositsCloseAt`, arriving/refunded USDC has no exit. `ShieldVault` same shape | Medium | **Already fixed** for `EscrowShield`; **open** for `ShieldVault` | `7702e2c` — escrow binds ownerPub+view key, signed `escape()` (chain/escrow/recipient/nonce-bound) opens after sunset or cap-full. `ShieldVault` has no equivalent | `ShieldVault` is operator-trusted testnet code; freeze checklist gate: provably absent from mainnet bundle/config/UI/solver. Until that gate is evidenced, treat as open |
+| D6 | Split-sweep fee extraction: fee cap is per-sweep, so 1,000 USDC pays 1 in one sweep vs 20 split as 20×50 | Medium | **Fixed** (pending Dave re-test) | `3058836` — absolute sweeper-fee cap is per rolling 24h window per escrow, split-sweep regression in `EscrowShield.t.sol`; fee-free sweeps always work | Bounded by escrow balances and sweep economics, but it is a direct receiver-value leak to any sweeper. Do not rely on sweeper honesty |
+| D7 | SDK archive trust: root authenticates leaves only; ciphertext/nullifier/deposit data unauthenticated, first-write-wins poisoned entry persists; Stellar accepts `rootMatches=null`; duplicate commitment last-write-wins | Medium | **Fixed** (pending Dave re-test) | `6f696c9` — archive conflict handling + trust doc (`docs/archive-trust.md`), duplicate-commitment candidates kept; prior `aac216a` | A poisoned archive can hide notes (availability/privacy), not steal them — scanner still trial-decrypts against commitments. Stellar `rootMatches=null` acceptance is the sharpest edge |
+| D8 | SDK object-form addresses accept off-curve/small-subgroup `viewPub` and `ownerPub >= FIELD`: can burn or brute-force a note key. String paths solid | Medium | **Fixed** (pending Dave re-test) | `6f696c9` — object-form address validation (on-curve/subgroup/field bounds) + negative tests in `dave-sdk.test.ts` | Only bites integrators passing address objects; string `batin1` path unaffected. A burned note key is irreversible for that payment |
+| D9 | Checkout return URL accepts `javascript://localhost`; `parseCheckoutParams` does no validation | Medium | **Fixed** (pending Dave re-test) | `1352e5b` — checkout return-URL allowlist + parser tests | XSS/open-redirect surface in checkout integrators' pages, not pool funds. Severity depends on where the URL is rendered |
+| D10 | `phoneLookupId` is unsalted SHA256 of phone number; phone space enumerable, phone↔address reversal trivial | Medium | **Fixed** (pending Dave re-test) | `1352e5b` — keyed phone directory id; phone registration remains off until SMS exists | Privacy break for anyone who registered a phone number, retroactive for published ids. Rotating the construction orphans old ids — migration needed |
+| D11 | Garbage ciphertext can still collect sweep fee while scanner misses the note | Medium (conditional) | **Fixed** (pending Dave re-test) | `3058836` — `Swept` re-emits public blinding; SDK `fetchEscrowSweeps` + scanner commitment-verified recovery, wired into app sync at integration; garbage-ciphertext regression tests | Fee paid for an undiscoverable note: receiver value loss bounded by fee caps, plus a note the receiver cannot find. Related to D7 archive/ciphertext binding |
+| D12 | Duplicate commitment — **downgraded to Low by Dave**: nullifier binds leaf index (`joinsplit:79-84`), duplicate leaves spendable separately | Low | **Partly fixed** | `aac216a` — scanner keeps/tries every ciphertext candidate per commitment, memo key includes ciphertext | Remaining: double fee and privacy link only. No fund loss known. Dedicated duplicate-commitment scan regression test still worth adding (noted in escrow-drain doc) |
+
+### Dave's smaller notes (not separately rated)
+
+| Note | Status | Residual risk |
+|------|--------|---------------|
+| Schnorr auth/tag cross-protocol minting surface | Fixed `1352e5b` — domain separation (pending Dave re-test) | Unknown until domain separation across auth/tag uses is audited |
+| PRF wrap short output / rollback | Fixed `1352e5b` — PRF checks (pending Dave re-test) | Backup confidentiality/rollback bounds unknown |
+| Solver quote not validated client-side | Fixed `1352e5b` + `5c5e665` — client quote validation incl. assetId binding (pending Dave re-test) | Client may accept a bad quote; bounded by on-chain caps/fees, UX-level loss |
+| Stellar invoke signs RPC-returned tx unchecked | Fixed `1352e5b` — assembled-tx verification before signing (pending Dave re-test) | A malicious/compromised RPC could get a different tx signed. Stellar is scoped out of mainnet beta until its gates pass |
+| Memo hash collisions can hide notes | Open, part of D1 fix | Availability only; widen with D1 |
+
+### Dave's clean areas
+
+Checked and clean in his review: reentrancy, Merkle frontier (9,661
+model insertions), conservation wrap, dummy creation, ASP steal paths,
+note encryption, HKDF, claim-link secrets on the honest path. Also
+confirmed by him: the paused escrow sweep drain (P1 below) is fixed in
+code. Clean here means "no finding in this review", not proof of
+absence — scope was contracts + SDK mainly, circuits where they touch
+both, at `806fb90`.
+
+His suggested fix order before real funds: D1, D2, D3, D4 (before
+ceremony freeze), D5, D6, D7. On this branch D2/D3/D5(escrow) are
+already in; the live order is D1, D4, D6, D7, then D8–D11.
+
+## Prior in-house findings (2026-12-21, before Dave's report)
+
+### Escrow drain audit (`fix/escrow-drain-audit`, detail in ../escrow-drain-audit-fix.md)
+
+| # | Finding | Severity | Status | Fix commit / test | Residual risk |
+|---|---------|----------|--------|-------------------|---------------|
+| P1 | `EscrowShield.sweep` paid fee immediately, `refund` permissionless while pending: loop sweep→refund collects capped fee every round, receiver note never approved. Proven: 100 USDC escrow, 50 rounds → attacker 50 USDC, receiver halved, pool 0; below 50 USDC continues at 2%/round to dust | Critical | **Fixed**, then surface removed entirely | `1d43a66` (fee held/reserved, `claimFee` only on approval, gross refund after 7-day timelock, reserved fees not re-sweepable; regression in `EscrowShieldSecurity.t.sol`: 50 rounds, attacker 0), follow-up `d1755bf` (SDK pin/ABI, claimFee flow, stop publishing old addresses); `7702e2c` then removed ASP pending/refund altogether (`test_noRefundLoopSurface`) | **Already-derived old escrow addresses still carry vulnerable code** until fixed factories deploy and addresses re-derive; app no longer publishes them, but saved/shared old addresses must not be reused. Sweeper economics changed: fee only on completed shield |
+| P2 | Leaf-fee bypass: `shield` charged no leaf fee, shield+approve was free leaf insertion around `leafFeeWei` | Medium | **Fixed** | `1d43a66` — exact leaf-fee charging on shield/sweep/wrapper/vault paths, `BadLeafFee` revert, `LeafFeePaid` event | Wrapper/vault floats must be funded wherever `leafFeeWei > 0` or shields hold for rescue |
+| P3 | Pool cap checked raw balance: donations/forced sends/locked leaf fees consumed cap headroom; a donation could block all shields | Medium | **Fixed** | `1d43a66` — `backingTotal[asset]` (pending + unspent approved = what pool owes), cap on backing; invariant fuzz asserts `backing == unspent + pending`, `balance == backing + donated` | Donations are stuck in pool (cannot be unshielded as backing) — accepted, they harm no one |
+| P4 | Scanner duplicate-commitment hiding: ciphertexts keyed by commitment, last-write-wins; garbage duplicate hides legitimate note | Medium | **Fixed** (SDK-side) | `aac216a` — every ciphertext candidate kept and tried, memo key includes ciphertext | No dedicated regression test added by that commit; add one before redeploy. See D7/D12 for what remains |
+
+### Contract freeze audit (`7702e2c`, 2026-12-21, verdict NO-GO mainnet as-is)
+
+One commit, branch `fix/contract-freeze-audit`, now in this branch's
+ancestry. Checklist detail: freeze checklist, "Contract-freeze audit
+2026-12-21" section.
+
+| # | Finding / change | Severity | Status | Fix commit / test | Residual risk |
+|---|------------------|----------|--------|-------------------|---------------|
+| F1 | ASP poster was a required operator in the money path: approval delay, refusal/outage/key-loss lock-in (same root as D3) | High (design) | **Fixed** — ASP removed end-to-end in pool: no poster/pending/approve/refund, shield inserts instantly with ciphertext; screening moves to edges | `7702e2c`; `BatinPool.t.sol`, `BatinPoolInvariant.t.sol`, `EmergencyExit.t.sol` updated | No screening at deposit: anyone can shield. Compliance/edge screening is an off-chain launch gate, not solved here. Stellar shield remains operator-swept (no Soroban escrow) — Stellar scoped out of mainnet beta |
+| F2 | Constructor footguns: unnamed params, unchecked verifier/token, absurd caps/fees/sunset could deploy a broken or trap pool | Medium | **Fixed** | `7702e2c` — named `BatinPool.Params`, nonzero/code-checked verifier+token, levels 2..27 (deploy pins 27), decimals==6, caps sane, min deposit, leafFee ≤ 0.01 ether, sunset 30..730d or 0, constructor `securityNotice`; `DeployMainnet.s.sol` with chain/USDC asserts + immutable readback (**not run**) | Guards bound values, they don't choose them: caps/leaf-fee/sunset values still need Godwin's confirmation with USD basis recorded |
+| F3 | Escrow sunset/cap trap (same as D5) | Medium | **Fixed** for `EscrowShield` | `7702e2c` — view-key-bound escrow, signed replay-proof `escape()` after sunset/cap-full; `EscrowShield.t.sol`, `EscrowShieldSecurity.t.sol` | Escape needs the receiver's view key available; lost key = lost escape. `ShieldVault` shape remains (D5) |
+| F4 | `BatinNames` replay (same as D2) | Medium-High | **Fixed** | `7702e2c` (see D2) | Old deployments replayable; publish only new generation |
+| F5 | CCTP wrapper could revert before mint on bad hook/args, stranding the burn | Medium-High | **Fixed** | `7702e2c` — after domain/caller/recipient checks it never reverts before mint; bad hook mints-and-holds for rescue; `CctpShieldWrapper.t.sol` | Owner-rescue trust + float monitoring (see D3). Mainnet TokenMessenger/Iris values still to verify from Circle docs |
+| F6 | SDK pins/ABIs stale vs contracts; escrow derivation truncated instead of validating | Medium | **Fixed** | `7702e2c` — escrow creation code + derivation include view key with range/address validation (throws, never truncates), pool/escrow ABIs regenerated from forge artifacts, callers updated; `packages/sdk/test/escrow.test.ts`, `name.test.ts` | **All shield addresses change**: publish only new-generation addresses, atomically with new factories |
+| F7 | Relayer rejected 12-signal freeze txs, so emergency exits were unrelayable | Medium | **Fixed** | `7702e2c` — `packages/relayer/src/policy.ts` accepts 12 signals (`outputCount` 0..2 checked), legacy 11 still accepted | Legacy 11-signal acceptance must be retired when old pools sunset, or it becomes a downgrade path |
+| F8 | Core upgradeability / admin powers | High (design) | **Fixed by construction** | `9c9d65e` — non-upgradeable core, deposit sunset, rescue cap, powers+migration doc ([../non-upgradeable-migration.md](../non-upgradeable-migration.md)); `NonUpgradeable.t.sol`. Off-chain/Stellar powers rows `9ef0829` | Non-upgradeable means bugs need redeploy + exit/proof-guided migration; that migration UX is a launch gate, not built proof |
+
+### Multi-asset shared pool (`9fc48f4`, `956d8e2`, `16ab795`, 2026-12-21)
+
+Design change, reviewed as it was built; detail in
+[../multi-asset-pool.md](../multi-asset-pool.md). One shared pool per
+chain, asset allowlist, per-asset caps/backing, escrow per asset. No
+circuit change: private `tokenId` in every commitment, boundary rule
+`publicAssetId = 0 ⇒ extAmount = fee = 0`, chain/pool as public inputs
+set by contract. Ceremony impact: none.
+
+| # | Risk considered | Severity | Status | Evidence | Residual risk |
+|---|-----------------|----------|--------|----------|---------------|
+| M1 | Cross-asset note conversion / mixed-asset inputs | Critical if present | **Designed out** | Commitment binds `tokenId`; conservation is same-asset only; `MultiAsset.t.sol`: `test_shieldTransferUnshieldExit_perAsset`, `test_unshieldCannotExceedAssetBacking` | Relies on genesis induction + boundary allowlist; independent audit must re-verify |
+| M2 | Fee-on-transfer/rebasing/callback tokens breaking backing | High if allowlisted | **Guarded** | Only 6-decimal stablecoins allowlistable; constructor enforces decimals/code/one-token-per-id; shield checks received balance delta == amount; `test_feeOnTransferAssetRejectedAtShield`, `test_constructorGuards`, `test_unknownAndNativeAssetRejectedEverywhere` | A 6-decimal stablecoin can still freeze/seize at issuer level (cNGN partner-first for exactly this reason; not deployed until issuer talk). Pooled funds share issuer risk |
+| M3 | Silent USDC coercion in client/request/checkout/relayer gates | Medium | **Fixed** | `16ab795` — widened gates, relayer fees per asset, no silent coercion, CCTP wrapper pool-asset check; `956d8e2` asset registry + V3 ABIs + per-asset escrow derivation, `packages/sdk/test/assets.test.ts` | Per-asset UI/app wiring was still in flight in sibling worktrees at writing; verify every surface shows the right asset before beta |
+| M4 | Junk `tokenId` (999, huge field elements) gaining backing | Medium | **Designed out** | Dummy-only ban + conservation + boundary allowlist (see multi-asset doc) | `tokenId < 256` range check deliberately not added (would force new circuit for id 5); add pre-freeze only if circuit auditor asks |
+
+## Residual risk, honestly
+
+1. **Not independently audited.** Dave's review and this record are
+   in-house/friendly review. Track A/B independent audit of a frozen
+   commit ([../audit-scope.md](../audit-scope.md)) has not started, no
+   firm engaged.
+2. **Trusted setup is single-party** until the Phase 2 ceremony runs
+   on the final circuit — which must include the D4 fix. Base64
+   artifacts must be replaced with real binaries + signed hash
+   manifest before mainnet.
+3. **Fixed ≠ deployed.** Live testnet pools, escrows, names and shield
+   addresses predate P1/F1–F6 fixes. Old escrow addresses are
+   drainable (P1), old name deployments replayable (D2). New
+   generation only, published atomically with new factories.
+4. **Open Dave items D1, D4, D6–D11** (and smaller notes) are real
+   until their fix tracks land with commits + tests and Dave re-tests.
+   D1 blocks any multi-wallet/server SDK deployment; D4 blocks the
+   ceremony freeze.
+5. **Operator trust remains at edges:** CCTP wrapper rescue owner,
+   `ShieldVault` operator (testnet only, must be provably absent from
+   mainnet), Stellar operator-swept shield (out of mainnet beta),
+   solver/relayer availability. No operator is required in the EVM
+   pool money path after F1.
+6. **Issuer risk:** allowlisted stablecoins can freeze pooled funds at
+   the token contract; multi-asset shares that risk per asset (M2).
+7. **Privacy bounds:** view-tag/ciphertext format gives O(pool) scan
+   (accept in writing for beta or change pre-freeze); phone lookup
+   (D10) and archive poisoning (D7) are privacy/availability breaks
+   until fixed; duplicate commitments leak linkage (D12).
+8. **Values not chosen:** caps, leaf fee, sunset, contributor count
+   for ceremony, EVM-version/fork tests, Poseidon5 pin — open gates in
+   the freeze checklist, unchanged by this record.
+
+## Maintenance
+
+Update this file in the same commit that lands a fix: change the row's
+status, add the real commit + test name, and note Dave's re-test result
+when it happens. A row marked pending verification with no commit is
+an open finding, however good the worktree looks.

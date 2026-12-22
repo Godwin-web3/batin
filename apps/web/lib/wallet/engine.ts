@@ -7,13 +7,14 @@ import {
 import {
   BatinWallet, ATLANTIC_2, BASE_SEPOLIA, ELYSIUM_TESTNET, BNB_TESTNET, BATIN_POOL_ABI, callArgs, scanEvents, scanEventsAsync, leavesOfEvents, deriveKeys, encodeAddress, decodeAddress,
   relayerSubmitter, provedTxToJSON, formatLink, parseLink, ZERO_ADDRESS, claimLinkToSolver, poolAbiFor, poolFunctionName,
+  fetchEscrowSweeps, escrowShieldAddressV2,
   type ScanResult, type ProvedTx, type Link, type OwnedNote, type SolverQuote, type AccountKeys,
 } from "@batin/sdk";
 import { depositIdFromLogs } from "./deposit-log";
 import { readAmount } from "./amount-text";
 import { syncPoolEvents, type SyncInfo } from "./events";
 import { workerProver, type ProveProgress } from "./prover";
-import { CONTRACTS, NETWORK, BASE_CONTRACTS, BASE_NETWORK, ELYSIUM_CONTRACTS, ELYSIUM_NETWORK, BNB_CONTRACTS, BNB_NETWORK, CELO_CONTRACTS, CELO_NETWORK, CELO_SEPOLIA, ASSETS, type AssetId } from "@/lib/config";
+import { CONTRACTS, NETWORK, BASE_CONTRACTS, BASE_NETWORK, ELYSIUM_CONTRACTS, ELYSIUM_NETWORK, BNB_CONTRACTS, BNB_NETWORK, CELO_CONTRACTS, CELO_NETWORK, CELO_SEPOLIA, ASSETS, chainAsset, chainAssets, chainAssetSymbol, type AssetId, type ChainKey } from "@/lib/config";
 import { capProblem } from "./caps";
 import { readLeafFeeWei, shieldValue } from "./leaf-fee";
 export { readLeafFeeWei } from "./leaf-fee";
@@ -84,10 +85,30 @@ export async function relayerInfo(): Promise<RelayerInfo> {
 export class AppWallet extends BatinWallet {
   info?: SyncInfo;
   onSyncProgress?: (done: number, total: number) => void;
-  /** eth_getLogs chunk + archive use. Base Sepolia: 200-block chunks, no archive. */
-  syncOpts: { chunk?: bigint; archive?: boolean } = {};
+  /** eth_getLogs chunk + archive use + tree depth for archive root checks. */
+  syncOpts: { chunk?: bigint; archive?: boolean; depth?: number } = {};
+  /** Registry chain key, when this wallet's pool has per-asset escrow
+   *  factories: sync then also reads Swept events from the receiver's own
+   *  standing (slot 0) escrows so a swept note is recoverable even if the
+   *  sweeper supplied garbage ciphertext (Dave #11). */
+  escrowChain?: ChainKey;
+  /** Pool ABI generation (3 = multi-asset instant-shield). */
+  generation: 1 | 2 | 3 = 1;
   async sync(minBlock = 0n, opts: { scan?: boolean; onProgress?: (done: number, total: number) => void } = {}): Promise<ScanResult> {
     const { events, info } = await syncPoolEvents(this.client, this.pool, this.fromBlock, minBlock, this.onSyncProgress, this.syncOpts);
+    if (this.escrowChain) {
+      const sweeps: NonNullable<typeof events.escrowSweeps> = [];
+      for (const entry of chainAssets(this.escrowChain)) {
+        if (!entry.escrow || !entry.token) continue;
+        try {
+          const escrow = escrowShieldAddressV2(
+            { factory: entry.escrow.factory, pool: this.pool, assetId: BigInt(entry.asset), token: entry.token, maxFeeAbs: entry.escrow.maxFeeAbs, poseidon5: entry.escrow.poseidon5 },
+            this.keys.ownerPub, this.keys.viewPub, 0n) as Hex;
+          sweeps.push(...await fetchEscrowSweeps(this.client, escrow, this.fromBlock, this.syncOpts.chunk ?? 2000n));
+        } catch { /* recovery is best-effort; ciphertext scan still runs */ }
+      }
+      if (sweeps.length) events.escrowSweeps = sweeps;
+    }
     this.info = info;
     if (opts.scan === false) {
       const leaves = leavesOfEvents(events);
@@ -109,7 +130,10 @@ export function openWallet(seed: Uint8Array, client: PublicClient, onProve?: (p:
 
 /**
  * Private operations on the non-Sei EVM pools (Base Sepolia, Elysium, BNB testnet, Celo Sepolia).
- * Asset 2 is the pool's USDC (real testnet USDC on Base and Celo, MockUSDC on Elysium and BNB).
+ * Which assets each pool holds is the registry's call (CHAIN_ASSETS in
+ * lib/config): today asset 2 everywhere (real testnet USDC on Base and
+ * Celo, MockUSDC on Elysium and BNB); every operation takes the asset id
+ * and refuses one the registry doesn't list for that chain.
  * Proofs are made on this device; submission of extAmount<=0, fee-0 transactions is sponsored by the
  * Batin solver (it pays the gas, testnet only) via /api/solver/<chain>-relay, so sending, linking,
  * claiming and withdrawing need no wallet or gas on that chain. The sponsor can only submit the
@@ -155,8 +179,6 @@ interface EvmChainSpec {
   label: string;
   /** "a" or "an", matching how the label is pronounced. */
   article: "a" | "an";
-  /** Asset name shown in link errors. */
-  assetName: string;
   chain: Chain;
   network: { rpc: string; chainId: number };
   contracts: { pool: string; deployBlock: number | string | bigint };
@@ -164,23 +186,38 @@ interface EvmChainSpec {
   logChunk: bigint;
   /** Native gas token name, for the emergency-exit self-submit message. */
   gasName: string;
+  /** Pool tree depth + ABI generation. Default legacy depth-20 gen-1;
+   *  Base Sepolia redeploy is depth-27 gen-3 (variable outputs). */
+  depth?: number;
+  generation?: 1 | 2 | 3;
 }
 
 function makeEvmChainOps(c: EvmChainSpec) {
   const { id, label } = c;
   const relayUrl = (path: string) => `/api/solver/${id}-relay/${path}`;
+  /** Registry gate: an asset this chain's pool doesn't hold can never be
+   *  sent, linked, claimed or withdrawn here — no silent USDC coercion. */
+  const needAsset = (asset: AssetId) => {
+    const entry = chainAsset(id, asset);
+    if (!entry) throw new OpError(`Your private ${label} balance doesn't hold ${ASSETS[asset].symbol}.`, `On ${label}, Batin holds ${chainAssets(id).map((a) => a.symbol).join(" and ")}. Nothing was sent.`);
+    return entry;
+  };
 
   function openWallet(keys: AccountKeys, onProve?: (p: ProveProgress) => void): AppWallet {
     const client = createPublicClient({
       chain: c.chain,
       transport: http(c.network.rpc, { retryCount: 2, timeout: 20_000 }),
     }) as PublicClient;
+    const depth = c.depth ?? 20;
     const w = new AppWallet(keys, {
-      client, prover: workerProver(onProve),
+      client, prover: workerProver(onProve, depth),
       pool: c.contracts.pool as Hex, chainId: BigInt(c.network.chainId),
       fromBlock: BigInt(c.contracts.deployBlock), allowOtherPool: true, useArchive: false, logChunk: c.logChunk,
+      depth, variableOutputs: depth === 27,
     });
-    w.syncOpts = { chunk: c.logChunk, archive: true };
+    w.syncOpts = { chunk: c.logChunk, archive: true, depth };
+    w.escrowChain = id;
+    w.generation = c.generation ?? 1;
     return w;
   }
 
@@ -228,15 +265,16 @@ function makeEvmChainOps(c: EvmChainSpec) {
     return hash;
   }
 
-  /** Withdraw private USDC to a public address on this chain (sponsored, fee 0). */
-  async function withdraw(w: AppWallet, amount: bigint, recipient: Hex, report: Reporter) {
+  /** Withdraw a private asset to a public address on this chain (sponsored, fee 0). */
+  async function withdraw(w: AppWallet, amount: bigint, recipient: Hex, report: Reporter, asset: AssetId = 2) {
+    needAsset(asset);
     const problem = evmAddressProblem(recipient, id);
     if (problem) throw new OpError(problem);
     report("sync", "active");
     const [info] = await Promise.all([relayInfo(), w.sync()]);
     report("sync", "done");
     report("prove", "active");
-    const tx = await w.unshield(2n, amount, recipient, 0n, info.relayer);
+    const tx = await w.unshield(BigInt(asset), amount, recipient, 0n, info.relayer);
     report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
     return { hash: await submitAndSync(w, tx, report), proveMs: tx.proveMs };
   }
@@ -247,8 +285,9 @@ function makeEvmChainOps(c: EvmChainSpec) {
    * no ASP — only the chain RPC and native gas on that address. Fee 0, so
    * the full amount lands. `amount === null` sweeps the two largest notes.
    */
-  async function exitSelf(w: AppWallet, entry: Account, amount: bigint | null, recipient: Hex, report: Reporter) {
-    return selfExitCore({ w, entry, chain: c.chain, label, destChain: id, gasName: c.gasName, asset: 2, amount, recipient, report });
+  async function exitSelf(w: AppWallet, entry: Account, amount: bigint | null, recipient: Hex, report: Reporter, asset: AssetId = 2) {
+    needAsset(asset);
+    return selfExitCore({ w, entry, chain: c.chain, label, destChain: id, gasName: c.gasName, asset, amount, recipient, report });
   }
 
   /**
@@ -256,7 +295,8 @@ function makeEvmChainOps(c: EvmChainSpec) {
    * lives on Sei and is not wired here: the recipient's batin1 address itself is required. The same
    * address receives on every pool, but the money lands in their private balance on this chain.
    */
-  async function send(w: AppWallet, amount: bigint, to: string, report: Reporter) {
+  async function send(w: AppWallet, amount: bigint, to: string, report: Reporter, asset: AssetId = 2) {
+    needAsset(asset);
     const t = to.trim();
     if (t.startsWith("@")) {
       throw new OpError(`@names aren't resolved on ${label} yet.`, `Ask them for their batin1 address and paste that instead. It is the same address they use on Sei; the money lands in their private ${label} balance.`);
@@ -267,7 +307,7 @@ function makeEvmChainOps(c: EvmChainSpec) {
     const [info] = await Promise.all([relayInfo(), w.sync()]);
     report("sync", "done");
     report("prove", "active");
-    const tx = await w.payAddress(2n, amount, dest, info.relayer);
+    const tx = await w.payAddress(BigInt(asset), amount, dest, info.relayer);
     report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
     return { hash: await submitAndSync(w, tx, report), proveMs: tx.proveMs };
   }
@@ -277,27 +317,29 @@ function makeEvmChainOps(c: EvmChainSpec) {
    * pool, so it is a link for this chain only: claimable into a private balance here or out to a
    * public address here, not onto Sei.
    */
-  async function createLink(w: AppWallet, amount: bigint, report: Reporter) {
+  async function createLink(w: AppWallet, amount: bigint, report: Reporter, asset: AssetId = 2) {
+    needAsset(asset);
     report("sync", "active");
     const [info] = await Promise.all([relayInfo(), w.sync()]);
     report("sync", "done");
     report("prove", "active");
-    const { url, tx } = await w.createPaymentLink(2n, amount, info.relayer, location.origin);
+    const { url, tx } = await w.createPaymentLink(BigInt(asset), amount, info.relayer, location.origin);
     report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
     const hash = await submitAndSync(w, tx, report);
     return { url, hash, proveMs: tx.proveMs };
   }
 
-  /** True for a link this app can claim here: this chain, this pool, asset 2. */
+  /** True for a link this app can claim here: this chain, this pool, and an
+   *  asset in this chain's registry. */
   function isLink(link: Link): boolean {
     return link.chainId === BigInt(c.network.chainId)
       && link.pool.toLowerCase() === c.contracts.pool.toLowerCase()
-      && link.tokenId === 2n;
+      && !!chainAsset(id, Number(link.tokenId));
   }
 
   /** Claim a link into your own private balance on this chain (sponsored, fee 0). */
   async function claimLink(w: AppWallet, link: Link, report: Reporter) {
-    if (!isLink(link)) throw new OpError(`This isn't ${c.article} ${label} ${c.assetName} link this app can claim.`);
+    if (!isLink(link)) throw new OpError(`This isn't ${c.article} ${label} link this app can claim.`, `On ${label}, Batin holds ${chainAssets(id).map((a) => a.symbol).join(" and ")}.`);
     const info = await relayInfo();
     report("find", "active", "reading the pool");
     w.onSyncProgress = (done, total) => { if (total > 1) report("find", "active", `reading the pool ${done}/${total}`); };
@@ -313,13 +355,14 @@ function makeEvmChainOps(c: EvmChainSpec) {
   }
 
   /** Merge the two largest private notes into one (sponsored), when a payment is split. */
-  async function combine(w: AppWallet, report: Reporter) {
+  async function combine(w: AppWallet, report: Reporter, asset: AssetId = 2) {
+    needAsset(asset);
     report("sync", "active"); await w.sync(); report("sync", "done");
-    const total = maxSpendable(w.state, 2);
-    if (noteCount(w.state, 2) < 3) throw new OpError("Nothing to combine: you have two notes or fewer.");
+    const total = maxSpendable(w.state, asset);
+    if (noteCount(w.state, asset) < 3) throw new OpError("Nothing to combine: you have two notes or fewer.");
     const info = await relayInfo();
     report("prove", "active");
-    const tx = await w.payAddress(2n, total, w.address, info.relayer);
+    const tx = await w.payAddress(BigInt(asset), total, w.address, info.relayer);
     report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
     return { hash: await submitAndSync(w, tx, report) };
   }
@@ -329,21 +372,22 @@ function makeEvmChainOps(c: EvmChainSpec) {
 
 // Base reads logs in 10,000-block chunks via PublicNode (the official RPC caps at 200) plus the archive.
 const baseOps = makeEvmChainOps({
-  id: "base", label: "Base", article: "a", assetName: "USDC",
+  id: "base", label: "Base", article: "a",
   chain: BASE_SEPOLIA, network: BASE_NETWORK, contracts: BASE_CONTRACTS, logChunk: 10_000n, gasName: "Base Sepolia ETH",
+  depth: BASE_CONTRACTS.depth, generation: BASE_CONTRACTS.generation,
 });
 // Elysium and BNB have no canonical USDC and are not CCTP domains: asset 2 is MockUSDC (no value).
 const elysiumOps = makeEvmChainOps({
-  id: "elysium", label: "Elysium", article: "an", assetName: "MockUSDC",
+  id: "elysium", label: "Elysium", article: "an",
   chain: ELYSIUM_TESTNET, network: ELYSIUM_NETWORK, contracts: ELYSIUM_CONTRACTS, logChunk: 2000n, gasName: "Elysium testnet HYPE",
 });
 const bnbOps = makeEvmChainOps({
-  id: "bnb", label: "BNB", article: "a", assetName: "MockUSDC",
+  id: "bnb", label: "BNB", article: "a",
   chain: BNB_TESTNET, network: BNB_NETWORK, contracts: BNB_CONTRACTS, logChunk: 9000n, gasName: "BNB testnet tBNB",
 });
 // Celo Sepolia uses real testnet USDC, counted in the unified total like Base.
 const celoOps = makeEvmChainOps({
-  id: "celo", label: "Celo", article: "a", assetName: "USDC",
+  id: "celo", label: "Celo", article: "a",
   chain: CELO_SEPOLIA, network: CELO_NETWORK, contracts: CELO_CONTRACTS, logChunk: 9000n, gasName: "Celo Sepolia CELO",
 });
 
@@ -485,12 +529,28 @@ export async function requestDepositGas(chain: "base" | "elysium" | "bnb" | "cel
   if (r?.ok && typeof j.code === "string") return j.code;
   throw new OpError(
     solverErrorText(j, "The gas sponsor didn't answer."),
-    "Your USDC is still on your deposit address, public and safe. Batin tries again, or send a little testnet gas to the same address.",
+    "Your money is still on your deposit address, public and safe. Batin tries again, or send a little testnet gas to the same address.",
   );
 }
+/** Public balances of an address on a chain: native gas plus every token
+ *  asset in that chain's registry, keyed by asset id. The shield-address
+ *  watcher reads this so a new registry asset is watched automatically. */
+export async function publicAssetBalances(
+  client: PublicClient, chain: ChainKey, a: Hex,
+): Promise<{ native: bigint; byAsset: Record<number, bigint> }> {
+  const tokens = chainAssets(chain).filter((x) => x.token);
+  const [native, ...amounts] = await Promise.all([
+    client.getBalance({ address: a }),
+    ...tokens.map((x) => client.readContract({ address: x.token as Hex, abi: ERC20, functionName: "balanceOf", args: [a] }) as Promise<bigint>),
+  ]);
+  const byAsset: Record<number, bigint> = {};
+  tokens.forEach((x, i) => { byAsset[x.asset] = amounts[i]; });
+  return { native, byAsset };
+}
+
 export async function publicBalances(client: PublicClient, a: Hex) {
-  const [sei, usdc] = await Promise.all([client.getBalance({ address: a }), client.readContract({ address: USDC, abi: ERC20, functionName: "balanceOf", args: [a] }) as Promise<bigint>]);
-  return { sei, usdc };
+  const { native, byAsset } = await publicAssetBalances(client, "sei", a);
+  return { sei: native, usdc: byAsset[2] ?? 0n, byAsset };
 }
 
 export const BASE_POOL = BASE_CONTRACTS.pool as Hex;
@@ -498,11 +558,8 @@ export const BASE_USDC = BASE_CONTRACTS.usdc as Hex;
 
 /** Public Base Sepolia balances of an address: ETH for gas, USDC to shield. */
 export async function publicBaseBalances(client: PublicClient, a: Hex) {
-  const [eth, usdc] = await Promise.all([
-    client.getBalance({ address: a }),
-    client.readContract({ address: BASE_USDC, abi: ERC20, functionName: "balanceOf", args: [a] }) as Promise<bigint>,
-  ]);
-  return { eth, usdc };
+  const { native, byAsset } = await publicAssetBalances(client, "base", a);
+  return { eth: native, usdc: byAsset[2] ?? 0n, byAsset };
 }
 
 export const ELYSIUM_POOL = ELYSIUM_CONTRACTS.pool as Hex;
@@ -510,11 +567,8 @@ export const ELYSIUM_USDC = ELYSIUM_CONTRACTS.usdc as Hex;
 
 /** Public Elysium testnet balances of an address: HYPE for gas, MockUSDC to shield. */
 export async function publicElysiumBalances(client: PublicClient, a: Hex) {
-  const [hype, usdc] = await Promise.all([
-    client.getBalance({ address: a }),
-    client.readContract({ address: ELYSIUM_USDC, abi: ERC20, functionName: "balanceOf", args: [a] }) as Promise<bigint>,
-  ]);
-  return { hype, usdc };
+  const { native, byAsset } = await publicAssetBalances(client, "elysium", a);
+  return { hype: native, usdc: byAsset[2] ?? 0n, byAsset };
 }
 
 export const BNB_POOL = BNB_CONTRACTS.pool as Hex;
@@ -522,11 +576,8 @@ export const BNB_USDC = BNB_CONTRACTS.usdc as Hex;
 
 /** Public BNB testnet balances of an address: tBNB for gas, MockUSDC to shield. */
 export async function publicBnbBalances(client: PublicClient, a: Hex) {
-  const [bnb, usdc] = await Promise.all([
-    client.getBalance({ address: a }),
-    client.readContract({ address: BNB_USDC, abi: ERC20, functionName: "balanceOf", args: [a] }) as Promise<bigint>,
-  ]);
-  return { bnb, usdc };
+  const { native, byAsset } = await publicAssetBalances(client, "bnb", a);
+  return { bnb: native, usdc: byAsset[2] ?? 0n, byAsset };
 }
 
 export const CELO_POOL = CELO_CONTRACTS.pool as Hex;
@@ -534,11 +585,8 @@ export const CELO_USDC = CELO_CONTRACTS.usdc as Hex;
 
 /** Public Celo Sepolia balances of an address: CELO for gas, USDC to shield. */
 export async function publicCeloBalances(client: PublicClient, a: Hex) {
-  const [celo, usdc] = await Promise.all([
-    client.getBalance({ address: a }),
-    client.readContract({ address: CELO_USDC, abi: ERC20, functionName: "balanceOf", args: [a] }) as Promise<bigint>,
-  ]);
-  return { celo, usdc };
+  const { native, byAsset } = await publicAssetBalances(client, "celo", a);
+  return { celo: native, usdc: byAsset[2] ?? 0n, byAsset };
 }
 
 const GAS_BUFFER = 8n * 10n ** 16n; // 0.08 SEI covers approve + shield at testnet gas prices
@@ -554,6 +602,8 @@ async function send(f: Funder, client: PublicClient, req: any, chain: typeof ATL
 export async function deposit(
   w: AppWallet, f: Funder, asset: AssetId, amount: bigint, report: Reporter, opts: { holdForRefundTest?: boolean; gasReserve?: bigint } = {},
 ): Promise<{ id: bigint; hash: Hex; approvedHash?: string }> {
+  const entry = chainAsset("sei", asset);
+  if (!entry) throw new OpError(`The Sei pool doesn't hold ${ASSETS[asset].symbol} yet.`, `On Sei, Batin holds ${chainAssets("sei").map((a) => a.symbol).join(" and ")}. Nothing was deposited.`);
   const client = w.client;
   const from = funderAddress(f);
   report("check", "active");
@@ -563,7 +613,12 @@ export async function deposit(
   const leafFeeWei = await readLeafFeeWei(client, POOL);
   const needSei = (asset === 1 ? amount : 0n) + leafFeeWei + (opts.gasReserve ?? GAS_BUFFER);
   if (bal.sei < needSei) throw new OpError(`The funding account needs about ${fmt(needSei, 1)} SEI (amount plus gas${leafFeeWei > 0n ? " and the pool leaf fee" : ""}). It has ${fmt(bal.sei, 1)}.`, "Get free testnet SEI from the Sei faucet, then come back.");
-  if (asset === 2 && bal.usdc < amount) throw new OpError(`The funding account has ${fmt(bal.usdc, 2)} USDC.`, "Get testnet USDC from Circle's faucet (Sei Atlantic-2).");
+  if (entry.token && (bal.byAsset[asset] ?? 0n) < amount) {
+    throw new OpError(
+      `The funding account has ${fmt(bal.byAsset[asset] ?? 0n, asset)} ${entry.symbol}.`,
+      asset === 2 ? "Get testnet USDC from Circle's faucet (Sei Atlantic-2)." : `Send ${entry.symbol} on Sei Atlantic-2 to the funding account first. Another token won't shield as ${entry.symbol}.`,
+    );
+  }
   report("check", "done");
 
   report("sync", "active");
@@ -574,13 +629,14 @@ export async function deposit(
   const tx = await w.shield(BigInt(asset), amount);
   report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
 
-  if (asset === 2) {
+  if (entry.token) {
     report("allow", "active");
-    const allowance = (await client.readContract({ address: USDC, abi: ERC20, functionName: "allowance", args: [from, POOL] })) as bigint;
+    const token = entry.token as Hex;
+    const allowance = (await client.readContract({ address: token, abi: ERC20, functionName: "allowance", args: [from, POOL] })) as bigint;
     if (allowance < amount) {
-      const h = await send(f, client, { address: USDC, abi: ERC20, functionName: "approve", args: [POOL, amount] });
+      const h = await send(f, client, { address: token, abi: ERC20, functionName: "approve", args: [POOL, amount] });
       const rc = await client.waitForTransactionReceipt({ hash: h });
-      if (rc.status !== "success") throw new OpError("The USDC approval failed on-chain.");
+      if (rc.status !== "success") throw new OpError(`The ${entry.symbol} approval failed on-chain.`);
     }
     report("allow", "done");
   }
@@ -625,9 +681,12 @@ const fmtEth = (v: bigint) => Number(formatUnits(v, 18)).toFixed(6).replace(/0+$
  * it is spendable. The deposit itself is public on Base, like any deposit.
  */
 export async function depositBase(
-  w: AppWallet, amount: bigint, report: Reporter, entry?: Account,
+  w: AppWallet, amount: bigint, report: Reporter, entry?: Account, asset: AssetId = 2,
 ): Promise<{ id: bigint; hash: Hex; approvedHash?: string; from: Hex }> {
-  const over = capProblem(2, amount);
+  const reg = chainAsset("base", asset);
+  if (!reg?.token) throw new OpError(`The Base pool doesn't hold ${ASSETS[asset].symbol} yet.`, `On Base, Batin holds ${chainAssets("base").map((a) => a.symbol).join(" and ")}. Nothing was deposited.`);
+  const token = reg.token as Hex;
+  const over = capProblem(asset, amount);
   if (over) throw new OpError(over.replace("on testnet", "on Base Sepolia testnet"));
   const client = w.client;
   report("check", "active");
@@ -637,10 +696,10 @@ export async function depositBase(
   const f: Funder = entry ? { kind: "entry", account: entry } : await connectInjectedBase();
   const from = funderAddress(f);
   const bal = await publicBaseBalances(client, from);
-  if (bal.usdc < amount) {
+  if ((bal.byAsset[asset] ?? 0n) < amount) {
     throw new OpError(entry
-      ? `Your Base deposit address has ${fmt(bal.usdc, 2)} USDC on Base Sepolia.`
-      : `That wallet has ${fmt(bal.usdc, 2)} USDC on Base Sepolia.`, "Get testnet USDC from Circle's faucet (Base Sepolia), then come back. USDC on Sei or another network can't be shielded here.");
+      ? `Your Base deposit address has ${fmt(bal.byAsset[asset] ?? 0n, asset)} ${reg.symbol} on Base Sepolia.`
+      : `That wallet has ${fmt(bal.byAsset[asset] ?? 0n, asset)} ${reg.symbol} on Base Sepolia.`, asset === 2 ? "Get testnet USDC from Circle's faucet (Base Sepolia), then come back. USDC on Sei or another network can't be shielded here." : `Send ${reg.symbol} on Base Sepolia to that address first. Another token or network can't be shielded as ${reg.symbol} here.`);
   }
   // Approve + shield is roughly 550k gas; budget 800k at the current price.
   const gasPrice = await client.getGasPrice().catch(() => 0n);
@@ -651,7 +710,7 @@ export async function depositBase(
     throw new OpError(
       `That ${entry ? "deposit address" : "wallet"} needs a little Base Sepolia ETH for gas (about ${fmtEth(needEth)} ETH). It has ${fmtEth(bal.eth)}.`,
       entry
-        ? "Batin asks the testnet gas sponsor automatically. If it is out, send a little Base Sepolia ETH to the same address and the USDC moves on its own."
+        ? `Batin asks the testnet gas sponsor automatically. If it is out, send a little Base Sepolia ETH to the same address and the ${reg.symbol} moves on its own.`
         : "Get free Base Sepolia ETH from a testnet faucet, then come back. The sponsor pays gas for private sends and claims, but a deposit is submitted by your own wallet.",
     );
   }
@@ -662,7 +721,7 @@ export async function depositBase(
   report("sync", "done");
 
   report("prove", "active");
-  const tx = await w.shield(2n, amount);
+  const tx = await w.shield(BigInt(asset), amount);
   report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
 
   const sendBase = async (req: any): Promise<Hex> => {
@@ -677,41 +736,33 @@ export async function depositBase(
   };
 
   report("allow", "active");
-  const allowance = (await client.readContract({ address: BASE_USDC, abi: ERC20, functionName: "allowance", args: [from, BASE_POOL] })) as bigint;
+  const allowance = (await client.readContract({ address: token, abi: ERC20, functionName: "allowance", args: [from, BASE_POOL] })) as bigint;
   if (allowance < amount) {
-    const h = await sendBase({ address: BASE_USDC, abi: ERC20, functionName: "approve", args: [BASE_POOL, amount] });
+    const h = await sendBase({ address: token, abi: ERC20, functionName: "approve", args: [BASE_POOL, amount] });
     const rc = await client.waitForTransactionReceipt({ hash: h });
-    if (rc.status !== "success") throw new OpError("The USDC approval failed on Base.");
+    if (rc.status !== "success") throw new OpError(`The ${reg.symbol} approval failed on Base.`);
   }
   report("allow", "done");
 
+  // Instant shield (depth-27 multi-asset pool, no ASP): leaves insert in
+  // this same transaction; there is no pending state or approval service.
   report("submit", "active");
-  const hash = await sendBase({ address: BASE_POOL, abi: BATIN_POOL_ABI, functionName: "shield", args: callArgs(tx) as any, value: shieldValue(2n, amount, leafFeeWei) });
+  const hash = await sendBase({ address: BASE_POOL, abi: poolAbiFor(tx, 3), functionName: "shield", args: callArgs(tx) as any, value: shieldValue(BigInt(asset), amount, leafFeeWei) });
   const rc = await client.waitForTransactionReceipt({ hash });
   if (rc.status !== "success") throw new OpError("The deposit transaction reverted on Base.", hash);
-  const id = depositIdFromLogs(rc.logs, BATIN_POOL_ABI as Abi);
+  const shielded = rc.logs
+    .map((l) => { try { return decodeEventLog({ abi: poolAbiFor(tx, 3) as Abi, data: l.data, topics: l.topics }); } catch { return null; } })
+    .find((d) => d?.eventName === "Shielded");
+  const id = shielded ? BigInt((shielded.args as any).firstLeafIndex) : -1n;
   if (id < 0n) {
-    throw new OpError("The deposit landed on Base but its id couldn't be read, so approval wasn't requested.", `Deposit transaction ${hash}. Your USDC is pending in the pool, not lost; only the account that deposited can refund it.`);
+    throw new OpError("The deposit landed on Base but its leaf index couldn't be read.", `Deposit transaction ${hash}. Sync to see your private ${reg.symbol} balance.`);
   }
-  report("submit", "done", "pending");
-
-  report("approve", "active", "asking the testnet approval service");
-  const approvedHash = await requestBaseApproval(id, tx.commitments);
-  for (let i = 0; i < 60; i++) {
-    const d = (await client.readContract({ address: BASE_POOL, abi: BATIN_POOL_ABI, functionName: "deposits", args: [id] })) as any;
-    const state = Number(Array.isArray(d) ? d[3] : d.state);
-    if (state === 2) break;
-    if (state === 3) throw new OpError("This deposit was refunded instead.");
-    if (i === 59) {
-      throw new OpError("Approval is taking longer than usual.", `Your deposit (#${id}) is safe and pending on Base. It becomes spendable once approved; only the account that deposited can refund it meanwhile.`);
-    }
-    await new Promise((r) => setTimeout(r, 1500));
-  }
-  report("approve", "done");
+  report("submit", "done", "shielded");
+  report("approve", "done", "instant — no approval wait");
   report("final", "active");
-  await w.sync();
+  await w.sync(rc.blockNumber);
   report("final", "done");
-  return { id, hash, approvedHash, from };
+  return { id, hash, from };
 }
 
 /**
@@ -745,9 +796,12 @@ export async function requestBaseApproval(id: bigint, commitments: readonly bigi
  * the difference first. Admission via the solver elysium-relay approve.
  */
 export async function depositElysium(
-  w: AppWallet, amount: bigint, report: Reporter, entry?: Account,
+  w: AppWallet, amount: bigint, report: Reporter, entry?: Account, asset: AssetId = 2,
 ): Promise<{ id: bigint; hash: Hex; approvedHash?: string; from: Hex }> {
-  const over = capProblem(2, amount);
+  const reg = chainAsset("elysium", asset);
+  if (!reg?.token) throw new OpError(`The Elysium pool doesn't hold ${ASSETS[asset].symbol} yet.`, `On Elysium, Batin holds ${chainAssets("elysium").map((a) => a.symbol).join(" and ")}. Nothing was deposited.`);
+  const token = reg.token as Hex;
+  const over = capProblem(asset, amount);
   if (over) throw new OpError(over.replace("on testnet", "on Elysium testnet"));
   const client = w.client;
   report("check", "active");
@@ -762,7 +816,7 @@ export async function depositElysium(
     throw new OpError(
       `That ${entry ? "deposit address" : "wallet"} needs a little Elysium testnet HYPE for gas.`,
       entry
-        ? "Batin asks the testnet gas sponsor automatically. If it is out, send a little test HYPE to the same address and the MockUSDC moves on its own."
+        ? `Batin asks the testnet gas sponsor automatically. If it is out, send a little test HYPE to the same address and the ${reg.symbol} moves on its own.`
         : "Get free test HYPE from the Elysium faucet, then come back. The sponsor pays gas for private sends and claims, but a deposit is submitted by your own wallet.",
     );
   }
@@ -771,7 +825,7 @@ export async function depositElysium(
   await w.sync();
   report("sync", "done");
   report("prove", "active");
-  const tx = await w.shield(2n, amount);
+  const tx = await w.shield(BigInt(asset), amount);
   report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
   const sendEly = async (req: any): Promise<Hex> => {
     try {
@@ -784,26 +838,27 @@ export async function depositElysium(
     }
   };
   report("allow", "active");
-  if (bal.usdc < amount) {
+  if (!reg.mock && (bal.byAsset[asset] ?? 0n) < amount) throw new OpError(`That ${entry ? "deposit address" : "wallet"} has ${fmt(bal.byAsset[asset] ?? 0n, asset)} ${reg.symbol} on Elysium.`, `Send ${reg.symbol} on Elysium first. Another token won't shield as ${reg.symbol}.`);
+  if (reg.mock && (bal.byAsset[asset] ?? 0n) < amount) {
     const mintAbi = parseAbi(["function mint(address,uint256)"]);
-    const mh = await sendEly({ address: ELYSIUM_USDC, abi: mintAbi, functionName: "mint", args: [from, amount - bal.usdc] });
+    const mh = await sendEly({ address: token, abi: mintAbi, functionName: "mint", args: [from, amount - (bal.byAsset[asset] ?? 0n)] });
     const mrc = await client.waitForTransactionReceipt({ hash: mh });
     if (mrc.status !== "success") throw new OpError("The MockUSDC mint failed on-chain.");
   }
-  const allowance = (await client.readContract({ address: ELYSIUM_USDC, abi: ERC20, functionName: "allowance", args: [from, ELYSIUM_POOL] })) as bigint;
+  const allowance = (await client.readContract({ address: token, abi: ERC20, functionName: "allowance", args: [from, ELYSIUM_POOL] })) as bigint;
   if (allowance < amount) {
-    const h = await sendEly({ address: ELYSIUM_USDC, abi: ERC20, functionName: "approve", args: [ELYSIUM_POOL, amount] });
+    const h = await sendEly({ address: token, abi: ERC20, functionName: "approve", args: [ELYSIUM_POOL, amount] });
     const rc = await client.waitForTransactionReceipt({ hash: h });
-    if (rc.status !== "success") throw new OpError("The MockUSDC approval failed on-chain.");
+    if (rc.status !== "success") throw new OpError(`The ${reg.symbol} approval failed on-chain.`);
   }
   report("allow", "done");
   report("submit", "active");
-  const hash = await sendEly({ address: ELYSIUM_POOL, abi: BATIN_POOL_ABI, functionName: "shield", args: callArgs(tx) as any, value: shieldValue(2n, amount, leafFeeWei) });
+  const hash = await sendEly({ address: ELYSIUM_POOL, abi: BATIN_POOL_ABI, functionName: "shield", args: callArgs(tx) as any, value: shieldValue(BigInt(asset), amount, leafFeeWei) });
   const rc = await client.waitForTransactionReceipt({ hash });
   if (rc.status !== "success") throw new OpError("The deposit transaction reverted on Elysium.", hash);
   const id = depositIdFromLogs(rc.logs, BATIN_POOL_ABI as Abi);
   if (id < 0n) {
-    throw new OpError("The deposit landed on Elysium but its id couldn't be read, so approval wasn't requested.", `Deposit transaction ${hash}. Your MockUSDC is pending in the pool, not lost; only the account that deposited can refund it.`);
+    throw new OpError("The deposit landed on Elysium but its id couldn't be read, so approval wasn't requested.", `Deposit transaction ${hash}. Your ${reg.symbol} is pending in the pool, not lost; only the account that deposited can refund it.`);
   }
   report("submit", "done", "pending");
   report("approve", "active", "asking the testnet approval service");
@@ -851,9 +906,12 @@ export async function requestElysiumApproval(id: bigint, commitments: readonly b
  * the difference first. Admission via the solver bnb-relay approve.
  */
 export async function depositBnb(
-  w: AppWallet, amount: bigint, report: Reporter, entry?: Account,
+  w: AppWallet, amount: bigint, report: Reporter, entry?: Account, asset: AssetId = 2,
 ): Promise<{ id: bigint; hash: Hex; approvedHash?: string; from: Hex }> {
-  const over = capProblem(2, amount);
+  const reg = chainAsset("bnb", asset);
+  if (!reg?.token) throw new OpError(`The BNB pool doesn't hold ${ASSETS[asset].symbol} yet.`, `On BNB, Batin holds ${chainAssets("bnb").map((a) => a.symbol).join(" and ")}. Nothing was deposited.`);
+  const token = reg.token as Hex;
+  const over = capProblem(asset, amount);
   if (over) throw new OpError(over.replace("on testnet", "on BNB testnet"));
   const client = w.client;
   report("check", "active");
@@ -868,7 +926,7 @@ export async function depositBnb(
     throw new OpError(
       `That ${entry ? "deposit address" : "wallet"} needs a little BNB testnet tBNB for gas.`,
       entry
-        ? "Batin asks the testnet gas sponsor automatically. If it is out, send a little test tBNB to the same address and the MockUSDC moves on its own."
+        ? `Batin asks the testnet gas sponsor automatically. If it is out, send a little test tBNB to the same address and the ${reg.symbol} moves on its own.`
         : "Get free test tBNB from the BNB faucet, then come back. The sponsor pays gas for private sends and claims, but a deposit is submitted by your own wallet.",
     );
   }
@@ -877,7 +935,7 @@ export async function depositBnb(
   await w.sync();
   report("sync", "done");
   report("prove", "active");
-  const tx = await w.shield(2n, amount);
+  const tx = await w.shield(BigInt(asset), amount);
   report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
   const sendBnb = async (req: any): Promise<Hex> => {
     try {
@@ -890,26 +948,27 @@ export async function depositBnb(
     }
   };
   report("allow", "active");
-  if (bal.usdc < amount) {
+  if (!reg.mock && (bal.byAsset[asset] ?? 0n) < amount) throw new OpError(`That ${entry ? "deposit address" : "wallet"} has ${fmt(bal.byAsset[asset] ?? 0n, asset)} ${reg.symbol} on BNB.`, `Send ${reg.symbol} on BNB first. Another token won't shield as ${reg.symbol}.`);
+  if (reg.mock && (bal.byAsset[asset] ?? 0n) < amount) {
     const mintAbi = parseAbi(["function mint(address,uint256)"]);
-    const mh = await sendBnb({ address: BNB_USDC, abi: mintAbi, functionName: "mint", args: [from, amount - bal.usdc] });
+    const mh = await sendBnb({ address: token, abi: mintAbi, functionName: "mint", args: [from, amount - (bal.byAsset[asset] ?? 0n)] });
     const mrc = await client.waitForTransactionReceipt({ hash: mh });
     if (mrc.status !== "success") throw new OpError("The MockUSDC mint failed on-chain.");
   }
-  const allowance = (await client.readContract({ address: BNB_USDC, abi: ERC20, functionName: "allowance", args: [from, BNB_POOL] })) as bigint;
+  const allowance = (await client.readContract({ address: token, abi: ERC20, functionName: "allowance", args: [from, BNB_POOL] })) as bigint;
   if (allowance < amount) {
-    const h = await sendBnb({ address: BNB_USDC, abi: ERC20, functionName: "approve", args: [BNB_POOL, amount] });
+    const h = await sendBnb({ address: token, abi: ERC20, functionName: "approve", args: [BNB_POOL, amount] });
     const rc = await client.waitForTransactionReceipt({ hash: h });
-    if (rc.status !== "success") throw new OpError("The MockUSDC approval failed on-chain.");
+    if (rc.status !== "success") throw new OpError(`The ${reg.symbol} approval failed on-chain.`);
   }
   report("allow", "done");
   report("submit", "active");
-  const hash = await sendBnb({ address: BNB_POOL, abi: BATIN_POOL_ABI, functionName: "shield", args: callArgs(tx) as any, value: shieldValue(2n, amount, leafFeeWei) });
+  const hash = await sendBnb({ address: BNB_POOL, abi: BATIN_POOL_ABI, functionName: "shield", args: callArgs(tx) as any, value: shieldValue(BigInt(asset), amount, leafFeeWei) });
   const rc = await client.waitForTransactionReceipt({ hash });
   if (rc.status !== "success") throw new OpError("The deposit transaction reverted on BNB.", hash);
   const id = depositIdFromLogs(rc.logs, BATIN_POOL_ABI as Abi);
   if (id < 0n) {
-    throw new OpError("The deposit landed on BNB but its id couldn't be read, so approval wasn't requested.", `Deposit transaction ${hash}. Your MockUSDC is pending in the pool, not lost; only the account that deposited can refund it.`);
+    throw new OpError("The deposit landed on BNB but its id couldn't be read, so approval wasn't requested.", `Deposit transaction ${hash}. Your ${reg.symbol} is pending in the pool, not lost; only the account that deposited can refund it.`);
   }
   report("submit", "done", "pending");
   report("approve", "active", "asking the testnet approval service");
@@ -960,9 +1019,12 @@ export async function requestBnbApproval(id: bigint, commitments: readonly bigin
  * it is spendable. The deposit itself is public on Celo, like any deposit.
  */
 export async function depositCelo(
-  w: AppWallet, amount: bigint, report: Reporter, entry?: Account,
+  w: AppWallet, amount: bigint, report: Reporter, entry?: Account, asset: AssetId = 2,
 ): Promise<{ id: bigint; hash: Hex; approvedHash?: string; from: Hex }> {
-  const over = capProblem(2, amount);
+  const reg = chainAsset("celo", asset);
+  if (!reg?.token) throw new OpError(`The Celo pool doesn't hold ${ASSETS[asset].symbol} yet.`, `On Celo, Batin holds ${chainAssets("celo").map((a) => a.symbol).join(" and ")}. Nothing was deposited.`);
+  const token = reg.token as Hex;
+  const over = capProblem(asset, amount);
   if (over) throw new OpError(over.replace("on testnet", "on Celo Sepolia testnet"));
   const client = w.client;
   report("check", "active");
@@ -972,10 +1034,10 @@ export async function depositCelo(
   const f: Funder = entry ? { kind: "entry", account: entry } : await connectInjectedCelo();
   const from = funderAddress(f);
   const bal = await publicCeloBalances(client, from);
-  if (bal.usdc < amount) {
+  if ((bal.byAsset[asset] ?? 0n) < amount) {
     throw new OpError(entry
-      ? `Your Celo deposit address has ${fmt(bal.usdc, 2)} USDC on Celo Sepolia.`
-      : `That wallet has ${fmt(bal.usdc, 2)} USDC on Celo Sepolia.`, "Get testnet USDC from Circle's faucet (Celo Sepolia), then come back. USDC on Sei or another network can't be shielded here.");
+      ? `Your Celo deposit address has ${fmt(bal.byAsset[asset] ?? 0n, asset)} ${reg.symbol} on Celo Sepolia.`
+      : `That wallet has ${fmt(bal.byAsset[asset] ?? 0n, asset)} ${reg.symbol} on Celo Sepolia.`, asset === 2 ? "Get testnet USDC from Circle's faucet (Celo Sepolia), then come back. USDC on Sei or another network can't be shielded here." : `Send ${reg.symbol} on Celo Sepolia to that address first. Another token or network can't be shielded as ${reg.symbol} here.`);
   }
   // Approve + shield is roughly 550k gas; budget 800k at the current price.
   const gasPrice = await client.getGasPrice().catch(() => 0n);
@@ -986,7 +1048,7 @@ export async function depositCelo(
     throw new OpError(
       `That ${entry ? "deposit address" : "wallet"} needs a little Celo Sepolia CELO for gas (about ${fmtEth(needCelo)} CELO). It has ${fmtEth(bal.celo)}.`,
       entry
-        ? "Batin asks the testnet gas sponsor automatically. If it is out, send a little Celo Sepolia CELO to the same address and the USDC moves on its own."
+        ? `Batin asks the testnet gas sponsor automatically. If it is out, send a little Celo Sepolia CELO to the same address and the ${reg.symbol} moves on its own.`
         : "Get free Celo Sepolia CELO from a testnet faucet, then come back. The sponsor pays gas for private sends and claims, but a deposit is submitted by your own wallet.",
     );
   }
@@ -997,7 +1059,7 @@ export async function depositCelo(
   report("sync", "done");
 
   report("prove", "active");
-  const tx = await w.shield(2n, amount);
+  const tx = await w.shield(BigInt(asset), amount);
   report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
 
   const sendCelo = async (req: any): Promise<Hex> => {
@@ -1012,21 +1074,21 @@ export async function depositCelo(
   };
 
   report("allow", "active");
-  const allowance = (await client.readContract({ address: CELO_USDC, abi: ERC20, functionName: "allowance", args: [from, CELO_POOL] })) as bigint;
+  const allowance = (await client.readContract({ address: token, abi: ERC20, functionName: "allowance", args: [from, CELO_POOL] })) as bigint;
   if (allowance < amount) {
-    const h = await sendCelo({ address: CELO_USDC, abi: ERC20, functionName: "approve", args: [CELO_POOL, amount] });
+    const h = await sendCelo({ address: token, abi: ERC20, functionName: "approve", args: [CELO_POOL, amount] });
     const rc = await client.waitForTransactionReceipt({ hash: h });
-    if (rc.status !== "success") throw new OpError("The USDC approval failed on Celo.");
+    if (rc.status !== "success") throw new OpError(`The ${reg.symbol} approval failed on Celo.`);
   }
   report("allow", "done");
 
   report("submit", "active");
-  const hash = await sendCelo({ address: CELO_POOL, abi: BATIN_POOL_ABI, functionName: "shield", args: callArgs(tx) as any, value: shieldValue(2n, amount, leafFeeWei) });
+  const hash = await sendCelo({ address: CELO_POOL, abi: BATIN_POOL_ABI, functionName: "shield", args: callArgs(tx) as any, value: shieldValue(BigInt(asset), amount, leafFeeWei) });
   const rc = await client.waitForTransactionReceipt({ hash });
   if (rc.status !== "success") throw new OpError("The deposit transaction reverted on Celo.", hash);
   const id = depositIdFromLogs(rc.logs, BATIN_POOL_ABI as Abi);
   if (id < 0n) {
-    throw new OpError("The deposit landed on Celo but its id couldn't be read, so approval wasn't requested.", `Deposit transaction ${hash}. Your USDC is pending in the pool, not lost; only the account that deposited can refund it.`);
+    throw new OpError("The deposit landed on Celo but its id couldn't be read, so approval wasn't requested.", `Deposit transaction ${hash}. Your ${reg.symbol} is pending in the pool, not lost; only the account that deposited can refund it.`);
   }
   report("submit", "done", "pending");
 
@@ -1076,12 +1138,12 @@ export async function requestCeloApproval(id: bigint, commitments: readonly bigi
  *  scan of the most recent ids (testnet pools are small). */
 export async function findPendingEvmDeposits(
   client: PublicClient, pool: Hex, depositor: Hex, maxScan = 64,
-): Promise<{ id: bigint; amount: bigint }[]> {
+): Promise<{ id: bigint; amount: bigint; asset: AssetId }[]> {
   const next = (await client.readContract({
     address: pool, abi: BATIN_POOL_ABI, functionName: "nextDepositId",
   }).catch(() => null)) as bigint | null;
   if (next === null || next === 0n) return [];
-  const out: { id: bigint; amount: bigint }[] = [];
+  const out: { id: bigint; amount: bigint; asset: AssetId }[] = [];
   const floor = next > BigInt(maxScan) ? next - BigInt(maxScan) : 0n;
   for (let id = next - 1n; id >= floor; id--) {
     const d = (await client.readContract({
@@ -1091,7 +1153,7 @@ export async function findPendingEvmDeposits(
     const dep = String(Array.isArray(d) ? d[1] : d.depositor).toLowerCase();
     const state = Number(Array.isArray(d) ? d[3] : d.state);
     if (state === 1 && dep === depositor.toLowerCase()) {
-      out.push({ id, amount: BigInt(Array.isArray(d) ? d[4] : d.amount) });
+      out.push({ id, amount: BigInt(Array.isArray(d) ? d[4] : d.amount), asset: Number(Array.isArray(d) ? d[2] : d.assetId) as AssetId });
     }
     if (id === 0n) break;
   }
@@ -1237,7 +1299,7 @@ export async function claimLinkToBatinAddress(
   report: Reporter,
 ): Promise<{ status: "claimed" | "already-claimed" | "not-found"; hash?: string }> {
   const quote: SolverQuote = {
-    id: to.quoteId, status: "quoted", mode: "private-stellar", chainId: 0,
+    id: to.quoteId, status: "quoted", assetId: link.tokenId, mode: "private-stellar", chainId: 0,
     destinationAddress: to.batinAddress, destinationBatinAddress: null, cctp: null,
     stellar: null, elysium: null, bnb: null, celo: null, payoutAmount7: null, commitment0: null, trustDisclosure: null,
     amount: link.amount, fee: 0n, payoutAmount: link.amount,
@@ -1298,7 +1360,7 @@ async function selfExitCore(opts: {
   const amount = exitAmount(opts.amount, max);
   const check = checkExitAmount({
     amount, balance: hiddenBalance(w.state, asset), maxSpendable: max,
-    notes: noteCount(w.state, asset), symbol: ASSETS[asset].symbol, chainName: label,
+    notes: noteCount(w.state, asset), symbol: chainAssetSymbol(opts.destChain, asset), chainName: label,
     fmt: (v) => fmt(v, asset),
   });
   if (!check.ok) throw new OpError(check.message);
@@ -1330,7 +1392,7 @@ async function selfExitCore(opts: {
   let hash: Hex;
   try {
     hash = await send({ kind: "entry", account: entry }, w.client, {
-      address: w.pool, abi: poolAbiFor(tx), functionName: route, args: callArgs(tx) as any, value: leafFee,
+      address: w.pool, abi: poolAbiFor(tx, w.generation), functionName: route, args: callArgs(tx) as any, value: leafFee,
     }, opts.chain as typeof ATLANTIC_2);
   } catch (e: any) {
     if (/insufficient funds|exceeds the balance/i.test(String(e?.shortMessage ?? e?.message ?? e))) {

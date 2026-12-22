@@ -21,9 +21,9 @@ function formatPlain(amount: bigint, decimals: number): string {
 
 /** First screen of a payment request. The amount is the only headline. The note is not. */
 export function RequestLead({ tokenId, amount, label }: { tokenId: bigint; amount: bigint; label: string }) {
-  const named = tokenId === 1n || tokenId === 2n;
+  const named = tokenId >= 1n && tokenId <= 4n;
   const asset = (named ? Number(tokenId) : 2) as AssetId;
-  const amountText = named && amount > 0n ? `${formatPlain(amount, ASSETS[asset].decimals)} ${ASSETS[asset].symbol}` : null;
+  const amountText = named && amount > 0n ? `${formatPlain(amount, ASSETS[asset].decimals)} ${ASSETS[asset].symbol}${asset === 4 ? " (naira, not dollars)" : ""}` : null;
   return (
     <>
       <h2>{amountText ?? "Someone asked you to pay them."}</h2>

@@ -1,4 +1,5 @@
 export * from "./constants.ts";
+export * from "./assets.ts";
 export * from "./poseidon.ts";
 export * from "./merkle.ts";
 export * from "./joinsplit.ts";
@@ -23,7 +24,7 @@ export * from "./invoice.ts";
 export * from "./disclosure.ts";
 export * from "./x402.ts";
 export * from "./solver.ts";
-export { BATIN_POOL_ABI, BATIN_POOL_ABI_V2, ESCROW_SHIELD_ABI } from "./abi.ts";
+export { BATIN_POOL_ABI, BATIN_POOL_ABI_V2, BATIN_POOL_ABI_V3, ESCROW_SHIELD_ABI, ESCROW_SHIELD_ABI_V2, ESCROW_FACTORY_ABI_V2 } from "./abi.ts";
 // Stellar testnet pool (src/stellar/*): explicit names + namespace, so EVM
 // defaults never silently switch pools. Amounts there are 7-decimal SAC units.
 export * as stellar from "./stellar/index.ts";

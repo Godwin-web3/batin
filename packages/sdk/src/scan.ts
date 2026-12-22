@@ -2,16 +2,24 @@
 // trial-decrypt every ciphertext with viewKey, and accept a note ONLY if recomputing its
 // commitment with our own ownerPub (or the link's) gives the on-chain commitment.
 //
-// Speed: decrypt results are memoised in memory per (chain, pool, owner, cm),
-// so repeat syncs only trial-decrypt NEW leaves. The memo never leaves the
-// device and holds no more than the notes the scan itself returns. A view-tag
+// Speed: decrypt results are memoised in memory per (chain, pool, viewKey
+// hash, owner, cm, ciphertext hash), so repeat syncs only trial-decrypt NEW
+// leaves. The viewKey hash in the key is load-bearing (Dave #1): ownerPub is
+// PUBLIC, so keying by owner alone let a second wallet in the same process
+// (server/relayer/multi-account app) read the first wallet's cached
+// plaintexts — link secrets included — with the wrong viewKey, and a cached
+// negative hid the victim's notes from their own scan. Negative results are
+// therefore only ever served back to the same viewKey. The memo never leaves
+// the device and holds no more than the notes the scan itself returns. A view-tag
 // scheme (cheap tag per note, decrypt only matches) is the mainnet design in
 // docs/scan-speed.md; it needs a ciphertext-format change, so it is not
 // retrofitted onto live testnet notes.
 import { decryptNote, plaintextToNote, KIND_LINK, type Binding, type Plaintext } from "./noteenc.ts";
 import { noteCommitment, nullifier, type Note } from "./poseidon.ts";
 import { linkKeys } from "./link.ts";
-import { toBE } from "./bytes.ts";
+import { toBE, utf8ToBytes } from "./bytes.ts";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import type { AccountKeys } from "./keys.ts";
 
 export interface PoolEvents {
@@ -22,6 +30,12 @@ export interface PoolEvents {
   refunded: { id: bigint }[];
   commitments: { cm: bigint; leafIndex: number; enc: Uint8Array; block?: bigint }[];
   nullifiers: bigint[];
+  /** EscrowShield Swept events from the receiver's own escrow(s). Blinding is
+   *  public sweep calldata re-emitted in Swept, so a swept note is
+   *  reconstructable even if the sweeper supplied garbage ciphertext
+   *  (Dave #11): accepted only if the recomputed commitment (with our
+   *  ownerPub) equals the leaf, exactly like a decrypted note. */
+  escrowSweeps?: { leafIndex: number; assetId: bigint; amount: bigint; blinding: bigint }[];
 }
 
 export interface OwnedNote {
@@ -71,6 +85,8 @@ function* scanGen(
   };
   for (const d of ev.deposits) { addEnc(d.c0, d.enc0); addEnc(d.c1, d.enc1); }
   for (const c of ev.commitments) {
+    if (leaves[c.leafIndex] !== undefined && leaves[c.leafIndex] !== c.cm)
+      throw new Error(`conflicting leaf ${c.leafIndex}: event source inconsistent`);
     leaves[c.leafIndex] = c.cm;
     addEnc(c.cm, c.enc);
   }
@@ -78,13 +94,17 @@ function* scanGen(
   const spentSet = new Set(ev.nullifiers);
   const notes: OwnedNote[] = [];
   let scanned = 0;
-  const memoPrefix = `${chainId}:${pool.toLowerCase()}:${keys.ownerPub}:`;
+  // Domain-separated hash of the viewKey: the memo is scoped to the exact
+  // key that produced each plaintext, never shared across wallets.
+  const viewKeyHash = bytesToHex(sha256(utf8ToBytes("batin/scan-memo/v1:" + keys.viewKey)));
+  const memoPrefix = `${chainId}:${pool.toLowerCase()}:${viewKeyHash}:${keys.ownerPub}:`;
   const tryOpen = (cm: bigint, enc: Uint8Array | undefined) => {
     if (!enc) return null;
     // Memo key includes the ciphertext: same commitment + different enc is a
     // different trial (garbage duplicate must not poison the legit one).
-    let h = 0; for (const b of enc) h = ((h * 31) + b) >>> 0;
-    const mk = memoPrefix + cm + ":" + enc.length + ":" + h;
+    // Full SHA-256 of the ciphertext (was a 32-bit hash: collisions could
+    // serve one ciphertext's cached result for another and hide a note).
+    const mk = memoPrefix + cm + ":" + bytesToHex(sha256(enc));
     const hit = openMemo.get(mk);
     if (hit !== undefined) return hit;
     scanned++;
@@ -101,7 +121,18 @@ function* scanGen(
     if (i > lo && (i - lo) % 16 === 0) yield { done: i - lo, total: hi - lo };
     const cm = leaves[i];
     let pt: Plaintext | null = null; for (const enc of encByCm.get(cm) ?? []) { pt = tryOpen(cm, enc); if (pt) break; }
-    if (!pt) continue;
+    if (!pt) {
+      // Garbage-ciphertext recovery for escrow sweeps (see escrowSweeps).
+      const sw = (ev.escrowSweeps ?? []).find((x) => x.leafIndex === i);
+      if (sw) {
+        const note: Note = { tokenId: sw.assetId, amount: sw.amount, ownerPub: keys.ownerPub, blinding: sw.blinding };
+        if (noteCommitment(note) === cm) {
+          const nf = nullifier(cm, BigInt(i), keys.spendKey);
+          notes.push({ note, spendKey: keys.spendKey, leafIndex: i, commitment: cm, nullifier: nf, spent: spentSet.has(nf), kind: "note" });
+        }
+      }
+      continue;
+    }
     const isLink = pt.kind === KIND_LINK;
     const linkSecret = isLink ? toBE(pt.secret, 32) : undefined;
     const spendKey = isLink ? linkKeys(linkSecret!).spendKey : keys.spendKey;
@@ -151,7 +182,11 @@ export async function scanEventsAsync(
 /** Leaves only, no trial decryption: finding a claim link needs nothing else. */
 export function leavesOfEvents(ev: PoolEvents): bigint[] {
   const leaves: bigint[] = [];
-  for (const c of ev.commitments) leaves[c.leafIndex] = c.cm;
+  for (const c of ev.commitments) {
+    if (leaves[c.leafIndex] !== undefined && leaves[c.leafIndex] !== c.cm)
+      throw new Error(`conflicting leaf ${c.leafIndex}: event source inconsistent`);
+    leaves[c.leafIndex] = c.cm;
+  }
   for (let i = 0; i < leaves.length; i++) if (leaves[i] === undefined) throw new Error(`missing leaf ${i}: incomplete event range`);
   return leaves;
 }

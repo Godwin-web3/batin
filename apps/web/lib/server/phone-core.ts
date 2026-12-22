@@ -1,7 +1,7 @@
 // Phone directory, core logic (no Next/server-only imports, so it is unit-testable).
 // Verified numbers and pending registrations live in separate stores: lookup reads only the
 // verified one, so starting a registration can never change where a number's money goes.
-import { createHash, randomInt, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import type { BackupStore } from "./backup-store-core.ts";
 
 export const CODE_TTL_MS = 600_000;
@@ -19,9 +19,37 @@ const isAddress = (s: unknown): s is string => typeof s === "string" && /^batin1
 export const devCodesAllowed = (env: Record<string, string | undefined>) =>
   env.BATIN_PHONE_DEV_CODES === "1" && env.VERCEL_ENV !== "production";
 
-export async function phoneAction(stores: PhoneStores, b: any, devCodes: boolean, now = Date.now()): Promise<PhoneResult> {
-  const id = typeof b?.id === "string" ? b.id : "";
-  if (!/^[0-9a-f]{64}$/.test(id)) return r(400, { error: "bad phone id" });
+/** The client-sent id is an unsalted SHA-256 of a phone number: enumerable
+ *  offline by anyone who copies the store. The store therefore only ever
+ *  holds HMAC-SHA256(serverKey, id), so a leaked directory reveals nothing
+ *  without the key. Residual: online enumeration through this endpoint is
+ *  rate-limited per client, not eliminated; that needs an OPRF/blind lookup
+ *  protocol change. Rotating the key orphans existing entries (they must
+ *  re-register); registration is off until SMS exists, so the production
+ *  directory is expected to be empty at first keying. */
+export function phoneStoreKey(id: string, hmacKey: string): string {
+  return createHmac("sha256", hmacKey).update(`batin-phone-store-v1:${id}`).digest("hex");
+}
+
+/** Key from the environment. In production the directory is disabled rather
+ *  than run with an enumerable store; outside production a fixed dev key
+ *  keeps local flows working (dev registrations are throwaway). */
+export function phoneHmacKey(env: Record<string, string | undefined>): string | null {
+  const k = env.BATIN_PHONE_HMAC_KEY;
+  if (k && k.length >= 32) return k;
+  if (env.VERCEL_ENV === "production") return null;
+  return "batin-phone-dev-key-not-for-production";
+}
+
+export async function phoneAction(
+  stores: PhoneStores, b: any, devCodes: boolean, now = Date.now(), hmacKey?: string,
+): Promise<PhoneResult> {
+  const rawId = typeof b?.id === "string" ? b.id : "";
+  if (!/^[0-9a-f]{64}$/.test(rawId)) return r(400, { error: "bad phone id" });
+  // No key = refuse rather than store/serve enumerable ids. Callers in tests
+  // may pass a key explicitly; the route always does (see phoneHmacKey).
+  if (!hmacKey) return r(503, { error: "phone directory not configured" });
+  const id = phoneStoreKey(rawId, hmacKey);
   if (b.action === "lookup") {
     const address = ((await stores.verified.get(id))?.blob as any)?.address;
     if (!address) return r(404, { error: "That number is not registered on Batin yet. Send them a claim link instead." });

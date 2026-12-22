@@ -23,7 +23,7 @@ export async function POST(req: Request) {
   try { tx = provedTxFromJSON(JSON.parse(raw)); } catch { return fail(400, "BadRequest", "malformed tx"); }
   const cfg = {
     relayer: acct.address, chainId: BigInt(NETWORK.chainId), pool: CONTRACTS.pool,
-    minUnshieldFee: { "1": ASSETS[1].minUnshieldFee, "2": ASSETS[2].minUnshieldFee }, ...DEFAULT_LIMITS,
+    minUnshieldFee: { "1": ASSETS[1].minUnshieldFee, "2": ASSETS[2].minUnshieldFee, "3": ASSETS[3].minUnshieldFee, "4": ASSETS[4].minUnshieldFee }, ...DEFAULT_LIMITS,
   };
   const pol = checkPolicy(tx, cfg);
   if (!pol.ok) return fail(400, pol.code, pol.error);

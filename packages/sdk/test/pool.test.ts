@@ -19,9 +19,13 @@ test("a wallet joins the shared pool, and only that pool", () => {
   assert.equal(local.pool, "0x" + "11".repeat(20));
 });
 
-test("the shared pool has two assets, and the relayer is the hosted one", async () => {
+test("registry assets pass the client gate, junk ids do not; relayer is hosted", async () => {
   const w = new BatinWallet(keys, { client, prover });
-  await assert.rejects(() => w.shield(3n, 1n), /SEI \(1\) and USDC \(2\)/);
+  // USDG (3) is a registry asset now: it gets past assertAsset and fails
+  // later (sync stub), while a junk id is rejected up front. Whether a
+  // given pool allowlists 3 is enforced on-chain (BadAsset).
+  await assert.rejects(() => w.shield(3n, 1n), /getBlockNumber/);
+  await assert.rejects(() => w.shield(99n, 1n), /native \(1\), USDC \(2\), USDG \(3\) or cNGN \(4\)/);
   assert.equal(RELAYER_URL, "https://batin.online/api/relay");
   assert.equal(typeof batinSubmitter(), "function");
 });

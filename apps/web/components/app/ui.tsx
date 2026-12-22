@@ -3,21 +3,28 @@ import { useEffect, useRef, useState } from "react";
 import { IconBack, IconCopy, IconShare, IconCheck } from "./icons";
 import type { Step } from "@/lib/wallet/engine";
 import { fmt } from "@/lib/wallet/engine";
-import { ASSETS, type AssetId } from "@/lib/config";
+import { ASSETS, chainAssets, type AssetId, type ChainAsset } from "@/lib/config";
 
 export { Top } from "./chrome";
 
-export function AssetSeg({ value, onChange }: { value: AssetId; onChange: (a: AssetId) => void }) {
+/** Asset picker driven by the chain's registry list (CHAIN_ASSETS).
+ *  Renders nothing for a single-asset chain. */
+export function AssetSeg({ value, onChange, assets }: {
+  value: AssetId; onChange: (a: AssetId) => void;
+  assets?: readonly ChainAsset[];
+}) {
+  const list = assets ?? chainAssets("sei");
+  if (list.length < 2) return null;
   return (
     <div className="seg" role="group" aria-label="Asset">
-      {([1, 2] as AssetId[]).map((a) => (
-        <button key={a} type="button" aria-pressed={value === a} onClick={() => onChange(a)}>{ASSETS[a].symbol}</button>
+      {list.map((a) => (
+        <button key={a.asset} type="button" aria-pressed={value === a.asset} onClick={() => onChange(a.asset)}>{a.symbol}</button>
       ))}
     </div>
   );
 }
 
-export function AmountField({ asset, value, onChange, max, label = "Amount", help, locked = false }: { asset: AssetId; value: string; onChange: (v: string) => void; max?: bigint; label?: string; help?: React.ReactNode; locked?: boolean }) {
+export function AmountField({ asset, value, onChange, max, label = "Amount", help, locked = false, presets }: { asset: AssetId; value: string; onChange: (v: string) => void; max?: bigint; label?: string; help?: React.ReactNode; locked?: boolean; presets?: readonly string[] }) {
   return (
     <div className="field">
       <label htmlFor="amt">{label}</label>
@@ -27,7 +34,7 @@ export function AmountField({ asset, value, onChange, max, label = "Amount", hel
       </div>
       {locked ? null : (
         <div className="chips">
-          {ASSETS[asset].presets.map((p) => <button type="button" className="chip" key={p} onClick={() => onChange(p)}>{p}</button>)}
+          {(presets ?? ASSETS[asset].presets).map((p) => <button type="button" className="chip" key={p} onClick={() => onChange(p)}>{p}</button>)}
           {max !== undefined && max > 0n ? <button type="button" className="chip" onClick={() => onChange(fmt(max, asset, ASSETS[asset].decimals).replace(/,/g, ""))}>Max {fmt(max, asset)}</button> : null}
         </div>
       )}
@@ -129,6 +136,13 @@ export function haptic(kind: "tap" | "success" | "error" = "tap") {
 
 /** The official SEI and USDC token marks, unmodified, on a round plate so they read on dark surfaces too. */
 export function TokenLogo({ a, size = 32 }: { a: AssetId; size?: number }) {
+  if (a !== 1 && a !== 2) {
+    return (
+      <span className={`tok tok-${a}`} style={{ width: size, height: size, fontSize: Math.max(9, size * 0.32), fontWeight: 600 }} aria-hidden="true">
+        {ASSETS[a].symbol.slice(0, 1)}
+      </span>
+    );
+  }
   return (
     <span className={`tok tok-${a}`} style={{ width: size, height: size }} aria-hidden="true">
       <img src={a === 1 ? "/tokens/sei.svg" : "/tokens/usdc.svg"} width={size} height={size} alt="" decoding="async" />
@@ -190,11 +204,13 @@ export function Skeleton({ w = "100%", h = 14, r }: { w?: number | string; h?: n
 
 /** Token logo with the chain logo as a corner badge, the way real wallets show USDC-on-Base. */
 export function AssetMark({ chain, sym, size = 38 }: { chain: "sei" | "base" | "stellar" | "elysium" | "bnb" | "celo"; sym: string; size?: number }) {
-  const token = sym === "SEI" ? "/tokens/sei.svg" : "/tokens/usdc.svg";
+  const token = sym === "SEI" ? "/tokens/sei.svg" : sym === "USDC" || sym === "MockUSDC" ? "/tokens/usdc.svg" : null;
   const badge = Math.round(size * 0.44);
   return (
     <span className="assetmark" style={{ width: size, height: size }} aria-hidden="true">
-      <img className="assetmark-token" src={token} width={size} height={size} alt="" decoding="async" />
+      {token
+        ? <img className="assetmark-token" src={token} width={size} height={size} alt="" decoding="async" />
+        : <span className="assetmark-token" style={{ width: size, height: size, display: "grid", placeItems: "center", fontSize: Math.max(10, size * 0.34), fontWeight: 600 }}>{sym.slice(0, 1)}</span>}
       <img className="assetmark-chain" src={`/chains/${chain}.svg`} width={badge} height={badge} alt="" decoding="async" />
     </span>
   );

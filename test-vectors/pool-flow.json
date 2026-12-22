@@ -5,32 +5,32 @@
     "shieldSei": {
       "name": "shieldSei",
       "kind": "shield",
-      "proveMs": 22381,
+      "proveMs": 6261,
       "proof": {
         "a": [
-          "0x118a52dec8ff7323134224ccb5860c904362c8dfbd743f3fb2caf334f1f1009e",
-          "0x1a2a1a2fb2e53ee2952b9c960e1ce3511497b9fb18818c6bf43f61851cfe6cbc"
+          "0x2761070cce975b581cd2004b287ed82a45275f3e3590bf637d0f8f30bf585290",
+          "0x23e8bab7f73c728a9f8c0b60a21164f55de4b757c922cd4c6f597e9a4b1a9d24"
         ],
         "b": [
           [
-            "0x1ddf389cba74b6352fdc76a53da7e5d6724723e92280f8a8403c68481c078396",
-            "0x0103b80f6db44650214b6fdbe6fa618c6ce92a65281b3252b1f8a2026a5cc2cc"
+            "0x003d26e5eda1ebb7c6805fce434deeb45fed456fb83dd77b7e82e63f05ff003a",
+            "0x1f5f07b6314faadc7dd0a0d2dff2676e5f2ebda68f4d369c341abe6b24302365"
           ],
           [
-            "0x06e9928579268129c14e7e177cef849faa431813903f5d20ae698ba2b13311b6",
-            "0x25c8ff85cc8a0b2adb263b14a7ee7ffeb7328e1b9a95dbf67b7c99be3926a73b"
+            "0x10dbd5730d9344aaab78410cfc9cbab44f59279791cee0fdcbbe5e529aaf6bfe",
+            "0x283242ba0c222fabf9c54d2f83c9c780be55980114134663bd7eb817a80c992a"
           ]
         ],
         "c": [
-          "0x00ae9f93c888ba0783abc83bb0009eea1351ece86ea26afa993fd0b08ebcde7d",
-          "0x1371a30386ce5bb2a881032005c81f6003aac238d39b8a44a1b3ade388d5cc0a"
+          "0x00e5317807180c455297eabb320b0151c3856968e9702ae4718cdd437d7f9394",
+          "0x238777493887fa120833740d833fee1d9365592a8ce1dff3f3225dbb79731dc3"
         ]
       },
       "args": {
         "root": "0x2decc29b44b205258521ff0c140f119b487dd677f5bfdd69b30473f847d311d9",
         "nullifiers": [
-          "0x2912283a14e196ce0c8d95d1dd8503276b096301cdd8336c0c531e78eb0479a6",
-          "0x1067620ad93c049fb875c376fb76c098a06193ed0555ad853b9bde0387140c9b"
+          "0x0e3d25d06d436944b37583127a8f49dc509a8029b35b92cbf3fb1e4b38c78d3b",
+          "0x0c19aee1b35ca2832cb6be69b7a6e21570a5e3630a2e6a3272876090537f5eeb"
         ],
         "commitments": [
           "0x1da8452820694f610e0d76c85444ef52cb6973ebdb848668abf935278ec40d33",
@@ -49,8 +49,8 @@
       },
       "publicSignals": [
         "0x2decc29b44b205258521ff0c140f119b487dd677f5bfdd69b30473f847d311d9",
-        "0x2912283a14e196ce0c8d95d1dd8503276b096301cdd8336c0c531e78eb0479a6",
-        "0x1067620ad93c049fb875c376fb76c098a06193ed0555ad853b9bde0387140c9b",
+        "0x0e3d25d06d436944b37583127a8f49dc509a8029b35b92cbf3fb1e4b38c78d3b",
+        "0x0c19aee1b35ca2832cb6be69b7a6e21570a5e3630a2e6a3272876090537f5eeb",
         "0x1da8452820694f610e0d76c85444ef52cb6973ebdb848668abf935278ec40d33",
         "0x29eac734f570451fcce1a3174dcc8f11ba74d01a343c9a88b461daaa15d9e18f",
         "0x0000000000000000000000000000000000000000000000000de0b6b3a7640000",
@@ -65,32 +65,32 @@
     "shieldUsdc": {
       "name": "shieldUsdc",
       "kind": "shield",
-      "proveMs": 15082,
+      "proveMs": 5399,
       "proof": {
         "a": [
-          "0x07c606c950404cd1793ed6f3e0f76dab599109274c3ae1c55e36db088eb68beb",
-          "0x10cdde1efbf2a4977e832ed8f1358b33d78b914c291f9b53646bd540d74ef929"
+          "0x0e4244277ab128b105068939d195cfb4e87bc26cf57cb08ad7222aec195b1ed8",
+          "0x1964289c50692765d1fff659e3f146ec92324f32e8a2690331b7f16b8d9c97f4"
         ],
         "b": [
           [
-            "0x2bab05224f5580735c4d102f69becfc6786ea97d8e4fda8feaad0fc65e0f8843",
-            "0x149b4b1f7525e9d5a7fa03005dee5d175d40dc48b0c21efa49f0144777bef832"
+            "0x216d126cceba41154c54983518fd75530664e6fbc82e555adbf56c83f54fe207",
+            "0x1e44952e747967b0adc20f0ea9da22a505ae2cf34a9067e07bd0b69207dc87c9"
           ],
           [
-            "0x2b7b54932cfe4a4c190c19219f7332e0656390fc30d4a8f63b6419abfd6b2108",
-            "0x1f0656c8597bdc55d7c993776adfb53dd275413a9b8db96a503089faa9a6ab99"
+            "0x0a10678a3e8161becb03917369cd933599b17c552d997bd5dbe31e9e5fa9be99",
+            "0x18cd564ed5c44f3118df0ff611824226c38e9dcd3bdea1826461e6b517dbdeb6"
           ]
         ],
         "c": [
-          "0x2cf35a20fd6d5f1cae16ac4e631fa6f93a503d2c79e5533ab61b572e110eb433",
-          "0x2dbed64be6b8b5954e2a98cee008869fe4867be2a2186447e292c0224df47ce8"
+          "0x1de26c29894d56394dcd7efc116fe8112239d64e57a2f2a1f4782740f56a4966",
+          "0x28b44b1cc650319fe8b80e32c8f6057a34d8a8e2647c3d1e648bd8b006c431e4"
         ]
       },
       "args": {
         "root": "0x2decc29b44b205258521ff0c140f119b487dd677f5bfdd69b30473f847d311d9",
         "nullifiers": [
-          "0x0632b7dbcbee7760c5146cb0a5f82b4b8ab853c9b8ad304d1ffb67010ea7da19",
-          "0x1294834877c29499c5898a72d7a149e46893e4cc5e4e804f880d903856443bea"
+          "0x29864620b988b873ad347603810f70fcad1db7d6bb104b8c2e013f68a21e101c",
+          "0x15a9be966662e67abec9200dc2a83046f3ea7092bbd76f33af59badd77a46d19"
         ],
         "commitments": [
           "0x2816e774bc8a5d1919d5ad9ee3cfd8fefb7cc73014c086af00b8fdc0d99e40ec",
@@ -109,8 +109,8 @@
       },
       "publicSignals": [
         "0x2decc29b44b205258521ff0c140f119b487dd677f5bfdd69b30473f847d311d9",
-        "0x0632b7dbcbee7760c5146cb0a5f82b4b8ab853c9b8ad304d1ffb67010ea7da19",
-        "0x1294834877c29499c5898a72d7a149e46893e4cc5e4e804f880d903856443bea",
+        "0x29864620b988b873ad347603810f70fcad1db7d6bb104b8c2e013f68a21e101c",
+        "0x15a9be966662e67abec9200dc2a83046f3ea7092bbd76f33af59badd77a46d19",
         "0x2816e774bc8a5d1919d5ad9ee3cfd8fefb7cc73014c086af00b8fdc0d99e40ec",
         "0x24ac432911f2d1512f42c59217c3993e1150788804e0e5a0adebeb5ebabe6f64",
         "0x0000000000000000000000000000000000000000000000000000000000989680",
@@ -125,32 +125,32 @@
     "shieldUsdcRefund": {
       "name": "shieldUsdcRefund",
       "kind": "shield",
-      "proveMs": 16897,
+      "proveMs": 5015,
       "proof": {
         "a": [
-          "0x03f2a7ab3e313fd235b09d43816d87ca4fc64c47412eb0d4105ffe80d1c0cfba",
-          "0x2781a20a778c090f9d1298a368454ff6c3b15350223542296db3d9a65b5d53f0"
+          "0x180f594e70af77b7fd1e342fca40e38a6e059cb415a8ed4c357f051ccd103874",
+          "0x2126e5bee48f41c06290631315680ef12deee35b73834a592578d34a0e8f340b"
         ],
         "b": [
           [
-            "0x050cc07a11697266ca6a0027b686e0b296be8a495770bd17deee32e5fdcdadf4",
-            "0x269ee308eb3631f352ed99d27d66378d55f1eb639ecbed5f35c90e7523432eed"
+            "0x2e6c8f487db37ce60b5dcdf2c593cc5cfe3415246696a29faa84941a9aa8c7a9",
+            "0x2c5d3f3353b2a1b12e2447154da552adc009f736df9b66f4ecfd63e981049e38"
           ],
           [
-            "0x1f21ad1fbefe3e5774604847277f9abb3b775acce75c29deaa0d884b6e16a852",
-            "0x1105396611cf8e059bced83d2c8ff52d45de457ebffafc56ddf78b2b944460ee"
+            "0x2d9def78b0765b76a9ec491d80028985242c2e713d51c5de474d80e8e4477630",
+            "0x23de772fe41eb559e6e7edc4c3eed613eac95c0f144190a568c0905f9026fc2b"
           ]
         ],
         "c": [
-          "0x2eb4c19ad3aedcdf7a2528ef99375080995f18ac7b34cce6d7c6b95d2001d9b8",
-          "0x0c703a9b10df1dbf7e9d1ee09c2ef290115b6ebae836854457dbec6d73912f34"
+          "0x07ed8927ae37c81529f3eaa1e31341c018a4a4e00d3635f0636a450f7e6325ad",
+          "0x23ba2d2505f9c9fb55f0cb0bc3542f3f7bba15a922b8b474e8a14738349ad3ae"
         ]
       },
       "args": {
         "root": "0x2decc29b44b205258521ff0c140f119b487dd677f5bfdd69b30473f847d311d9",
         "nullifiers": [
-          "0x159a58e274654f0bc17d06ee612180f8b6f431de1260f07ac96f15a2beafdfc7",
-          "0x00a0295f992d0e0ec248127b953bdbe917e04b3e6634b5b38cdd4a9a4d776b1c"
+          "0x0af58200b3f8f73695613c4a27a390b2e705adfe5697bd0a6d830aa6a996ca38",
+          "0x2309f1c8924f07e3b6249f581e4201792af05f80599b387a839e9a635a95061d"
         ],
         "commitments": [
           "0x06b72f503295324c41edb898e3eddce9efc229cb20b3f95ddb3d53f03003f7cb",
@@ -169,8 +169,8 @@
       },
       "publicSignals": [
         "0x2decc29b44b205258521ff0c140f119b487dd677f5bfdd69b30473f847d311d9",
-        "0x159a58e274654f0bc17d06ee612180f8b6f431de1260f07ac96f15a2beafdfc7",
-        "0x00a0295f992d0e0ec248127b953bdbe917e04b3e6634b5b38cdd4a9a4d776b1c",
+        "0x0af58200b3f8f73695613c4a27a390b2e705adfe5697bd0a6d830aa6a996ca38",
+        "0x2309f1c8924f07e3b6249f581e4201792af05f80599b387a839e9a635a95061d",
         "0x06b72f503295324c41edb898e3eddce9efc229cb20b3f95ddb3d53f03003f7cb",
         "0x152dabdd50c57e782fafb810b60655758fddc39a6730b90d879dab073a2c7b26",
         "0x00000000000000000000000000000000000000000000000000000000001e8480",
@@ -185,32 +185,32 @@
     "transferUsdc": {
       "name": "transferUsdc",
       "kind": "transact",
-      "proveMs": 13105,
+      "proveMs": 4963,
       "proof": {
         "a": [
-          "0x0152af6c83deea80d446d652fc631c2d4d526b7ee5378a62fe0766b23ef79237",
-          "0x187d573e5621d156be8be9b303d34e2e1f4b6e8da8209a8e20746fad30e89e2e"
+          "0x07fb43892cd9c6f58ef18939a8d9c5453438ec65229f786c490ea3bd73377820",
+          "0x2e37925082e5448a8dd676b66bf228848fc1daa2cc64326cc3be1dae9a0b26cd"
         ],
         "b": [
           [
-            "0x1b08eaffbbfaf83b0f4d3d3211814fbbf34cb105b5c045743a0b1ae00c77b3b9",
-            "0x259442cc6255cfb566eb3c62a54cdbb502e872365d5b59dd8c6290786ac2e97f"
+            "0x2e5495b5460448b6c41d4641d34290c82e1222b81f188ffc58dadbb97ac79b25",
+            "0x1326f0169e431dd2ac149316277ed0f8141d59648077c38c698f6c42d0e758a2"
           ],
           [
-            "0x0242046a036a22d8a0762e80ce3c67f95d03da1c26c4bf27ee81a579ffb2f4a0",
-            "0x2bda57d3b55521a7f7025435930095495f8fcefb53a05a631dbb2c82d87da064"
+            "0x22373c8b12ba7902012c7f2a352fcdc8fd63c25bb1596646789ec980a1aafb98",
+            "0x1ca62942de83b2170b48b316412574e64ba943922e97c5cd660a9ff1350ad809"
           ]
         ],
         "c": [
-          "0x15fedb9f63fe47268203accf3455b024c3cc20005987e078f88caed22a2becb0",
-          "0x1c4e65304d4d525c1ba06504b5f8f669cc04301e88cc7d31a16adefa9ff0de09"
+          "0x127c2be07f03ec06be793838fd825ebade7b1fe69a5382af07549c10c6d7511c",
+          "0x15a04f0f43b5e27e3d8d410305ca20fe6b6567d7805ee85978ea8960aaca296a"
         ]
       },
       "args": {
         "root": "0x1e9e1d444bc505fd9b65d9e2d65f4e13fadfb638085859569396a7cc9c9600e6",
         "nullifiers": [
           "0x2cbc2b1322801329776d44de003fd51d01f0c20cce852120baf393bf038d8d5f",
-          "0x1dd6371c2e16bcf90aaf25d29556996eb3762d22aa7df19a186b19c415a35f30"
+          "0x2772eb5ce24229101f3a38bc8030ebdd7e05a9c3b7c91aab4f5f6ceb4827b43b"
         ],
         "commitments": [
           "0x162ed8fba4a9b0f8a3938afcc56f6cddb4bbfa68126a7ac28a506ec69ce19d1a",
@@ -230,7 +230,7 @@
       "publicSignals": [
         "0x1e9e1d444bc505fd9b65d9e2d65f4e13fadfb638085859569396a7cc9c9600e6",
         "0x2cbc2b1322801329776d44de003fd51d01f0c20cce852120baf393bf038d8d5f",
-        "0x1dd6371c2e16bcf90aaf25d29556996eb3762d22aa7df19a186b19c415a35f30",
+        "0x2772eb5ce24229101f3a38bc8030ebdd7e05a9c3b7c91aab4f5f6ceb4827b43b",
         "0x162ed8fba4a9b0f8a3938afcc56f6cddb4bbfa68126a7ac28a506ec69ce19d1a",
         "0x276e248461a875e1d8af64a911cefa72a113df3eaf6b9ea5ffd8ed461202cf28",
         "0x0000000000000000000000000000000000000000000000000000000000000000",
@@ -245,32 +245,32 @@
     "transferSei": {
       "name": "transferSei",
       "kind": "transact",
-      "proveMs": 15291,
+      "proveMs": 6022,
       "proof": {
         "a": [
-          "0x034296a1bb76b02c8daf9e0675a157eee535f955232021033730d3a7ee2afcfc",
-          "0x1e1761ada2608fd8ffbdf55c1a83246edc49a73ee022213761fcf487afa0b715"
+          "0x0464b444736e70ac6622751ff3c2bf791911ba9fba585e5a7dfa9737b130a016",
+          "0x2d17ea396ee7242f146556b7ef2d029b1f2e11801da98c1e87ff0b91e289420b"
         ],
         "b": [
           [
-            "0x2e15a193762a3dbe9913ce5ed63ca379645eb0a27f0a7235fc9f42270674083f",
-            "0x2e95d53b45baa393b7810c1784909f8589212610e18cedcc9f3a24bf53dfc7ff"
+            "0x25a9b7c4990b31a7d1d185ea373a4451112a532bae793f12a7c7ef79dd2d4b26",
+            "0x15364360712e3fee03b64250f8651d334916a18403c03dd34bcf3afb834d1929"
           ],
           [
-            "0x2a197d8343981b985830ac4e6bc6a025b85b02130873a5666766c00e29310683",
-            "0x0a833668b35dd1eeebb5b928cf70bd1de9c2bb9c635648de385274d3cfb62d3b"
+            "0x022b2f84beda80a3384df1ef2604b21e1cd814bf0916f7e10d4ac5436746bb75",
+            "0x040cdbefbe9acc3fa04475e998c9087a6601f8c267ed9f0064009eb4b295ac22"
           ]
         ],
         "c": [
-          "0x118f4f2a9536eb1e4c6160d183cd7c6c9f2d8bb540f93a00f803b91ffa88d36f",
-          "0x22c59ef4a730625a63a9c9d59b4a96e759a39b054bbf015aade7252b5fa20180"
+          "0x0214a57a1888d0d7cc2abbb1250f9ab7267d29fcd81b5b6d8279037a0d9d759c",
+          "0x0e17e2cff5f044d827d004763e8dd881708df22fad63a760829c679a3d8fb17f"
         ]
       },
       "args": {
         "root": "0x04149cae31b39e780fb1076be38df90529d9e851ade8facb5f11eed535674f71",
         "nullifiers": [
           "0x1d234046a41216ae9aca0f14d58b4f24cb4843dd0fac387fd0f2c31bc8ebbef3",
-          "0x1b41192fd5ebb7abab2d324f4e1d32dad914d4fff39b01eb8ebf5df7e97c3430"
+          "0x0378e1da92a26b4e34ce07a4c4a865dc018eb3b2433179684c8b24c3895a639f"
         ],
         "commitments": [
           "0x0eb39f8ff1ebb075019e425f7f32a4b565cbd77d95a8417c14b0107d2c370c6f",
@@ -290,7 +290,7 @@
       "publicSignals": [
         "0x04149cae31b39e780fb1076be38df90529d9e851ade8facb5f11eed535674f71",
         "0x1d234046a41216ae9aca0f14d58b4f24cb4843dd0fac387fd0f2c31bc8ebbef3",
-        "0x1b41192fd5ebb7abab2d324f4e1d32dad914d4fff39b01eb8ebf5df7e97c3430",
+        "0x0378e1da92a26b4e34ce07a4c4a865dc018eb3b2433179684c8b24c3895a639f",
         "0x0eb39f8ff1ebb075019e425f7f32a4b565cbd77d95a8417c14b0107d2c370c6f",
         "0x01f651defe443b08bad758bd45f2fbedf98db667df1ddaa1eeb90628c2d013b2",
         "0x0000000000000000000000000000000000000000000000000000000000000000",
@@ -305,32 +305,32 @@
     "claim": {
       "name": "claim",
       "kind": "transact",
-      "proveMs": 16199,
+      "proveMs": 5292,
       "proof": {
         "a": [
-          "0x0cfc6b5736ea818dda88bc5ab4ccdb75cbca475923dd87b0059a7b4c2b80ea15",
-          "0x2ac17005984fd9ea1b8fff3ce5d460292c58d4f695bad6c1e56ab79ba06176a5"
+          "0x02dbfbed0a013eabcd705d73f729d31ef3cf1e9ce0f045ef164a7d6b38462971",
+          "0x07a27771227d70a984a685ba9f44db5e92bf182c34b0ba91018745ed962bf904"
         ],
         "b": [
           [
-            "0x2f644ee9c48c71d5b672df3d4fe89cade02661e470c0d9ccaa81da094be2985d",
-            "0x0df5164d8c52a6553aa028609e3ab283241726768e39395202f3cd1895ea85a2"
+            "0x24569b8f63302a78b43fd2c50cbcebc13af425e6d8e2fea35fe62cce4ad97f6a",
+            "0x00ed97487bd26d78838649d4565190a4b1d9d7678bb948d7b751a102873b2c29"
           ],
           [
-            "0x227af0a150750404e297d432a6f4edfe8cb116f5c48bc49c20546db61ebb3272",
-            "0x229352d07b043cf3effb86a8d96fa7fdfa75834c470da027c33135696a7f709e"
+            "0x2fd0d17dbbe71bc544f5c0e2e5fcf2d0502a1916fe1c92319146f93977cd161d",
+            "0x2449bac416869b5f250b9f5a83f3e282976cf2dd4d93ff785f284be715bb7c7f"
           ]
         ],
         "c": [
-          "0x2162ba6d6b97b71666c42be90297c45155e452efcffcaf2c0a39d5ec3e7aea40",
-          "0x271dee3e8ea95932149ff844affe157232d69812139fcf18ef7d8c8ca7e7e8b5"
+          "0x1fd54d0e91b88f005b2d87cccf43c92f89b213955fce71c9de4edc8f0a923c02",
+          "0x1f7f14ba4be3d8d01ff0f212ea97e2ca5f067895e8f5939484053d32491d5bc3"
         ]
       },
       "args": {
         "root": "0x04149cae31b39e780fb1076be38df90529d9e851ade8facb5f11eed535674f71",
         "nullifiers": [
           "0x1f8fe4e740df80a3d39f483fc87cec671393bcdd9a2e6c5080e6dbcc88808d45",
-          "0x2bb4a97290826c0b45a040ab5fad8bcd437a963eb67a99460f4ef49df9bb138e"
+          "0x0b12534cb56e7458b8d8a9217e8b10544c4ee9bf39c164e92c8824be95c65d7a"
         ],
         "commitments": [
           "0x0375c7f455589010756fdf04ac87e152ed89839397bdcbbc431a58d46448b435",
@@ -350,7 +350,7 @@
       "publicSignals": [
         "0x04149cae31b39e780fb1076be38df90529d9e851ade8facb5f11eed535674f71",
         "0x1f8fe4e740df80a3d39f483fc87cec671393bcdd9a2e6c5080e6dbcc88808d45",
-        "0x2bb4a97290826c0b45a040ab5fad8bcd437a963eb67a99460f4ef49df9bb138e",
+        "0x0b12534cb56e7458b8d8a9217e8b10544c4ee9bf39c164e92c8824be95c65d7a",
         "0x0375c7f455589010756fdf04ac87e152ed89839397bdcbbc431a58d46448b435",
         "0x0aab7ed634c7503ae898543786b6ef216029cced0e0248b285f9551a931a677f",
         "0x0000000000000000000000000000000000000000000000000000000000000000",
@@ -365,32 +365,32 @@
     "reclaim": {
       "name": "reclaim",
       "kind": "transact",
-      "proveMs": 18125,
+      "proveMs": 5187,
       "proof": {
         "a": [
-          "0x049257d803b46925057a3c1d6858db27be85a467a28a3269bec4db40f82de940",
-          "0x0dc9ccf5f5dbcc9f6fc3f5248edd484f21c2945f3409781eb9f6a57fa62bab4a"
+          "0x29eeb3a6168a2a4f749cf19f892616b24c2cc56f8799d9e28bf35ea318ae1faa",
+          "0x22eb2a7ea08e883a8a22941585ed84d9f26333ec5b27ef8152cd6eb45d748beb"
         ],
         "b": [
           [
-            "0x157bbb445d4ca4ea0822ae5f3de879b2714726980c90ff09e0e94010eeecc217",
-            "0x23874ae8af81c3f9077f417a83a762b116d65d84570111c7b608bd47c47471c0"
+            "0x074a17dda70fc5a0ad6d9e48c99daa9d17d5766ca4ff7833d360334201a15be2",
+            "0x21ee67b256c4609bd6b4fab2cfd0c2bf9e4ab99e7a94287d9209fc432dc11289"
           ],
           [
-            "0x1e42acc8577d7d2a986c2d73b8ac570d6a09fcad47c745e33ac3363f52aec481",
-            "0x02442cff89c0e96ac239d609c7d2e8eff3355fe16cc368678f703588f6c7540d"
+            "0x1c2b49a1b277841c67246ade009c42d2882cd0fbfe939485175a7ff9e6752e49",
+            "0x29fe874045dccc0dba058b24088361bbd162e86551c1c0310c4bde85f370f137"
           ]
         ],
         "c": [
-          "0x1c8f4627bb48fd3a9825eea05ec644298b052eb69a4abc89d6bbfbd9c2754bf0",
-          "0x044478331f9d33b65c096b86e007fc8cc062707d69ea78b480832a9d064f8f46"
+          "0x046de67966ebe1bfcb5112eff3d62e780c1a634e6cfc0dc8a3fd0d892f03fe3a",
+          "0x06af2ab0809411ab8dfd1fd5550ad3db9ae57944d37790de97e31be6980bf916"
         ]
       },
       "args": {
         "root": "0x04149cae31b39e780fb1076be38df90529d9e851ade8facb5f11eed535674f71",
         "nullifiers": [
           "0x1f8fe4e740df80a3d39f483fc87cec671393bcdd9a2e6c5080e6dbcc88808d45",
-          "0x0ab0ce1fb1e8fc0955703260e9c0fb328a034bd4eca8942b74dfeeaca49590a2"
+          "0x06da46884334f953afbb7e48c304a8468740187b117afa8778891195c36756b9"
         ],
         "commitments": [
           "0x0092ec66be43200eb03cba2a4a18a712caaabd8c859c945c5b3290fdc3b0f61b",
@@ -410,7 +410,7 @@
       "publicSignals": [
         "0x04149cae31b39e780fb1076be38df90529d9e851ade8facb5f11eed535674f71",
         "0x1f8fe4e740df80a3d39f483fc87cec671393bcdd9a2e6c5080e6dbcc88808d45",
-        "0x0ab0ce1fb1e8fc0955703260e9c0fb328a034bd4eca8942b74dfeeaca49590a2",
+        "0x06da46884334f953afbb7e48c304a8468740187b117afa8778891195c36756b9",
         "0x0092ec66be43200eb03cba2a4a18a712caaabd8c859c945c5b3290fdc3b0f61b",
         "0x1d02d3a746d401ad4d0b3b8c32900d516089105fb447f3ddfd0e074cd753ca1d",
         "0x0000000000000000000000000000000000000000000000000000000000000000",
@@ -425,32 +425,32 @@
     "unshieldUsdc": {
       "name": "unshieldUsdc",
       "kind": "exit",
-      "proveMs": 14496,
+      "proveMs": 5005,
       "proof": {
         "a": [
-          "0x261d72258bbc254a286c031881439f85e4d46bfe6cceac2f9a58cb6a183ef91a",
-          "0x1a7b91af38759826ef8e85a72d11a2671e12d5e9edfb75da355dea24e627b324"
+          "0x2946d3d50e0d830189cde56daf40c8b8a9877bbe83097f78943bd6820ec10b91",
+          "0x0979e1613b0c32457c0aff9ef8e825efa7cd9a9a89da3b8301dd099b4aded98d"
         ],
         "b": [
           [
-            "0x23086ce8bb0849c32980b68df6dcb85958b5cf659d4635e2b1d5a26bac460e2d",
-            "0x1faed4bcf316a19f0ab26154c750cf127d01c5b9576a555e0315d411d076fd12"
+            "0x1215d1a978d1eaff764cd71f305fd46fdbeae4efbb235e8588769acbd122d05b",
+            "0x0b929f60ea40fa44e47820206aad17afa5117657c95e8c4297eaac7f8a8ca903"
           ],
           [
-            "0x0a017d9c58f04a48377528344b0960854546a34cedc9f39d2148c64348830235",
-            "0x193b488a36d6965aa78fb565aba1e070fd70cbfa7454911167e7fc1328ae7487"
+            "0x0ae8117d4189696ce3f3c03f9b20ae4d788453299cf10c3dd0682372ce96018b",
+            "0x2db765f685ea7717d331a982fc3e45cdb2628a168f638ac94fccabad9dd2612d"
           ]
         ],
         "c": [
-          "0x0ac2c95b2c1b3c839872551b03b9dda831f51196f75bb666d8c3f0ad0252ab78",
-          "0x01fdbdd2fd6c00f2391c3ee7027eb8e830df3e884973ad0fefbdd6881596e33b"
+          "0x1eb7b50af001a75d1f7a7e57442e421f0223e5f9cf67dcbf7dc0600554c0f83c",
+          "0x0397f20c5d3146ffd630cf8ef6386b4df9dc94ab34410656324b3562e1ffab84"
         ]
       },
       "args": {
         "root": "0x26b94e5655345a46953f2047b89fb628108262660d0bde31059380fefb5be864",
         "nullifiers": [
           "0x2c625390721a644549ff63f1c2b549835149661a22e12de619e07e8c1656538d",
-          "0x23f9b54f8c367d8c40aec7ba74351cce0bdf5adc2e5aa0f4f9abbeb9fce86d2f"
+          "0x198c75653f739f7535e137a49981237ce08f0b2aba4a9e91380de2eb2cf9374e"
         ],
         "commitments": [
           "0x1d88bcbd4d73f2010b368756e285d593d77f4bcf4515b8f18fe89407d8ff3ea6",
@@ -470,7 +470,7 @@
       "publicSignals": [
         "0x26b94e5655345a46953f2047b89fb628108262660d0bde31059380fefb5be864",
         "0x2c625390721a644549ff63f1c2b549835149661a22e12de619e07e8c1656538d",
-        "0x23f9b54f8c367d8c40aec7ba74351cce0bdf5adc2e5aa0f4f9abbeb9fce86d2f",
+        "0x198c75653f739f7535e137a49981237ce08f0b2aba4a9e91380de2eb2cf9374e",
         "0x1d88bcbd4d73f2010b368756e285d593d77f4bcf4515b8f18fe89407d8ff3ea6",
         "0x281ece25e6dbb05143320d7c59f73c394dd2bfd05f083d6e08d086ef9386f5a5",
         "0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593efca9821",
@@ -485,32 +485,32 @@
     "unshieldSei": {
       "name": "unshieldSei",
       "kind": "exit",
-      "proveMs": 11872,
+      "proveMs": 4725,
       "proof": {
         "a": [
-          "0x12faa82f710b73fd27628da2bf273f28343e48601515181a8abf3c2f2b2f1af1",
-          "0x0cc25b91b610abfebe11032c95c4446d8e490420e99c65416c726c545964b22d"
+          "0x22dea5cf459f6d417ff110597acc006f58139cfc48a0cd9b595014f799c6f67f",
+          "0x10958ac6fbd94bd6149154a48ac0ca58d1e7e7d4382959d262a362eab1704040"
         ],
         "b": [
           [
-            "0x0b7d4c5490d2737374319c19c1798bdbd0aa6e83ffedd7ee4797936cf5874e6d",
-            "0x07b8eb39106b1282d1b598b28245ceef057c3f5ceb9811d5997a5497f43ee9a4"
+            "0x2e5342717253bd9e4bfcdd36b763367357bf07a7ea427ae297c58f1d975a6ddc",
+            "0x1e361321c33fa6148994e71838cc57c161f76f9f48a5f37e9450e7d83b3124d2"
           ],
           [
-            "0x1840c9dcaca9b98727b868149265a59426ee0f55959f9bb3c263196562f75e64",
-            "0x2c27c7a0afa33a184bb170fe3d04464a199c99dfe1ea3a48333f439c6b4a471d"
+            "0x23af7b8665dd017d46929bc247bdd32a5fce40b70f22e8e1c53204c44bcf622b",
+            "0x0ddfadbcdde44e3bd80bd15cdf24b0dfbcdfbfadd58269537b82c24be7e5d6c6"
           ]
         ],
         "c": [
-          "0x2fc62772c20868689849bc94074b3d59bdc190953823e58f8d4d009e63dfa6c8",
-          "0x14c553a885ebc6e712758484874c6213597f0f44c861ca7c7451cf332db354d8"
+          "0x24a6c965bfedf86b77870d76f27a75bd5e86aa226447d342c0ba4d7aa3e37a46",
+          "0x2e31a75465f12470f66fc247e30f77cb7c788f5f7f8d498267f635efdddeba8d"
         ]
       },
       "args": {
         "root": "0x26b94e5655345a46953f2047b89fb628108262660d0bde31059380fefb5be864",
         "nullifiers": [
           "0x13ab0529b65088b00ad5c80e988c0c3e00df740b92b44da0ff8545ac8b94d2fb",
-          "0x0c9e4c7bf1c5e84fc5d9ec35935782a6445e061f6724c1147e1e884a4ccea4cd"
+          "0x2e4e92c169b32ca35636b2323cc12155d723f056f550b40aacc1be250767bcb1"
         ],
         "commitments": [
           "0x1300600aaad5995aab17aab1826243c69c2913e5852c6c1aee2f08cd585a1460",
@@ -530,7 +530,7 @@
       "publicSignals": [
         "0x26b94e5655345a46953f2047b89fb628108262660d0bde31059380fefb5be864",
         "0x13ab0529b65088b00ad5c80e988c0c3e00df740b92b44da0ff8545ac8b94d2fb",
-        "0x0c9e4c7bf1c5e84fc5d9ec35935782a6445e061f6724c1147e1e884a4ccea4cd",
+        "0x2e4e92c169b32ca35636b2323cc12155d723f056f550b40aacc1be250767bcb1",
         "0x1300600aaad5995aab17aab1826243c69c2913e5852c6c1aee2f08cd585a1460",
         "0x2d2f5aacc5ab8d3dc447c47cd07ef55d87a07034d5e8ac1962b7a5de7fe8d2e6",
         "0x30644e72e131a029b85045b68181585d2833e84879b970913fb8252ad7620001",
@@ -545,32 +545,32 @@
     "unshieldPartialUsdc": {
       "name": "unshieldPartialUsdc",
       "kind": "transact",
-      "proveMs": 12728,
+      "proveMs": 4948,
       "proof": {
         "a": [
-          "0x15c6491fc33a0d0aac048a283bccc369aa2302fb228fbf78d6535a6ac1ad8cc4",
-          "0x017fb8b28b01ab441bb4f5979e3f9d720d70a91014ed635f795f471839420df1"
+          "0x2996f2537dda32950105c1f969255c514b37fb9cbd95f206cabf0619b22c859b",
+          "0x13afdfad71133c1b3cc9c09f42bddd92c244c117da89b5b2b3db17c36c1323e5"
         ],
         "b": [
           [
-            "0x1444a2407f15f5e47d63962122e343c4316d5547727d3d5b8661f600bf11abea",
-            "0x12e093257aaa364befe893b100510bd8a0df82c8312b03fb702dbdf8b85c886f"
+            "0x13c81ab62e6baf5a49b1b4b4a80844f737949b1c9589b1bdbb73de42fa5b3d08",
+            "0x1ea1a02796a6ffb91178d46092072e543fb32924fb591d549bea41806e67c148"
           ],
           [
-            "0x216b8b50ac3de6793ecb826be36e764fdc434ad3308444cd53d20248161432eb",
-            "0x12003b4ac447d59857600cd31ead2c290a056c4297f02185016fb496611a3b82"
+            "0x018efc0aebef48fb32ac3d8cc4339d630b98f2b242ae3c49fe56b0cdc0bcdcd1",
+            "0x2cefc62e2553e5f7d08ca12db354e9b8ad348164b3470de1cf5475ebde04dfd0"
           ]
         ],
         "c": [
-          "0x173f9d6991d96595af9f41419c0ddee23c6530a1b09194c0f7d21cac9365f498",
-          "0x07edcf43572636fa179a177d6ee1b57b4fa9848c37b0ac7e2be891147bbbb9f1"
+          "0x2673d0b808860215666a27a34c0f8f933848b46da5f756100d7250721fd7bd3e",
+          "0x2fcdae534f5471148df19d77fc3e853c37db21c3bff17b14bf2592dcb3ec2991"
         ]
       },
       "args": {
         "root": "0x26b94e5655345a46953f2047b89fb628108262660d0bde31059380fefb5be864",
         "nullifiers": [
           "0x0da980bae810e9da33fca600d451bf6738c207c2a812f62b2fb6265014fc22cb",
-          "0x0a781bb254fc31f3d7f40bfad56a854009f242875430989b0a4bb891f2276b8d"
+          "0x0ea946d0f09f9aa1372d1bb4b292e9fab2a25e0df98d8ac84feb727efaad985b"
         ],
         "commitments": [
           "0x13da074441faee9af9d360918cc494c063098020ffe7bf5fe8e2f757f937f785",
@@ -590,7 +590,7 @@
       "publicSignals": [
         "0x26b94e5655345a46953f2047b89fb628108262660d0bde31059380fefb5be864",
         "0x0da980bae810e9da33fca600d451bf6738c207c2a812f62b2fb6265014fc22cb",
-        "0x0a781bb254fc31f3d7f40bfad56a854009f242875430989b0a4bb891f2276b8d",
+        "0x0ea946d0f09f9aa1372d1bb4b292e9fab2a25e0df98d8ac84feb727efaad985b",
         "0x13da074441faee9af9d360918cc494c063098020ffe7bf5fe8e2f757f937f785",
         "0x266f397d8161b15d006d9a3a7c356198b530022ed7fd5ef9d4a691e8bfe41c67",
         "0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593efe17b81",

@@ -96,6 +96,12 @@ export interface ElysiumState {
 export interface Quote {
   id: string;
   status: QuoteStatus;
+  /** Asset the quote is denominated in: 2 USDC, 3 USDG, 4 cNGN. Absent on
+   *  quotes persisted before assetId existed; those were USDC-only and
+   *  their signature covers the legacy field set (see canonicalQuoteFields).
+   *  New quotes always carry it and it is part of the signed fields, so
+   *  flipping a USDC quote to cNGN (or deleting the field) breaks the HMAC. */
+  assetId?: number;
   /** Absent on quotes persisted before private-base existed; treat as "public". */
   mode?: QuoteMode;
   chainId: number;

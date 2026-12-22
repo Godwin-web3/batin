@@ -85,6 +85,6 @@ The binary gate list, migration triggers, leaf-fee/sponsor limits, incident
 rules and open decisions are in docs/mainnet-freeze-checklist.md (status:
 NO-GO; no audit or ceremony has started), with docs/threat-model.md,
 docs/trusted-setup-ceremony-plan.md and docs/audit-scope.md.
-USDC only. Relay does not support Sei; CCTP covers Sei routes, Relay is a later
+Stablecoin-agnostic: one pool per (chain, asset), USDC default, USDG/cNGN possible (docs/stablecoin-agnostic.md). Relay does not support Sei; CCTP covers Sei routes, Relay is a later
 option for pool-to-pool routes on Relay-supported chains, delivering into shield
 wrappers so value lands private.

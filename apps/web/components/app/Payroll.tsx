@@ -6,7 +6,7 @@ import { decodeAddress } from "@batin/sdk";
 import { useWallet } from "./WalletProvider";
 import { Top, AssetSeg, useToast, short, TokenLogo, ChainMark } from "./ui";
 import { IconCheck, IconDownload, IconEye, IconFile, IconLink, IconPlus, IconWarn, IconX } from "./icons";
-import { ASSETS, txUrl, baseTxUrl, elysiumTxUrl, bnbTxUrl, celoTxUrl, stellarTxUrl, type AssetId } from "@/lib/config";
+import { ASSETS, txUrl, baseTxUrl, elysiumTxUrl, bnbTxUrl, celoTxUrl, stellarTxUrl, chainAssets, chainAsset, chainAssetSymbol, type AssetId } from "@/lib/config";
 import { getStellarAdapter } from "@/lib/wallet/stellar-adapter";
 import { combine, createLink, createLinkBase, createLinkElysium, createLinkBnb, createLinkCelo, explain, fmt, noteCount, payAddress, sendBase, sendElysium, sendBnb, sendCelo } from "@/lib/wallet/engine";
 import { phoneLookupId } from "@batin/sdk";
@@ -134,12 +134,12 @@ function PayrollInner({ back, lite = false }: { back?: () => void; lite?: boolea
     return () => clearTimeout(t);
   }, [csv, asset, chain, employer, period, schedule, scheduleKey, persist]);
 
-  const parsed = parsePayroll(csv, ASSETS[chain === "sei" ? asset : 2].decimals, checkAddress);
+  const payAsset: AssetId = chainAsset(chain, asset)?.asset ?? chainAssets(chain)[0].asset;
+  const parsed = parsePayroll(csv, ASSETS[payAsset].decimals, checkAddress);
   const rows = parsed.rows;
   const bad = rows.some((r) => r.error);
   const sum = rows.reduce((s, r) => s + (r.error ? 0n : r.base), 0n);
   const chainState = chain === "base" ? w.baseState : chain === "elysium" ? w.elysiumState : chain === "bnb" ? w.bnbState : chain === "celo" ? w.celoState : w.state;
-  const payAsset: AssetId = chain === "sei" ? asset : 2;
   const notes = notesOf(chainState, payAsset);
   // Stellar USDC is 7dp in-pool; payroll amounts stay 6dp like every chain.
   const have = chain === "stellar"
@@ -150,7 +150,7 @@ function PayrollInner({ back, lite = false }: { back?: () => void; lite?: boolea
   const dueOn = schedule ? duePayday(schedule) : null;
   const stuckAt = chain !== "stellar" && !parsed.fileError && !bad && !shortfall && rows.length ? firstUnpayable(notes, rows.map((r) => r.base)) : null;
   const stellarTooBig = chain === "stellar" && !!w.stellarBalance && rows.some((r) => !r.error && r.base * 10n > w.stellarBalance!.maxSpendable.USDC);
-  const sym = chain === "elysium" || chain === "bnb" ? "MockUSDC" : ASSETS[payAsset].symbol;
+  const sym = chainAssetSymbol(chain, payAsset);
   const live = payrollLiveId();
   const running = payrollRunning();
   const cursor = payrollCursor();
@@ -206,18 +206,18 @@ function PayrollInner({ back, lite = false }: { back?: () => void; lite?: boolea
           await w.log({ kind: dest ? "payment" : "link", asset: payAsset, amount: row.base, hash: r.stellarTxHash, chain: "stellar", to: dest ? (row.resolvedName || short(dest, 5)) : undefined, note: `${lite ? "paid with others" : "payroll"}: ${row.name}`, link: r.linkUrl });
           w.refreshStellar();
         } else if (dest) {
-          const r = runChain === "base" ? await sendBase(wallet!, amount, dest, () => {})
-            : runChain === "elysium" ? await sendElysium(wallet!, amount, dest, () => {})
-            : runChain === "bnb" ? await sendBnb(wallet!, amount, dest, () => {})
-            : runChain === "celo" ? await sendCelo(wallet!, amount, dest, () => {})
+          const r = runChain === "base" ? await sendBase(wallet!, amount, dest, () => {}, payAsset)
+            : runChain === "elysium" ? await sendElysium(wallet!, amount, dest, () => {}, payAsset)
+            : runChain === "bnb" ? await sendBnb(wallet!, amount, dest, () => {}, payAsset)
+            : runChain === "celo" ? await sendCelo(wallet!, amount, dest, () => {}, payAsset)
             : await payAddress(wallet!, relayer!, payAsset, amount, dest, () => {});
           run.lines[i] = { ...row, status: "paid", hash: r.hash, error: undefined };
           await w.log({ kind: "payment", asset: payAsset, amount: row.base, hash: r.hash, chain: runChain, to: row.resolvedName || short(dest, 5), note: `${lite ? "paid with others" : "payroll"}: ${row.name}` });
         } else {
-          const r = runChain === "base" ? await createLinkBase(wallet!, amount, () => {})
-            : runChain === "elysium" ? await createLinkElysium(wallet!, amount, () => {})
-            : runChain === "bnb" ? await createLinkBnb(wallet!, amount, () => {})
-            : runChain === "celo" ? await createLinkCelo(wallet!, amount, () => {})
+          const r = runChain === "base" ? await createLinkBase(wallet!, amount, () => {}, payAsset)
+            : runChain === "elysium" ? await createLinkElysium(wallet!, amount, () => {}, payAsset)
+            : runChain === "bnb" ? await createLinkBnb(wallet!, amount, () => {}, payAsset)
+            : runChain === "celo" ? await createLinkCelo(wallet!, amount, () => {}, payAsset)
             : await createLink(wallet!, relayer!, payAsset, amount, () => {});
           run.lines[i] = { ...row, status: "link", hash: r.hash, url: r.url, error: undefined };
           await w.log({ kind: "link", asset: payAsset, amount: row.base, hash: r.hash, chain: runChain, note: `${lite ? "paid with others" : "payroll"}: ${row.name}` });
@@ -368,7 +368,7 @@ function PayrollInner({ back, lite = false }: { back?: () => void; lite?: boolea
             <button key={c.id} type="button" aria-pressed={chain === c.id} onClick={() => { setChain(c.id); setResolved({}); }}><ChainMark chain={c.id} size={18} /> {c.label}</button>
           ))}
         </div>
-        {chain === "sei" ? <AssetSeg value={asset} onChange={setAsset} /> : <p className="tiny">Paying {sym} from your private {PAYROLL_CHAINS.find((c) => c.id === chain)?.label} balance.{chain === "elysium" || chain === "bnb" ? " MockUSDC is test money." : ""}</p>}
+        {chain !== "stellar" && chainAssets(chain).length > 1 ? <AssetSeg value={payAsset} assets={chainAssets(chain)} onChange={setAsset} /> : <p className="tiny">Paying {sym} from your private {PAYROLL_CHAINS.find((c) => c.id === chain)?.label} balance.{chain === "elysium" || chain === "bnb" ? " MockUSDC is test money." : ""}{payAsset === 4 ? " cNGN is naira, not dollars." : ""}</p>}
         {lite ? null : <><div className="field"><label htmlFor="payroll-employer">Employer name on payslips</label>
           <input id="payroll-employer" className="input" placeholder="Your company or name" value={employer} onChange={(e) => setEmployer(e.target.value)} /></div>
         <div className="field"><label htmlFor="payroll-period">Pay period</label>

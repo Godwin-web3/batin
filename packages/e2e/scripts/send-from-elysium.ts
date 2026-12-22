@@ -54,9 +54,11 @@ if ((await pub.getChainId()) !== 99801) throw new Error("refusing: not Elysium t
 const head = await pub.getBlockNumber();
 // Pool deployed 2026-12-15; scan a generous recent window in chunks.
 const fromBlock = head > 500_000n ? head - 500_000n : 0n;
-const BUILD = new URL("../../circuits/build/", import.meta.url).pathname;
+// Deployed testnet pools are depth 20 / 11-input: prove with the legacy
+// artifacts, never packages/circuits/build (depth-27 candidate).
+const BUILD = new URL("../../circuits/legacy-depth20/", import.meta.url).pathname;
 const prover = async (input: Record<string, unknown>) =>
-  snarkjs.groth16.fullProve(input, BUILD + "main_joinsplit_js/main_joinsplit.wasm", BUILD + "joinsplit_final.zkey");
+  snarkjs.groth16.fullProve(input, BUILD + "main_joinsplit.wasm", BUILD + "joinsplit_final.zkey");
 const open = (seedHex: string) => new BatinWallet(deriveKeys(seedOf(seedHex)), {
   client: pub, prover, pool: POOL, chainId: 99801n, fromBlock,
   allowOtherPool: true, useArchive: false, logChunk: 2000n,

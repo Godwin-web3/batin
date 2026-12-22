@@ -76,7 +76,8 @@ test("createQuote sends the amount as a base-unit string and parses the quote", 
   const q = await solver.createQuote({ chainId: 84532, destinationAddress: DEST, amount: 10_000_000n });
   assert.equal(calls[0].url, "https://solver.example/quotes");
   assert.equal(calls[0].init.method, "POST");
-  assert.deepEqual(JSON.parse(calls[0].init.body), { chainId: 84532, destinationAddress: DEST, amount: "10000000" });
+  assert.deepEqual(JSON.parse(calls[0].init.body), { chainId: 84532, assetId: 2, destinationAddress: DEST, amount: "10000000" });
+  assert.equal(q.assetId, 2n); // legacy quote without assetId parses as USDC
   assert.equal(q.amount, 10_000_000n);
   assert.equal(q.fee, 100_000n);
   assert.equal(q.payoutAmount, 9_900_000n);
@@ -209,13 +210,18 @@ test("claimLinkToSolver refuses SEI links, amount mismatches and expired quotes 
   const wallet: any = { chainId: 1328n, pool: "0x0000000000000000000000000000000000000001", sync: async () => { throw new Error("must not sync"); } };
   const submit = async () => { throw new Error("must not submit"); };
   const quote = {
-    id: "q_1", status: "quoted", chainId: 84532, destinationAddress: DEST,
+    id: "q_1", status: "quoted", assetId: ASSET_USDC, chainId: 84532, destinationAddress: DEST,
     amount: 10_000_000n, fee: 100_000n, payoutAmount: 9_900_000n, batinAddress: BATIN_ADDR,
     expiresAt: new Date(Date.now() + 60_000).toISOString(), createdAt: "", payoutTxHash: null, explorerUrl: null, raw: {},
   } as SolverQuote;
 
   const seiLink = newLink(1328n, wallet.pool, 1n, 10_000_000n);
   await assert.rejects(() => claimLinkToSolver(wallet, seiLink, quote, submit),
+    (e: any) => e instanceof SolverError && e.code === "unsupported_asset");
+
+  // A cNGN link of the same numeric amount must not settle a USDC quote.
+  const cngnLink = newLink(1328n, wallet.pool, 4n, 10_000_000n);
+  await assert.rejects(() => claimLinkToSolver(wallet, cngnLink, quote, submit),
     (e: any) => e instanceof SolverError && e.code === "unsupported_asset");
 
   const usdcLink = newLink(1328n, wallet.pool, ASSET_USDC, 5_000_000n);
@@ -393,4 +399,48 @@ test("private-celo quote: chainId 11142220, mode+batinAddress, celo leg state", 
     () => solver.createPrivateCeloQuote({ batinAddress: DEST, amount: 1n }),
     TypeError,
   );
+});
+
+test("quote assetId: parsed when present, mismatch and unknown refused", async () => {
+  // Solver returns a cNGN-denominated quote for a USDC request: refused.
+  const { fetchFn } = mockFetch([{ status: 201, body: { quote: quoteJson({ assetId: 4 }) } }]);
+  const solver = new SolverClient("https://solver.example", { fetch: fetchFn });
+  await assert.rejects(
+    () => solver.createQuote({ chainId: 84532, destinationAddress: DEST, amount: 10_000_000n }),
+    (e: any) => e instanceof SolverError && e.code === "bad_response",
+  );
+  // Matching assetId round-trips and is sent explicitly.
+  const ok = mockFetch([{ status: 201, body: { quote: quoteJson({ assetId: 4 }) } }]);
+  const solver2 = new SolverClient("https://solver.example", { fetch: ok.fetchFn });
+  const q = await solver2.createQuote({ chainId: 84532, assetId: 4n, destinationAddress: DEST, amount: 10_000_000n });
+  assert.equal(q.assetId, 4n);
+  assert.equal(JSON.parse(ok.calls[0].init.body).assetId, 4);
+  // Unknown assetId in a quote is a bad response, never folded into USDC.
+  const bogus = mockFetch([{ body: { quote: quoteJson({ assetId: 9 }) } }]);
+  const solver3 = new SolverClient("https://solver.example", { fetch: bogus.fetchFn });
+  await assert.rejects(() => solver3.getQuote("q_123"), (e: any) => e instanceof SolverError && e.code === "bad_response");
+  // Bad assetId in the request never reaches the solver.
+  const none = mockFetch([]);
+  const solver4 = new SolverClient("https://solver.example", { fetch: none.fetchFn });
+  await assert.rejects(
+    () => solver4.createQuote({ chainId: 84532, assetId: 1n, destinationAddress: DEST, amount: 1n }),
+    TypeError,
+  );
+  assert.equal(none.calls.length, 0);
+});
+
+test("quote terms are validated client-side: fee+payout, expiry, 7-dec payout", async () => {
+  const ask = (over: Record<string, unknown>) => {
+    const { fetchFn } = mockFetch([{ body: { quote: quoteJson(over) } }]);
+    return new SolverClient("https://solver.example", { fetch: fetchFn })
+      .createQuote({ chainId: 84532, destinationAddress: DEST, amount: 10_000_000n });
+  };
+  await assert.rejects(ask({ payoutAmount: "1" }), /does not understand/); // fee+payout != amount
+  await assert.rejects(ask({ fee: "10000000", payoutAmount: "0" }), /does not understand/); // zero payout
+  await assert.rejects(ask({ expiresAt: "soon" }), /does not understand/);
+  await assert.rejects(ask({ payoutAmount7: "99000001" }), /does not understand/); // != payout*10
+  // Substituted quote: different amount / chain / destination than requested.
+  await assert.rejects(ask({ amount: "20000000", fee: "0", payoutAmount: "20000000" }), /does not understand/);
+  await assert.rejects(ask({ chainId: 1 }), /does not understand/);
+  await assert.rejects(ask({ destinationAddress: "0x2222222222222222222222222222222222222222" }), /does not understand/);
 });

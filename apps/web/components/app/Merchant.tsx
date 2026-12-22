@@ -10,7 +10,7 @@ import { merchantRequestFor, formatMerchantRequest } from "@batin/sdk";
 import { useWallet } from "./WalletProvider";
 import { AmountField, ShareCopy, ChainMark, useToast } from "./ui";
 import { fmt, parseAmount, explain } from "@/lib/wallet/engine";
-import { STELLAR_ENABLED } from "@/lib/config";
+import { ASSETS, STELLAR_ENABLED, type AssetId } from "@/lib/config";
 import { getStellarAdapter } from "@/lib/wallet/stellar-adapter";
 
 export const EXPIRY_CHOICES = [
@@ -33,7 +33,7 @@ export function RequestQr({ url, alt }: { url: string; alt: string }) {
     : <p className="tiny">Drawing QR…</p>;
 }
 
-export interface MerchantDraft { amount: string; name: string; purpose: string; reference: string; expirySecs: number; }
+export interface MerchantDraft { amount: string; name: string; purpose: string; reference: string; expirySecs: number; /** 2 USDC (default), 3 USDG, 4 cNGN. Non-USDC mints a v4 request. */ assetId?: 2 | 3 | 4; }
 
 /** Create-request form + QR. Wallet must be unlocked (guest page creates it first). */
 /**
@@ -49,6 +49,8 @@ export function MerchantRequestCard({ initial, autoCreate = false, linkFirst = f
   const [purpose, setPurpose] = useState(initial?.purpose ?? "");
   const [reference, setReference] = useState(initial?.reference ?? "");
   const [expirySecs, setExpirySecs] = useState(initial?.expirySecs ?? 86400);
+  const assetId = (initial?.assetId ?? 2) as AssetId;
+  const symbol = ASSETS[assetId].symbol;
   const [url, setUrl] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [made, setMade] = useState<{ amount: bigint; expiry: number } | null>(null);
@@ -59,7 +61,7 @@ export function MerchantRequestCard({ initial, autoCreate = false, linkFirst = f
     if (!w.address) return setErr("Unlock your wallet first.");
     let amt = 0n;
     if (amount.trim()) {
-      try { amt = parseAmount(amount, 2); } catch (e) { return setErr(explain(e).message); }
+      try { amt = parseAmount(amount, assetId); } catch (e) { return setErr(explain(e).message); }
       if (amt <= 0n) return setErr("Amount must be above zero, or leave it empty and they choose.");
     }
     const expiry = expirySecs > 0 ? Math.floor(Date.now() / 1000) + expirySecs : 0;
@@ -70,7 +72,7 @@ export function MerchantRequestCard({ initial, autoCreate = false, linkFirst = f
       // Stellar account + USDC trustline prepared now, best-effort: if setup
       // fails the QR still works for EVM chains + private payment.
       let stellarDeposit: string | undefined;
-      if (STELLAR_ENABLED) {
+      if (STELLAR_ENABLED && assetId === 2) {
         try {
           const acct = await getStellarAdapter().prepareDepositAccount({ batinAddress: w.address });
           if (acct.exists && acct.usdcTrustline) stellarDeposit = acct.address;
@@ -79,19 +81,22 @@ export function MerchantRequestCard({ initial, autoCreate = false, linkFirst = f
       // Register the shield watcher (signed) so manual payments to the
       // derived escrow address sweep even if Add was never opened.
       try {
-        await fetch("/api/solver/shield-address", {
+        if (assetId === 2) await fetch("/api/solver/shield-address", {
           method: "POST", headers: { "content-type": "application/json" },
           body: JSON.stringify({ receiver: w.address, auth: w.signShield("standing") }),
         });
       } catch { /* escrow still holds funds safely; sweep on next register */ }
       const req = merchantRequestFor(w.address, {
+        assetId: BigInt(assetId),
         amount: amt, expiry, name, purpose, reference,
-        evmDeposit: w.entry?.address, stellarDeposit,
+        // Deposit addresses are USDC-only rails; a non-USDC (v4) request
+        // carries none, so nobody is invited to send USDC against it.
+        ...(assetId === 2 ? { evmDeposit: w.entry?.address, stellarDeposit } : {}),
       });
       setUrl(formatMerchantRequest(req, location.origin));
       setMade({ amount: amt, expiry });
       void w.saveAsk({
-        asset: 2, amount: amt.toString(),
+        asset: assetId, amount: amt.toString(),
         label: purpose.trim() || reference.trim() || "Payment request",
         name: name.trim() || undefined, reference: reference.trim() || undefined,
         expiry: expiry || undefined,
@@ -132,8 +137,10 @@ export function MerchantRequestCard({ initial, autoCreate = false, linkFirst = f
   return (
     <div style={{ display: "grid", gap: 12 }}>
       {!url ? (<>
-        <AmountField asset={2} value={amount} onChange={setAmount} label="Amount (USDC)"
-          help="Leave it empty and they choose. They can pay from Batin or from any wallet on Sei, Base, Stellar, Elysium, BNB or Celo. It turns private by itself." />
+        <AmountField asset={assetId} value={amount} onChange={setAmount} label={`Amount (${symbol})`}
+          help={assetId === 2
+            ? "Leave it empty and they choose. They can pay from Batin or from any wallet on Sei, Base, Stellar, Elysium, BNB or Celo. It turns private by itself."
+            : `Leave it empty and they choose. They pay ${symbol} from their Sei private balance in Batin.`} />
         {linkFirst ? null : optional}
         {linkFirst ? (
           <details className="more-opts">
@@ -147,7 +154,7 @@ export function MerchantRequestCard({ initial, autoCreate = false, linkFirst = f
       </>) : (<>
         <div style={{ textAlign: "center", display: "grid", gap: 8, justifyItems: "center" }}>
           <p className="label">{name.trim() ? `Pay ${name.trim()}` : linkFirst ? "Your payment link" : "Scan to pay"}</p>
-          <h2 style={{ margin: 0 }}>{made && made.amount > 0n ? `${fmt(made.amount, 2)} USDC` : "Pay any amount"}</h2>
+          <h2 style={{ margin: 0 }}>{made && made.amount > 0n ? `${fmt(made.amount, assetId)} ${symbol}` : "Pay any amount"}</h2>
           {purpose.trim() ? <p className="intro" style={{ margin: 0 }}>{purpose.trim()}</p> : null}
           {reference.trim() ? <p className="tiny">Reference <span className="mono">{reference.trim()}</span></p> : null}
           {linkFirst ? <p className="link-line mono" aria-label="Payment link">{url.replace(/^https?:\/\//, "")}</p> : null}

@@ -12,8 +12,18 @@ import { StartFlow } from "./Start";
 import { useClaim, useBaseClaim, useElysiumClaim, useBnbClaim, useCeloClaim } from "./Screens";
 import { Top, Success, Skeleton } from "./ui";
 import { fmt, isBaseLink, isElysiumLink, isBnbLink, isCeloLink } from "@/lib/wallet/engine";
-import { ASSETS, NETWORK, CONTRACTS, BASE_NETWORK, ELYSIUM_NETWORK, BNB_NETWORK, CELO_NETWORK, SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, txUrl, baseTxUrl, elysiumTxUrl, bnbTxUrl, celoTxUrl, type AssetId } from "@/lib/config";
+import { ASSETS, NETWORK, CONTRACTS, BASE_NETWORK, ELYSIUM_NETWORK, BNB_NETWORK, CELO_NETWORK, SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, txUrl, baseTxUrl, elysiumTxUrl, bnbTxUrl, celoTxUrl, chainAssets, chainAsset, chainAssetSymbol, isAssetId, type AssetId, type ChainKey } from "@/lib/config";
 import { IconWarn } from "./icons";
+
+/** Why a link can't be claimed here, naming what the chain's pool holds. */
+function chainLinkBad(chain: ChainKey, label: string, tokenId: bigint): string {
+  const held = chainAssets(chain).map((a) => a.symbol).join(" and ");
+  const id = Number(tokenId);
+  if (isAssetId(id) && !chainAsset(chain, id)) {
+    return `This link pays ${ASSETS[id].symbol}, which the ${label} pool doesn't hold yet. On ${label}, Batin holds ${held}. It will not be claimed as another asset instead.`;
+  }
+  return `This ${label} link names an asset or pool Batin doesn't handle yet. On ${label}, only ${held} links into the Batin pool can be claimed here.`;
+}
 
 export function ClaimShell() {
   const w = useWallet();
@@ -74,7 +84,7 @@ export function ClaimShell() {
         // s1 link: claims into private Stellar balance only, never Sei.
         if (!STELLAR_ENABLED) setBad("This is a Stellar link. Stellar claiming isn't enabled in this build, so it can't be claimed here. And it will not be claimed into Sei instead.");
         else if (any.link.pool !== "CBS5ID4Y7X4GMMDOBPVRWV7AYHMALE5ZJ7ZIP75S4WQUO5BZYD4CP6K5") setBad("This Stellar link is for a different pool than this app.");
-        else if (any.link.tokenId !== 1n && any.link.tokenId !== 2n) setBad("This Stellar link names an asset Batin doesn't know.");
+        else if (!chainAsset("stellar", Number(any.link.tokenId))) setBad(chainLinkBad("stellar", "Stellar", any.link.tokenId));
         setStellarLink({ link: any.link, url: h });
         return;
       }
@@ -90,12 +100,12 @@ export function ClaimShell() {
       else if (isCeloLink(l)) {
         if (!CELO_ENABLED) setBad("This is a Celo link. Celo claiming isn't enabled in this build, so it can't be claimed here. And it will not be claimed into Sei instead.");
       }
-      else if (l.chainId === BigInt(CELO_NETWORK.chainId)) setBad("This Celo link names an asset or pool Batin doesn't handle yet. On Celo, only USDC links into the Batin pool can be claimed here.");
-      else if (l.chainId === BigInt(BNB_NETWORK.chainId)) setBad("This BNB link names an asset or pool Batin doesn't handle yet. On BNB, only MockUSDC links into the Batin pool can be claimed here.");
-      else if (l.chainId === BigInt(ELYSIUM_NETWORK.chainId)) setBad("This Elysium link names an asset or pool Batin doesn't handle yet. On Elysium, only MockUSDC links into the Batin pool can be claimed here.");
-      else if (l.chainId === BigInt(BASE_NETWORK.chainId)) setBad("This Base link names an asset or pool Batin doesn't handle yet. On Base, only USDC links into the Batin pool can be claimed here.");
+      else if (l.chainId === BigInt(CELO_NETWORK.chainId)) setBad(chainLinkBad("celo", "Celo", l.tokenId));
+      else if (l.chainId === BigInt(BNB_NETWORK.chainId)) setBad(chainLinkBad("bnb", "BNB", l.tokenId));
+      else if (l.chainId === BigInt(ELYSIUM_NETWORK.chainId)) setBad(chainLinkBad("elysium", "Elysium", l.tokenId));
+      else if (l.chainId === BigInt(BASE_NETWORK.chainId)) setBad(chainLinkBad("base", "Base", l.tokenId));
       else if (!seiLink) setBad("This link is for a different network or pool than this app.");
-      else if (l.tokenId !== 1n && l.tokenId !== 2n) setBad("This link names an asset Batin doesn't know.");
+      else if (!chainAsset("sei", Number(l.tokenId))) setBad(chainLinkBad("sei", "Sei", l.tokenId));
       setLink(l);
     } catch { setBad("This isn't a complete Batin link. Ask the sender to share it again."); }
   }, []);
@@ -115,11 +125,11 @@ export function ClaimShell() {
     started.current = true; start();
   }, [w.phase, link, bad, start, solverPossible, stellarPossible, dest, baseLink, elysiumLink, bnbLink, celoLink]);
 
-  const a = link ? (Number(link.tokenId) as AssetId) : 1;
+  const linkChain: ChainKey = baseLink ? "base" : elysiumLink ? "elysium" : bnbLink ? "bnb" : celoLink ? "celo" : "sei";
+  const a = link ? Number(link.tokenId) : 1;
   const amount = stellarLink
-    ? `${fmtStellar(stellarLink.link.amount)} ${stellarLink.link.tokenId === 1n ? "XLM" : "USDC"}`
-     : (elysiumLink || bnbLink) && link ? `${fmt(link.amount, 2)} MockUSDC`
-    : link && (a === 1 || a === 2) ? `${fmt(link.amount, a)} ${ASSETS[a].symbol}` : "";
+    ? `${fmtStellar(stellarLink.link.amount)} ${chainAssetSymbol("stellar", Number(stellarLink.link.tokenId))}`
+    : link && isAssetId(a) ? `${fmt(link.amount, a)} ${chainAssetSymbol(linkChain, a)}${a === 4 ? " (naira, not dollars)" : ""}` : "";
 
   if (ob === "restore" && w.phase !== "ready") return <div className="app"><RestoreFlow onDone={() => setOb("welcome")} onBack={() => setOb("welcome")} /></div>;
 

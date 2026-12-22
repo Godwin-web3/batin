@@ -43,6 +43,9 @@ export interface FlowConfig {
   relayer: string; // unshieldUsdc relayer (must be msg.sender)
   /** 12-input pool semantics (outputCount). Default false = legacy deployed pools. */
   variableOutputs?: boolean;
+  /** Merkle depth. Default: 27 for variableOutputs, 20 for legacy pools.
+   *  Must match the proving artifacts (build/ vs legacy-depth20/). */
+  depth?: number;
 }
 
 export interface Step {
@@ -89,11 +92,12 @@ export function poolFlow(cfg: FlowConfig): Record<string, Step> {
   const common = { chainId: cfg.chainId, pool: cfg.pool };
 
   const variable = cfg.variableOutputs ?? false;
+  const depth = cfg.depth ?? (variable ? 27 : 20);
   const oc = (n: 0 | 1 | 2) => (variable ? n : undefined);
   const leaves: bigint[] = [];
   const steps: Record<string, Step> = {};
   const build = (name: string, kind: Step["kind"], p: Omit<JoinSplitParams, "leaves" | "chainId" | "pool">, tree = leaves) => {
-    const params = { ...p, ...common, leaves: [...tree] } as JoinSplitParams;
+    const params = { ...p, ...common, depth, leaves: [...tree] } as JoinSplitParams;
     steps[name] = { name, kind, params, witness: buildJoinSplit(params) };
     return steps[name].witness;
   };

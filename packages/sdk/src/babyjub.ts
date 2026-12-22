@@ -106,6 +106,31 @@ export function add(P: Point, Q: Point): Point {
 }
 export const eqPoint = (P: Point, Q: Point) => P[0] === Q[0] && P[1] === Q[1];
 
+const primeOrderCache = new Set<string>();
+/**
+ * Object-form point validation (Dave #8): coordinates must be canonical field
+ * elements, on the curve, non-identity, and in the prime-order subgroup.
+ * Without this, an off-curve / small-subgroup viewPub confines the ECDH
+ * shared secret to a tiny set an attacker can brute-force, and the note is
+ * burned for the intended receiver. String addresses already enforce this
+ * via unpackPoint; object-form {ownerPub, viewPub} inputs must too.
+ */
+export function isPrimeOrderPoint(P: unknown): P is Point {
+  if (!Array.isArray(P) || P.length !== 2) return false;
+  const [x, y] = P;
+  if (typeof x !== "bigint" || typeof y !== "bigint") return false;
+  if (x < 0n || x >= p || y < 0n || y >= p) return false;
+  const key = x + ":" + y;
+  if (primeOrderCache.has(key)) return true;
+  const x2 = (x * x) % p, y2 = (y * y) % p;
+  if (mod(A * x2 + y2) !== mod(1n + D * x2 * y2)) return false; // off-curve
+  if (eqPoint([x, y], IDENTITY)) return false;
+  if (!eqPoint(mul([x, y], SUBORDER), IDENTITY)) return false; // small subgroup / cofactor component
+  if (primeOrderCache.size >= 8192) primeOrderCache.clear();
+  primeOrderCache.add(key);
+  return true;
+}
+
 /** 32 bytes: y little-endian, top bit = sign of x (circomlib packPoint format). */
 export function packPoint(P: Point): Uint8Array {
   const b = toLE(P[1], 32);

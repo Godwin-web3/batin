@@ -214,7 +214,7 @@ export function Receive({ back, go, initialTab = "deposit" }: { back: () => void
             <div className="h-sec"><h3>Your open requests</h3></div>
             <ul className="list">
               {w.asks.map((a) => {
-                const fixed = (a.asset === 1 || a.asset === 2) && a.amount !== "0";
+                const fixed = a.asset >= 1 && a.asset <= 4 && a.amount !== "0";
                 const amb = fixed && w.ambiguous.some((x) => x.asset === a.asset && x.amount === a.amount);
                 const iv = asInvoice(a.label);
                 const st = iv && !a.paidCommitment ? invoiceStatus(iv) : null;
