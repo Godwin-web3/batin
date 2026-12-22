@@ -73,6 +73,18 @@ test("seed separation health: reuse flagged, values never exposed", () => {
   assert.equal(h.separated, false);
   assert.ok(h.problems.some((p) => p.includes("quote seed equals custody seed")));
   assert.ok(!JSON.stringify(h).includes("aa".repeat(16)));
+  // Migration: legacy custody == unchanged quote seed is allowed
+  // (pre-split custody derived from it; sweep-only), fresh custody/prover.
+  const migrated = seedSeparationHealth({
+    VERCEL_ENV: "production",
+    BATIN_SOLVER_SEED_HEX: "aa".repeat(32),
+    BATIN_SOLVER_CUSTODY_SEED_HEX: "bb".repeat(32),
+    BATIN_SOLVER_PROVER_SEED_HEX: "cc".repeat(32),
+    BATIN_SOLVER_CUSTODY_SEED_LEGACY_HEX: "aa".repeat(32),
+  });
+  assert.equal(migrated.separated, true);
+  assert.deepEqual(migrated.problems, []);
+  assert.equal(migrated.legacyCustodyConfigured, true);
 });
 
 test("quotes plan: production legacy-only is unconfigured, duplicates gate", () => {

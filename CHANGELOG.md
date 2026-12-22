@@ -2,6 +2,17 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-22 (branch fix/audit-integration-2026-12-22) — Legacy-custody seed migration exception
+
+Operator key/seed rotation found a contradiction: pre-split custody
+derived from the quote seed, so `BATIN_SOLVER_CUSTODY_SEED_LEGACY_HEX`
+must equal the unchanged quote seed to keep old Sei/Stellar shield
+addresses sweeping, but seed-separation checks treated that equality as
+fatal (shield/quotes would disable in production). Legacy custody
+(sweep-only, never new registrations) may now equal the quote seed; it
+must still differ from fresh custody/prover seeds. Tests:
+key-separation solver 13/13, web core 5/5.
+
 ## 2026-12-22 (branch fix/solver-money-audit-2026-12-22, not deployed) — Solver money audit Slice A
 
 Own-audit H1/H3/H4/H5 + solver mediums, base main 7077586, circuit

@@ -154,6 +154,14 @@ test("seed separation: production requires distinct quote/custody/prover", () =>
     }), ["quote", "custody", "prover"]),
     /equals legacyCustody seed/,
   );
+  // Migration: legacy custody == unchanged quote seed is allowed in
+  // production (pre-split custody derived from it; sweep-only).
+  const migrated = resolveSeeds(prod({
+    SOLVER_SEED_HEX: SEED("11"), SOLVER_CUSTODY_SEED_HEX: SEED("22"), SOLVER_PROVER_SEED_HEX: SEED("33"),
+    SOLVER_CUSTODY_SEED_LEGACY_HEX: SEED("11"),
+  }), ["quote", "custody", "prover"]);
+  assert.equal(migrated.separated, true);
+  assert.ok(migrated.legacyCustody);
   // Non-production fallback still works (migration).
   const dev = resolveSeeds(loadSeedConfig({ SOLVER_SEED_HEX: SEED("11") }), ["quote", "custody", "prover"]);
   assert.equal(dev.separated, false);

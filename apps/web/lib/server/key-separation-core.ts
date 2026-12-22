@@ -180,6 +180,11 @@ export function seedSeparationHealth(env: Env): {
   ];
   for (let i = 0; i < named.length; i++) {
     for (let j = i + 1; j < named.length; j++) {
+      // Migration exception: before the split, custody derived from the
+      // quote seed, so legacyCustody (sweep-only, never new registrations)
+      // legitimately equals the unchanged quote seed during rotation.
+      // It must still differ from the current custody and prover seeds.
+      if (named[i][0] === "quote" && named[j][0] === "legacyCustody") continue;
       if (named[i][1] && named[i][1] === named[j][1]) {
         problems.push(`${named[i][0]} seed equals ${named[j][0]} seed; seeds must be distinct`);
       }

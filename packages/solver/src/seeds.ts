@@ -18,7 +18,9 @@
 // Outside production, custody/prover fall back to the quote seed with a
 // loud warning (current testnet deployment keeps running). In production
 // all three must be present and pairwise distinct, and legacyCustody (if
-// set) must differ from custody. Seed values are never logged; health
+// set) must differ from custody/prover; it may equal the quote seed only
+// because pre-split custody derived from it (sweep-only migration).
+// Seed values are never logged; health
 // reports only separation booleans.
 import fs from "node:fs";
 import { isProductionEnv } from "./keys.ts";
@@ -143,6 +145,11 @@ export function resolveSeeds(
     if (legacyCustody) all.push(["legacyCustody", legacyCustody]);
     for (let i = 0; i < all.length; i++) {
       for (let j = i + 1; j < all.length; j++) {
+        // Migration exception: pre-split custody derived from the quote
+        // seed, so legacyCustody (sweep-only) may equal the unchanged
+        // quote seed during rotation. It must still differ from the
+        // current custody and prover seeds.
+        if (all[i][0] === "quote" && all[j][0] === "legacyCustody") continue;
         if (seedEqual(all[i][1], all[j][1])) {
           throw new Error(
             `Production: ${all[i][0]} seed equals ${all[j][0]} seed. ` +

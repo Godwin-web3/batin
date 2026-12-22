@@ -101,7 +101,10 @@ Env names: `BATIN_SOLVER_SEED_HEX` (quote),
   once its own notes are spent/exited; it holds no user custody.
 - Seeds must be pairwise distinct in production; reuse disables shield
   (and quotes, for quote-seed reuse). Generate each from independent
-  randomness, store separately, never derive one from another.
+  randomness, store separately, never derive one from another. One
+  migration exception: pre-split custody derived from the quote seed, so
+  legacy custody (sweep-only) may equal the unchanged quote seed; it
+  must still differ from the fresh custody/prover seeds.
 
 ## Sei + Stellar role keys
 
