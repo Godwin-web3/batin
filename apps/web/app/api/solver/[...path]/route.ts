@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { limits, clientKey } from "@/lib/server/limits";
+import { serverlessRelay, serverlessHealth, SolverError } from "@/lib/server/serverless-relay";
 
 // Same-origin proxy to the cross-chain claim solver (testnet prototype).
 //
@@ -17,6 +18,7 @@ import { limits, clientKey } from "@/lib/server/limits";
 // forwarded (no cookies, no auth): the link secret never leaves the device
 // in this flow, and quotes carry only chain, destination and amount.
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 function solverOrigin(): string | null {
   const raw = (process.env.SOLVER_URL || process.env.NEXT_PUBLIC_SOLVER_URL)?.trim().replace(/\/$/, "");
@@ -61,6 +63,37 @@ function allowed(method: string, parts: string[]): boolean {
 }
 
 async function proxy(req: Request, ctx: { params: Promise<{ path: string[] }> }) {
+  const { path: earlyPath } = await ctx.params;
+  // Zero-cost serverless relay (no tunnel/VPS): per-chain EVM relay
+  // info/transact/approve/gas + health run in this Vercel function with
+  // split role keys from env. Proof-bound fees and sponsor caps are
+  // enforced by BaseRelay; per-client rate limit here.
+  const relay = earlyPath.length === 2 ? serverlessRelay(earlyPath[0]) : null;
+  if (relay && ["info", "transact", "approve", "gas"].includes(earlyPath[1])) {
+    if (!limits.solverProxy.take(clientKey(req))) {
+      return NextResponse.json({ error: "Too many requests. Wait a minute and try again." }, { status: 429, headers: { "cache-control": "no-store" } });
+    }
+    try {
+      if (earlyPath[1] === "info" && req.method === "GET") {
+        return NextResponse.json(relay.info(), { headers: { "cache-control": "no-store" } });
+      }
+      if (req.method !== "POST") return NextResponse.json({ error: "Not found." }, { status: 404, headers: { "cache-control": "no-store" } });
+      const raw = await req.text();
+      if (raw.length > 16384) return NextResponse.json({ error: "Request too large." }, { status: 413, headers: { "cache-control": "no-store" } });
+      const body = raw ? JSON.parse(raw) : {};
+      const out = earlyPath[1] === "transact" ? await relay.transact(body)
+        : earlyPath[1] === "approve" ? await relay.approveDeposit(body?.id, body?.commitments)
+        : await relay.gas(body?.address);
+      return NextResponse.json(out, { headers: { "cache-control": "no-store" } });
+    } catch (e: any) {
+      const status = e instanceof SolverError ? e.httpStatus : 500;
+      const code = e instanceof SolverError ? e.code : "Internal";
+      return NextResponse.json({ code, error: String(e?.message ?? e).slice(0, 300) }, { status, headers: { "cache-control": "no-store" } });
+    }
+  }
+  if (earlyPath.length === 1 && earlyPath[0] === "health" && req.method === "GET") {
+    return NextResponse.json(serverlessHealth(Boolean(solverOrigin())), { headers: { "cache-control": "no-store" } });
+  }
   const origin = solverOrigin();
   if (!origin) {
     return NextResponse.json({ error: "Cross-chain claim is not configured on this deployment." }, { status: 404, headers: { "cache-control": "no-store" } });
