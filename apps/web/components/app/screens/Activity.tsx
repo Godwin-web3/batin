@@ -7,9 +7,9 @@ import { Top, ChainMark, AssetMark, useToast, shareText } from "../ui";
 import { IconSync, IconShare } from "../icons";
 import { useAuto } from "../AutoShield";
 import { RequestList } from "../Merchant";
-import { deposit, refund, claimLink, requestApproval, linkUrlForChain, requestBaseApproval, requestElysiumApproval, requestBnbApproval, requestCeloApproval, explain, OpError, claimBaseLink, claimElysiumLink, claimBnbLink, claimCeloLink } from "@/lib/wallet/engine";
+import { deposit, refund, claimLink, requestApproval, linkUrlForChain, requestBaseApproval, requestElysiumApproval, requestBnbApproval, requestCeloApproval, explain, OpError, claimBaseLink, claimElysiumLink, claimBnbLink, claimCeloLink, claimRobinhoodLink } from "@/lib/wallet/engine";
 import { txIndex, depositCommitments } from "@/lib/wallet/events";
-import { ASSETS, CONTRACTS, txUrl, BASE_CONTRACTS, ELYSIUM_CONTRACTS, BNB_CONTRACTS, CELO_CONTRACTS, type AssetId, chainAssetSymbol } from "@/lib/config";
+import { ASSETS, CONTRACTS, txUrl, BASE_CONTRACTS, ELYSIUM_CONTRACTS, BNB_CONTRACTS, CELO_CONTRACTS, ROBINHOOD_CONTRACTS, type AssetId, chainAssetSymbol } from "@/lib/config";
 import { getStellarAdapter, fmtStellar } from "@/lib/wallet/stellar-adapter";
 import type { Activity } from "@/lib/wallet/activity";
 import { parseLink } from "@batin/sdk";
@@ -27,8 +27,8 @@ export function ActivityScreen({ back }: { back: () => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const txs = useMemo(() => (w.state ? txIndex(CONTRACTS.pool) : new Map()), [w.state]);
 
-  type EvmChain = "sei" | "base" | "elysium" | "bnb" | "celo";
-  const states: Record<EvmChain, typeof w.state> = { sei: w.state, base: w.baseState, elysium: w.elysiumState, bnb: w.bnbState, celo: w.celoState };
+  type EvmChain = "sei" | "base" | "elysium" | "bnb" | "celo" | "robinhood";
+  const states: Record<EvmChain, typeof w.state> = { sei: w.state, base: w.baseState, elysium: w.elysiumState, bnb: w.bnbState, celo: w.celoState, robinhood: w.robinhoodState };
   // finished deposits already sit in the list above; only the ones still waiting need their own row
   const deposits = (Object.keys(states) as EvmChain[])
     .flatMap((chain) => (states[chain]?.deposits.filter((d) => d.mine && d.state === "pending") ?? []).map((d) => ({ chain, d })))
@@ -56,7 +56,7 @@ export function ActivityScreen({ back }: { back: () => void }) {
   const doApprove = async (chain: EvmChain, id: bigint) => {
     setBusy("a" + chain + id);
     try {
-      const pool = chain === "base" ? BASE_CONTRACTS.pool : chain === "elysium" ? ELYSIUM_CONTRACTS.pool : chain === "bnb" ? BNB_CONTRACTS.pool : chain === "celo" ? CELO_CONTRACTS.pool : CONTRACTS.pool;
+      const pool = chain === "base" ? BASE_CONTRACTS.pool : chain === "elysium" ? ELYSIUM_CONTRACTS.pool : chain === "bnb" ? BNB_CONTRACTS.pool : chain === "celo" ? CELO_CONTRACTS.pool : chain === "robinhood" ? ROBINHOOD_CONTRACTS.pool : CONTRACTS.pool;
       const cs = depositCommitments(pool, id);
       if (!cs) throw new OpError("Couldn't find this deposit's record. Sync and try again.");
       say("Asking for approval…");
@@ -64,6 +64,7 @@ export function ActivityScreen({ back }: { back: () => void }) {
       else if (chain === "elysium") await requestElysiumApproval(id, cs);
       else if (chain === "bnb") await requestBnbApproval(id, cs);
       else if (chain === "celo") await requestCeloApproval(id, cs);
+      else if (chain === "robinhood") say("Robinhood shields are instant. Syncing.");
       else await requestApproval(id, cs);
       await w.sync();
       say("Approved");
@@ -80,12 +81,13 @@ export function ActivityScreen({ back }: { back: () => void }) {
     else if (chain === "elysium" && w.elysiumWallet) r = (await op.run(defs, (rep) => claimElysiumLink(w.elysiumWallet!, parseLink(url), rep))) ?? null;
     else if (chain === "bnb" && w.bnbWallet) r = (await op.run(defs, (rep) => claimBnbLink(w.bnbWallet!, parseLink(url), rep))) ?? null;
     else if (chain === "celo" && w.celoWallet) r = (await op.run(defs, (rep) => claimCeloLink(w.celoWallet!, parseLink(url), rep))) ?? null;
+    else if (chain === "robinhood" && w.robinhoodWallet) r = (await op.run(defs, (rep) => claimRobinhoodLink(w.robinhoodWallet!, parseLink(url), rep))) ?? null;
     else if (chain === "sei") {
       let relayer: Hex;
       try { relayer = (w.relayer ?? (await w.getRelayer())).relayer; } catch (e) { setBusy(null); return say(explain(e).message); }
       r = (await op.run(defs, (rep) => claimLink(w.wallet!, relayer, parseLink(url), rep))) ?? null;
     }
-    if (r?.status === "claimed") { await w.log({ kind: "reclaim", asset: Number(n.note.tokenId) as AssetId, amount: n.note.amount.toString(), hash: r.hash, chain }); w.refresh(); if (chain === "base") w.refreshBase(); if (chain === "elysium") w.refreshElysium(); if (chain === "bnb") w.refreshBnb(); if (chain === "celo") w.refreshCelo(); say(`Back in your private ${CHAIN_NAME[chain]} balance`); op.reset(); }
+    if (r?.status === "claimed") { await w.log({ kind: "reclaim", asset: Number(n.note.tokenId) as AssetId, amount: n.note.amount.toString(), hash: r.hash, chain }); w.refresh(); if (chain === "base") w.refreshBase(); if (chain === "elysium") w.refreshElysium(); if (chain === "bnb") w.refreshBnb(); if (chain === "celo") w.refreshCelo(); if (chain === "robinhood") w.refreshRobinhood(); say(`Back in your private ${CHAIN_NAME[chain]} balance`); op.reset(); }
     else if (r?.status === "already-claimed") { say("Too late: the link was claimed."); await w.sync(); op.reset(); }
     setBusy(null);
   };
@@ -111,7 +113,7 @@ export function ActivityScreen({ back }: { back: () => void }) {
       <div className="app-col"><div className="screen">
         {op.steps && op.running ? op.view : op.error ? op.view : null}
         <div className="chainpick" role="group" aria-label="Filter by chain">
-          {(["all", "sei", "base", "stellar", "elysium", "bnb", "celo"] as const).map((c) => (
+          {(["all", "sei", "base", "stellar", "elysium", "bnb", "celo", "robinhood"] as const).map((c) => (
             <button key={c} type="button" aria-pressed={filter === c} onClick={() => setFilter(c)}>{c === "all" ? "All" : <><ChainMark chain={c} size={18} />{CHAIN_NAME[c]}</>}</button>
           ))}
         </div>

@@ -11,7 +11,7 @@ import type { Step } from "@/lib/wallet/engine";
 import { fmt } from "@/lib/wallet/engine";
 import { fmtStellar } from "@/lib/wallet/stellar-adapter";
 import { decodeAddress, escrowShieldAddress, escrowShieldAddressV2 } from "@batin/sdk";
-import { CONTRACTS, BASE_CONTRACTS, ELYSIUM_CONTRACTS, BNB_CONTRACTS, CELO_CONTRACTS, chainAssets, chainAsset, chainAssetSymbol, type AssetId, type ChainKey } from "@/lib/config";
+import { CONTRACTS, BASE_CONTRACTS, ELYSIUM_CONTRACTS, BNB_CONTRACTS, CELO_CONTRACTS, ROBINHOOD_CONTRACTS, chainAssets, chainAsset, chainAssetSymbol, type AssetId, type ChainKey } from "@/lib/config";
 
 /** Old single-asset escrow factories (USDC only, paused — see
  *  OldEscrowWarning). Kept so the watcher keeps sweeping arrivals at old
@@ -28,7 +28,7 @@ const ESCROW: Record<string, { factory: string; pool: string; usdc: string; pose
 };
 const POOL_OF: Record<string, string> = {
   sei: CONTRACTS.pool, base: BASE_CONTRACTS.pool, elysium: ELYSIUM_CONTRACTS.pool,
-  bnb: BNB_CONTRACTS.pool, celo: CELO_CONTRACTS.pool,
+  bnb: BNB_CONTRACTS.pool, celo: CELO_CONTRACTS.pool, robinhood: ROBINHOOD_CONTRACTS.pool,
 };
 
 /** Shield address for one (chain, asset): the per-asset factory from the
@@ -56,11 +56,11 @@ export function derivedEscrowAddress(chain: string, receiver: string | null, ass
 export const shieldPublishable = (chain: string, asset: AssetId): boolean =>
   !!chainAsset(chain as ChainKey, asset)?.escrow;
 
-const NAME: Record<DepositChain, string> = { base: "Base", elysium: "Elysium", stellar: "Stellar", bnb: "BNB", celo: "Celo" };
+const NAME: Record<DepositChain, string> = { base: "Base", elysium: "Elysium", stellar: "Stellar", bnb: "BNB", celo: "Celo", robinhood: "Robinhood" };
 const tokenList = (chain: ChainKey): string => chainAssets(chain).filter((a) => a.token).map((a) => a.mock ? `${a.symbol} (test, no value)` : a.symbol).join(" or ");
 
 
-/** Shield address (all six chains): plain-send USDC from any exchange or
+/** Shield address (all seven chains): plain-send USDC from any exchange or
  *  public wallet, it auto-shields into the private balance with the
  *  receiver offline. Registered with the solver watcher; cached so it
  *  shows instantly and survives reloads. */
@@ -312,7 +312,7 @@ export function DepositCard({ chain, say, compact, minimal }: {
   const d = a.chains[chain];
   const address = d.address ?? (chain !== "stellar" ? w.entry?.address ?? null : null);
   const name = NAME[chain];
-  const shieldHook = useShieldAddress(chain);
+  const shieldHook = useShieldAddress(chain, chainAssets(chain).find((x) => x.token)?.asset ?? 2);
   const { shield, error: shieldError, retry: retryShield } = shieldHook;
   // Per-asset shield addresses: publishable only where a fixed per-asset
   // factory is in the registry. Everywhere else the old escrow stays
@@ -419,7 +419,7 @@ export function DepositCard({ chain, say, compact, minimal }: {
       ) : null}
       {d.status === "off" ? <p className="tiny">Automatic deposits are off (Settings). Shield manually below.</p> : null}
       {d.status === "unavailable" ? <p className="tiny">{name} deposits aren&apos;t available right now.</p> : null}
-      {chain === "stellar" ? <p className="tiny">XLM here stays public. Move it in from Add.</p> : null}
+      {chain === "stellar" ? <p className="tiny">XLM is gas only here and stays public.</p> : null}
     </section>
   );
 }

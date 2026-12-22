@@ -66,7 +66,7 @@ function StellarSendTrustCopy({ quote }: { quote: StellarSendQuote }) {
 }
 
 // ------------------------------------------------------------------ balance card
-/** Third pool, same seed: USDC/XLM claimed "privately on Stellar" lives here. */
+/** Third pool, same seed: USDC claimed "privately on Stellar" lives here. */
 export function StellarBalanceCard({ onSend, onAdd, onWithdraw }: { onSend: () => void; onAdd?: () => void; onWithdraw?: () => void }) {
   const w = useWallet();
   const bal = w.stellarBalance;
@@ -82,12 +82,6 @@ export function StellarBalanceCard({ onSend, onAdd, onWithdraw }: { onSend: () =
         <span className="amt">{w.conceal ? <span className="concealed" aria-label="hidden" /> : bal ? fmtStellar(bal.usdc) : "–"}</span>
         <span className="sym">USDC</span>
       </div>
-      {bal && bal.xlm > 0n ? (
-        <div className="row">
-          <span className="amt">{w.conceal ? <span className="concealed" aria-label="hidden" /> : fmtStellar(bal.xlm)}</span>
-          <span className="sym">XLM</span>
-        </div>
-      ) : null}
       <p className="tiny">
         {bal
           ? <>On {STELLAR_NETWORK.name}, same wallet.</>
@@ -238,7 +232,7 @@ export function StellarSendForm({ back, header, withdraw = false }: { back: () =
           </div>
         ) : null}
         <div className="seg" role="group" aria-label="Asset">
-          {(["USDC", "XLM"] as StellarAsset[]).map((a) => (
+          {(["USDC"] as StellarAsset[]).map((a) => (
             <button key={a} type="button" aria-pressed={asset === a} onClick={() => { setAsset(a); setAmount(""); if (a === "XLM") setChain("stellar"); resetQuote(); }}>{a}</button>
           ))}
         </div>
@@ -542,13 +536,13 @@ export function StellarAddForm({ back, header }: { back: () => void; header?: Re
                 <button className="chip" type="button" onClick={async () => { try { await navigator.clipboard.writeText(acct.address); say("Address copied"); } catch { say("Copy isn't allowed here. Select the address instead."); } }}>Copy</button>
               </div>
               <p className="help">
-                <>On it: {fmtStellar(acct.xlm)} XLM · {fmtStellar(acct.usdc)} USDC.</>
+                <>On it: {fmtStellar(acct.xlm)} XLM (gas/reserve) · {fmtStellar(acct.usdc)} USDC.</>
               </p>
             </>
           ) : null}
         </div>
         <div className="seg" role="group" aria-label="Asset">
-          {(["USDC", "XLM"] as StellarAsset[]).map((a) => (
+          {(["USDC"] as StellarAsset[]).map((a) => (
             <button key={a} type="button" aria-pressed={asset === a} onClick={() => { setAsset(a); setAmount(""); }}>{a}</button>
           ))}
         </div>

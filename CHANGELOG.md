@@ -2,6 +2,15 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-22 (preview) — Seven-testnet copy
+
+- Landing, site chrome/menu, status page, docs, README: Robinhood is the
+  seventh testnet (Sei, Base, Stellar, Elysium, BNB, Celo, Robinhood) with
+  MockUSDG named as a test token; depth-27/no-ASP instant shield stated for
+  Base and Robinhood only, the other five pools depth 20 and ASP-approved;
+  stablecoin-first copy (SEI and other native tokens are gas only, not a
+  balance). Copy only; production unchanged.
+
 ## 2026-12-21 (preview) — Robinhood testnet deploy + proof
 
 Godwin claimed the official faucet (0.01 test ETH). Robinhood Chain testnet

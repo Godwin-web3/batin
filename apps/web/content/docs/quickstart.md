@@ -5,7 +5,7 @@ order: 2
 description: Make a wallet with a passkey, receive USDC privately, pay by link or request, withdraw. EVM shield addresses are paused.
 ---
 
-Send normal. Receive private. Claim anywhere. Everything below works in a phone browser. On Android use Chrome; on iPhone use Safari (iOS 18 or later for passkey unlock). Batin runs on six testnets: Sei, Base, Stellar, Elysium, BNB and Celo. Testnet funds have no value. Sei, Base, Stellar and Celo use testnet USDC; Elysium and BNB use MockUSDC. Batin is unaudited — do not use real funds.
+Send normal. Receive private. Claim anywhere. Everything below works in a phone browser. On Android use Chrome; on iPhone use Safari (iOS 18 or later for passkey unlock). Batin runs on seven testnets: Sei, Base, Stellar, Elysium, BNB, Celo and Robinhood. Testnet funds have no value. Sei, Base, Stellar and Celo use testnet USDC; Elysium and BNB use MockUSDC; Robinhood uses MockUSDG, a test token. Native tokens such as SEI are gas only, not a balance. Batin is unaudited — do not use real funds.
 
 ## 1. Make a wallet
 
@@ -20,7 +20,7 @@ Behind the tap, the app makes a random seed on the phone and seals it with your 
 Open **Add** or **Receive**, pick a chain, and copy the address shown there. On EVM chains that is your **backup address** for now: anyone can send normal USDC to it from a public wallet or faucet, and it shields into your private balance while the app is open. On Stellar, the shield address still shields automatically, even while your app is closed. A payment request link or QR also works on every chain and needs no address copying.
 
 - Send only the named token on the named network. A wrong token or network will not shield and may be stuck.
-- The arrival amount is public. After shielding and approval, your balance and payments are private.
+- The arrival amount is public. After shielding (and approval, on the depth-20 pools — Base and Robinhood shield instantly with no approval service), your balance and payments are private.
 - Never paste an old EVM shield address into an exchange withdrawal or faucet, even if you saved it before the pause.
 
 You see the deposit move through **received**, **moving to your private balance**, then **private**, in the app and in **Activity**. Deposits that finish while you are away are backfilled into Activity on your next sync.

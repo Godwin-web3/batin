@@ -78,6 +78,11 @@ export interface SolverConfig {
   celoRelayEnabled: boolean;
   privateCeloEnabled: boolean;
   celoRpcUrl: string;
+  /** Robinhood Chain testnet relay (ROBINHOOD_RELAY=1): gen-3 instant-shield
+   *  pool (chain 46630), MockUSDG asset 3, no ASP. Relay only — no
+   *  private-Robinhood claim mode. */
+  robinhoodRelayEnabled: boolean;
+  robinhoodRpcUrl: string;
   /** Private Stellar claiming via CCTP (PRIVATE_STELLAR=1, off by default).
    *  Needs the sdk watcher + evm payout key (Sei unshield/burn) plus separate
    *  Stellar relayer and ASP poster keys below. */
@@ -229,6 +234,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     celoRelayEnabled: parseBool(env.CELO_RELAY),
     privateCeloEnabled: parseBool(env.PRIVATE_CELO),
     celoRpcUrl: env.CELO_RPC_URL || "https://forno.celo-sepolia.celo-testnet.org",
+    robinhoodRelayEnabled: parseBool(env.ROBINHOOD_RELAY),
+    robinhoodRpcUrl: env.ROBINHOOD_RPC_URL || "https://rpc.testnet.chain.robinhood.com",
     privateStellarEnabled: parseBool(env.PRIVATE_STELLAR),
     stellarRpcUrl: env.STELLAR_RPC_URL || "https://soroban-testnet.stellar.org",
     stellarHorizonUrl: env.STELLAR_HORIZON_URL || "https://horizon-testnet.stellar.org",

@@ -19,6 +19,9 @@ type ChainCfg = {
   depth?: number; generation?: 1 | 2 | 3;
   /** assetId -> token, for chains whose pool holds more than USDC. */
   tokens?: Record<number, Hex>;
+  /** Asset assumed when the request omits assetId (default 2 USDC;
+   *  Robinhood's dollar asset is MockUSDG id 3, there is no USDC). */
+  defaultAssetId?: number;
 };
 const CHAINS: Record<string, ChainCfg> = {
   sei: { ...DEPLOYMENT, rpc: "https://evm-rpc-testnet.sei-apis.com" },
@@ -32,6 +35,16 @@ const CHAINS: Record<string, ChainCfg> = {
   bnb: { ...BNB_TESTNET_DEPLOYMENT, rpc: "https://bsc-testnet-rpc.publicnode.com" },
   // Pool deployed 2026-12-18 at block 44304227 (SDK deployBlock set).
   celo: { ...CELO_SEPOLIA_DEPLOYMENT, rpc: "https://forno.celo-sepolia.celo-testnet.org" },
+  // Gen-3 depth-27 instant-shield pool (deployments/robinhood-testnet.json,
+  // deployed 2026-12-21 at block 167618583). No USDC: MockUSDG id 3 only
+  // (native ETH id 1 is not shield-requested here).
+  robinhood: {
+    chainId: 46630n, pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca",
+    usdc: "0x6A57A748771f2d499E4B499B51075feB382218A2", deployBlock: 167618583n,
+    rpc: "https://rpc.testnet.chain.robinhood.com",
+    depth: 27, generation: 3, defaultAssetId: 3,
+    tokens: { 3: "0x6A57A748771f2d499E4B499B51075feB382218A2" },
+  },
 };
 const MIN = 500_000n; // 0.5 USDC, matches auto-shield floor
 const MAX = 500_000_000n; // 500 USDC pool deposit cap
@@ -51,14 +64,16 @@ export class ShieldRequester {
   async prove(body: any, blinding?: bigint) {
     const chainName = String(body?.chain ?? "");
     const cfg = CHAINS[chainName];
-    if (!cfg) throw new SolverError("BAD_CHAIN", "chain must be sei, base, elysium, bnb or celo.", 400);
+    if (!cfg) throw new SolverError("BAD_CHAIN", "chain must be sei, base, elysium, bnb, celo or robinhood.", 400);
     let amount: bigint;
     try { amount = BigInt(String(body?.amount ?? "")); } catch { throw new SolverError("BAD_AMOUNT", "amount must be an integer of USDC base units.", 400); }
     if (amount < MIN || amount > MAX) throw new SolverError("BAD_AMOUNT", "amount must be between 0.5 and 500 USDC.", 400);
     // Asset binding: absent = USDC (2). A present assetId must be one this
     // chain's pool actually holds — never coerced to USDC.
-    const assetId = body?.assetId === undefined || body?.assetId === null ? 2 : Number(body.assetId);
-    const token = cfg.tokens?.[assetId] ?? (assetId === 2 ? cfg.usdc : undefined);
+    const assetId = body?.assetId === undefined || body?.assetId === null ? (cfg.defaultAssetId ?? 2) : Number(body.assetId);
+    // A tokens map is exhaustive: Robinhood asset 2 must not fall back to
+    // its MockUSDG "usdc" field and silently shield the wrong asset id.
+    const token = cfg.tokens ? cfg.tokens[assetId] : (assetId === 2 ? cfg.usdc : undefined);
     if (!token) throw new SolverError("BAD_ASSET", `asset ${body?.assetId} is not held by the ${chainName} pool.`, 400);
     let receiver;
     try { receiver = decodeAddress(String(body?.receiver ?? "")); }

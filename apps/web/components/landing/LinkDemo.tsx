@@ -4,7 +4,7 @@ import { useState } from "react";
 
 const CHAINS = [
   { id: "sei", n: "Sei" }, { id: "base", n: "Base" }, { id: "stellar", n: "Stellar" },
-  { id: "elysium", n: "Elysium", mock: true }, { id: "bnb", n: "BNB", mock: true }, { id: "celo", n: "Celo" },
+  { id: "elysium", n: "Elysium", mock: true }, { id: "bnb", n: "BNB", mock: true }, { id: "celo", n: "Celo" }, { id: "robinhood", n: "Robinhood", mock: true },
 ];
 
 export function LinkDemo() {

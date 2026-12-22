@@ -19,7 +19,7 @@ Bo,,800
 
 - **Address** is a batin1 address. That person sees the payment next time their app syncs.
 - **A blank address** becomes a [payment link](/docs/payment-links). The link is cash until someone claims it, and the sender can take it back from Activity while it is unclaimed.
-- **One asset per run**, SEI or USDC, and at most 40 people. Each payment is proved on the phone, one after another. A desktop proof is about a second. A phone is slower, and the page has to stay open for the whole run. Stopping waits for the proof already running. People already paid stay paid.
+- **One asset per run** — the chain's stablecoin (USDC, MockUSDC or MockUSDG; native tokens such as SEI are gas only, not a payroll asset) — and at most 40 people. Each payment is proved on the phone, one after another. A desktop proof is about a second. A phone is slower, and the page has to stay open for the whole run. Stopping waits for the proof already running. People already paid stay paid.
 - The list, the results file and any payday reminder stay on the phone, encrypted with the same key as the activity log. The results file is the sender's record. It is not a proof. See [Proofs for one reader](/docs/proofs).
 
 ## What the chain shows

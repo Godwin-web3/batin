@@ -55,6 +55,8 @@ export function makeConfig(overrides: Partial<SolverConfig> = {}): SolverConfig 
     celoRelayEnabled: false,
     privateCeloEnabled: false,
     celoRpcUrl: "https://forno.celo-sepolia.celo-testnet.org",
+    robinhoodRelayEnabled: false,
+    robinhoodRpcUrl: "https://rpc.testnet.chain.robinhood.com",
     privateElysiumEnabled: false,
     elysiumRpcUrl: "http://127.0.0.1:9/unused",
     privateStellarEnabled: false,

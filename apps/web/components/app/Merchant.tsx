@@ -171,7 +171,7 @@ export function MerchantRequestCard({ initial, autoCreate = false, linkFirst = f
               : "No expiry."}
           </p>
           <p className="tiny" aria-hidden="true">
-            {(["sei", "base", "stellar", "elysium", "bnb", "celo"] as const).map((c) => <ChainMark key={c} chain={c} size={20} />)}
+            {(["sei", "base", "stellar", "elysium", "bnb", "celo", "robinhood"] as const).map((c) => <ChainMark key={c} chain={c} size={20} />)}
           </p>
         </div>
         {linkFirst ? null : <ShareCopy value={url} label="Share request" shareTitle={name.trim() ? `Pay ${name.trim()} on Batin` : "Pay me privately on Batin"} toast={say}

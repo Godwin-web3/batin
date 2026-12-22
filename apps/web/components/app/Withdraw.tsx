@@ -1,5 +1,5 @@
 "use client";
-// ONE withdraw design system for all six chains. Same layout, same steps,
+// ONE withdraw design system for all seven chains. Same layout, same steps,
 // same words; chain differences are data in the config below (assets, fee
 // model, address format, explorer, execute path), never separate screens.
 //   form:   chain seg -> intro -> asset seg (multi-asset chains) ->
@@ -10,7 +10,7 @@
 //   run:    tracker (read pool -> prove -> submit -> update balance) ->
 //           result with explorer link, or a plain stopped state with retry
 // Fee models: Sei charges the relayer fee from the private balance;
-// Base/Elysium/BNB/Celo are sponsor-paid fee-0 on testnet; Stellar prices
+// Base/Elysium/BNB/Celo/Robinhood are sponsor-paid fee-0 on testnet; Stellar prices
 // the exact fee in a quote at review time. Sponsored submission goes
 // through the solver relay (EVM) / stellar relayer; the proof binds
 // recipient and amount, so a sponsor can only submit what was proved.
@@ -22,8 +22,8 @@ import { useOp } from "./op";
 import { Top, AddressField, BalanceStrip, Summary, Success, short, useToast } from "./ui";
 import {
   fmt, parseAmount, maxSpendable, noteCount, hiddenBalance, explain, OpError,
-  withdraw, combine, withdrawBase, withdrawElysium, withdrawBnb, withdrawCelo,
-  combineBase, combineElysium, combineBnb, combineCelo, type Reporter,
+  withdraw, combine, withdrawBase, withdrawElysium, withdrawBnb, withdrawCelo, withdrawRobinhood,
+  combineBase, combineElysium, combineBnb, combineCelo, combineRobinhood, type Reporter,
 } from "@/lib/wallet/engine";
 import { evmAddressProblem, stellarAddressProblem } from "@/lib/wallet/address";
 import { checkWithdrawAmount, maxWithdrawable } from "@/lib/wallet/withdraw";
@@ -31,9 +31,9 @@ import {
   getStellarAdapter, fmtStellar, parseStellarAmount, stellar7ToUsdc6,
   type StellarAsset, type StellarSendQuote,
 } from "@/lib/wallet/stellar-adapter";
-import { ASSETS, txUrl, baseTxUrl, stellarTxUrl, elysiumTxUrl, bnbTxUrl, celoTxUrl, chainAssets, type AssetId, type ChainKey } from "@/lib/config";
+import { ASSETS, txUrl, baseTxUrl, stellarTxUrl, elysiumTxUrl, bnbTxUrl, celoTxUrl, robinhoodTxUrl, chainAssets, type AssetId, type ChainKey } from "@/lib/config";
 
-export type WithdrawChain = "sei" | "base" | "stellar" | "elysium" | "bnb" | "celo";
+export type WithdrawChain = "sei" | "base" | "stellar" | "elysium" | "bnb" | "celo" | "robinhood";
 
 interface AssetOpt {
   key: string;
@@ -79,7 +79,6 @@ const META: Record<WithdrawChain, {
     name: "Stellar", network: "Stellar testnet", explorer: "Stellar explorer", txUrl: stellarTxUrl,
     assets: [
       { key: "USDC", symbol: "USDC", decimals: 7, presets: ["1", "5", "10", "50"], fee: null, logAsset: 2 },
-      { key: "XLM", symbol: "XLM", decimals: 7, presets: ["1", "5", "10", "50"], fee: null, logAsset: 1 },
     ],
     addressLabel: "To (Stellar address)", addressPlaceholder: "G…",
     addressHelp: "A public Stellar address (G…). For USDC, the receiving account needs a USDC trustline or the payout cannot land.",
@@ -106,6 +105,13 @@ const META: Record<WithdrawChain, {
     addressHelp: "A public Celo address on Celo Sepolia. Not a batin1 address, and not another network's deposit address.",
     feeHelp: () => "No fee: Batin sponsors the Celo gas on testnet, so the full amount lands.",
   },
+  robinhood: {
+    name: "Robinhood", network: "Robinhood Chain testnet", explorer: "Robinhood explorer", txUrl: robinhoodTxUrl,
+    assets: registryAssets("robinhood", "sponsored"),
+    addressLabel: "To (Robinhood address)", addressPlaceholder: "0x…",
+    addressHelp: "A public Robinhood Chain testnet address. MockUSDG is test money with no value, not Paxos USDG.",
+    feeHelp: () => "No fee: Batin sponsors the Robinhood gas on testnet, so the full amount lands.",
+  },
 };
 
 export function WithdrawFlow({ chain, back, seg, onEmergencyExit }: { chain: WithdrawChain; back: () => void; seg?: React.ReactNode; onEmergencyExit?: () => void }) {
@@ -126,12 +132,12 @@ export function WithdrawFlow({ chain, back, seg, onEmergencyExit }: { chain: Wit
   const [result, setResult] = useState<{ hash?: string; amount: bigint; to: string } | null>(null);
 
   // ---- chain data (the only place chains differ) ----
-  const evmState = chain === "sei" ? w.state : chain === "base" ? w.baseState : chain === "elysium" ? w.elysiumState : chain === "bnb" ? w.bnbState : chain === "celo" ? w.celoState : null;
+  const evmState = chain === "sei" ? w.state : chain === "base" ? w.baseState : chain === "elysium" ? w.elysiumState : chain === "bnb" ? w.bnbState : chain === "celo" ? w.celoState : chain === "robinhood" ? w.robinhoodState : null;
   const stellarBal = chain === "stellar" ? w.stellarBalance : null;
   const ready = chain === "stellar" ? !!stellarBal : !!evmState;
-  const syncError = chain === "sei" ? w.syncError : chain === "base" ? w.baseSyncError : chain === "stellar" ? w.stellarSyncError : chain === "elysium" ? w.elysiumSyncError : chain === "bnb" ? w.bnbSyncError : w.celoSyncError;
-  const sync = chain === "sei" ? w.sync : chain === "base" ? w.syncBase : chain === "stellar" ? w.syncStellar : chain === "elysium" ? w.syncElysium : chain === "bnb" ? w.syncBnb : w.syncCelo;
-  const refresh = chain === "sei" ? w.refresh : chain === "base" ? w.refreshBase : chain === "stellar" ? w.refreshStellar : chain === "elysium" ? w.refreshElysium : chain === "bnb" ? w.refreshBnb : w.refreshCelo;
+  const syncError = chain === "sei" ? w.syncError : chain === "base" ? w.baseSyncError : chain === "stellar" ? w.stellarSyncError : chain === "elysium" ? w.elysiumSyncError : chain === "bnb" ? w.bnbSyncError : chain === "robinhood" ? w.robinhoodSyncError : w.celoSyncError;
+  const sync = chain === "sei" ? w.sync : chain === "base" ? w.syncBase : chain === "stellar" ? w.syncStellar : chain === "elysium" ? w.syncElysium : chain === "bnb" ? w.syncBnb : chain === "robinhood" ? w.syncRobinhood : w.syncCelo;
+  const refresh = chain === "sei" ? w.refresh : chain === "base" ? w.refreshBase : chain === "stellar" ? w.refreshStellar : chain === "elysium" ? w.refreshElysium : chain === "bnb" ? w.refreshBnb : chain === "robinhood" ? w.refreshRobinhood : w.refreshCelo;
 
   const bal = chain === "stellar"
     ? (stellarBal ? (asset.key === "USDC" ? stellarBal.usdc : stellarBal.xlm) : 0n)
@@ -178,9 +184,9 @@ export function WithdrawFlow({ chain, back, seg, onEmergencyExit }: { chain: Wit
         const relayer = (w.relayer ?? (await w.getRelayer())).relayer;
         return combine(w.wallet!, relayer, asset.logAsset, rep);
       }
-      const wallet = chain === "base" ? w.baseWallet : chain === "elysium" ? w.elysiumWallet : chain === "bnb" ? w.bnbWallet : w.celoWallet;
+      const wallet = chain === "base" ? w.baseWallet : chain === "elysium" ? w.elysiumWallet : chain === "bnb" ? w.bnbWallet : chain === "robinhood" ? w.robinhoodWallet : w.celoWallet;
       if (!wallet) throw new OpError("Wallet is locked.");
-      return (chain === "base" ? combineBase : chain === "elysium" ? combineElysium : chain === "bnb" ? combineBnb : combineCelo)(wallet, rep, asset.logAsset);
+      return (chain === "base" ? combineBase : chain === "elysium" ? combineElysium : chain === "bnb" ? combineBnb : chain === "robinhood" ? combineRobinhood : combineCelo)(wallet, rep, asset.logAsset);
     };
     const r = await op.run(steps.map((s) => s.id === "prove" ? { ...s, label: "Get your balance ready" } : s), run);
     if (r) { await w.log({ kind: "combine", asset: asset.logAsset, hash: r.hash, chain }); refresh(); op.reset(); say("Notes combined. You can withdraw the larger amount now."); }
@@ -236,9 +242,9 @@ export function WithdrawFlow({ chain, back, seg, onEmergencyExit }: { chain: Wit
         const relayer = (w.relayer ?? (await w.getRelayer())).relayer;
         return withdraw(w.wallet!, relayer, asset.logAsset, feeMode === "deducted" && fee > 0n ? v - fee : v, dest as Hex, rep);
       }
-      const wallet = chain === "base" ? w.baseWallet : chain === "elysium" ? w.elysiumWallet : chain === "bnb" ? w.bnbWallet : w.celoWallet;
+      const wallet = chain === "base" ? w.baseWallet : chain === "elysium" ? w.elysiumWallet : chain === "bnb" ? w.bnbWallet : chain === "robinhood" ? w.robinhoodWallet : w.celoWallet;
       if (!wallet) throw new OpError("Wallet is locked.");
-      const fn = chain === "base" ? withdrawBase : chain === "elysium" ? withdrawElysium : chain === "bnb" ? withdrawBnb : withdrawCelo;
+      const fn = chain === "base" ? withdrawBase : chain === "elysium" ? withdrawElysium : chain === "bnb" ? withdrawBnb : chain === "robinhood" ? withdrawRobinhood : withdrawCelo;
       return fn(wallet, v, dest as Hex, rep, asset.logAsset);
     };
     const track = { kind: "withdraw" as const, chain, asset: asset.logAsset, amount: v.toString(), to: dest };

@@ -1,21 +1,20 @@
 "use client";
 // Automatic deposits from the funding account. While the wallet is open, the app watches the funding
-// account (an ordinary Sei address). When SEI or USDC arrives, it proves a deposit on this phone, sends
+// account (an ordinary Sei address). When USDC arrives (SEI is gas only), it proves a deposit on this phone, sends
 // it from the funding account, asks the testnet approval service, and the money lands in the hidden
 // balance. Deposits must come from the depositor's own account (only it can refund), so:
-//   SEI  : gas comes out of the SEI that arrived.
 //   USDC : if the account has no SEI for gas, the testnet sponsor sends just enough for one deposit.
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { DEPOSIT_CAP } from "@/lib/wallet/caps";
 import type { Hex } from "viem";
 import { useWallet } from "./WalletProvider";
 import {
-  deposit, depositBase, depositElysium, depositBnb, depositCelo, publicBalances, publicBaseBalances,
-  publicElysiumBalances, publicBnbBalances, publicCeloBalances, requestDepositGas, explain, fmt,
-  findPendingEvmDeposits, requestChainApprovalById, BASE_POOL, ELYSIUM_POOL, BNB_POOL, CELO_POOL,
+  deposit, depositBase, depositElysium, depositBnb, depositCelo, depositRobinhood, publicBalances, publicBaseBalances,
+  publicElysiumBalances, publicBnbBalances, publicCeloBalances, publicRobinhoodBalances, requestDepositGas, explain, fmt,
+  findPendingEvmDeposits, requestChainApprovalById, BASE_POOL, ELYSIUM_POOL, BNB_POOL, CELO_POOL, ROBINHOOD_POOL,
   POOL, readLeafFeeWei,
 } from "@/lib/wallet/engine";
-import { STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, chainAssets, chainAssetSymbol, type AssetId } from "@/lib/config";
+import { STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, ROBINHOOD_ENABLED, chainAssets, chainAssetSymbol, type AssetId } from "@/lib/config";
 import { getStellarAdapter } from "@/lib/wallet/stellar-adapter";
 
 const MIN_USDC = 500_000n;                 // 0.5 USDC (registry autoShieldMin overrides per asset)
@@ -74,7 +73,7 @@ export type Auto =
 
 /** Auto-shield state for the non-Sei deposit addresses (Phase 2). Public
  *  balances are always shown as public — never summed into private totals. */
-export type DepositChain = "base" | "elysium" | "stellar" | "bnb" | "celo";
+export type DepositChain = "base" | "elysium" | "stellar" | "bnb" | "celo" | "robinhood";
 export interface ChainDeposit {
   address: string | null;
   /** Public token on the deposit address, 6dp (Stellar converted from 7dp). */
@@ -148,7 +147,7 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
   const wref = useRef(w); wref.current = w;
   const [chains, setChains] = useState<Record<DepositChain, ChainDeposit>>(() => {
     const base: Record<DepositChain, ChainDeposit> = {
-      base: emptyChain("ETH"), elysium: emptyChain("HYPE"), stellar: emptyChain("XLM"), bnb: emptyChain("tBNB"), celo: emptyChain("CELO"),
+      base: emptyChain("ETH"), elysium: emptyChain("HYPE"), stellar: emptyChain("XLM"), bnb: emptyChain("tBNB"), celo: emptyChain("CELO"), robinhood: emptyChain("ETH"),
     };
     if (typeof window !== "undefined") {
       const saved = loadTracker();
@@ -170,10 +169,10 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
   });
   useEffect(() => { saveTracker(chains); }, [chains]);
   const chainsRef = useRef(chains); chainsRef.current = chains;
-  const chainFails = useRef<Record<DepositChain, number>>({ base: 0, elysium: 0, stellar: 0, bnb: 0, celo: 0 });
-  const chainNextAt = useRef<Record<DepositChain, number>>({ base: 0, elysium: 0, stellar: 0, bnb: 0, celo: 0 });
+  const chainFails = useRef<Record<DepositChain, number>>({ base: 0, elysium: 0, stellar: 0, bnb: 0, celo: 0, robinhood: 0 });
+  const chainNextAt = useRef<Record<DepositChain, number>>({ base: 0, elysium: 0, stellar: 0, bnb: 0, celo: 0, robinhood: 0 });
   const chainGasAsked = useRef<Record<string, string>>({});
-  const pendingScanAt = useRef<Record<DepositChain, number>>({ base: 0, elysium: 0, stellar: 0, bnb: 0, celo: 0 });
+  const pendingScanAt = useRef<Record<DepositChain, number>>({ base: 0, elysium: 0, stellar: 0, bnb: 0, celo: 0, robinhood: 0 });
   const setChain = useCallback((c: DepositChain, patch: Partial<ChainDeposit>) => {
     setChains((cur) => ({ ...cur, [c]: { ...cur[c], ...patch } }));
   }, []);
@@ -202,10 +201,6 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
       .find(({ x, have }) => have >= (x.autoShieldMin ?? MIN_USDC));
     if (tokenHit && tokenHit.sup > 0n && tokenHit.have <= tokenHit.sup) {
       setAuto({ s: "paused", asset: tokenHit.x.asset, amount: tokenHit.have });
-      return;
-    }
-    if (supSei > 0n && bal.sei > 0n && bal.sei <= supSei + KEEP_SEI && !tokenHit) {
-      setAuto({ s: "paused", asset: 1, amount: bal.sei });
       return;
     }
     if (Date.now() < nextAt.current) return;
@@ -249,17 +244,13 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
         return;
       }
       asset = tokenHit.x.asset; reserve = usdcGas;
-    } else if (bal.sei >= seiGas + leafFeeWei + KEEP_SEI + MIN_SEI_DEPOSIT) {
-      let a = ((bal.sei - seiGas - leafFeeWei - KEEP_SEI) / CENT) * CENT; // whole cents: round amounts are harder to match
-      if (MAX[1] !== undefined && a > MAX[1]) a = MAX[1];
-      asset = 1; amount = a; reserve = seiGas;
     } else {
+      // SEI is gas only (stablecoin-first): never auto-shield native SEI.
       setAuto((cur) => {
         if (cur.s === "private" || cur.s === "approval" || cur.s === "stuck") return cur;
         const smallToken = chainAssets("sei").filter((x) => x.token && x.autoShieldMin !== undefined)
           .map((x) => ({ x, have: bal.byAsset[x.asset] ?? 0n })).find(({ have }) => have > 0n);
         if (smallToken) return { s: "small", asset: smallToken.x.asset, have: smallToken.have, need: smallToken.x.autoShieldMin ?? MIN_USDC };
-        if (bal.sei >= SHOW_SMALL_SEI) return { s: "small", asset: 1, have: bal.sei, need: seiGas + leafFeeWei + KEEP_SEI + MIN_SEI_DEPOSIT };
         return { s: "watching" };
       });
       return;
@@ -326,13 +317,13 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
     };
     const jobs: Job[] = [];
 
-    const evm = async (chain: "base" | "elysium" | "bnb" | "celo") => {
-      const wallet = chain === "base" ? w.baseWallet : chain === "bnb" ? w.bnbWallet : chain === "celo" ? w.celoWallet : w.elysiumWallet;
-      if (!wallet || (chain === "elysium" && !ELYSIUM_ENABLED) || (chain === "bnb" && !BNB_ENABLED) || (chain === "celo" && !CELO_ENABLED)) {
+    const evm = async (chain: "base" | "elysium" | "bnb" | "celo" | "robinhood") => {
+      const wallet = chain === "base" ? w.baseWallet : chain === "bnb" ? w.bnbWallet : chain === "celo" ? w.celoWallet : chain === "robinhood" ? w.robinhoodWallet : w.elysiumWallet;
+      if (!wallet || (chain === "elysium" && !ELYSIUM_ENABLED) || (chain === "bnb" && !BNB_ENABLED) || (chain === "celo" && !CELO_ENABLED) || (chain === "robinhood" && !ROBINHOOD_ENABLED)) {
         setChain(chain, { status: "unavailable", address: from });
         return;
       }
-      let bal: { eth?: bigint; hype?: bigint; bnb?: bigint; celo?: bigint; usdc: bigint; byAsset: Record<number, bigint> };
+      let bal: { eth?: bigint; hype?: bigint; bnb?: bigint; celo?: bigint; usdc?: bigint; mockUsdg?: bigint; byAsset: Record<number, bigint> };
       let gp = 0n;
       try {
         bal = chain === "base"
@@ -341,11 +332,13 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
             ? await publicBnbBalances(wallet.client, from)
             : chain === "celo"
               ? await publicCeloBalances(wallet.client, from)
-              : await publicElysiumBalances(wallet.client, from);
+              : chain === "robinhood"
+                ? await publicRobinhoodBalances(wallet.client, from)
+                : await publicElysiumBalances(wallet.client, from);
         gp = await wallet.client.getGasPrice().catch(() => 0n);
       } catch { return; }
       const native = (bal.eth ?? bal.hype ?? bal.bnb ?? bal.celo) ?? 0n;
-      const basePatch: Partial<ChainDeposit> = { address: from, publicUsdc: bal.usdc, publicByAsset: bal.byAsset, publicNative: native };
+      const basePatch: Partial<ChainDeposit> = { address: from, publicUsdc: bal.usdc ?? bal.byAsset[2] ?? 0n, publicByAsset: bal.byAsset, publicNative: native };
       if (!enabled) { setChain(chain, { ...basePatch, status: "off" }); return; }
       // First registry token asset at/above its auto-shield floor.
       const hit = chainAssets(chain).filter((x) => x.token && x.autoShieldMin !== undefined)
@@ -358,7 +351,7 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
       // Recovery: a shield that landed in the pool but whose approval was
       // interrupted (tab switch / page kill / solver gap) leaves public
       // balance 0 and a PENDING deposit. Find it, show it, finish approval.
-      if (Date.now() - pendingScanAt.current[chain] > 45_000 && Date.now() >= chainNextAt.current[chain]) {
+      if (chain !== "robinhood" && Date.now() - pendingScanAt.current[chain] > 45_000 && Date.now() >= chainNextAt.current[chain]) {
         pendingScanAt.current[chain] = Date.now();
         const pool = chain === "base" ? BASE_POOL : chain === "bnb" ? BNB_POOL : chain === "celo" ? CELO_POOL : ELYSIUM_POOL;
         const pending = await findPendingEvmDeposits(wallet.client, pool, from).catch(() => []);
@@ -387,7 +380,7 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
       const amount = cap !== undefined && hit.have > cap ? cap : hit.have;
       // Shield msg.value is the pool leaf fee; the gas sponsor drip covers
       // gas + fee, so gate on both or auto-shield would loop stuck.
-      const pool = chain === "base" ? BASE_POOL : chain === "bnb" ? BNB_POOL : chain === "celo" ? CELO_POOL : ELYSIUM_POOL;
+      const pool = chain === "base" ? BASE_POOL : chain === "bnb" ? BNB_POOL : chain === "celo" ? CELO_POOL : chain === "robinhood" ? ROBINHOOD_POOL : ELYSIUM_POOL;
       const leafFeeWei = await readLeafFeeWei(wallet.client, pool).catch(() => null);
       if (leafFeeWei === null) return;
       const needGas = gp * 900_000n + leafFeeWei;
@@ -422,9 +415,9 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
           const report = (id: string, state: string) => {
             if (state === "active") setChain(chain, { status: "shielding", detail: STEP_TEXT[id] ?? "Shielding into your private balance" });
           };
-          return chain === "base" ? depositBase(wallet, amount, report, entry, hit.x.asset) : chain === "bnb" ? depositBnb(wallet, amount, report, entry, hit.x.asset) : chain === "celo" ? depositCelo(wallet, amount, report, entry, hit.x.asset) : depositElysium(wallet, amount, report, entry, hit.x.asset);
+          return chain === "base" ? depositBase(wallet, amount, report, entry, hit.x.asset) : chain === "bnb" ? depositBnb(wallet, amount, report, entry, hit.x.asset) : chain === "celo" ? depositCelo(wallet, amount, report, entry, hit.x.asset) : chain === "robinhood" ? depositRobinhood(wallet, amount, report, entry, hit.x.asset) : depositElysium(wallet, amount, report, entry, hit.x.asset);
         },
-        done: () => (chain === "base" ? w.refreshBase() : chain === "bnb" ? w.refreshBnb() : chain === "celo" ? w.refreshCelo() : w.refreshElysium()),
+        done: () => (chain === "base" ? w.refreshBase() : chain === "bnb" ? w.refreshBnb() : chain === "celo" ? w.refreshCelo() : chain === "robinhood" ? w.refreshRobinhood() : w.refreshElysium()),
       });
     };
 
@@ -470,6 +463,7 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
     if (!busy.current) await evm("elysium");
     if (!busy.current) await evm("bnb");
     if (!busy.current) await evm("celo");
+    if (!busy.current) await evm("robinhood");
     if (!busy.current) await stellar();
     const job = jobs.find((j) => Date.now() >= chainNextAt.current[j.chain]
       && (chainFails.current[j.chain] < 3 || chainsRef.current[j.chain].status === "approval"));
@@ -514,7 +508,7 @@ export function AutoShieldProvider({ children }: { children: React.ReactNode }) 
     // throttle resets so an interrupted approval resumes at once.
     const resume = () => {
       if (document.visibilityState !== "visible") return;
-      pendingScanAt.current = { base: 0, elysium: 0, stellar: 0, bnb: 0, celo: 0 };
+      pendingScanAt.current = { base: 0, elysium: 0, stellar: 0, bnb: 0, celo: 0, robinhood: 0 };
       void tickChains();
     };
     document.addEventListener("visibilitychange", resume);

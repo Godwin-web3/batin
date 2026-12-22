@@ -37,11 +37,17 @@ test("standing returns slots; expire marks expired but keeps the slot (forwardin
   // per asset (a wrong-token send to an escrow is not rescuable).
   assert.match(r.shieldAddresses["base:2"], /^0x[0-9a-fA-F]{40}$/);
   assert.match(r.shieldAddresses["base:3"], /^0x[0-9a-fA-F]{40}$/);
+  // Robinhood MockUSDG escrow registers under robinhood:3 (generic watcher).
+  assert.match(r.shieldAddresses["robinhood:3"], /^0x[0-9a-fA-F]{40}$/);
+  assert.notEqual(r.shieldAddresses["robinhood:3"].toLowerCase(), r.shieldAddresses["base:3"].toLowerCase());
   assert.notEqual(r.shieldAddresses["base:2"].toLowerCase(), r.shieldAddresses["base:3"].toLowerCase());
 });
 
 test("escrow registry: default Base factories, env override merges per chain", () => {
   assert.equal(DEFAULT_ESCROW_REGISTRY.base.assets["2"].factory, "0x188F5828d11f6c9b3E093F6dd9e3CFf81E7Bc3A1");
+  assert.equal(DEFAULT_ESCROW_REGISTRY.robinhood.pool, "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca");
+  assert.equal(DEFAULT_ESCROW_REGISTRY.robinhood.assets["3"].token, "0x6A57A748771f2d499E4B499B51075feB382218A2");
+  assert.equal(DEFAULT_ESCROW_REGISTRY.robinhood.assets["3"].factory, "0x6c90875714f92934a0134b725d639ef83548897e");
   const merged = parseEscrowRegistry(JSON.stringify({
     robinhood: { pool: "0x" + "33".repeat(20), assets: { "3": { factory: "0x" + "44".repeat(20), token: "0x" + "55".repeat(20), poseidon5: "0x" + "66".repeat(20), maxFeeAbs: "1000000" } } },
   }));

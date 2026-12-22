@@ -6,7 +6,7 @@ import { readAmount } from "./amount-text.ts";
 
 export const PAYROLL_CAP = 40;
 
-export type PayrollChain = "sei" | "base" | "stellar" | "elysium" | "bnb" | "celo";
+export type PayrollChain = "sei" | "base" | "stellar" | "elysium" | "bnb" | "celo" | "robinhood";
 export type RecipientKind = "address" | "handle" | "phone" | "link";
 
 /** How an employee is reached. Blank = claim link (no wallet needed first). */

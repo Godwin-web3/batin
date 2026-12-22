@@ -13,7 +13,7 @@ import { useAuto } from "../AutoShield";
 import { DepositCard, DepositTrackerBanner } from "../Deposit";
 import { AddPasskeyNotice } from "../Onboarding";
 import { fmt, deposit, withdraw, refund, explain } from "@/lib/wallet/engine";
-import { ASSETS, SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, chainAssets, type AssetId, type ChainKey } from "@/lib/config";
+import { ASSETS, SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, ROBINHOOD_ENABLED, chainAssets, type AssetId, type ChainKey } from "@/lib/config";
 import { sumUsdTotal, extraBalances, unlistedSymbol, unlistedNote } from "@/lib/wallet/asset-rows";
 import { StellarBalanceCard } from "../Stellar";
 import { fmtStellar, stellar7ToUsdc6 } from "@/lib/wallet/stellar-adapter";
@@ -53,10 +53,11 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
     elysium: ELYSIUM_ENABLED ? (w.elysiumState ? w.elysiumState.balances : null) : null,
     bnb: BNB_ENABLED ? (w.bnbState ? w.bnbState.balances : null) : null,
     celo: CELO_ENABLED ? (w.celoState ? w.celoState.balances : null) : null,
+    robinhood: ROBINHOOD_ENABLED ? (w.robinhoodState ? w.robinhoodState.balances : null) : null,
   };
   const chainOn: Record<ChainKey, boolean> = {
     sei: true, base: !!SOLVER_URL, stellar: STELLAR_ENABLED,
-    elysium: ELYSIUM_ENABLED, bnb: BNB_ENABLED, celo: CELO_ENABLED,
+    elysium: ELYSIUM_ENABLED, bnb: BNB_ENABLED, celo: CELO_ENABLED, robinhood: ROBINHOOD_ENABLED,
   };
   const stellarUsdc6 = STELLAR_ENABLED ? (w.stellarBalance ? stellar7ToUsdc6(w.stellarBalance.usdc) : null) : null;
   const { total, known: totalKnown } = sumUsdTotal([
@@ -85,7 +86,7 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
     .sort((a, b) => (b[1]! > a[1]! ? 1 : -1))[0]?.[0] ?? "sei";
   const payday = w.payroll.schedule && w.payroll.draft?.trim() ? duePayday(w.payroll.schedule) : null;
 
-  const pubBadge = (c: "base" | "elysium" | "stellar" | "bnb" | "celo", asset: AssetId, sym: string) => {
+  const pubBadge = (c: "base" | "elysium" | "stellar" | "bnb" | "celo" | "robinhood", asset: AssetId, sym: string) => {
     const d = auto.chains[c];
     const pub = d.publicByAsset?.[asset] ?? (asset === 2 ? d.publicUsdc : null);
     if (pub === null || pub === undefined || pub === 0n) return undefined;
@@ -93,10 +94,10 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
       ? `${fmt(pub, asset, 2)} ${sym} public. Shielding`
       : `${fmt(pub, asset, 2)} ${sym} public on deposit address`;
   };
-  const CHAIN_LABEL: Record<ChainKey, string> = { sei: "Sei", base: "Base", stellar: "Stellar", elysium: "Elysium", bnb: "BNB", celo: "Celo" };
+  const CHAIN_LABEL: Record<ChainKey, string> = { sei: "Sei", base: "Base", stellar: "Stellar", elysium: "Elysium", bnb: "BNB", celo: "Celo", robinhood: "Robinhood" };
   const syncErr: Record<ChainKey, string | null> = {
     sei: w.syncError, base: w.baseSyncError, stellar: w.stellarSyncError,
-    elysium: w.elysiumSyncError, bnb: w.bnbSyncError, celo: w.celoSyncError,
+    elysium: w.elysiumSyncError, bnb: w.bnbSyncError, celo: w.celoSyncError, robinhood: w.robinhoodSyncError,
   };
   const rows: AssetRow[] = (Object.keys(chainBalances) as ChainKey[]).flatMap((chain) => {
     const listed = chainAssets(chain);
@@ -105,7 +106,7 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
       const a = listed[0];
       return [{ key: chain, chain: chain as ChainChoice, title: `${a.symbol} · ${CHAIN_LABEL[chain]}`, sub: "Unavailable in this build. Any balance there is not shown, not gone", amount: null, sym: a.symbol, zero: false, unavailable: true }];
     }
-    const out: AssetRow[] = listed.map((a) => {
+    const out: AssetRow[] = listed.filter((a) => a.asset !== 1).map((a) => { // native gas assets (SEI/XLM) are never balance rows
       const isStellar = chain === "stellar";
       const raw = isStellar
         ? (w.stellarBalance ? (a.asset === 2 ? w.stellarBalance.usdc : w.stellarBalance.xlm) : null)
@@ -124,7 +125,7 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
         key: `${chain}-${a.asset}`, chain: chain as ChainChoice,
         title: `${a.symbol} · ${CHAIN_LABEL[chain]}`, sub,
         amount: raw === null ? null : isStellar ? fmtStellar(raw) : fmt(raw, a.asset),
-        sym: a.symbol, zero: raw === 0n && !badge, badge,
+        sym: a.symbol, zero: chain !== "robinhood" && raw === 0n && !badge, badge, // Robinhood row always visible
       };
     });
     // Balances in assets this build doesn't list for the chain (cNGN
@@ -154,7 +155,7 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
           <Lockup className="wm lockup" />
           <span className="grow" />
           <HatSwitch />
-          <span className="net" title="Testnet only. Sei, Base, Stellar, Elysium, BNB and Celo">Testnet</span>
+          <span className="net" title="Testnet only. Sei, Base, Stellar, Elysium, BNB, Celo and Robinhood">Testnet</span>
         </div>
       </header>
       <OfflineBar />
@@ -372,6 +373,7 @@ export function ChainDetail({ chain, back, go, goChain }: { chain: ChainChoice; 
         {chain === "elysium" ? <ElysiumBalanceCard goChain={goChain} /> : null}
         {chain === "bnb" ? <BNBBalanceCard goChain={goChain} /> : null}
         {chain === "celo" ? <CeloBalanceCard goChain={goChain} /> : null}
+        {chain === "robinhood" ? <RobinhoodBalanceCard goChain={goChain} /> : null}
         {chain === "stellar" ? <StellarBalanceCard onSend={() => goChain("send", "stellar")} onAdd={() => goChain("add", "stellar")} /> : null}
         {chain === "sei" ? (
           <section className="balance" aria-label="Private Sei balance" style={{ display: "grid", gap: 8 }}>
@@ -431,6 +433,36 @@ export function BaseBalanceCard({ goChain }: { goChain: GoChain }) {
         <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("send", "base"); }}>Send</button>
         <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("add", "base"); }}>Add USDC</button>
         <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("withdraw", "base"); }}>Withdraw</button>
+      </div>
+    </section>
+  );
+}
+
+/** Robinhood Chain testnet pool: MockUSDG private balance, same wallet. */
+export function RobinhoodBalanceCard({ goChain }: { goChain: GoChain }) {
+  const w = useWallet();
+  const bal = w.robinhoodState?.balances["3"] ?? 0n;
+  return (
+    <section className="balance" aria-label="Private Robinhood balance" style={{ display: "grid", gap: 8 }}>
+      <div className="vault-head">
+        <p className="label">Private Robinhood balance</p>
+        <button type="button" className="textbtn" onClick={() => w.syncRobinhood()} disabled={w.robinhoodSyncing}>
+          {w.robinhoodSyncing ? "Syncing…" : "Sync"}
+        </button>
+      </div>
+      <div className="row">
+        <span className="amt">{w.conceal ? <span className="concealed" aria-label="hidden" /> : w.robinhoodState ? fmt(bal, 3) : "…"}</span>
+        <span className="sym">MockUSDG</span>
+      </div>
+      <p className="tiny">
+        {w.robinhoodSyncError
+          ? "Couldn't read the Robinhood pool just now. Your money is safe. Tap Sync to retry."
+          : "On Robinhood Chain testnet, same wallet. MockUSDG is test money with no value, not Paxos USDG, and never counts in your dollar total. Instant shield, no approval wait."}
+      </p>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("send", "robinhood"); }}>Send</button>
+        <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("add", "robinhood"); }}>Add MockUSDG</button>
+        <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("withdraw", "robinhood"); }}>Withdraw</button>
       </div>
     </section>
   );

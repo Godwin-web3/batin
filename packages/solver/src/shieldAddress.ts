@@ -62,6 +62,15 @@ export const DEFAULT_ESCROW_REGISTRY: Record<string, EscrowChainCfg> = {
       "3": { factory: "0xbE26214FF631b5D8BaBaaD3E80A0f5d96286f605", token: "0xE7fC362c1389BfbA9c799E312f31F2F746a53361", poseidon5: "0xc479ABfb05501EBAdC2B11973Da8360641e98cd2", maxFeeAbs: "1000000" },
     },
   },
+  // Robinhood Chain testnet gen-3 pool, MockUSDG asset 3 only
+  // (deployments/robinhood-testnet.json). Instant shield, no ASP stage:
+  // the generic v2 watcher sweeps it like Base.
+  robinhood: {
+    pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca",
+    assets: {
+      "3": { factory: "0x6c90875714f92934a0134b725d639ef83548897e", token: "0x6A57A748771f2d499E4B499B51075feB382218A2", poseidon5: "0x51e3bca940aebf614b994fcfac9ab2db6e0e792d", maxFeeAbs: "1000000" },
+    },
+  },
 };
 export function parseEscrowRegistry(json: string | null | undefined): Record<string, EscrowChainCfg> {
   const out: Record<string, EscrowChainCfg> = JSON.parse(JSON.stringify(DEFAULT_ESCROW_REGISTRY));
@@ -121,6 +130,10 @@ const CHAINS: Record<string, { id: number; rpc: string; usdc: Hex; pool: Hex }> 
   elysium: { id: 99801, rpc: "https://testnet-rpc.elysium.kinetiq.xyz", usdc: "0x6A57A748771f2d499E4B499B51075feB382218A2", pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca" },
   bnb: { id: 97, rpc: "https://bsc-testnet-rpc.publicnode.com", usdc: "0x6A57A748771f2d499E4B499B51075feB382218A2", pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca" },
   celo: { id: 11142220, rpc: "https://forno.celo-sepolia.celo-testnet.org", usdc: "0x01C5C0122039549AD1493B8220cABEdD739BC44E", pool: "0x4451f9364AC7CF3f4a1791b6C613F471A969AB45" },
+  // usdc field = MockUSDG (asset 3); no legacy vault/escrow factory here,
+  // this entry exists so the generic per-asset escrow watcher can build
+  // clients for robinhood:3.
+  robinhood: { id: 46630, rpc: "https://rpc.testnet.chain.robinhood.com", usdc: "0x6A57A748771f2d499E4B499B51075feB382218A2", pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca" },
 };
 const FACTORY_ABI = parseAbi([
   "function vaultAddress(bytes32) view returns (address)",
@@ -194,14 +207,18 @@ export class ShieldAddresses {
   // normalise them to 2 (see receipts()).
   #receipts: {receiver:string;chain:string;assetId?:number;amount:string;tx:string;depositId:string|null;at:string}[] = [];
   #escrowRegistry: Record<string, EscrowChainCfg>;
+  #rpcs: Record<string, string>;
 
   constructor(opts: {
     file: string; evmPrivateKey: Hex; seed: Uint8Array; prover: ShieldRequester;
     groth16: Prover; stellarAsp?: StellarKeypair | null;
     approve: (chain: string, id: bigint, commitments: string[]) => Promise<void>;
     escrowRegistry?: Record<string, EscrowChainCfg>;
+    /** Per-chain RPC overrides (e.g. ROBINHOOD_RPC_URL); default: CHAINS rpc. */
+    rpcs?: Record<string, string>;
   }) {
     this.#escrowRegistry = opts.escrowRegistry ?? DEFAULT_ESCROW_REGISTRY;
+    this.#rpcs = opts.rpcs ?? {};
     this.#file = opts.file;
     this.#key = opts.evmPrivateKey;
     this.#seed = opts.seed;
@@ -267,7 +284,8 @@ export class ShieldAddresses {
   }
 
   #clients(chainName: string) {
-    const c = CHAINS[chainName];
+    const base = CHAINS[chainName];
+    const c = this.#rpcs[chainName] ? { ...base, rpc: this.#rpcs[chainName] } : base;
     const chain = defineChain({
       id: c.id, name: chainName,
       nativeCurrency: { name: "Native", symbol: "NATIVE", decimals: 18 },

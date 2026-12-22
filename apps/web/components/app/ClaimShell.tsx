@@ -9,10 +9,10 @@ import { fmtStellar } from "@/lib/wallet/stellar-adapter";
 import { getStellarAdapter } from "@/lib/wallet/stellar-adapter";
 import { RestoreFlow, Unlock } from "./Onboarding";
 import { StartFlow } from "./Start";
-import { useClaim, useBaseClaim, useElysiumClaim, useBnbClaim, useCeloClaim } from "./Screens";
+import { useClaim, useBaseClaim, useElysiumClaim, useBnbClaim, useCeloClaim, useRobinhoodClaim } from "./Screens";
 import { Top, Success, Skeleton } from "./ui";
-import { fmt, isBaseLink, isElysiumLink, isBnbLink, isCeloLink } from "@/lib/wallet/engine";
-import { ASSETS, NETWORK, CONTRACTS, BASE_NETWORK, ELYSIUM_NETWORK, BNB_NETWORK, CELO_NETWORK, SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, txUrl, baseTxUrl, elysiumTxUrl, bnbTxUrl, celoTxUrl, chainAssets, chainAsset, chainAssetSymbol, isAssetId, type AssetId, type ChainKey } from "@/lib/config";
+import { fmt, isBaseLink, isElysiumLink, isBnbLink, isCeloLink, isRobinhoodLink } from "@/lib/wallet/engine";
+import { ASSETS, NETWORK, CONTRACTS, BASE_NETWORK, ELYSIUM_NETWORK, BNB_NETWORK, CELO_NETWORK, ROBINHOOD_NETWORK, SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, ROBINHOOD_ENABLED, txUrl, baseTxUrl, elysiumTxUrl, bnbTxUrl, celoTxUrl, robinhoodTxUrl, chainAssets, chainAsset, chainAssetSymbol, isAssetId, type AssetId, type ChainKey } from "@/lib/config";
 import { IconWarn } from "./icons";
 
 /** Why a link can't be claimed here, naming what the chain's pool holds. */
@@ -46,6 +46,9 @@ export function ClaimShell() {
   const celoClaim = useCeloClaim(link);
   const [celoDest, setCeloDest] = useState<"undecided" | "public">("undecided");
   const [celoTo, setCeloTo] = useState("");
+  const robinhoodClaim = useRobinhoodClaim(link);
+  const [robinhoodDest, setRobinhoodDest] = useState<"undecided" | "public">("undecided");
+  const [robinhoodTo, setRobinhoodTo] = useState("");
   const started = useRef(false);
   // A Base link (Base Sepolia pool, USDC) claims on Base, never onto Sei,
   // and never automatically: the receiver picks where it lands first.
@@ -57,14 +60,15 @@ export function ClaimShell() {
   // A Celo link (Celo Sepolia pool, real USDC) claims on Celo only, never
   // onto Sei, never automatically.
   const celoLink = !!link && !bad && isCeloLink(link);
+  const robinhoodLink = !!link && !bad && isRobinhoodLink(link);
   // Cross-chain solver (testnet prototype): only for USDC links, and only
   // when a solver URL is configured. SEI links and unconfigured builds keep
   // the existing claim flow exactly as it was.
-  const solverPossible = !!SOLVER_URL && !!link && !bad && !baseLink && !elysiumLink && !bnbLink && !celoLink && link.chainId === BigInt(NETWORK.chainId) && link.tokenId === ASSET_USDC;
+  const solverPossible = !!SOLVER_URL && !!link && !bad && !baseLink && !elysiumLink && !bnbLink && !celoLink && !robinhoodLink && link.chainId === BigInt(NETWORK.chainId) && link.tokenId === ASSET_USDC;
   // Private Stellar claiming (preview flag): same USDC Sei links. Offered
   // whether or not a solver is configured, and — like the solver choices —
   // its mere presence stops the auto-claim: the receiver picks, always.
-  const stellarPossible = STELLAR_ENABLED && !!link && !bad && !baseLink && !elysiumLink && !bnbLink && !celoLink && link.chainId === BigInt(NETWORK.chainId) && link.tokenId === ASSET_USDC;
+  const stellarPossible = STELLAR_ENABLED && !!link && !bad && !baseLink && !elysiumLink && !bnbLink && !celoLink && !robinhoodLink && link.chainId === BigInt(NETWORK.chainId) && link.tokenId === ASSET_USDC;
   const stellarNotWired = !getStellarAdapter().wired;
   const { chains: solverChains, settled: solverSettled, unavailable: solverUnavailable, checking: solverChecking, reason: solverReason, retry: retrySolver } = useSolverChains(solverPossible);
   const [dest, setDest] = useState<"undecided" | "sei" | "solver" | "stellar">("undecided");
@@ -100,6 +104,10 @@ export function ClaimShell() {
       else if (isCeloLink(l)) {
         if (!CELO_ENABLED) setBad("This is a Celo link. Celo claiming isn't enabled in this build, so it can't be claimed here. And it will not be claimed into Sei instead.");
       }
+      else if (isRobinhoodLink(l)) {
+        if (!ROBINHOOD_ENABLED) setBad("This is a Robinhood link. Robinhood claiming isn't enabled in this build, so it can't be claimed here. And it will not be claimed into Sei instead.");
+      }
+      else if (l.chainId === BigInt(ROBINHOOD_NETWORK.chainId)) setBad(chainLinkBad("robinhood", "Robinhood", l.tokenId));
       else if (l.chainId === BigInt(CELO_NETWORK.chainId)) setBad(chainLinkBad("celo", "Celo", l.tokenId));
       else if (l.chainId === BigInt(BNB_NETWORK.chainId)) setBad(chainLinkBad("bnb", "BNB", l.tokenId));
       else if (l.chainId === BigInt(ELYSIUM_NETWORK.chainId)) setBad(chainLinkBad("elysium", "Elysium", l.tokenId));
@@ -121,11 +129,11 @@ export function ClaimShell() {
     if ((solverPossible || stellarPossible) && dest !== "sei") return;
     // Base links are never auto-claimed: private Base balance or a public
     // Base address is the receiver's explicit choice.
-    if (baseLink || elysiumLink || bnbLink || celoLink) return;
+    if (baseLink || elysiumLink || bnbLink || celoLink || robinhoodLink) return;
     started.current = true; start();
-  }, [w.phase, link, bad, start, solverPossible, stellarPossible, dest, baseLink, elysiumLink, bnbLink, celoLink]);
+  }, [w.phase, link, bad, start, solverPossible, stellarPossible, dest, baseLink, elysiumLink, bnbLink, celoLink, robinhoodLink]);
 
-  const linkChain: ChainKey = baseLink ? "base" : elysiumLink ? "elysium" : bnbLink ? "bnb" : celoLink ? "celo" : "sei";
+  const linkChain: ChainKey = baseLink ? "base" : elysiumLink ? "elysium" : bnbLink ? "bnb" : celoLink ? "celo" : robinhoodLink ? "robinhood" : "sei";
   const a = link ? Number(link.tokenId) : 1;
   const amount = stellarLink
     ? `${fmtStellar(stellarLink.link.amount)} ${chainAssetSymbol("stellar", Number(stellarLink.link.tokenId))}`
@@ -150,6 +158,7 @@ export function ClaimShell() {
           {elysiumLink ? <p className="intro">This link pays out on Elysium, not Sei. MockUSDC has no value.</p> : null}
           {bnbLink ? <p className="intro">This link pays out on BNB, not Sei. MockUSDC has no value.</p> : null}
           {celoLink ? <p className="intro">This link pays out on Celo, not Sei.</p> : null}
+          {robinhoodLink ? <p className="intro">This link pays out on Robinhood, not Sei. MockUSDG is test money.</p> : null}
           {stellarLink ? <p className="intro">This link pays out on Stellar, not Sei.</p> : null}
           {stellarPossible ? <p className="intro">You&apos;ll choose Sei or Stellar after setup{stellarNotWired ? " (Stellar claiming isn't connected yet)" : ""}.</p> : null}
           <StartFlow context="claim" onWallet={(how) => w.create(how)} onRestore={() => setOb("restore")} />
@@ -400,6 +409,67 @@ export function ClaimShell() {
           <button className="btn block" onClick={() => celoClaim.startPrivate()}>Claim into my private Celo balance</button>
           <p className="help">Stays private. No gas needed.</p>
           <button className="btn ghost block" onClick={() => setCeloDest("public")}>Claim to a public Celo address</button>
+          <p className="help">The withdrawal is public.</p>
+        </>
+      )}
+      <p className="tiny">Testnet funds only. A link works once; the first claim wins.</p>
+    </div>
+  );
+  else if (robinhoodLink && link) body = (
+    <div className="screen">
+      <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Payment link · Robinhood</p><h2 className="gift-amt">{amount}</h2></div></div>
+      {robinhoodClaim.op.steps ? (
+        <>
+          {robinhoodClaim.op.view}
+          {robinhoodClaim.res?.status === "claimed" ? (
+            <div className="result">
+              <Success />
+              <p className="big">It&apos;s yours, privately on Robinhood.</p>
+              <p className="muted">{robinhoodClaim.res.hash ? <a href={robinhoodTxUrl(robinhoodClaim.res.hash)}>View the Robinhood transaction</a> : null}</p>
+              <Link href="/app" className="btn block">Open your wallet</Link>
+            </div>
+          ) : robinhoodClaim.res?.status === "withdrawn" ? (
+            <div className="result">
+              <Success />
+              <p className="big">Sent to your Robinhood address.</p>
+              <p className="muted">{robinhoodClaim.res.hash ? <a href={robinhoodTxUrl(robinhoodClaim.res.hash)}>View the withdrawal</a> : null}</p>
+              <Link href="/app" className="btn block">Open your wallet</Link>
+            </div>
+          ) : robinhoodClaim.res?.status === "claimed-not-withdrawn" ? (
+            <div className="result">
+              <p className="big">Claimed. The withdrawal didn&apos;t go through.</p>
+              <p className="muted">Your {amount} is safe in your private Robinhood balance. Withdraw it from Home. {robinhoodClaim.res.claimHash ? <a href={robinhoodTxUrl(robinhoodClaim.res.claimHash)}>View the claim</a> : null}</p>
+              <Link href="/app" className="btn block">Open your wallet</Link>
+            </div>
+          ) : robinhoodClaim.res?.status === "already-claimed" ? (
+            <div className="result"><p className="big">Already claimed.</p><p className="muted">Someone opened it first, or the sender took it back. Nothing was spent.</p><Link href="/app" className="btn ghost block">Go to the wallet</Link></div>
+          ) : robinhoodClaim.res?.status === "not-found" ? (
+            <div className="result"><p className="big">Not in the Robinhood pool yet.</p><p className="muted">Wait a moment and try again.</p>
+              <button className="btn block" onClick={() => robinhoodClaim.reset()}>Try again</button></div>
+          ) : robinhoodClaim.op.error && !robinhoodClaim.op.running ? (
+            <button className="btn block" onClick={() => robinhoodClaim.reset()}>Back to the choices</button>
+          ) : null}
+        </>
+      ) : robinhoodDest === "public" ? (
+        <>
+          <p className="intro">The withdrawal to this address is public. Use a fresh one.</p>
+          <div className="field">
+            <label htmlFor="robinhood-to">To (Robinhood address)</label>
+            <input id="robinhood-to" className="input mono" placeholder="0x…" value={robinhoodTo} onChange={(e) => setRobinhoodTo(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+            <div className="chips">
+              <button className="chip" type="button" onClick={async () => { try { setRobinhoodTo((await navigator.clipboard.readText()).trim()); } catch {} }}>Paste</button>
+            </div>
+          </div>
+          {robinhoodClaim.res?.status === "bad-address" ? <p className="field err" role="alert">{robinhoodClaim.res?.message ?? "That address is not valid. Nothing has been claimed yet."}</p> : null}
+          <button className="btn block" disabled={!robinhoodTo.trim()} onClick={() => robinhoodClaim.startPublic(robinhoodTo)}>Claim and withdraw to this address</button>
+          <button className="btn ghost block" onClick={() => setRobinhoodDest("undecided")}>Back</button>
+        </>
+      ) : (
+        <>
+          <p className="intro">Choose where it lands on Robinhood.</p>
+          <button className="btn block" onClick={() => robinhoodClaim.startPrivate()}>Claim into my private Robinhood balance</button>
+          <p className="help">Stays private. No gas needed.</p>
+          <button className="btn ghost block" onClick={() => setRobinhoodDest("public")}>Claim to a public Robinhood address</button>
           <p className="help">The withdrawal is public.</p>
         </>
       )}

@@ -5,7 +5,7 @@ import {
   type PublicClient, type Hex, type Account, type WalletClient, type Abi, type Chain,
 } from "viem";
 import {
-  BatinWallet, ATLANTIC_2, BASE_SEPOLIA, ELYSIUM_TESTNET, BNB_TESTNET, BATIN_POOL_ABI, callArgs, scanEvents, scanEventsAsync, leavesOfEvents, deriveKeys, encodeAddress, decodeAddress,
+  BatinWallet, ATLANTIC_2, BASE_SEPOLIA, ELYSIUM_TESTNET, BNB_TESTNET, ROBINHOOD_TESTNET, BATIN_POOL_ABI, callArgs, scanEvents, scanEventsAsync, leavesOfEvents, deriveKeys, encodeAddress, decodeAddress,
   relayerSubmitter, provedTxToJSON, formatLink, parseLink, ZERO_ADDRESS, claimLinkToSolver, poolAbiFor, poolFunctionName,
   fetchEscrowSweeps, escrowShieldAddressV2,
   type ScanResult, type ProvedTx, type Link, type OwnedNote, type SolverQuote, type AccountKeys,
@@ -14,7 +14,7 @@ import { depositIdFromLogs } from "./deposit-log";
 import { readAmount } from "./amount-text";
 import { syncPoolEvents, type SyncInfo } from "./events";
 import { workerProver, type ProveProgress } from "./prover";
-import { CONTRACTS, NETWORK, BASE_CONTRACTS, BASE_NETWORK, ELYSIUM_CONTRACTS, ELYSIUM_NETWORK, BNB_CONTRACTS, BNB_NETWORK, CELO_CONTRACTS, CELO_NETWORK, CELO_SEPOLIA, ASSETS, chainAsset, chainAssets, chainAssetSymbol, type AssetId, type ChainKey } from "@/lib/config";
+import { CONTRACTS, NETWORK, BASE_CONTRACTS, BASE_NETWORK, ELYSIUM_CONTRACTS, ELYSIUM_NETWORK, BNB_CONTRACTS, BNB_NETWORK, CELO_CONTRACTS, CELO_NETWORK, CELO_SEPOLIA, ROBINHOOD_CONTRACTS, ROBINHOOD_NETWORK, ASSETS, chainAsset, chainAssets, chainAssetSymbol, type AssetId, type ChainKey } from "@/lib/config";
 import { capProblem } from "./caps";
 import { readLeafFeeWei, shieldValue } from "./leaf-fee";
 export { readLeafFeeWei } from "./leaf-fee";
@@ -174,7 +174,7 @@ function solverErrorText(body: any, fallback: string): string {
 
 interface EvmChainSpec {
   /** Key used in the relay path and in address validation. */
-  id: "base" | "elysium" | "bnb" | "celo";
+  id: "base" | "elysium" | "bnb" | "celo" | "robinhood";
   /** Name shown to the user. */
   label: string;
   /** "a" or "an", matching how the label is pronounced. */
@@ -390,6 +390,13 @@ const celoOps = makeEvmChainOps({
   id: "celo", label: "Celo", article: "a",
   chain: CELO_SEPOLIA, network: CELO_NETWORK, contracts: CELO_CONTRACTS, logChunk: 9000n, gasName: "Celo Sepolia CELO",
 });
+// Robinhood Chain testnet: depth-27 multi-asset pool, MockUSDG (asset 3),
+// instant shield, no ASP. Real Paxos USDG is a mainnet gate.
+const robinhoodOps = makeEvmChainOps({
+  id: "robinhood", label: "Robinhood", article: "a",
+  chain: ROBINHOOD_TESTNET, network: ROBINHOOD_NETWORK, contracts: ROBINHOOD_CONTRACTS, logChunk: 9000n, gasName: "Robinhood testnet ETH",
+  depth: ROBINHOOD_CONTRACTS.depth, generation: ROBINHOOD_CONTRACTS.generation,
+});
 
 export const openBaseWallet = baseOps.openWallet;
 export const baseRelayInfo = baseOps.relayInfo;
@@ -430,6 +437,16 @@ export const isCeloLink = celoOps.isLink;
 export const claimCeloLink = celoOps.claimLink;
 export const combineCelo = celoOps.combine;
 export const emergencyExitCelo = celoOps.exitSelf;
+
+export const openRobinhoodWallet = robinhoodOps.openWallet;
+export const robinhoodRelayInfo = robinhoodOps.relayInfo;
+export const withdrawRobinhood = robinhoodOps.withdraw;
+export const sendRobinhood = robinhoodOps.send;
+export const createLinkRobinhood = robinhoodOps.createLink;
+export const isRobinhoodLink = robinhoodOps.isLink;
+export const claimRobinhoodLink = robinhoodOps.claimLink;
+export const combineRobinhood = robinhoodOps.combine;
+export const emergencyExitRobinhood = robinhoodOps.exitSelf;
 
 
 // ------------------------------------------------------------------ amounts
@@ -505,6 +522,10 @@ export async function connectInjectedCelo(): Promise<Funder> {
   return connectInjectedOn(CELO_SEPOLIA, "Shielding on Celo needs a browser wallet (for example MetaMask) holding Celo Sepolia USDC and a little Celo Sepolia CELO for gas. Open Batin inside your wallet app's browser. Receiving and sending privately on Celo need no wallet at all.");
 }
 
+export async function connectInjectedRobinhood(): Promise<Funder> {
+  return connectInjectedOn(ROBINHOOD_TESTNET, "Shielding on Robinhood needs a browser wallet (for example MetaMask) with a little Robinhood testnet ETH for gas. MockUSDG itself is a free public mint. Open Batin inside your wallet app's browser. Receiving and sending privately on Robinhood need no wallet at all.");
+}
+
 export async function connectInjectedBase(): Promise<Funder> {
   return connectInjectedOn(BASE_SEPOLIA, "Shielding on Base needs a browser wallet (for example MetaMask) holding Base Sepolia USDC and a little Base Sepolia ETH for gas. Open Batin inside your wallet app's browser. Receiving and sending privately on Base need no wallet at all.");
 }
@@ -514,13 +535,14 @@ function funderWallet(f: Funder, chain: typeof ATLANTIC_2 = ATLANTIC_2): WalletC
   const rpc = chain.id === BASE_SEPOLIA.id ? BASE_NETWORK.rpc
     : chain.id === ELYSIUM_TESTNET.id ? ELYSIUM_NETWORK.rpc
     : chain.id === BNB_TESTNET.id ? BNB_NETWORK.rpc
-    : chain.id === CELO_SEPOLIA.id ? CELO_NETWORK.rpc : NETWORK.rpc;
+    : chain.id === CELO_SEPOLIA.id ? CELO_NETWORK.rpc
+    : chain.id === ROBINHOOD_TESTNET.id ? ROBINHOOD_NETWORK.rpc : NETWORK.rpc;
   return createWalletClient({ account: f.account, chain, transport: http(rpc) });
 }
 
 /** Ask the solver for a tiny native gas drip for a deposit account holding
  *  public USDC/MockUSDC (Base/Elysium/BNB/Celo mirror of the Sei sponsor). Returns the code. */
-export async function requestDepositGas(chain: "base" | "elysium" | "bnb" | "celo", address: Hex): Promise<string> {
+export async function requestDepositGas(chain: "base" | "elysium" | "bnb" | "celo" | "robinhood", address: Hex): Promise<string> {
   const r = await fetch(`/api/solver/${chain}-relay/gas`, {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ address }),
@@ -587,6 +609,15 @@ export const CELO_USDC = CELO_CONTRACTS.usdc as Hex;
 export async function publicCeloBalances(client: PublicClient, a: Hex) {
   const { native, byAsset } = await publicAssetBalances(client, "celo", a);
   return { celo: native, usdc: byAsset[2] ?? 0n, byAsset };
+}
+
+export const ROBINHOOD_POOL = ROBINHOOD_CONTRACTS.pool as Hex;
+export const ROBINHOOD_MOCK_USDG = ROBINHOOD_CONTRACTS.mockUsdg as Hex;
+
+/** Public Robinhood testnet balances: ETH for gas, MockUSDG to shield. */
+export async function publicRobinhoodBalances(client: PublicClient, a: Hex) {
+  const { native, byAsset } = await publicAssetBalances(client, "robinhood", a);
+  return { eth: native, mockUsdg: byAsset[3] ?? 0n, byAsset };
 }
 
 const GAS_BUFFER = 8n * 10n ** 16n; // 0.08 SEI covers approve + shield at testnet gas prices
@@ -757,6 +788,83 @@ export async function depositBase(
   if (id < 0n) {
     throw new OpError("The deposit landed on Base but its leaf index couldn't be read.", `Deposit transaction ${hash}. Sync to see your private ${reg.symbol} balance.`);
   }
+  report("submit", "done", "shielded");
+  report("approve", "done", "instant — no approval wait");
+  report("final", "active");
+  await w.sync(rc.blockNumber);
+  report("final", "done");
+  return { id, hash, from };
+}
+
+
+/**
+ * Shield MockUSDG into the private Robinhood balance. Instant shield
+ * (depth-27, no ASP), self-submitted from browser wallet or entry
+ * deposit address. MockUSDG is a public mint: short balance topped up.
+ */
+export async function depositRobinhood(
+  w: AppWallet, amount: bigint, report: Reporter, entry?: Account, asset: AssetId = 3,
+): Promise<{ id: bigint; hash: Hex; approvedHash?: string; from: Hex }> {
+  const reg = chainAsset("robinhood", asset);
+  if (!reg?.token) throw new OpError(`The Robinhood pool doesn't hold ${ASSETS[asset].symbol} yet.`, `On Robinhood, Batin holds ${chainAssets("robinhood").map((a) => a.symbol).join(" and ")}. Nothing was deposited.`);
+  const token = reg.token as Hex;
+  const over = capProblem(asset, amount);
+  if (over) throw new OpError(over.replace("on testnet", "on Robinhood testnet"));
+  const client = w.client;
+  report("check", "active");
+  const f: Funder = entry ? { kind: "entry", account: entry } : await connectInjectedRobinhood();
+  const from = funderAddress(f);
+  const bal = await publicRobinhoodBalances(client, from);
+  const gasPrice = await client.getGasPrice().catch(() => 0n);
+  const leafFeeWei = await readLeafFeeWei(client, ROBINHOOD_POOL);
+  const needEth = gasPrice * 900_000n + leafFeeWei;
+  if (bal.eth === 0n || (needEth > 0n && bal.eth < needEth)) {
+    throw new OpError(
+      `That ${entry ? "deposit address" : "wallet"} needs a little Robinhood testnet ETH for gas (about ${fmtEth(needEth)} ETH). It has ${fmtEth(bal.eth)}.`,
+      entry
+        ? `Batin asks the testnet gas sponsor automatically. If it is out, send a little Robinhood testnet ETH to the same address and the ${reg.symbol} moves on its own.`
+        : "Get free Robinhood testnet ETH from the Robinhood faucet, then come back. The sponsor pays gas for private sends and claims, but a deposit is submitted by your own wallet.",
+    );
+  }
+  report("check", "done");
+  report("sync", "active");
+  await w.sync();
+  report("sync", "done");
+  report("prove", "active");
+  const tx = await w.shield(BigInt(asset), amount);
+  report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
+  const sendRh = async (req: any): Promise<Hex> => {
+    try { return await send(f, client, req, ROBINHOOD_TESTNET); }
+    catch (e: any) {
+      if (/insufficient funds|exceeds the balance/i.test(String(e?.shortMessage ?? e?.message ?? e))) {
+        throw new OpError("Not enough Robinhood testnet ETH to pay for gas.", "Top up that wallet from the Robinhood faucet and try again. Nothing was shielded.");
+      }
+      throw explain(e);
+    }
+  };
+  report("allow", "active");
+  if (reg.mock && (bal.byAsset[asset] ?? 0n) < amount) {
+    const mintAbi = parseAbi(["function mint(address,uint256)"]);
+    const mh = await sendRh({ address: token, abi: mintAbi, functionName: "mint", args: [from, amount - (bal.byAsset[asset] ?? 0n)] });
+    const mrc = await client.waitForTransactionReceipt({ hash: mh });
+    if (mrc.status !== "success") throw new OpError("The MockUSDG mint failed on-chain.");
+  }
+  const allowance = (await client.readContract({ address: token, abi: ERC20, functionName: "allowance", args: [from, ROBINHOOD_POOL] })) as bigint;
+  if (allowance < amount) {
+    const h = await sendRh({ address: token, abi: ERC20, functionName: "approve", args: [ROBINHOOD_POOL, amount] });
+    const rc = await client.waitForTransactionReceipt({ hash: h });
+    if (rc.status !== "success") throw new OpError(`The ${reg.symbol} approval failed on Robinhood.`);
+  }
+  report("allow", "done");
+  report("submit", "active");
+  const hash = await sendRh({ address: ROBINHOOD_POOL, abi: poolAbiFor(tx, 3), functionName: "shield", args: callArgs(tx) as any, value: shieldValue(BigInt(asset), amount, leafFeeWei) });
+  const rc = await client.waitForTransactionReceipt({ hash });
+  if (rc.status !== "success") throw new OpError("The deposit transaction reverted on Robinhood.", hash);
+  const shielded = rc.logs
+    .map((l) => { try { return decodeEventLog({ abi: poolAbiFor(tx, 3) as Abi, data: l.data, topics: l.topics }); } catch { return null; } })
+    .find((d) => d?.eventName === "Shielded");
+  const id = shielded ? BigInt((shielded.args as any).firstLeafIndex) : -1n;
+  if (id < 0n) throw new OpError("The deposit landed on Robinhood but its leaf index couldn't be read.", `Deposit transaction ${hash}. Sync to see your private ${reg.symbol} balance.`);
   report("submit", "done", "shielded");
   report("approve", "done", "instant — no approval wait");
   report("final", "active");
@@ -1236,12 +1344,13 @@ export async function createLink(w: AppWallet, relayer: Hex, asset: AssetId, amo
 export function linkUrlFor(n: OwnedNote): string | null { return linkUrlForChain(n, "sei"); }
 
 /** Rebuild a sent link's URL from its scanned note, on whichever pool funded it. */
-export function linkUrlForChain(n: OwnedNote, chain: "sei" | "base" | "elysium" | "bnb" | "celo"): string | null {
+export function linkUrlForChain(n: OwnedNote, chain: "sei" | "base" | "elysium" | "bnb" | "celo" | "robinhood"): string | null {
   if (n.kind !== "link" || !n.linkSecret) return null;
   const cfg = chain === "base" ? { chainId: BASE_NETWORK.chainId, pool: BASE_CONTRACTS.pool }
     : chain === "elysium" ? { chainId: ELYSIUM_NETWORK.chainId, pool: ELYSIUM_CONTRACTS.pool }
     : chain === "bnb" ? { chainId: BNB_NETWORK.chainId, pool: BNB_CONTRACTS.pool }
     : chain === "celo" ? { chainId: CELO_NETWORK.chainId, pool: CELO_CONTRACTS.pool }
+    : chain === "robinhood" ? { chainId: ROBINHOOD_NETWORK.chainId, pool: ROBINHOOD_CONTRACTS.pool }
     : { chainId: NETWORK.chainId, pool: POOL };
   const l: Link = { chainId: BigInt(cfg.chainId), pool: cfg.pool.toLowerCase(), tokenId: n.note.tokenId, amount: n.note.amount, linkSecret: n.linkSecret };
   return formatLink(l, location.origin);
@@ -1347,7 +1456,7 @@ export async function withdraw(w: AppWallet, relayer: Hex, asset: AssetId, amoun
  */
 async function selfExitCore(opts: {
   w: AppWallet; entry: Account; chain: Chain; label: string;
-  destChain: "sei" | "base" | "elysium" | "bnb" | "celo"; gasName: string;
+  destChain: "sei" | "base" | "elysium" | "bnb" | "celo" | "robinhood"; gasName: string;
   asset: AssetId; amount: bigint | null; recipient: Hex; report: Reporter;
 }): Promise<{ hash: Hex; amount: bigint; route: "emergencyExit" | "transact"; proveMs: number }> {
   const { w, entry, label, asset, recipient, report } = opts;

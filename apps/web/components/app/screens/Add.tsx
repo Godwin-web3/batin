@@ -9,11 +9,12 @@ import { FundingCard } from "../Funding";
 import { useAuto } from "../AutoShield";
 import { DepositCard } from "../Deposit";
 import { fmt, parseAmount, deposit, refund, connectInjected, publicBalances, explain, depositBase, connectInjectedBase, publicBaseBalances, type Funder } from "@/lib/wallet/engine";
-import { ASSETS, txUrl, baseTxUrl, SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, chainAssets, chainAsset, type AssetId } from "@/lib/config";
+import { ASSETS, txUrl, baseTxUrl, SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, ROBINHOOD_ENABLED, chainAssets, chainAsset, type AssetId } from "@/lib/config";
 import { StellarAddForm } from "../Stellar";
 import { ElysiumAddForm } from "../Elysium";
 import { BNBAddForm } from "../Bnb";
 import { CeloAddForm } from "../Celo";
+import { RobinhoodAddForm } from "../Robinhood";
 import { ChainSeg } from "./shared";
 import type { View, ChainChoice } from "./shared";
 import { Send } from "./Send";
@@ -118,7 +119,7 @@ export function Add({ back, initialChain = "sei", goReceive }: { back: () => voi
   const op = useOp();
   const [toast, say] = useToast();
   const [chain, setChain] = useState<ChainChoice>(
-    (initialChain === "base" && !SOLVER_URL) || (initialChain === "stellar" && !STELLAR_ENABLED) || (initialChain === "elysium" && !ELYSIUM_ENABLED) || (initialChain === "bnb" && !BNB_ENABLED) || (initialChain === "celo" && !CELO_ENABLED) ? "sei" : initialChain,
+    (initialChain === "base" && !SOLVER_URL) || (initialChain === "stellar" && !STELLAR_ENABLED) || (initialChain === "elysium" && !ELYSIUM_ENABLED) || (initialChain === "bnb" && !BNB_ENABLED) || (initialChain === "celo" && !CELO_ENABLED) || (initialChain === "robinhood" && !ROBINHOOD_ENABLED) ? "sei" : initialChain,
   );
   const [asset, setAsset] = useState<AssetId>(2);
   const reg = chainAsset("sei", asset) ?? chainAssets("sei")[0];
@@ -163,34 +164,41 @@ export function Add({ back, initialChain = "sei", goReceive }: { back: () => voi
 
   if (chain === "base") return (
     <>
-      <BaseAddForm back={back} header={<ChainSeg value={chain} onChange={setChain} label="Add to" chains={["sei", "base", "stellar", "elysium", "bnb", "celo"]} />} />
+      <BaseAddForm back={back} header={<ChainSeg value={chain} onChange={setChain} label="Add to" chains={["sei", "base", "stellar", "elysium", "bnb", "celo", "robinhood"]} />} />
       {toast}
     </>
   );
 
   if (chain === "elysium") return (
     <>
-      <ElysiumAddForm back={back} header={<ChainSeg value={chain} onChange={setChain} label="Add to" chains={["sei", "base", "stellar", "elysium", "bnb", "celo"]} />} />
+      <ElysiumAddForm back={back} header={<ChainSeg value={chain} onChange={setChain} label="Add to" chains={["sei", "base", "stellar", "elysium", "bnb", "celo", "robinhood"]} />} />
       {toast}
     </>
   );
   if (chain === "bnb") return (
     <>
-      <BNBAddForm back={back} header={<ChainSeg value={chain} onChange={setChain} label="Add to" chains={["sei", "base", "stellar", "elysium", "bnb", "celo"]} />} />
+      <BNBAddForm back={back} header={<ChainSeg value={chain} onChange={setChain} label="Add to" chains={["sei", "base", "stellar", "elysium", "bnb", "celo", "robinhood"]} />} />
       {toast}
     </>
   );
 
   if (chain === "celo") return (
     <>
-      <CeloAddForm back={back} header={<ChainSeg value={chain} onChange={setChain} label="Add to" chains={["sei", "base", "stellar", "elysium", "bnb", "celo"]} />} />
+      <CeloAddForm back={back} header={<ChainSeg value={chain} onChange={setChain} label="Add to" chains={["sei", "base", "stellar", "elysium", "bnb", "celo", "robinhood"]} />} />
+      {toast}
+    </>
+  );
+
+  if (chain === "robinhood") return (
+    <>
+      <RobinhoodAddForm back={back} header={<ChainSeg value={chain} onChange={setChain} label="Add to" chains={["sei", "base", "stellar", "elysium", "bnb", "celo", "robinhood"]} />} />
       {toast}
     </>
   );
 
   if (chain === "stellar") return (
     <>
-      <StellarAddForm back={back} header={<ChainSeg value={chain} onChange={setChain} label="Add to" chains={["sei", "base", "stellar", "elysium", "bnb", "celo"]} />} />
+      <StellarAddForm back={back} header={<ChainSeg value={chain} onChange={setChain} label="Add to" chains={["sei", "base", "stellar", "elysium", "bnb", "celo", "robinhood"]} />} />
       {toast}
     </>
   );
@@ -217,7 +225,7 @@ export function Add({ back, initialChain = "sei", goReceive }: { back: () => voi
     <>
       <Top title="Add funds" onBack={back} />
       <div className="app-col"><div className="screen">
-        <ChainSeg value={chain} onChange={setChain} label="Add to" chains={["sei", "base", "stellar", "elysium", "bnb", "celo"]} />
+        <ChainSeg value={chain} onChange={setChain} label="Add to" chains={["sei", "base", "stellar", "elysium", "bnb", "celo", "robinhood"]} />
         <p className="intro">Move money from a Sei wallet into your private balance.</p>
         <div className="field">
           <span className="lab">From</span>
@@ -245,7 +253,7 @@ export function Add({ back, initialChain = "sei", goReceive }: { back: () => voi
           </div>
         )}
         {showForm ? (<>
-        {pub ? <dl className="kv"><dt>Available SEI</dt><dd>{fmt(pub.sei, 1)}</dd>{chainAssets("sei").filter((a) => a.token).map((a) => <span key={a.asset} style={{ display: "contents" }}><dt>Available {a.symbol}</dt><dd>{fmt(pub.byAsset[a.asset] ?? 0n, a.asset)}</dd></span>)}</dl> : null}
+        {pub ? <dl className="kv"><dt>Available SEI (gas)</dt><dd>{fmt(pub.sei, 1)}</dd>{chainAssets("sei").filter((a) => a.token).map((a) => <span key={a.asset} style={{ display: "contents" }}><dt>Available {a.symbol}</dt><dd>{fmt(pub.byAsset[a.asset] ?? 0n, a.asset)}</dd></span>)}</dl> : null}
         <AssetSeg value={reg.asset} assets={chainAssets("sei")} onChange={(a) => { setAsset(a); setAmount(""); setErr(null); }} />
         <AmountField asset={reg.asset} value={amount} onChange={setAmount}
           help={<>Round amounts are harder to trace.{CAP_TEXT[reg.asset] ? <> Testnet limits: {CAP_TEXT[reg.asset]!.deposit} per deposit, {CAP_TEXT[reg.asset]!.pool} in the whole pool.</> : null} Gas is about 0.05 SEI{reg.token ? ` plus a one-time ${reg.symbol} approval` : ""}.{reg.asset === 4 ? " cNGN is naira, not dollars." : ""}</>} />

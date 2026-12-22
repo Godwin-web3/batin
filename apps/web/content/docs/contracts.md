@@ -18,7 +18,13 @@ description: Live Atlantic-2 addresses, verification status, and the pool's inte
 - Deployed 27 Nov 2026. Deploy block (start event scans here): 286080094. Pool deploy tx: [`0x8d37…0f96`](https://testnet.seiscan.io/tx/0x8d3732f3bc9a5c0f9f5563aa230de1a761c8bd6654bb7f733ca32f38d8bc0f96).
 - Circuit: 11 public inputs (`aspRoot` removed). Proofs for this pool do not verify on the retired pool, and the other way round.
 - ASP poster: `0x0D95C73Fb35C8a42b4A812F7E9cc142cB9436D6c` (the deployer; testnet approves everything).
-- Tree depth 20. Caps: 100 SEI or 500 USDC per deposit; 10,000 SEI and 25,000 USDC in the pool.
+- Tree depth 20. Caps: 100 SEI or 500 USDC per deposit; 10,000 SEI and 25,000 USDC in the pool. (SEI is gas only in the app — stablecoin-first; the cap is a legacy pool fact.)
+
+## Base Sepolia and Robinhood Chain testnet (depth 27, no ASP)
+
+- Base Sepolia (84532) pool `0xCbdDF68bb92B75e094533de26b0e287b9fB435BF`, redeployed 21 Dec 2026: depth-27 multi-asset pool, deposits shield instantly with no approval service. Assets: USDC and MockUSDG (`0xE7fC362c1389BfbA9c799E312f31F2F746a53361`, a test token); ETH is gas only. The old depth-20 pool `0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27` is rescue only.
+- Robinhood Chain testnet (46630) pool `0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca`, deployed 21 Dec 2026: depth-27 multi-asset pool, instant shield, no ASP. Asset shown in the app: MockUSDG (`0x6A57A748771f2d499E4B499B51075feB382218A2`, a test token — real Paxos USDG is a mainnet gate); ETH is gas only.
+- Sei, Stellar, Elysium, BNB and Celo remain depth 20 with ASP-approved deposits until they are redeployed.
 - A superseded first pool, `0x4C10…c24A`, holds 0.15 SEI and 1 USDC of smoke-test change and isn't used.
 
 ## Retired pool (until 27 Nov 2026)

@@ -142,6 +142,18 @@ dataseed rejects wide `eth_getLogs`). `PRIVATE_BNB=1` enables
 solver MockUSDC inventory, fee 0, trust disclosed (CCTP does not serve
 BNB Chain; no on-chain refund).
 
+The same relay class also serves the Robinhood Chain testnet pool (chain
+46630, gen-3 pool `0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca`, instant
+shield, no ASP poster) under `/robinhood-relay/info|transact|approve|gas`,
+only when `ROBINHOOD_RELAY=1` (optional `ROBINHOOD_RPC_URL`, default
+`https://rpc.testnet.chain.robinhood.com`); otherwise 503. Its dollar
+asset is MockUSDG (asset id 3,
+`0x6A57A748771f2d499E4B499B51075feB382218A2`), so `info` advertises
+`publicAssetId: 3`, the gas drip gates on MockUSDG balance, and `approve`
+answers `{instantShield: true, aspRequired: false}` instead of approving.
+The shield-address watcher sweeps the Robinhood MockUSDG escrow
+(`robinhood:3`) through the generic per-asset escrow registry.
+
 Gas floats (checked 2026-12-15): one private claim burns ~0.10 SEI of solver
 gas in total (unshield ~0.035, approve, burn ~1.146M gas). The Batin sponsor
 drip tops the solver to ~0.064 SEI once a day when it holds >= 0.5 USDC, so

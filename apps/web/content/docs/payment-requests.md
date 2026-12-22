@@ -9,8 +9,8 @@ A payment request is the opposite of a [payment link](/docs/payment-links). The 
 
 ## Two ways to pay
 
-1. **Privately from Batin.** The payer pays from their private balance on Sei, Base, Elysium, BNB or Celo. It lands in the receiver's private balance on that chain.
-2. **From any wallet.** A non-user opens the request, connects their normal browser wallet, and pays public USDC. Batin proves the receiver's private note, the payer's wallet approves and submits, and the money shields straight into the receiver's private balance. The receiver does not need to be online, and the payer needs no Batin account. Manual fallback is the backup address shown in the app (Batin open) on EVM chains, or the Stellar shield address. Do not manually send to an old EVM shield address: those are paused because they can be drained before shielding.
+1. **Privately from Batin.** The payer pays from their private balance on Sei, Base, Elysium, BNB, Celo or Robinhood. It lands in the receiver's private balance on that chain.
+2. **From any wallet.** A non-user opens the request, connects their normal browser wallet, and pays the named stablecoin publicly. Batin proves the receiver's private note, the payer's wallet approves and submits, and the money shields straight into the receiver's private balance. The receiver does not need to be online, and the payer needs no Batin account. Manual fallback is the backup address shown in the app (Batin open) on EVM chains, or the Stellar shield address. Do not manually send to an old EVM shield address: those are paused because they can be drained before shielding.
 
 WalletConnect is not built yet; it is deferred to late in the roadmap. Injected browser wallets work today.
 

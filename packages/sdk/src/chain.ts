@@ -249,8 +249,11 @@ export function poolAbiFor(t: ProvedTx, generation: 1 | 2 | 3 = 2) {
 }
 
 /** Robinhood Chain testnet (46630), Arbitrum Orbit L2. The dollar asset is
- *  USDG (id 3), not USDC. No Batin deployment yet: DeployRobinhoodTestnet
- *  wires native + MockUSDG; mainnet (4663) uses verified Paxos USDG. */
+ *  USDG (id 3), not USDC. Batin gen-3 depth-27 pool deployed 2026-12-21 at
+ *  0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca (instant shield, no ASP;
+ *  native ETH id 1 + MockUSDG 0x6A57A748771f2d499E4B499B51075feB382218A2
+ *  id 3; deployments/robinhood-testnet.json). Solver relay:
+ *  ROBINHOOD_RELAY=1. Mainnet (4663) uses verified Paxos USDG. */
 export const ROBINHOOD_TESTNET: Chain = defineChain({
   id: 46630, name: "Robinhood Chain testnet", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
   rpcUrls: { default: { http: ["https://rpc.testnet.chain.robinhood.com"] } },

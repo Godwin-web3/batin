@@ -14,19 +14,19 @@ import { useOp } from "../op";
 import { Top, AddressField, BalanceStrip, Summary, Success, short, useToast } from "../ui";
 import {
   fmt, parseAmount, maxSpendable, noteCount, hiddenBalance, explain, OpError,
-  emergencyExitSei, emergencyExitBase, emergencyExitElysium, emergencyExitBnb, emergencyExitCelo,
+  emergencyExitSei, emergencyExitBase, emergencyExitElysium, emergencyExitBnb, emergencyExitCelo, emergencyExitRobinhood,
   type Reporter,
 } from "@/lib/wallet/engine";
 import { evmAddressProblem } from "@/lib/wallet/address";
 import { checkExitAmount, exitRemainder, exitRoute, isExactExit, DRILL_USDC } from "@/lib/wallet/exit";
 import { sameUnresolved } from "@/lib/wallet/inflight-rules";
 import {
-  txUrl, baseTxUrl, elysiumTxUrl, bnbTxUrl, celoTxUrl,
-  ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, STELLAR_ENABLED,
+  txUrl, baseTxUrl, elysiumTxUrl, bnbTxUrl, celoTxUrl, robinhoodTxUrl,
+  ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, ROBINHOOD_ENABLED, STELLAR_ENABLED,
   chainAssets, chainAsset, type AssetId,
 } from "@/lib/config";
 
-type ExitChain = "sei" | "base" | "elysium" | "bnb" | "celo";
+type ExitChain = "sei" | "base" | "elysium" | "bnb" | "celo" | "robinhood";
 
 const META: Record<ExitChain, {
   name: string; network: string; explorer: string; txUrl: (h: string) => string;
@@ -37,6 +37,7 @@ const META: Record<ExitChain, {
   elysium: { name: "Elysium", network: "Elysium testnet", explorer: "Elysium explorer", txUrl: elysiumTxUrl, gasName: "Elysium testnet HYPE" },
   bnb: { name: "BNB", network: "BNB Smart Chain testnet", explorer: "BNB explorer", txUrl: bnbTxUrl, gasName: "BNB testnet tBNB" },
   celo: { name: "Celo", network: "Celo Sepolia (testnet)", explorer: "Celo explorer", txUrl: celoTxUrl, gasName: "Celo Sepolia CELO" },
+  robinhood: { name: "Robinhood", network: "Robinhood Chain testnet", explorer: "Robinhood explorer", txUrl: robinhoodTxUrl, gasName: "Robinhood testnet ETH" },
 };
 
 export function EmergencyExit({ back }: { back: () => void }) {
@@ -48,6 +49,7 @@ export function EmergencyExit({ back }: { back: () => void }) {
     ...(ELYSIUM_ENABLED ? ["elysium" as ExitChain] : []),
     ...(BNB_ENABLED ? ["bnb" as ExitChain] : []),
     ...(CELO_ENABLED ? ["celo" as ExitChain] : []),
+    ...(ROBINHOOD_ENABLED ? ["robinhood" as ExitChain] : []),
   ];
   const [chain, setChain] = useState<ExitChain>("sei");
   const m = META[chain];
@@ -64,11 +66,11 @@ export function EmergencyExit({ back }: { back: () => void }) {
   const [phase, setPhase] = useState<"form" | "review">("form");
   const [result, setResult] = useState<{ hash: string; amount: bigint; to: string; route: string } | null>(null);
 
-  const wallet = chain === "sei" ? w.wallet : chain === "base" ? w.baseWallet : chain === "elysium" ? w.elysiumWallet : chain === "bnb" ? w.bnbWallet : w.celoWallet;
-  const state = chain === "sei" ? w.state : chain === "base" ? w.baseState : chain === "elysium" ? w.elysiumState : chain === "bnb" ? w.bnbState : w.celoState;
-  const syncError = chain === "sei" ? w.syncError : chain === "base" ? w.baseSyncError : chain === "elysium" ? w.elysiumSyncError : chain === "bnb" ? w.bnbSyncError : w.celoSyncError;
-  const sync = chain === "sei" ? w.sync : chain === "base" ? w.syncBase : chain === "elysium" ? w.syncElysium : chain === "bnb" ? w.syncBnb : w.syncCelo;
-  const refresh = chain === "sei" ? w.refresh : chain === "base" ? w.refreshBase : chain === "elysium" ? w.refreshElysium : chain === "bnb" ? w.refreshBnb : w.refreshCelo;
+  const wallet = chain === "sei" ? w.wallet : chain === "base" ? w.baseWallet : chain === "elysium" ? w.elysiumWallet : chain === "bnb" ? w.bnbWallet : chain === "robinhood" ? w.robinhoodWallet : w.celoWallet;
+  const state = chain === "sei" ? w.state : chain === "base" ? w.baseState : chain === "elysium" ? w.elysiumState : chain === "bnb" ? w.bnbState : chain === "robinhood" ? w.robinhoodState : w.celoState;
+  const syncError = chain === "sei" ? w.syncError : chain === "base" ? w.baseSyncError : chain === "elysium" ? w.elysiumSyncError : chain === "bnb" ? w.bnbSyncError : chain === "robinhood" ? w.robinhoodSyncError : w.celoSyncError;
+  const sync = chain === "sei" ? w.sync : chain === "base" ? w.syncBase : chain === "elysium" ? w.syncElysium : chain === "bnb" ? w.syncBnb : chain === "robinhood" ? w.syncRobinhood : w.syncCelo;
+  const refresh = chain === "sei" ? w.refresh : chain === "base" ? w.refreshBase : chain === "elysium" ? w.refreshElysium : chain === "bnb" ? w.refreshBnb : chain === "robinhood" ? w.refreshRobinhood : w.refreshCelo;
   const ready = !!state;
   const bal = hiddenBalance(state ?? undefined, logAsset);
   const max = maxSpendable(state ?? undefined, logAsset);
@@ -115,7 +117,7 @@ export function EmergencyExit({ back }: { back: () => void }) {
     const execute = async (rep: Reporter) => {
       const amt = sweep ? null : exitAmt;
       if (chain === "sei") return emergencyExitSei(wallet, entry, logAsset, amt, dest, rep);
-      const fn = chain === "base" ? emergencyExitBase : chain === "elysium" ? emergencyExitElysium : chain === "bnb" ? emergencyExitBnb : emergencyExitCelo;
+      const fn = chain === "base" ? emergencyExitBase : chain === "elysium" ? emergencyExitElysium : chain === "bnb" ? emergencyExitBnb : chain === "robinhood" ? emergencyExitRobinhood : emergencyExitCelo;
       return fn(wallet, entry, amt, dest, rep, logAsset);
     };
     const track = { kind: "withdraw" as const, chain, asset: logAsset, amount: exitAmt.toString(), to: dest };

@@ -12,6 +12,9 @@
 //                                   only when ELYSIUM_RELAY=1 (else 503)
 //   GET|POST /celo-relay/...        same routes for Celo Sepolia testnet,
 //                                   only when CELO_RELAY=1 (else 503)
+//   GET|POST /robinhood-relay/...  info/transact/gas (+ approve reporting
+//                                   instant/no-ASP) for Robinhood Chain
+//                                   testnet, only when ROBINHOOD_RELAY=1
 // Private-Stellar claiming is mode "private-stellar" on POST /quotes
 // (PRIVATE_STELLAR=1, off by default); claim intake is the Sei watcher,
 // never an open HTTP endpoint. Idempotency-Key header supported on quotes.
@@ -55,7 +58,7 @@ import {
   loadStellarKeypair, makeStellarRouteAdapters,
 } from "./privateStellar.ts";
 import { STELLAR_ROUTE_DEFAULTS } from "./stellarRoute.ts";
-import { BaseRelay, ELYSIUM_POOL, elysiumChain, BNB_POOL, bnbChain, CELO_POOL, celoChain } from "./baseRelay.ts";
+import { BaseRelay, ELYSIUM_POOL, elysiumChain, BNB_POOL, bnbChain, CELO_POOL, celoChain, ROBINHOOD_POOL, ROBINHOOD_MOCK_USDG, robinhoodChain } from "./baseRelay.ts";
 import { StellarRelay } from "./stellarRelay.ts";
 import { MockPrivateElysiumAdapter, PrivateElysiumExecutor } from "./privateElysium.ts";
 import { MockPrivateBnbAdapter, PrivateBnbExecutor } from "./privateBnb.ts";
@@ -111,6 +114,8 @@ export function createSolverServer(opts: {
   elysiumRelay?: BaseRelay | null;
   bnbRelay?: BaseRelay | null;
   celoRelay?: BaseRelay | null;
+  /** Robinhood Chain testnet relay (gen-3, no ASP); null/absent = 503. */
+  robinhoodRelay?: BaseRelay | null;
   /** Stellar relay sponsor + ASP approver; null/absent = /stellar-relay/* 503. */
   stellarRelay?: StellarRelay | null;
   shieldRequester?: ShieldRequester | null;
@@ -121,6 +126,7 @@ export function createSolverServer(opts: {
   const elysiumRelay = opts.elysiumRelay ?? null;
   const bnbRelay = opts.bnbRelay ?? null;
   const celoRelay = opts.celoRelay ?? null;
+  const robinhoodRelay = opts.robinhoodRelay ?? null;
   const stellarRelay = opts.stellarRelay ?? null;
   const shieldRequester = opts.shieldRequester ?? null;
   const shieldAddresses = opts.shieldAddresses ?? null;
@@ -245,6 +251,8 @@ export function createSolverServer(opts: {
           bnbSendAvailable: Boolean(bnbRelay),
           celoRelayAvailable: Boolean(celoRelay),
           celoSendAvailable: Boolean(celoRelay),
+          robinhoodRelayAvailable: Boolean(robinhoodRelay),
+          robinhoodSendAvailable: Boolean(robinhoodRelay),
           stellarRelayAvailable: Boolean(stellarRelay),
           stellarSendAvailable: Boolean(stellarRelay),
           time: new Date().toISOString(),
@@ -327,6 +335,12 @@ export function createSolverServer(opts: {
         req, res, route, "/celo-relay", celoRelay,
         "CELO_RELAY_DISABLED",
         "Celo relay is not enabled on this solver (CELO_RELAY=1).",
+      )) return;
+
+      if (await handleRelayRoute(
+        req, res, route, "/robinhood-relay", robinhoodRelay,
+        "ROBINHOOD_RELAY_DISABLED",
+        "Robinhood relay is not enabled on this solver (ROBINHOOD_RELAY=1).",
       )) return;
 
       if (route.startsWith("/stellar-relay/")) {
@@ -628,6 +642,28 @@ export function buildCeloRelay(config: SolverConfig): BaseRelay | null {
   });
 }
 
+/**
+ * Robinhood Chain testnet relay (chain 46630): gen-3 depth-27 pool,
+ * instant shield, no ASP poster — approve answers instant/no-ASP.
+ * Dollar asset is MockUSDG (asset id 3); the gas drip gates on MockUSDG
+ * balance. Only when ROBINHOOD_RELAY=1 and not in demo mode; enabling it
+ * without a solver EVM key fails fast at startup.
+ */
+export function buildRobinhoodRelay(config: SolverConfig): BaseRelay | null {
+  if (!config.robinhoodRelayEnabled || config.demoMode) return null;
+  return new BaseRelay({
+    evmPrivateKey: loadEvmPrivateKey(config),
+    chain: robinhoodChain,
+    pool: ROBINHOOD_POOL,
+    rpcUrl: config.robinhoodRpcUrl,
+    label: "Robinhood Chain testnet",
+    generation: 3,
+    token: ROBINHOOD_MOCK_USDG,
+    publicAssetId: 3,
+    assetLabel: "MockUSDG",
+  });
+}
+
 /** Stellar relay sponsor + ASP approver, when private-Stellar is on with
  *  separate relayer/ASP keys (same keys the executor uses). */
 export function buildStellarRelay(config: SolverConfig): StellarRelay | null {
@@ -652,14 +688,14 @@ export function buildShieldRequester(config: SolverConfig): ShieldRequester | nu
     seed: loadSolverSeed(config),
     prover: createSnarkjsProver({ wasmPath: config.circuitWasmPath, zkeyPath: config.circuitZkeyPath }),
     baseProver: baseProver(config),
-    rpcs: { sei: config.seiRpcUrl, base: config.rpcUrls[84532], elysium: config.elysiumRpcUrl, bnb: config.bnbRpcUrl, celo: config.celoRpcUrl },
+    rpcs: { sei: config.seiRpcUrl, base: config.rpcUrls[84532], elysium: config.elysiumRpcUrl, bnb: config.bnbRpcUrl, celo: config.celoRpcUrl, robinhood: config.robinhoodRpcUrl },
   });
 }
 
 /** Shield-address registry + sweep watcher. */
 export function buildShieldAddresses(
   config: SolverConfig,
-  relays: { base: BaseRelay | null; elysium: BaseRelay | null; bnb: BaseRelay | null; celo?: BaseRelay | null },
+  relays: { base: BaseRelay | null; elysium: BaseRelay | null; bnb: BaseRelay | null; celo?: BaseRelay | null; robinhood?: BaseRelay | null },
 ): ShieldAddresses | null {
   const prover = buildShieldRequester(config);
   if (!prover) return null;
@@ -678,6 +714,7 @@ export function buildShieldAddresses(
     groth16: createSnarkjsProver({ wasmPath: config.circuitWasmPath, zkeyPath: config.circuitZkeyPath }),
     stellarAsp,
     escrowRegistry: parseEscrowRegistry(config.escrowRegistryJson),
+    rpcs: { robinhood: config.robinhoodRpcUrl },
     approve: async (chain, id, commitments) => {
       if (chain === "sei") {
         // Sei ASP poster lives behind the web approval route (same gate:

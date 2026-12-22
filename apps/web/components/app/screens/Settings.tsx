@@ -14,7 +14,7 @@ import { DepositCard } from "../Deposit";
 import { Records } from "../Records";
 import { AddPasskeyButton } from "../Onboarding";
 import { noteCount, combine, publicBalances, explain } from "@/lib/wallet/engine";
-import { ASSETS, NETWORK, CONTRACTS, LEGACY_POOL, addr, SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, chainAssets, type AssetId } from "@/lib/config";
+import { ASSETS, NETWORK, CONTRACTS, LEGACY_POOL, addr, SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, ROBINHOOD_ENABLED, chainAssets, type AssetId } from "@/lib/config";
 
 // ------------------------------------------------------------------ settings
 export function Settings({ back, go }: { back: () => void; go?: Go }) {
@@ -61,6 +61,7 @@ export function Settings({ back, go }: { back: () => void; go?: Go }) {
           {ELYSIUM_ENABLED ? <DepositCard chain="elysium" say={say} compact /> : null}
             {BNB_ENABLED ? <DepositCard chain="bnb" say={say} compact /> : null}
             {CELO_ENABLED ? <DepositCard chain="celo" say={say} compact /> : null}
+            {ROBINHOOD_ENABLED ? <DepositCard chain="robinhood" say={say} compact /> : null}
         </section>
         {chainAssets("sei").some((a) => noteCount(w.state ?? undefined, a.asset) > 2) ? (
           <section className="field">

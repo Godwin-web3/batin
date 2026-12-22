@@ -194,6 +194,32 @@ export const celoTxUrl = (h: string) => `${CELO_NETWORK.explorer}/tx/${h}`;
 export { CELO_SEPOLIA } from "@batin/sdk";
 
 /**
+ * Private Robinhood balance (testnet): depth-27 multi-asset pool on
+ * Robinhood Chain testnet (46630), deployed + proof-loop proven
+ * 2026-12-21. Asset 3 is MockUSDG (test token, never in totals); real
+ * Paxos USDG is a mainnet gate. Instant shield, no ASP. Record:
+ * deployments/robinhood-testnet.json. Shown by default (stablecoin-first
+ * testnet); NEXT_PUBLIC_ROBINHOOD_ENABLED=0 hides it.
+ */
+export const ROBINHOOD_ENABLED = process.env.NEXT_PUBLIC_ROBINHOOD_ENABLED !== "0";
+export const ROBINHOOD_NETWORK = {
+  name: "Robinhood Chain testnet",
+  chainId: 46630,
+  rpc: "https://rpc.testnet.chain.robinhood.com",
+  explorer: "https://explorer.testnet.chain.robinhood.com",
+  faucet: "https://faucet.testnet.chain.robinhood.com/",
+} as const;
+export const ROBINHOOD_CONTRACTS = {
+  pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca",
+  mockUsdg: "0x6A57A748771f2d499E4B499B51075feB382218A2",
+  deployBlock: 167618583,
+  depth: 27,
+  generation: 3,
+} as const;
+export const robinhoodTxUrl = (h: string) => `${ROBINHOOD_NETWORK.explorer}/tx/${h}`;
+export { ROBINHOOD_TESTNET } from "@batin/sdk";
+
+/**
  * Per-chain asset registry: the one place that says which assets each
  * deployed pool actually holds (docs/multi-asset-pool.md). Every screen's
  * asset list, Home row, shield-address watcher and status read is driven
@@ -216,7 +242,7 @@ export { CELO_SEPOLIA } from "@batin/sdk";
  * - `autoShieldMin` is the smallest public balance the watcher shields
  *   by itself, in the asset's own units (cNGN: naira, not dollars).
  */
-export type ChainKey = "sei" | "base" | "stellar" | "elysium" | "bnb" | "celo";
+export type ChainKey = "sei" | "base" | "stellar" | "elysium" | "bnb" | "celo" | "robinhood";
 
 export interface ChainAsset {
   asset: AssetId;
@@ -238,9 +264,10 @@ export interface ChainAsset {
 
 export const CHAIN_ASSETS: Record<ChainKey, readonly ChainAsset[]> = {
   // Sei Atlantic-2 pool: native SEI + Circle testnet USDC.
+  // Stablecoin-first: native SEI is gas/network label only, never a
+  // user-facing asset row/picker (legacy SEI notes still exit via Exit).
   sei: [
     { asset: 2, symbol: "USDC", token: CONTRACTS.usdc, usdTotal: true, autoShieldMin: 500_000n },
-    { asset: 1, symbol: "SEI", token: null },
   ],
   // Base Sepolia depth-27 multi-asset pool (2026-12-21): Circle testnet
   // USDC + MockUSDG (mock, never in totals), each with its per-asset
@@ -266,6 +293,12 @@ export const CHAIN_ASSETS: Record<ChainKey, readonly ChainAsset[]> = {
   ],
   celo: [
     { asset: 2, symbol: "USDC", token: CELO_CONTRACTS.usdc, usdTotal: true, autoShieldMin: 500_000n },
+  ],
+  // Robinhood Chain testnet depth-27 pool: MockUSDG only in UI (native
+  // ETH is gas only, like SEI). Mock, never in totals.
+  robinhood: [
+    { asset: 3, symbol: "MockUSDG", token: ROBINHOOD_CONTRACTS.mockUsdg, mock: true, autoShieldMin: 500_000n,
+      escrow: { factory: "0x6c90875714f92934a0134b725d639ef83548897e", poseidon5: "0x51e3bca940aebf614b994fcfac9ab2db6e0e792d", maxFeeAbs: 1_000_000n } },
   ],
 };
 

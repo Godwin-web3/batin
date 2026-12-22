@@ -4,7 +4,7 @@ import { useWallet } from "../WalletProvider";
 import { ChainMark, AssetMark, short, haptic } from "../ui";
 import { IconIn, IconOut, IconSend, IconReceive, IconSync, IconLink, IconShield, IconUndo, IconMerge } from "../icons";
 import { fmt, deposit, withdraw, refund, combine } from "@/lib/wallet/engine";
-import { ASSETS, txUrl, baseTxUrl, stellarTxUrl, elysiumTxUrl, bnbTxUrl, celoTxUrl, SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, type AssetId, type ChainKey, chainAssetSymbol } from "@/lib/config";
+import { ASSETS, txUrl, baseTxUrl, stellarTxUrl, elysiumTxUrl, bnbTxUrl, celoTxUrl, robinhoodTxUrl, SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, ROBINHOOD_ENABLED, type AssetId, type ChainKey, chainAssetSymbol } from "@/lib/config";
 import type { Activity } from "@/lib/wallet/activity";
 import { Add } from "./Add";
 import { Send } from "./Send";
@@ -18,15 +18,15 @@ export const BUSINESS_VIEWS: View[] = ["pos", "merchant", "checkout", "payroll"]
 export type Go = (v: View) => void;
 
 /** Which pool a Send/Add screen works on. Base only when a solver is configured; Stellar only when its preview flag is on. */
-export type ChainChoice = "sei" | "base" | "stellar" | "elysium" | "bnb" | "celo";
+export type ChainChoice = "sei" | "base" | "stellar" | "elysium" | "bnb" | "celo" | "robinhood";
 
 export type GoChain = (v: View, c: ChainChoice) => void;
 
 
 export function ChainSeg({ value, onChange, label, chains = ["sei", "base"] }: { value: ChainChoice; onChange: (c: ChainChoice) => void; label: string; chains?: ChainChoice[] }) {
-  const shown = chains.filter((c) => c === "sei" || (c === "base" && !!SOLVER_URL) || (c === "stellar" && STELLAR_ENABLED) || (c === "elysium" && ELYSIUM_ENABLED) || (c === "bnb" && BNB_ENABLED) || (c === "celo" && CELO_ENABLED));
+  const shown = chains.filter((c) => c === "sei" || (c === "base" && !!SOLVER_URL) || (c === "stellar" && STELLAR_ENABLED) || (c === "elysium" && ELYSIUM_ENABLED) || (c === "bnb" && BNB_ENABLED) || (c === "celo" && CELO_ENABLED) || (c === "robinhood" && ROBINHOOD_ENABLED));
   if (shown.length < 2) return null;
-  const name: Record<ChainChoice, string> = { sei: "Sei", base: "Base", stellar: "Stellar", elysium: "Elysium", bnb: "BNB", celo: "Celo" };
+  const name: Record<ChainChoice, string> = { sei: "Sei", base: "Base", stellar: "Stellar", elysium: "Elysium", bnb: "BNB", celo: "Celo", robinhood: "Robinhood" };
   return (
     <div className="seg" role="group" aria-label={label}>
       {shown.map((c) => (
@@ -57,9 +57,9 @@ export function friendlySync(e: string) {
 }
 
 
-export const CHAIN_NAME: Record<ChainChoice, string> = { sei: "Sei", base: "Base", stellar: "Stellar", elysium: "Elysium", bnb: "BNB", celo: "Celo" };
+export const CHAIN_NAME: Record<ChainChoice, string> = { sei: "Sei", base: "Base", stellar: "Stellar", elysium: "Elysium", bnb: "BNB", celo: "Celo", robinhood: "Robinhood" };
 
-export const chainAvailable = (c: ChainChoice) => c === "sei" || (c === "base" && !!SOLVER_URL) || (c === "stellar" && STELLAR_ENABLED) || (c === "elysium" && ELYSIUM_ENABLED) || (c === "bnb" && BNB_ENABLED) || (c === "celo" && CELO_ENABLED);
+export const chainAvailable = (c: ChainChoice) => c === "sei" || (c === "base" && !!SOLVER_URL) || (c === "stellar" && STELLAR_ENABLED) || (c === "elysium" && ELYSIUM_ENABLED) || (c === "bnb" && BNB_ENABLED) || (c === "celo" && CELO_ENABLED) || (c === "robinhood" && ROBINHOOD_ENABLED);
 
 
 /** One global sync across every pool, Elysium included. A chain that fails is named, never silently dropped. */
@@ -72,6 +72,7 @@ export function SyncLine() {
     ...(ELYSIUM_ENABLED ? [{ c: "elysium" as ChainChoice, busy: w.elysiumSyncing, err: w.elysiumSyncError, done: !!w.elysiumState }] : []),
     ...(BNB_ENABLED ? [{ c: "bnb" as ChainChoice, busy: w.bnbSyncing, err: w.bnbSyncError, done: !!w.bnbState }] : []),
     ...(CELO_ENABLED ? [{ c: "celo" as ChainChoice, busy: w.celoSyncing, err: w.celoSyncError, done: !!w.celoState }] : []),
+    ...(ROBINHOOD_ENABLED ? [{ c: "robinhood" as ChainChoice, busy: w.robinhoodSyncing, err: w.robinhoodSyncError, done: !!w.robinhoodState }] : []),
   ];
   const busy = pools.some((p) => p.busy);
   const failed = pools.filter((p) => p.err && !p.busy);
@@ -132,7 +133,7 @@ export function ActivityList({ items, hasMoney }: { items: Activity[]; hasMoney?
     <div className="empty-art">
       <img src="/art/empty.webp" width={240} height={240} alt="" loading="lazy" decoding="async" />
       <p><b>Nothing here yet.</b>Add money or open a link someone sent you.</p>
-      <span className="empty-chains" aria-hidden="true">{(["sei", "base", "stellar", "elysium", "bnb", "celo"] as const).map((c) => <ChainMark key={c} chain={c} size={26} />)}</span>
+      <span className="empty-chains" aria-hidden="true">{(["sei", "base", "stellar", "elysium", "bnb", "celo", "robinhood"] as const).map((c) => <ChainMark key={c} chain={c} size={26} />)}</span>
     </div>
   );
   return (
@@ -146,7 +147,7 @@ export function ActivityList({ items, hasMoney }: { items: Activity[]; hasMoney?
             <span className={`fi ${dir}`} aria-hidden="true"><AssetMark chain={a.chain ?? "sei"} sym={a.asset ? chainAssetSymbol((a.chain ?? "sei") as ChainKey, a.asset) : "USDC"} size={38} /><span className="fi-dir"><Icon /></span></span>
             <span className="ft">
               <b>{KIND_LABEL[a.kind]}</b>
-              {a.note || a.to ? <small className="fsub">{a.note ? a.note.replace(/^automatic, from your (funding account|deposit address)$/, "Added automatically").replace(/^private (Base|Elysium|BNB|Celo) balance$/, "From your $1 balance").replace(/^payroll: /, "Team · ").replace(/^deposit:(sei|base|elysium|bnb|celo|stellar):(\d+)$/, (_m, c) => `On ${CHAIN_NAME[c as ChainChoice]}`) : `${dir === "in" ? "From" : "To"} ${a.to}`}</small> : null}
+              {a.note || a.to ? <small className="fsub">{a.note ? a.note.replace(/^automatic, from your (funding account|deposit address)$/, "Added automatically").replace(/^private (Base|Elysium|BNB|Celo|Robinhood) balance$/, "From your $1 balance").replace(/^payroll: /, "Team · ").replace(/^deposit:(sei|base|elysium|bnb|celo|robinhood|stellar):(\d+)$/, (_m, c) => `On ${CHAIN_NAME[c as ChainChoice]}`) : `${dir === "in" ? "From" : "To"} ${a.to}`}</small> : null}
               <small>{when(a.at)}{a.hash ? (a.chain === "stellar"
                 ? <> · <a href={stellarTxUrl(a.hash)} rel="noreferrer">Stellar explorer</a></>
                 : a.chain === "elysium"
@@ -155,6 +156,8 @@ export function ActivityList({ items, hasMoney }: { items: Activity[]; hasMoney?
                 ? <> · <a href={bnbTxUrl(a.hash)} rel="noreferrer">BNB explorer</a></>
                 : a.chain === "celo"
                 ? <> · <a href={celoTxUrl(a.hash)} rel="noreferrer">Celo explorer</a></>
+                : a.chain === "robinhood"
+                ? <> · <a href={robinhoodTxUrl(a.hash)} rel="noreferrer">Robinhood explorer</a></>
                 : a.chain === "base" || /Base/.test(a.note ?? "")
                 ? <> · <a href={baseTxUrl(a.hash)} rel="noreferrer">Basescan</a></>
                 : <> · <a href={txUrl(a.hash)} rel="noreferrer">Seiscan</a></>) : null}</small>

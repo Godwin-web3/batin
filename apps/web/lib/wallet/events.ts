@@ -78,6 +78,7 @@ const ARCHIVE_POOL_BY_CHAIN: Record<string, string> = {
   "99801:0x301e4ed96fa1a6c40e1d2e750c9687b0bfcf34ca": "elysium",
   "97:0x301e4ed96fa1a6c40e1d2e750c9687b0bfcf34ca": "bnb",
   "11142220:0x4451f9364ac7cf3f4a1791b6c613f471a969ab45": "celo",
+  "46630:0x301e4ed96fa1a6c40e1d2e750c9687b0bfcf34ca": "robinhood",
 };
 const archiveUrl = (pool: string, chainId?: number) => `${ARCHIVE}?pool=${ARCHIVE_POOL_BY_CHAIN[`${chainId}:${pool.toLowerCase()}`] ?? "sei"}`;
 /** Behind by more than this: one archive fetch beats hundreds of log ranges. */

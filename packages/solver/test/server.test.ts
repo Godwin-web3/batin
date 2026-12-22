@@ -4,10 +4,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
-import { createSolverServer, buildSolver, buildElysiumRelay, buildCeloRelay } from "../src/server.ts";
+import { createSolverServer, buildSolver, buildElysiumRelay, buildCeloRelay, buildRobinhoodRelay } from "../src/server.ts";
 import { loadConfig } from "../src/config.ts";
 import { loadEvmPrivateKey, createViemSigner } from "../src/evmSigner.ts";
-import { BaseRelay, ELYSIUM_POOL, elysiumChain, CELO_POOL, celoChain } from "../src/baseRelay.ts";
+import { BaseRelay, ELYSIUM_POOL, elysiumChain, CELO_POOL, celoChain, ROBINHOOD_POOL, ROBINHOOD_MOCK_USDG, robinhoodChain } from "../src/baseRelay.ts";
 import type { ApproveOptions } from "../src/aspApprove.ts";
 import type { Hex } from "viem";
 import { DEST } from "./helpers.ts";
@@ -20,7 +20,7 @@ const C1 = "0x" + "22".repeat(32);
 
 async function startTestServer(
   envOverrides: Record<string, string> = {},
-  relays: { baseRelay?: BaseRelay | null; elysiumRelay?: BaseRelay | null; celoRelay?: BaseRelay | null } = {},
+  relays: { baseRelay?: BaseRelay | null; elysiumRelay?: BaseRelay | null; celoRelay?: BaseRelay | null; robinhoodRelay?: BaseRelay | null } = {},
 ) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "batin-solver-http-"));
   const config = loadConfig({
@@ -262,6 +262,8 @@ test("relay routes answer 503 and health flags are false without relays", async 
   assert.equal(health.body.elysiumSendAvailable, false);
   assert.equal(health.body.celoRelayAvailable, false);
   assert.equal(health.body.celoSendAvailable, false);
+  assert.equal(health.body.robinhoodRelayAvailable, false);
+  assert.equal(health.body.robinhoodSendAvailable, false);
   assert.equal(health.body.privateCeloAvailable, false);
   assert.equal(health.body.celo, null);
 
@@ -276,6 +278,10 @@ test("relay routes answer 503 and health flags are false without relays", async 
     ["/celo-relay/transact", postJson({}), "CELO_RELAY_DISABLED"],
     ["/celo-relay/approve", postJson({ id: "7", commitments: [C0, C1] }), "CELO_RELAY_DISABLED"],
     ["/celo-relay/gas", postJson({ address: DEST }), "CELO_RELAY_DISABLED"],
+    ["/robinhood-relay/info", undefined, "ROBINHOOD_RELAY_DISABLED"],
+    ["/robinhood-relay/transact", postJson({}), "ROBINHOOD_RELAY_DISABLED"],
+    ["/robinhood-relay/approve", postJson({ id: "7", commitments: [C0, C1] }), "ROBINHOOD_RELAY_DISABLED"],
+    ["/robinhood-relay/gas", postJson({ address: DEST }), "ROBINHOOD_RELAY_DISABLED"],
   ] as const) {
     const r = await jsonFetch(base, route, init);
     assert.equal(r.status, 503, route);
@@ -310,7 +316,7 @@ test("base + elysium relay HTTP: info, approve, idempotent approve, gate errors"
   // Gen-3 Base pool shields instantly: approve is an idempotent no-op.
   const approved = await jsonFetch(base, "/base-relay/approve", postJson({ id: "7", commitments: [C0, C1] }));
   assert.equal(approved.status, 200);
-  assert.deepEqual(approved.body, { hash: null, alreadyApproved: true, id: "7" });
+  assert.deepEqual(approved.body, { hash: null, alreadyApproved: true, id: "7", instantShield: true, aspRequired: false });
 
   const elyInfo = await jsonFetch(base, "/elysium-relay/info");
   assert.equal(elyInfo.status, 200);
@@ -446,4 +452,56 @@ test("celo relay enablement: CELO_RELAY=1 only, never in demo mode", () => {
 
   const noKey = loadConfig({ CELO_RELAY: "1" });
   assert.throws(() => buildCeloRelay(noKey), /SOLVER_EVM_PRIVATE_KEY or SOLVER_EVM_KEY_FILE/);
+});
+
+test("robinhood relay HTTP: info + approve instant/no-ASP; health flags", async (t) => {
+  const { base, server } = await startTestServer({}, {
+    robinhoodRelay: fakeRelay({
+      chain: robinhoodChain, pool: ROBINHOOD_POOL, label: "Robinhood Chain testnet",
+      generation: 3, token: ROBINHOOD_MOCK_USDG, publicAssetId: 3, assetLabel: "MockUSDG",
+    }),
+  });
+  t.after(() => server.close());
+  const health = await jsonFetch(base, "/health");
+  assert.equal(health.body.robinhoodRelayAvailable, true);
+  assert.equal(health.body.robinhoodSendAvailable, true);
+  const info = await jsonFetch(base, "/robinhood-relay/info");
+  assert.equal(info.status, 200);
+  assert.equal(info.body.chainId, 46630);
+  assert.equal(info.body.pool, "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca");
+  assert.equal(info.body.publicAssetId, 3);
+  assert.equal(info.body.token, "0x6A57A748771f2d499E4B499B51075feB382218A2");
+  assert.equal(info.body.instantShield, true);
+  assert.equal(info.body.capabilities.aspApprove, false);
+  assert.equal(info.body.capabilities.depositGas, true);
+  const approved = await jsonFetch(base, "/robinhood-relay/approve", postJson({ id: "7", commitments: [C0, C1] }));
+  assert.equal(approved.status, 200);
+  assert.deepEqual(approved.body, { hash: null, alreadyApproved: true, id: "7", instantShield: true, aspRequired: false });
+  // Transact gate rejects junk before any RPC.
+  const junk = await jsonFetch(base, "/robinhood-relay/transact", postJson({}));
+  assert.equal(junk.status, 422);
+  // Gas validates the address before any RPC.
+  const gas = await jsonFetch(base, "/robinhood-relay/gas", postJson({ address: "nope" }));
+  assert.equal(gas.status, 422);
+  assert.equal(gas.body.error.code, "BAD_ADDRESS");
+});
+
+test("robinhood relay enablement: ROBINHOOD_RELAY=1 only, never in demo mode", () => {
+  const off = loadConfig({ SOLVER_HMAC_SECRET: "x" });
+  assert.equal(off.robinhoodRelayEnabled, false);
+  assert.equal(off.robinhoodRpcUrl, "https://rpc.testnet.chain.robinhood.com");
+  assert.equal(buildRobinhoodRelay(off), null);
+  const demo = loadConfig({ DEMO_MODE: "1", ROBINHOOD_RELAY: "1", SOLVER_EVM_PRIVATE_KEY: TEST_KEY });
+  assert.equal(demo.robinhoodRelayEnabled, true);
+  assert.equal(buildRobinhoodRelay(demo), null);
+  const on = loadConfig({ ROBINHOOD_RELAY: "1", ROBINHOOD_RPC_URL: "https://example.invalid/rpc", SOLVER_EVM_PRIVATE_KEY: TEST_KEY });
+  assert.equal(on.robinhoodRpcUrl, "https://example.invalid/rpc");
+  const relay = buildRobinhoodRelay(on);
+  assert.ok(relay);
+  assert.equal(relay.info().chainId, 46630);
+  assert.equal(relay.info().pool, "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca");
+  assert.equal(relay.info().publicAssetId, 3);
+  assert.equal(relay.info().relayer, TEST_ADDR);
+  const noKey = loadConfig({ ROBINHOOD_RELAY: "1" });
+  assert.throws(() => buildRobinhoodRelay(noKey), /SOLVER_EVM_PRIVATE_KEY or SOLVER_EVM_KEY_FILE/);
 });

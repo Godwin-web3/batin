@@ -7,7 +7,7 @@ description: Short answers to the questions people actually ask.
 
 ## Is this real money?
 
-No. Batin runs on six testnets: Sei Atlantic-2, Base Sepolia, Stellar testnet, Elysium testnet, BNB testnet and Celo Sepolia. Testnet funds have no value. Sei, Base, Stellar and Celo use testnet USDC; Elysium and BNB use MockUSDC.
+No. Batin runs on seven testnets: Sei Atlantic-2, Base Sepolia, Stellar testnet, Elysium testnet, BNB testnet, Celo Sepolia and Robinhood Chain testnet. Testnet funds have no value. Sei, Base, Stellar and Celo use testnet USDC; Elysium and BNB use MockUSDC; Robinhood uses MockUSDG, a test token. Native tokens such as SEI are gas only, not a balance.
 
 ## Has it been audited?
 
@@ -37,7 +37,7 @@ The first claim to land wins. The second sees "already claimed" and nothing is l
 
 ## Why do I need to wait for approval after depositing?
 
-Deposits join the pool only after an approval service admits them, which keeps the pool from being an open laundering tool. On testnet it approves within seconds. If it never does, the depositor can refund. See [Deposits and approval](/docs/deposits-and-approval).
+On Base and Robinhood, you don't: their depth-27 pools shield deposits instantly, with no approval service. On the depth-20 pools (Sei, Stellar, Elysium, BNB, Celo) deposits join only after an approval service (ASP) admits them; on testnet it approves within seconds, and if it never does, the depositor can refund. See [Deposits and approval](/docs/deposits-and-approval).
 
 ## Who pays gas for private payments?
 
@@ -57,12 +57,12 @@ The app runs in Safari. Passkey unlock needs iOS 18 or later and a passkey provi
 
 ## Can a business use it?
 
-Yes, on testnet: private payroll with payslips, a point-of-sale till on a phone, and hosted checkout for a shop or app. Customers can pay from a normal wallet and the money lands in the business's private balance. Payroll runs from private balances on all six chains. See [Payroll](/docs/payroll) and [Checkout, POS, phone, agents](/docs/checkout).
+Yes, on testnet: private payroll with payslips, a point-of-sale till on a phone, and hosted checkout for a shop or app. Customers can pay from a normal wallet and the money lands in the business's private balance. Payroll runs from private balances. See [Payroll](/docs/payroll) and [Checkout, POS, phone, agents](/docs/checkout).
 
 ## Who do I have to trust?
 
-More than the marketing version of privacy usually admits. The single operator who ran the testnet trusted setup could forge proofs. A Batin-operated watcher sweeps shield-address arrivals, an approval service admits deposits, and a solver carries cross-chain legs — each can delay or refuse its step. Circle can freeze USDC held by a pool. The [threat model](/docs/threat-model) lists this in full.
+More than the marketing version of privacy usually admits. The single operator who ran the testnet trusted setup could forge proofs. A Batin-operated watcher sweeps shield-address arrivals, an approval service admits deposits on the depth-20 pools (Base and Robinhood have none), and a solver carries cross-chain legs — each can delay or refuse its step. Circle can freeze USDC held by a pool. The [threat model](/docs/threat-model) lists this in full.
 
 ## Is there a mainnet version?
 
-No. Mainnet needs an audit, a public setup ceremony, stable solver hosting and a governed approval service first. See [Status](/docs/status).
+No. Mainnet needs an audit, a public setup ceremony, stable solver hosting and screening at the edges first. See [Status](/docs/status).

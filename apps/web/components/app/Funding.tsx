@@ -27,7 +27,7 @@ export function FundingCard({ compact, minimal, say }: { compact?: boolean; mini
   const shieldHook = useShieldAddress("sei");
   const tokenAssets = chainAssets("sei").filter((x) => x.token);
   const pubLine = a.pub ? [
-    ...(a.pub.sei > 0n ? [`${fmt(a.pub.sei, 1, 3)} SEI`] : []),
+    ...(a.pub.sei > 0n ? [`${fmt(a.pub.sei, 1, 3)} SEI (gas)`] : []),
     ...tokenAssets.filter((x) => (a.pub!.byAsset[x.asset] ?? 0n) > 0n)
       .map((x) => `${fmt(a.pub!.byAsset[x.asset], x.asset, 2)} ${x.symbol}`),
   ].join(" and ") : "";
@@ -54,10 +54,8 @@ export function FundingCard({ compact, minimal, say }: { compact?: boolean; mini
       {st.s === "approval" ? (
         <div className="notice" role="status"><p><strong>{fmt(st.amount, st.asset)} {sym(st.asset)} is in the pool, waiting for approval.</strong> It&apos;s safe, and you can refund it from Activity.</p></div>
       ) : null}
-      {st.s === "small" ? (
-        <div className="notice"><p>{st.asset === 1
-          ? <>{fmt(st.have, 1, 3)} SEI is waiting here. It moves once there&apos;s {fmt(st.need, 1, 2)} SEI.</>
-          : <>{fmt(st.have, st.asset, 2)} {sym(st.asset)} is waiting here. It moves from {fmt(st.need, st.asset, 2)} {sym(st.asset)} up.</>}</p></div>
+      {st.s === "small" && st.asset !== 1 ? (
+        <div className="notice"><p>{fmt(st.have, st.asset, 2)} {sym(st.asset)} is waiting here. It moves from {fmt(st.need, st.asset, 2)} {sym(st.asset)} up.</p></div>
       ) : null}
       {st.s === "stuck" ? <DepositTracker chainName="Sei" stage="error" detail={st.message} /> : null}
       {st.s === "stuck" ? (
@@ -72,7 +70,7 @@ export function FundingCard({ compact, minimal, say }: { compact?: boolean; mini
       ) : null}
       {st.s === "off" ? <p className="tiny">Automatic deposits are off (Settings).</p> : null}
       {!minimal && (st.s === "watching" || st.s === "off" || st.s === "private" || st.s === "small") ? (
-        <p className="tiny">{pubLine ? "Need more test funds? " : "No test funds? "}<a href={NETWORK.faucet}>Sei faucet</a> for SEI, <a href={NETWORK.usdcFaucet}>Circle faucet</a> for USDC (pick Sei testnet). <a href={addr(address)}>Seiscan</a></p>
+        <p className="tiny">{pubLine ? "Need more test funds? " : "No test funds? "}<a href={NETWORK.faucet}>Sei faucet</a> for SEI gas, <a href={NETWORK.usdcFaucet}>Circle faucet</a> for USDC (pick Sei testnet). <a href={addr(address)}>Seiscan</a></p>
       ) : null}
     </section>
   );

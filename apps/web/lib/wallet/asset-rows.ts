@@ -45,7 +45,7 @@ export function extraBalances(
   const listed = new Set(listedAssets);
   return Object.entries(balances)
     .map(([k, amount]) => ({ asset: Number(k), amount }))
-    .filter((b) => Number.isInteger(b.asset) && b.asset > 0 && b.amount > 0n && !listed.has(b.asset))
+    .filter((b) => Number.isInteger(b.asset) && b.asset > 1 && b.amount > 0n && !listed.has(b.asset)) // asset 1 = native gas (SEI/ETH), never a user-facing asset row
     .sort((a, b) => a.asset - b.asset);
 }
 

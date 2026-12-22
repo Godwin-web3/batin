@@ -12,7 +12,7 @@ export interface Activity {
   to?: string;
   note?: string;
   /** Which pool the hash is on. Absent means Sei (every entry before Base). */
-  chain?: "sei" | "base" | "stellar" | "elysium" | "bnb" | "celo";
+  chain?: "sei" | "base" | "stellar" | "elysium" | "bnb" | "celo" | "robinhood";
   /** Bearer claim URL for links whose note can't be rescanned (Stellar). Encrypted at rest with the log. */
   link?: string;
 }
