@@ -1,0 +1,84 @@
+name: One-time binary artifacts conversion
+
+# One-time: convert the depth-27 base64 transport parts on
+# fix/base64-artifact-removal into the real binaries, preserve the
+# legacy depth-20 binaries, verify every sha256 pin, then delete the
+# parts and this workflow and push back to the same branch.
+# Creating this file on that branch triggers it.
+
+on:
+  push:
+    branches: [fix/base64-artifact-removal]
+    paths: [.github/workflows/binary-artifacts-once.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: binary-artifacts-once
+  cancel-in-progress: false
+
+jobs:
+  convert:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fix/base64-artifact-removal
+          fetch-depth: 0
+
+      - name: Decode base64 parts into real binaries and verify hashes
+        run: |
+          set -euo pipefail
+          ART=packages/circuits/build/depth27-artifacts
+          BUILD=packages/circuits/build
+          LEGACY=packages/circuits/legacy-depth20
+          check() { echo "$1  $2" | sha256sum -c -; }
+
+          # build/ currently holds the legacy depth-20 binaries.
+          # Refuse to touch anything unless they match their pins.
+          check a1a6e0bc0bea479075095c831d6eb08c01f0f7477ca14a2e0df55c1448f74d4a "$BUILD/joinsplit_final.zkey"
+          check e6b020ae70bc3a12c5ec70653ef1f08f43b9d441d263fd39203d75d3c8770ee4 "$BUILD/main_joinsplit_js/main_joinsplit.wasm"
+          check 54581e81aa38fc5da768fc68953e5cc14d784205dbce75aeff5f58afd52efc9b "$BUILD/verification_key.json"
+          check 90baed00289af0969c8db73fab6f2e0ccd82e0bbc2ddc6da83889aca2df53724 "$LEGACY/verification_key.json"
+
+          # Preserve depth-20 binaries as the legacy set.
+          mkdir -p "$LEGACY"
+          cp "$BUILD/joinsplit_final.zkey" "$LEGACY/joinsplit_final.zkey"
+          cp "$BUILD/main_joinsplit_js/main_joinsplit.wasm" "$LEGACY/main_joinsplit.wasm"
+          check a1a6e0bc0bea479075095c831d6eb08c01f0f7477ca14a2e0df55c1448f74d4a "$LEGACY/joinsplit_final.zkey"
+          check e6b020ae70bc3a12c5ec70653ef1f08f43b9d441d263fd39203d75d3c8770ee4 "$LEGACY/main_joinsplit.wasm"
+
+          # Decode depth-27 parts (one base64 string split in four;
+          # only the last part carries padding, so join before decoding).
+          base64 -d "$ART/depth27.wasm.b64" > /tmp/depth27.wasm
+          cat "$ART/depth27.zkey.part1.b64" "$ART/depth27.zkey.part2.b64" \
+              "$ART/depth27.zkey.part3.b64" "$ART/depth27.zkey.part4.b64" \
+            | base64 -d > /tmp/depth27.zkey
+          check 7c26260c970cf3f33cfdf66965ce172d0741ac68d779d6d24a8af7df1e387618 /tmp/depth27.wasm
+          check 150be03d53c9420ad632aaf8bf251d7bfc8f9b68bf6e72329d88ea8660a7faab /tmp/depth27.zkey
+
+          mv /tmp/depth27.wasm "$BUILD/main_joinsplit_js/main_joinsplit.wasm"
+          mv /tmp/depth27.zkey "$BUILD/joinsplit_final.zkey"
+
+          # Remove the base64 transport and this workflow.
+          git rm -r "$ART"
+          git rm .github/workflows/binary-artifacts-once.yml
+          git add "$BUILD/joinsplit_final.zkey" \
+                  "$BUILD/main_joinsplit_js/main_joinsplit.wasm" \
+                  "$LEGACY/joinsplit_final.zkey" \
+                  "$LEGACY/main_joinsplit.wasm"
+
+          if git ls-files | grep -E '\.b64$'; then
+            echo "::error::base64 circuit artifacts still tracked"
+            exit 1
+          fi
+
+          git status --short
+          git config user.name "GodwinXbt"
+          git config user.email "godwinxbt@gmail.com"
+          git commit -m "fix(circuits): convert depth-27 base64 parts to real binaries"
+          git push origin HEAD:fix/base64-artifact-removal
+          
