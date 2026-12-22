@@ -20,7 +20,7 @@ import "server-only";
 // Dev/test fallback: BATIN_SOLVER_STATE=file (or non-production) uses
 // .data/solver-state/*.json with the same CAS semantics in-process.
 import { put, get, BlobPreconditionFailedError } from "@vercel/blob";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -40,13 +40,27 @@ function blobToken(): string | null {
     || null;
 }
 function fileMode(): boolean {
-  return process.env.BATIN_SOLVER_STATE === "file"
-    || (!blobToken() && process.env.NODE_ENV !== "production");
+  // Fail closed in production (audit medium): file state split-brains
+  // across function instances, so BATIN_SOLVER_STATE=file is honoured
+  // only outside production. Preview must not silently share the prod
+  // Supabase project: it needs an explicit acknowledgement that its
+  // state backend is a separate project.
+  if (process.env.NODE_ENV === "production") return false;
+  return process.env.BATIN_SOLVER_STATE === "file" || !blobToken();
+}
+function previewBlocked(): boolean {
+  return process.env.VERCEL_ENV === "preview"
+    && process.env.BATIN_SOLVER_STATE_PREVIEW_OK !== "1";
 }
 export function solverStateConfigured(): boolean {
+  if (previewBlocked()) return false;
   return Boolean(supabaseConfig()) || Boolean(blobToken()) || fileMode();
 }
+export function solverStateSigningConfigured(): boolean {
+  return Boolean(stateSigningSecret());
+}
 export function solverStateBackend(): "supabase" | "blob" | "file" | null {
+  if (previewBlocked()) return null;
   if (supabaseConfig()) return "supabase";
   if (blobToken() && !fileMode()) return "blob";
   if (fileMode()) return "file";
@@ -104,6 +118,51 @@ async function supabaseWrite<T>(name: string, data: T, cfg: { url: string; key: 
   const rows = await r.json() as unknown[];
   if (!rows.length) throw new StateConflictError(name);
   return String(version + 1);
+}
+
+
+// --- signed state (audit medium: state-store write = payout) ---
+// Every doc is HMAC-signed when a secret is configured; a holder of the
+// Blob/Supabase credentials alone cannot forge quote status/inventory.
+// Unsigned legacy docs are accepted only until first rewrite, unless
+// BATIN_SOLVER_STATE_REQUIRE_SIGNED=1 (set after migration).
+function stateSigningSecret(): string | null {
+  return process.env.BATIN_SOLVER_STATE_HMAC_SECRET?.trim()
+    || process.env.SOLVER_HMAC_SECRET?.trim()
+    || process.env.BATIN_SOLVER_HMAC_SECRET?.trim() || null;
+}
+function stableJson(v: unknown): string {
+  if (v === null || typeof v !== "object") return JSON.stringify(v) ?? "null";
+  if (Array.isArray(v)) return `[${v.map(stableJson).join(",")}]`;
+  const o = v as Record<string, unknown>;
+  return `{${Object.keys(o).sort().map((k) => `${JSON.stringify(k)}:${stableJson(o[k])}`).join(",")}}`;
+}
+interface SignedDoc<T> { __batinSigned: 1; data: T; sig: string }
+function signDoc<T>(name: string, data: T): T | SignedDoc<T> {
+  const secret = stateSigningSecret();
+  if (!secret) return data;
+  const sig = createHmac("sha256", secret).update(name).update("\0").update(stableJson(data)).digest("hex");
+  return { __batinSigned: 1, data, sig };
+}
+function unwrapDoc<T>(name: string, raw: unknown): T {
+  const secret = stateSigningSecret();
+  const signed = raw && typeof raw === "object"
+    && (raw as SignedDoc<T>).__batinSigned === 1;
+  if (signed) {
+    if (!secret) throw new Error(`solver state "${name}" is signed but no signing secret is configured; refusing to read`);
+    const doc = raw as SignedDoc<T>;
+    const expected = createHmac("sha256", secret).update(name).update("\0")
+      .update(stableJson(doc.data)).digest("hex");
+    const a = Buffer.from(expected), b = Buffer.from(String(doc.sig ?? ""));
+    if (a.length !== b.length || !timingSafeEqual(a, b)) {
+      throw new Error(`solver state "${name}" signature verification failed; refusing to act on forged state`);
+    }
+    return doc.data;
+  }
+  if (secret && process.env.BATIN_SOLVER_STATE_REQUIRE_SIGNED === "1") {
+    throw new Error(`solver state "${name}" is unsigned and signed state is required; refusing to read`);
+  }
+  return raw as T;
 }
 
 function checkName(name: string): string {
@@ -164,23 +223,29 @@ async function blobWrite<T>(name: string, data: T, token: string, ifMatch?: stri
 
 export async function readState<T>(name: string): Promise<StateDoc<T> | null> {
   checkName(name);
+  if (previewBlocked()) return null;
   const sb = supabaseConfig();
-  if (sb) return supabaseRead<T>(name, sb);
-  const token = blobToken();
-  if (token && !fileMode()) return blobRead<T>(name, token);
-  if (fileMode()) return fileRead<T>(name);
-  return null;
+  const doc = sb ? await supabaseRead<unknown>(name, sb)
+    : blobToken() && !fileMode() ? await blobRead<unknown>(name, blobToken()!)
+    : fileMode() ? fileRead<unknown>(name)
+    : null;
+  if (!doc) return null;
+  return { data: unwrapDoc<T>(name, doc.data), etag: doc.etag };
 }
 
 /** CAS write. ifMatch undefined = create-only. Returns the new etag. */
 export async function writeState<T>(name: string, data: T, ifMatch?: string): Promise<string> {
   checkName(name);
+  if (previewBlocked()) {
+    throw new Error("solver state is disabled in preview until BATIN_SOLVER_STATE_PREVIEW_OK=1 confirms a separate state project");
+  }
+  const signed = signDoc(name, data);
   const sb = supabaseConfig();
-  if (sb) return supabaseWrite(name, data, sb, ifMatch);
+  if (sb) return supabaseWrite(name, signed, sb, ifMatch);
   const token = blobToken();
-  if (token && !fileMode()) return blobWrite(name, data, token, ifMatch);
-  if (fileMode()) return fileWrite(name, data, ifMatch);
-  throw new Error("solver state store is not configured (no Blob token)");
+  if (token && !fileMode()) return blobWrite(name, signed, token, ifMatch);
+  if (fileMode()) return fileWrite(name, signed, ifMatch);
+  throw new Error("solver state store is not configured (no Supabase/Blob backend; file mode is disabled in production)");
 }
 
 /**
@@ -209,7 +274,8 @@ export async function mutateState<T>(
   }
 }
 
-interface LeaseDoc { owner: string; expiresAt: number }
+interface LeaseDoc { owner: string; expiresAt: number; fence?: number }
+export interface LeaseHandle { owner: string; fence: number; expiresAt: number }
 
 /**
  * Best-effort single-writer lease for the tick worker. CAS makes takeover
@@ -217,24 +283,58 @@ interface LeaseDoc { owner: string; expiresAt: number }
  * lease is an optimisation against duplicate work — every money step must
  * still be idempotent on-chain if two ticks ever overlap.
  */
-export async function acquireLease(name: string, ttlMs: number): Promise<string | null> {
+export async function acquireLeaseFenced(name: string, ttlMs: number): Promise<LeaseHandle | null> {
   const owner = randomUUID();
   const now = Date.now();
   try {
     const cur = await readState<LeaseDoc>(`lease-${name}`);
-    if (cur && cur.data.expiresAt > now) return null;
-    await writeState(`lease-${name}`, { owner, expiresAt: now + ttlMs }, cur?.etag);
-    return owner;
+    if (cur && cur.data.expiresAt > now && cur.data.owner) return null;
+    // Fence increases monotonically on every takeover: a stale holder
+    // with an older fence can never renew or pass a money-step check.
+    const fence = (cur?.data.fence ?? 0) + 1;
+    const expiresAt = now + ttlMs;
+    await writeState(`lease-${name}`, { owner, expiresAt, fence }, cur?.etag);
+    return { owner, fence, expiresAt };
   } catch (e) {
     if (e instanceof StateConflictError) return null;
     throw e;
   }
 }
-export async function releaseLease(name: string, owner: string): Promise<void> {
+export async function acquireLease(name: string, ttlMs: number): Promise<string | null> {
+  return (await acquireLeaseFenced(name, ttlMs))?.owner ?? null;
+}
+
+/** Renew a live lease. False = lost (taken over / fence moved on). */
+export async function renewLease(
+  name: string, owner: string, fence: number, ttlMs: number,
+): Promise<boolean> {
   try {
     const cur = await readState<LeaseDoc>(`lease-${name}`);
-    if (cur?.data.owner === owner) {
-      await writeState(`lease-${name}`, { owner: "", expiresAt: 0 }, cur.etag);
+    if (!cur || cur.data.owner !== owner || (cur.data.fence ?? 0) !== fence) return false;
+    await writeState(`lease-${name}`,
+      { owner, expiresAt: Date.now() + ttlMs, fence }, cur.etag);
+    return true;
+  } catch (e) {
+    if (e instanceof StateConflictError) return false;
+    throw e;
+  }
+}
+
+/** Fencing check before a money step: this exact holder+fence is live. */
+export async function assertLease(
+  name: string, owner: string, fence: number,
+): Promise<boolean> {
+  const cur = await readState<LeaseDoc>(`lease-${name}`).catch(() => null);
+  return Boolean(cur && cur.data.owner === owner
+    && (cur.data.fence ?? 0) === fence && cur.data.expiresAt > Date.now());
+}
+
+export async function releaseLease(name: string, owner: string, fence?: number): Promise<void> {
+  try {
+    const cur = await readState<LeaseDoc>(`lease-${name}`);
+    if (cur?.data.owner === owner && (fence === undefined || (cur.data.fence ?? 0) === fence)) {
+      await writeState(`lease-${name}`,
+        { owner: "", expiresAt: 0, fence: cur.data.fence ?? 0 }, cur.etag);
     }
   } catch { /* lease expiry is the backstop */ }
 }

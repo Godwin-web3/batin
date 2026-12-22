@@ -119,7 +119,7 @@ test("Dave #7: EVM archive conflicting entries are refused, identical duplicates
   assert.throws(() => PoolEventCache.fromArchive(archiveWith([dep("10:0", "100"), dep("11:0", "999")])), /conflicting deposit/);
 });
 
-test("Dave #7: cache merge throws when RPC overlap disagrees with a poisoned archive entry", async () => {
+test("Dave #7/H7: RPC overlap disagreement drops the poisoned cache and resyncs from RPC", async () => {
   const cache = PoolEventCache.fromArchive(archiveWith([cmLog("10:0", "5", "0", "0x0102")]));
   cache.to = 90n;
   cache.fromBlock = 0n;
@@ -130,7 +130,11 @@ test("Dave #7: cache merge throws when RPC overlap disagrees with a poisoned arc
       args: { commitment: 5n, leafIndex: 0n, encryptedOutput: "0x9999" },
     }],
   };
-  await assert.rejects(cache.update(fakeClient), /conflicting leaf 0/);
+  // Was: merge threw and sync failed forever with the poison persisted.
+  // Now: conflict drops the whole cache, RPC copy wins, sync succeeds.
+  const ev = await cache.update(fakeClient);
+  assert.equal(ev.commitments.length, 1);
+  assert.deepEqual([...ev.commitments[0].enc], [0x99, 0x99]);
 });
 
 test("Dave #7/#12: EVM scan refuses conflicting leaf; duplicate commitment garbage enc does not hide note", () => {

@@ -2,7 +2,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Hex, PublicClient, Account } from "viem";
 import type { ScanResult, Tag, NameProof } from "@batin/sdk";
-import { deriveKeys, signName, signTag, signShieldAuth, signAuth, type ShieldAuth } from "@batin/sdk";
+import { clearScanMemo, deriveKeys, signName, signTag, signShieldAuth, signAuth, signHandleRecord, signPhoneRecord, type ShieldAuth } from "@batin/sdk";
+import { clearOnLock, clearOnForget, purgeLegacySecrets } from "@/lib/wallet/device-keys";
 import { loadVault, saveVault, createVault, unlockWithPasskey, unlockWithPassphrase, importBackup, importCloudBackup, entryAccount, localKey, forgetDevice, setPassphrase as sealWithPassphrase, addPasskey as sealWithPasskey, type StoredVault, type NewWallet } from "@/lib/wallet/vault";
 import { uploadCloudBackup, downloadCloudBackup } from "@/lib/wallet/cloud-backup";
 import { rememberMine } from "@/lib/wallet/tags";
@@ -127,6 +128,10 @@ interface Ctx {
   signShield: (action: string, slotId?: string) => ShieldAuth;
   /** View-key signature over a payslip body (domain-separated in payroll.ts). */
   signPayslip: (message: string) => string;
+  /** View-key signature over a $handle directory record for this wallet. */
+  signHandle: (handle: string, displayName: string) => string;
+  /** View-key signature over a phone directory record for this wallet. */
+  signPhone: (lookupId: string) => string;
 }
 const C = createContext<Ctx | null>(null);
 /** For screen tests that render the UI with stand-in data. */
@@ -212,6 +217,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const hiddenAt = useRef<number | null>(null);
 
   useEffect(() => {
+    purgeLegacySecrets();
     const v = loadVault();
     setVault(v);
     setPhase(v ? "locked" : "none");
@@ -419,6 +425,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   }, [client, onProve, doSync, doSyncBase, doSyncElysium, doSyncBnb, doSyncCelo, doSyncRobinhood, doSyncStellar, getRelayer, syncLog]);
 
   const lock = useCallback(() => {
+    clearOnLock();
     setWallet(null); setAddress(null); setEntry(null); setState(null); setActivity([]); setInflight([]); setLastSeen(null); setAsks([]); setPayroll(EMPTY_PAYROLL); setSplit(EMPTY_PAYROLL); setAmbiguous([]);
     setBaseWallet(null); setBaseState(null); setBaseSyncError(null); baseWalletRef.current = null;
     setElysiumWallet(null); setElysiumState(null); setElysiumSyncError(null); elysiumWalletRef.current = null;
@@ -427,6 +434,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setRobinhoodWallet(null); setRobinhoodState(null); setRobinhoodSyncError(null); robinhoodWalletRef.current = null;
     setStellarBalance(null); setStellarSyncError(null); setStellarNotWired(false);
     registerStellarWallet(null);
+    clearScanMemo(); // decrypted plaintexts/link secrets must not outlive lock
     walletRef.current = null; lk.current = null; seedRef.current?.fill(0); seedRef.current = null;
     setPhase(loadVault() ? "locked" : "none");
   }, []);
@@ -628,7 +636,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       if (walletRef.current?.state) await settleAsks(walletRef.current);
     },
     markBackupSaved: () => { const v = loadVault(); if (!v) return; v.backupSavedAt = new Date().toISOString(); saveVault(v); setVault({ ...v }); },
-    forget: () => { forgetDevice(); document.documentElement.classList.remove("has-vault"); lock(); setVault(null); setPhase("none"); },
+    forget: () => { clearOnForget(); forgetDevice(); document.documentElement.classList.remove("has-vault"); lock(); setVault(null); setPhase("none"); },
     getRelayer,
     resetProve: () => setProve(null),
     makeTag: (name) => {
@@ -639,7 +647,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     },
     signName: (name) => {
       if (!seedRef.current || !address) throw new Error("Unlock the wallet first.");
-      return signName(deriveKeys(seedRef.current).viewKey, name, address, { chainId: BigInt(NETWORK.chainId), contract: CONTRACTS.names, nonce: 0n });
+      return signName(deriveKeys(seedRef.current), name, address, { chainId: BigInt(NETWORK.chainId), contract: CONTRACTS.names, nonce: 0n });
     },
     signShield: (action, slotId = "") => {
       if (!seedRef.current || !address) throw new Error("Unlock the wallet first.");
@@ -648,6 +656,14 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     signPayslip: (message) => {
       if (!seedRef.current || !address) throw new Error("Unlock the wallet first.");
       return signAuth(deriveKeys(seedRef.current).viewKey, "batin-payslip-v1", message);
+    },
+    signHandle: (handle, displayName) => {
+      if (!seedRef.current || !address) throw new Error("Unlock the wallet first.");
+      return signHandleRecord(deriveKeys(seedRef.current).viewKey, handle, displayName, address);
+    },
+    signPhone: (lookupId) => {
+      if (!seedRef.current || !address) throw new Error("Unlock the wallet first.");
+      return signPhoneRecord(deriveKeys(seedRef.current).viewKey, lookupId, address);
     },
   };
   return <C.Provider value={ctx}>{children}</C.Provider>;

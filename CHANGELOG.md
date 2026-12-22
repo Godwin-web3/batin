@@ -2,6 +2,90 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-22 (branch fix/audit-integration-2026-12-22) — Legacy-custody seed migration exception
+
+Operator key/seed rotation found a contradiction: pre-split custody
+derived from the quote seed, so `BATIN_SOLVER_CUSTODY_SEED_LEGACY_HEX`
+must equal the unchanged quote seed to keep old Sei/Stellar shield
+addresses sweeping, but seed-separation checks treated that equality as
+fatal (shield/quotes would disable in production). Legacy custody
+(sweep-only, never new registrations) may now equal the quote seed; it
+must still differ from fresh custody/prover seeds. Tests:
+key-separation solver 13/13, web core 5/5.
+
+## 2026-12-22 (branch fix/solver-money-audit-2026-12-22, not deployed) — Solver money audit Slice A
+
+Own-audit H1/H3/H4/H5 + solver mediums, base main 7077586, circuit
+unchanged. Lease renewal + fencing token checked on every durable
+persist/money step (quotes + shield sweep); private-Base
+intent-without-hash parks and reconciles by deterministic nonce +
+chain scan + Iris before any re-send, burn carries a deterministic
+idempotency key and reuses its nonce. Quote creation validates before
+the lease, per-client/global active + reservation caps, durable
+creation budget in the ledger, 180s default reservation hold, terminal
+quotes pruned. Durable signed reservations for public +
+private-elysium/bnb/celo with on-chain inventory reconciliation
+(deficit blocks quotes) and automatic Sei refund of unpayable
+claim-seen quotes. Shield registry: registration budgets, fair sweep
+cursor, empty-entry backoff, signed deletion (merge-aware),
+sweep intent persisted before the sweep tx, per-receiver receipts.
+Durable sponsor budgets (Sei sponsor/relay, per-chain relays) in
+signed CAS state; solver state docs HMAC-signed when a secret is set,
+file state fail-closed in production, preview state needs explicit
+separate-project acknowledgement; payout re-verifies the Sei claim
+on-chain. Tests: solver 125/125, web lib/server 46/46. Branch only:
+not merged, not deployed. See docs/security/solver-money-audit-2026-12-22.md.
+## 2026-12-22 (branch fix/audit-archive, not deployed) — Audit H7 archive trust completion
+
+Archives/caches are hints, RPC authoritative on overlap, in web wallet,
+SDK and server archive: hard bounds before allocation (leafIndex, event
+count, ciphertext/body size — was a sync DoS incl. the unauthenticated
+contribution endpoint), conflicts drop the hint/cache and resync from
+RPC (fail closed if retention prevents it) instead of first-write-wins
+persisting/re-contributing poison, SDK nullifiers no longer union-merged,
+archive adoption verifies nullifiers + deposits on-chain on top of the
+known-root leaf check, Stellar wallet refuses archive sync without a
+view source to verify the root against the pool, `clearScanMemo()` wired
+to web lock and forget-device clears event caches. Ciphertexts older
+than the RPC overlap remain unauthenticated residual (docs/archive-trust.md).
+Circuit unchanged. SDK tests 156/156, web tests 114/114, typechecks clean.
+Branch only: not merged, not deployed.
+## 2026-12-22 (branch fix/audit-client, not deployed) — Client redirection audit fixes (Slice B)
+
+HIGH 6/8/9 + client mediums from the 2026-12-22 own-audit. Merchant
+external pay builds and proves the shield on the payer's device (no solver
+calldata). Tag links cannot silently overwrite a saved `@name`.
+`$handle`/phone directory records are view-key-signed and verified
+on-device with fingerprints + pinning; the plaintext claim secret is gone.
+Shield addresses bind to the locally derived escrow (Stellar pinned +
+labelled); quote polling binds to the accepted quote with payout evidence
+and an explorer allowlist; `@name` review binds and re-resolves; checkout
+never auto-creates from URL params and labels return origins; QR/pay URLs
+confirm external origins; disclosure/payslip fragments are stripped with
+signer fingerprints; lock/forget clear scan memo, prover, event cache and
+every `batin.*` key; encrypted stores are slot-bound with rollback
+refusal; Robinhood RPC added to CSP connect-src. Phone OPRF not done —
+honest disclosure shipped instead (see doc). No circuit/contract changes.
+Detail: `docs/security/client-redirection-audit-2026-12-22.md`.
+## 2026-12-22 (branch fix/audit-contracts, not deployed) — Audit Slice D: contracts/deploy/keys
+
+Fail-closed split keys in production across solver + serverless
+relay/shield/quotes + Sei/Stellar (legacy shared key fills no role,
+duplicate role addresses disable the module, role addresses in health,
+quote/custody/prover seed separation with legacy-custody sweep window;
+`docs/key-rotation.md`). DeployMainnet guards: ceremony-manifest
+verifier codehash pin, derived TAG, beta-range asserts (poolCap
+<=$2,500, maxDeposit <=$50, min $1, sunset 80-100d, leaf-fee cap),
+pre-broadcast simulation. Escrow escape also opens when pool headroom
+< minDeposit or escrow balance < minDeposit (creation code changed:
+new escrow addresses rotate, pins regenerated). BatinNames:
+constructor-seeded reserved official names, no admin key, name
+authority moved to a dedicated auth key (view key never shareable,
+`docs/security/view-key-authority.md`). Beta caps sign-off doc
+(poolCap hard, per-user/tx app-level). Forge 121 pass, solver 118,
+web 113. Branch only: not merged, not deployed; production deploy
+requires split keys/seeds in env first.
+
 ## 2026-12-22 (branch feat/serverless-stellar, not deployed) — Serverless Stellar relay
 
 `/api/solver/stellar-relay/info|transact|approve` now runs inside Vercel

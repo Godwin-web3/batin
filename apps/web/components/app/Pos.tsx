@@ -23,7 +23,7 @@ export function Pos({ back }: { back?: () => void } = {}){
       </div>
       <button className="btn block" disabled={!amt||Number(amt)<=0} onClick={()=>setCharge(amt)}>Show the QR</button>
     </>):(<>
-      <MerchantRequestCard initial={{amount:charge,purpose:"Till",expirySecs:3600}} autoCreate/>
+      <MerchantRequestCard initial={{amount:charge,purpose:"Till",expirySecs:3600}}/>
       <button className="btn ghost block" onClick={()=>{setCharge(null);setAmt("");}}>New sale</button>
     </>)}
     <Seen compact chain="A payment into your address, its amount and time." you="Your takings and your balance." />

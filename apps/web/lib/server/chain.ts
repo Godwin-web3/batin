@@ -6,6 +6,7 @@ import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 import { ATLANTIC_2, BATIN_POOL_ABI, BATIN_POOL_ABI_V2, callArgs, isKnownRoot, isSpent, poolAbiFor, poolFunctionName, type ProvedTx } from "@batin/sdk";
 import { CONTRACTS, NETWORK } from "@/lib/config";
 import { readLeafFeeWei, transactValue } from "@/lib/wallet/leaf-fee";
+import { isProductionEnv, keyRolesHealth, seedSeparationHealth } from "./key-separation-core";
 
 export const POOL = CONTRACTS.pool as Hex;
 let _client: PublicClient | null = null;
@@ -22,20 +23,39 @@ function account(envName: string): PrivateKeyAccount | null {
 }
 let _relayer: PrivateKeyAccount | null | undefined;
 let _asp: PrivateKeyAccount | null | undefined;
-export const relayerAccount = () => (_relayer === undefined ? (_relayer = account("BATIN_RELAYER_KEY")) : _relayer);
-export const aspAccount = () => (_asp === undefined ? (_asp = account("BATIN_ASP_KEY")) : _asp);
+function rawRelayer() { return _relayer === undefined ? (_relayer = account("BATIN_RELAYER_KEY")) : _relayer; }
+function rawAsp() { return _asp === undefined ? (_asp = account("BATIN_ASP_KEY")) : _asp; }
+/** Production fail-closed (audit H2): Sei relayer == ASP account disables
+ *  both roles rather than running one key as sponsor + ASP poster.
+ *  Outside production both keep working with a loud warning. */
+function seiKeysSeparated(): boolean {
+  const r = rawRelayer(), a = rawAsp();
+  return !r || !a || r.address.toLowerCase() !== a.address.toLowerCase();
+}
+export const relayerAccount = (): PrivateKeyAccount | null =>
+  isProductionEnv(process.env) && !seiKeysSeparated() ? null : rawRelayer();
+export const aspAccount = (): PrivateKeyAccount | null =>
+  isProductionEnv(process.env) && !seiKeysSeparated() ? null : rawAsp();
 
 /** Key separation (web roles): Sei relay/sponsor and ASP poster must be
- *  different keys. They already have separate env vars; this flags the
- *  same-value misconfiguration instead of silently running one key as both.
- *  Addresses are public; no key material is exposed. */
-export function webKeySeparation(): { relayer: Hex | null; asp: Hex | null; separated: boolean } {
-  const r = relayerAccount(), a = aspAccount();
+ *  different keys, and every serverless role address is published here
+ *  for health. Addresses and env names only; no key material. */
+export function webKeySeparation() {
+  const r = rawRelayer(), a = rawAsp();
   const separated = Boolean(r && a && r.address.toLowerCase() !== a.address.toLowerCase());
   if (r && a && !separated) {
     console.warn("WARNING key-separation: BATIN_RELAYER_KEY and BATIN_ASP_KEY are the same account. Split them (docs/solver-key-separation.md).");
   }
-  return { relayer: r?.address ?? null, asp: a?.address ?? null, separated };
+  const health = keyRolesHealth(process.env);
+  return {
+    relayer: r?.address ?? null,
+    asp: a?.address ?? null,
+    separated: separated && health.separated,
+    production: health.production,
+    roles: health.roles,
+    problems: health.problems,
+    seedSeparation: seedSeparationHealth(process.env),
+  };
 }
 
 async function assertTestnet() {

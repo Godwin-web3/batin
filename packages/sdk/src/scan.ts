@@ -21,15 +21,21 @@ import { toBE, utf8ToBytes } from "./bytes.ts";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import type { AccountKeys } from "./keys.ts";
+import { MAX_ARCHIVE_EVENTS, MAX_CIPHERTEXT_BYTES, MAX_POOL_LEAVES } from "./constants.ts";
 
 export interface PoolEvents {
-  deposits: { id: bigint; depositor: string; assetId: bigint; amount: bigint; c0: bigint; c1: bigint; enc0: Uint8Array; enc1: Uint8Array; outputCount?: bigint }[];
+  deposits: { id: bigint; depositor: string; assetId: bigint; amount: bigint; c0: bigint; c1: bigint; enc0: Uint8Array; enc1: Uint8Array; outputCount?: bigint; block?: bigint; instant?: boolean }[];
   /** DepositOutputCount events seen before their DepositPending (chunking); merged by fetch. */
   depositOutputCounts?: Map<bigint, bigint>;
-  approved: { id: bigint; firstLeafIndex: bigint }[];
-  refunded: { id: bigint }[];
+  approved: { id: bigint; firstLeafIndex: bigint; block?: bigint }[];
+  refunded: { id: bigint; block?: bigint }[];
   commitments: { cm: bigint; leafIndex: number; enc: Uint8Array; block?: bigint }[];
   nullifiers: bigint[];
+  /** Block each nullifier was seen at, when the source knows it (RPC fetch /
+   *  archive log). Lets cache merge treat RPC as authoritative on overlap:
+   *  a cached nullifier inside the re-read window that RPC does not report
+   *  is dropped instead of union-merged forever (audit H7). */
+  nullifierBlocks?: Map<bigint, bigint>;
   /** EscrowShield Swept events from the receiver's own escrow(s). Blinding is
    *  public sweep calldata re-emitted in Swept, so a swept note is
    *  reconstructable even if the sweeper supplied garbage ciphertext
@@ -68,10 +74,36 @@ export interface ScanResult {
 
 const openMemo = new Map<string, Plaintext | null>();
 
+/** Drop every memoised decryption (plaintexts, link secrets included).
+ *  Call on wallet lock/forget: the memo is keyed by view-key hash so it
+ *  cannot leak across wallets, but a locked wallet should not keep its
+ *  plaintexts resident in a long-lived page/process (audit H7/medium). */
+export function clearScanMemo(): void {
+  openMemo.clear();
+}
+
+/** Bound an untrusted event set before allocating leaf arrays from it. */
+export function assertPoolEventsBounded(ev: PoolEvents): void {
+  const total = ev.deposits.length + ev.approved.length + ev.refunded.length
+    + ev.commitments.length + ev.nullifiers.length;
+  if (total > MAX_ARCHIVE_EVENTS)
+    throw new Error(`event set too large (${total} > ${MAX_ARCHIVE_EVENTS}): refusing (archive bound)`);
+  for (const c of ev.commitments) {
+    if (!Number.isInteger(c.leafIndex) || c.leafIndex < 0 || c.leafIndex >= MAX_POOL_LEAVES)
+      throw new Error(`leaf index ${c.leafIndex} out of bounds: refusing (archive bound)`);
+    if (c.enc.length > MAX_CIPHERTEXT_BYTES)
+      throw new Error("ciphertext too large: refusing (archive bound)");
+  }
+  for (const d of ev.deposits)
+    if (d.enc0.length > MAX_CIPHERTEXT_BYTES || d.enc1.length > MAX_CIPHERTEXT_BYTES)
+      throw new Error("ciphertext too large: refusing (archive bound)");
+}
+
 function* scanGen(
   ev: PoolEvents, keys: AccountKeys, chainId: bigint, pool: string,
   fromLeafIndex: number, toLeafIndex: number,
 ): Generator<{ done: number; total: number }, ScanResult> {
+  assertPoolEventsBounded(ev);
   const leaves: bigint[] = [];
   // Ciphertext candidates per commitment: a duplicate commitment carrying
   // garbage ciphertext must not hide the legitimate note, so keep EVERY
@@ -181,6 +213,7 @@ export async function scanEventsAsync(
 
 /** Leaves only, no trial decryption: finding a claim link needs nothing else. */
 export function leavesOfEvents(ev: PoolEvents): bigint[] {
+  assertPoolEventsBounded(ev);
   const leaves: bigint[] = [];
   for (const c of ev.commitments) {
     if (leaves[c.leafIndex] !== undefined && leaves[c.leafIndex] !== c.cm)

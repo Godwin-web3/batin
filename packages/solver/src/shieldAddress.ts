@@ -4,13 +4,14 @@
 //
 // Per chain:
 //  - Base/Elysium/BNB/Celo: per-user CREATE2 ShieldVault (operator sweep).
-//  - Sei: per-user operator EOA derived from the solver seed. A factory
+//  - Sei: per-user operator EOA derived from the CUSTODY seed (separate
+//    from the quote/prover seeds; seeds.ts). A factory
 //    deploy costs ~0.05 test SEI at Atlantic-2's 50 gwei base fee and the
 //    solver float cannot carry it yet; the EOA needs no deploy and the
 //    operator trust is the same as the vault's (operator could redirect
 //    the sweep; testnet only, bonded/verified sweeper before mainnet).
 //    Sweep gas (approve+shield ~835k) is topped up from the solver float.
-//  - Stellar: per-user operator account derived from the solver seed,
+//  - Stellar: per-user operator account derived from the CUSTODY seed,
 //    friendbot-created with a USDC trustline at registration; watcher
 //    shields to the receiver and ASP-approves. Same operator trust: the
 //    operator holds the account key until sweep. A Soroban forwarder
@@ -28,6 +29,19 @@ import type { StellarKeypair } from "../../sdk/src/stellar/pool.ts";
 import { SolverError } from "./errors.ts";
 import type { ShieldRequester } from "./shieldRequest.ts";
 import { readLeafFeeWei, shieldValue } from "./leafFee.ts";
+
+/** Operator address derivation (custody seed). Exported for tests and
+ *  rotation tooling: given a seed, which Sei/Stellar shield address does
+ *  a receiver key map to? Seed itself is never returned or logged. */
+export function deriveShieldOperatorAddress(
+  custodySeed: Uint8Array, chain: "sei" | "stellar", key: string,
+): string {
+  const domain = chain === "sei" ? "batin-shield-sei-v1\0" : "batin-shield-stellar-v1\0";
+  const digest = createHash("sha256").update(domain).update(custodySeed).update(key).digest();
+  return chain === "sei"
+    ? privateKeyToAccount(("0x" + digest.toString("hex")) as Hex).address
+    : (StellarSdk.Keypair.fromRawEd25519Seed(digest as never) as StellarKeypair).publicKey();
+}
 
 export const SHIELD_FACTORIES: Record<string, Hex | null> = {
   sei: null, // operator EOA instead (see header); factory when float allows
@@ -164,6 +178,7 @@ export type ShieldSlot = {
 };
 type Entry = {
   receiver: string; vaults: Record<string, string>;
+  createdAt?: string; lastActiveAt?: string;
   escrowSlot?: number; nextEscrowSlot?: number;
   legacyVaults?: Record<string, string>;
   // Optional rotating shield addresses: the standing address above stays
@@ -182,12 +197,52 @@ type PendingEntry = {
 // every slot/entry is balance-checked on every chain every cycle.
 const MAX_TOTAL_SLOTS = 64;
 const MAX_ENTRIES = 10_000;
+// Registry anti-grief budgets (H5): new entries + slot rotations are
+// signed by the receiver, but an attacker can mint own receivers free.
+export const SHIELD_REGISTRATION_BUDGET = {
+  globalPerHour: 60,
+  perReceiverPerDay: 10,
+};
+/** Durable sweep meta: fair cursor, registration budget, empty-entry
+ *  backoff and sweep intents. Persisted beside the registry files. */
+export interface ShieldMeta {
+  cursor: number;
+  registrations: number[];
+  perReceiver: Record<string, number[]>;
+  backoff: Record<string, { streak: number; nextAt: number }>;
+  intents: Record<string, { receiver: string; chain: string; addr: string; at: number }>;
+}
+export const emptyShieldMeta = (): ShieldMeta =>
+  ({ cursor: 0, registrations: [], perReceiver: {}, backoff: {}, intents: {} });
+/** Empty-check backoff: 15s doubling to a 5-minute cap (H5). */
+export function emptyBackoffMs(streak: number): number {
+  return Math.min(300_000, 15_000 * 2 ** Math.min(streak, 5));
+}
+/** Per-receiver receipt retention: an attacker cannot evict a victim's
+ *  receipts from a single global cap (audit medium). */
+export function capReceipts<T extends { receiver: string; at: string }>(
+  receipts: T[], perReceiver = 100, global = 5000,
+): T[] {
+  const byReceiver = new Map<string, T[]>();
+  for (const r of [...receipts].sort((a, b) => a.at.localeCompare(b.at))) {
+    const list = byReceiver.get(r.receiver) ?? [];
+    list.push(r);
+    byReceiver.set(r.receiver, list.slice(-perReceiver));
+  }
+  return [...byReceiver.values()].flat()
+    .sort((a, b) => a.at.localeCompare(b.at)).slice(-global);
+}
 
 export class ShieldAddresses {
   #file: string;
   #entries = new Map<string, Entry>();
   #key: Hex;
+  /** Custody seed: Sei/Stellar operator derivation only. */
   #seed: Uint8Array;
+  /** Previous custody seed, sweep-only during rotation (never registers). */
+  #legacySeed: Uint8Array | null;
+  /** Prover seed for the Stellar shield wallet (defaults to custody). */
+  #proverSeed: Uint8Array;
   #prover: ShieldRequester;
   #groth16: Prover;
   #stellarAsp: StellarKeypair | null;
@@ -209,9 +264,13 @@ export class ShieldAddresses {
   #escrowRegistry: Record<string, EscrowChainCfg>;
   #rpcs: Record<string, string>;
   #onStateChange?: () => void;
+  #metaFile: string;
+  #meta: ShieldMeta = emptyShieldMeta();
+  #onSweepIntent?: (intent: { receiver: string; chain: string; addr: string }) => Promise<void>;
+  #registrationBudget: typeof SHIELD_REGISTRATION_BUDGET;
 
   constructor(opts: {
-    file: string; evmPrivateKey: Hex; /* sweeper role key: escrow/vault/Sei sweeps + claimFee/refund; legacy ShieldVault operator is immutable */ seed: Uint8Array; prover: ShieldRequester;
+    file: string; evmPrivateKey: Hex; /* sweeper role key: escrow/vault/Sei sweeps + claimFee/refund; legacy ShieldVault operator is immutable */ seed: Uint8Array; /* custody seed */ legacyCustodySeed?: Uint8Array | null; proverSeed?: Uint8Array; prover: ShieldRequester;
     groth16: Prover; stellarAsp?: StellarKeypair | null;
     approve: (chain: string, id: bigint, commitments: string[]) => Promise<void>;
     escrowRegistry?: Record<string, EscrowChainCfg>;
@@ -222,13 +281,21 @@ export class ShieldAddresses {
      *  incrementally, so a function killed mid-sweep loses as little
      *  receipt/pending state as possible. Must not throw. */
     onStateChange?: () => void;
+    /** Awaited after a sweep intent is recorded, BEFORE the sweep tx:
+     *  serverless flushes durable state here (fencing/intent, H5). */
+    onSweepIntent?: (intent: { receiver: string; chain: string; addr: string }) => Promise<void>;
+    registrationBudget?: Partial<typeof SHIELD_REGISTRATION_BUDGET>;
   }) {
+    this.#onSweepIntent = opts.onSweepIntent;
+    this.#registrationBudget = { ...SHIELD_REGISTRATION_BUDGET, ...opts.registrationBudget };
     this.#onStateChange = opts.onStateChange;
     this.#escrowRegistry = opts.escrowRegistry ?? DEFAULT_ESCROW_REGISTRY;
     this.#rpcs = opts.rpcs ?? {};
     this.#file = opts.file;
     this.#key = opts.evmPrivateKey;
     this.#seed = opts.seed;
+    this.#legacySeed = opts.legacyCustodySeed ?? null;
+    this.#proverSeed = opts.proverSeed ?? opts.seed;
     this.#prover = opts.prover;
     this.#groth16 = opts.groth16;
     this.#stellarAsp = opts.stellarAsp ?? null;
@@ -238,6 +305,10 @@ export class ShieldAddresses {
     // pending because one approval call reverted.
     this.#pendingFile = this.#file.replace(/shield-addresses\.json$/, "shield-pending-approvals.json");
     this.#receiptsFile = this.#file.replace(/shield-addresses\.json$/, "shield-receipts.json");
+    this.#metaFile = this.#file.replace(/shield-addresses\.json$/, "shield-meta.json");
+    if (existsSync(this.#metaFile)) {
+      try { this.#meta = { ...emptyShieldMeta(), ...JSON.parse(readFileSync(this.#metaFile, "utf8")) }; } catch {}
+    }
     if (existsSync(this.#receiptsFile)) { try { this.#receipts = JSON.parse(readFileSync(this.#receiptsFile, "utf8")); } catch {} }
     if (existsSync(this.#pendingFile)) {
       try { this.#pending = JSON.parse(readFileSync(this.#pendingFile, "utf8")); } catch { /* start fresh */ }
@@ -260,7 +331,12 @@ export class ShieldAddresses {
   #record(receiver:string,chain:string,assetId:number,amount:bigint,tx:string,depositId:bigint|null){
     if (assetId !== 2 && assetId !== 3 && assetId !== 4) throw new Error(`shield receipt assetId must be 2, 3 or 4, got ${assetId}`);
     this.#receipts.push({receiver,chain,assetId,amount:amount.toString(),tx,depositId:depositId?.toString()??null,at:new Date().toISOString()});
-    this.#receipts=this.#receipts.slice(-500);
+    this.#receipts=capReceipts(this.#receipts);
+    // A landed sweep clears its intent.
+    for (const [k, intent] of Object.entries(this.#meta.intents)) {
+      if (intent.receiver === receiver && intent.chain === chain) delete this.#meta.intents[k];
+    }
+    this.#saveMeta();
     writeFileSync(this.#receiptsFile, JSON.stringify(this.#receipts,null,2));
     this.#onStateChange?.();
   }
@@ -280,16 +356,54 @@ export class ShieldAddresses {
     writeFileSync(this.#file, JSON.stringify([...this.#entries.values()], null, 2));
     this.#onStateChange?.();
   }
+  #saveMeta() {
+    writeFileSync(this.#metaFile, JSON.stringify(this.#meta, null, 2));
+    this.#onStateChange?.();
+  }
+  /** Registration budget check + record (H5). Throws 429 when spent. */
+  #spendRegistrationBudget(receiver: string): void {
+    const now = Date.now();
+    this.#meta.registrations = this.#meta.registrations.filter((t) => now - t < 3_600_000);
+    const mine = (this.#meta.perReceiver[receiver] ?? []).filter((t) => now - t < 86_400_000);
+    if (this.#meta.registrations.length >= this.#registrationBudget.globalPerHour
+      || mine.length >= this.#registrationBudget.perReceiverPerDay) {
+      throw new SolverError("REGISTRATION_BUDGET",
+        "Shield-address registration budget is used up for now. Retry later.", 429);
+    }
+    this.#meta.registrations.push(now);
+    mine.push(now);
+    this.#meta.perReceiver[receiver] = mine;
+    // Prune stale receivers so meta cannot bloat.
+    for (const [k, v] of Object.entries(this.#meta.perReceiver)) {
+      if (!v.some((t) => now - t < 86_400_000)) delete this.#meta.perReceiver[k];
+    }
+    this.#saveMeta();
+  }
 
-  #derive(domain: string, receiver: string): Buffer {
-    return createHash("sha256").update(domain).update(this.#seed).update(receiver).digest();
+  #derive(seed: Uint8Array, domain: string, receiver: string): Buffer {
+    return createHash("sha256").update(domain).update(seed).update(receiver).digest();
   }
-  #seiAccount(key: string) {
-    return privateKeyToAccount(("0x" + this.#derive("batin-shield-sei-v1\0", key).toString("hex")) as Hex);
+  /** Custody signer for `key`. When `expected` (the stored vault address)
+   *  matches the legacy custody seed's derivation instead of the current
+   *  one, sign with the legacy seed so pre-rotation shield addresses keep
+   *  sweeping. New registrations always use the current custody seed. */
+  #seiAccount(key: string, expected?: string) {
+    const acct = privateKeyToAccount(("0x" + this.#derive(this.#seed, "batin-shield-sei-v1\0", key).toString("hex")) as Hex);
+    if (expected && acct.address.toLowerCase() !== expected.toLowerCase() && this.#legacySeed) {
+      const legacy = privateKeyToAccount(("0x" + this.#derive(this.#legacySeed, "batin-shield-sei-v1\0", key).toString("hex")) as Hex);
+      if (legacy.address.toLowerCase() === expected.toLowerCase()) return legacy;
+    }
+    return acct;
   }
-  #stellarKeypair(key: string): StellarKeypair {
-    return StellarSdk.Keypair.fromRawEd25519Seed(
-      this.#derive("batin-shield-stellar-v1\0", key) as never) as StellarKeypair;
+  #stellarKeypair(key: string, expected?: string): StellarKeypair {
+    const kp = StellarSdk.Keypair.fromRawEd25519Seed(
+      this.#derive(this.#seed, "batin-shield-stellar-v1\0", key) as never) as StellarKeypair;
+    if (expected && kp.publicKey() !== expected && this.#legacySeed) {
+      const legacy = StellarSdk.Keypair.fromRawEd25519Seed(
+        this.#derive(this.#legacySeed, "batin-shield-stellar-v1\0", key) as never) as StellarKeypair;
+      if (legacy.publicKey() === expected) return legacy;
+    }
+    return kp;
   }
 
   #clients(chainName: string) {
@@ -355,8 +469,8 @@ export class ShieldAddresses {
       throw new SolverError("BAD_RECEIVER", "receiver must be a batin1 address.", 400);
     }
     const action = String(body?.action ?? "standing");
-    if (!["standing", "fresh", "expire", "rotate-standing"].includes(action))
-      throw new SolverError("BAD_ACTION", "action must be standing, fresh, expire, or rotate-standing.", 400);
+    if (!["standing", "fresh", "expire", "rotate-standing", "delete"].includes(action))
+      throw new SolverError("BAD_ACTION", "action must be standing, fresh, expire, rotate-standing, or delete.", 400);
     // Only the receiver's view-key holder may register/rotate/expire their
     // shield addresses. The batin1 address is public (handles, requests);
     // without this anyone could rotate a victim's standing address, expire
@@ -365,13 +479,35 @@ export class ShieldAddresses {
     if (!verifyShieldAuth(receiver, action, slotId, body?.auth))
       throw new SolverError("UNAUTHORIZED", "Shield-address changes need the receiver's signature.", 403);
     let entry = this.#entries.get(receiver);
+    if (action === "delete") {
+      // Signed deletion (H5): entry + slots leave the registry and the
+      // sweep cycle. Funds sent to old addresses after deletion are not
+      // swept by this watcher (escrows remain permissionlessly sweepable).
+      if (entry) {
+        this.#entries.delete(receiver);
+        for (const [k, intent] of Object.entries(this.#meta.intents)) {
+          if (intent.receiver === receiver) delete this.#meta.intents[k];
+        }
+        this.#save();
+        this.#saveMeta();
+      }
+      return { receiver, deleted: true, shieldAddresses: {}, unavailable: [], slots: [] };
+    }
     if (!entry && this.#entries.size >= MAX_ENTRIES)
       throw new SolverError("REGISTRY_FULL", "Shield-address registry is full.", 503);
     if (!entry) {
+      this.#spendRegistrationBudget(receiver);
       const { vaults } = await this.#vaultsFor(receiver, receiver, 0);
-      entry = { receiver, vaults, slots: [], escrowSlot: 0, nextEscrowSlot: 1 };
+      entry = {
+        receiver, vaults, slots: [], escrowSlot: 0, nextEscrowSlot: 1,
+        createdAt: new Date().toISOString(), lastActiveAt: new Date().toISOString(),
+      };
       this.#entries.set(receiver, entry);
+    } else if (action === "fresh" || action === "rotate-standing") {
+      this.#spendRegistrationBudget(receiver);
     }
+    entry.lastActiveAt = new Date().toISOString();
+    entry.createdAt ??= entry.lastActiveAt;
     if (entry.escrowSlot === undefined) {
       // Migrate pre-escrow registration: old operator vaults keep forwarding
       // (legacyVaults), standing address becomes the client-derived escrow.
@@ -441,9 +577,10 @@ export class ShieldAddresses {
   }
 
   /** Friendbot-create the operator account and add the USDC trustline. */
-  async #ensureStellarAccount(key: string): Promise<void> {
-    if (this.#stellarReady.has(key)) return;
-    const kp = this.#stellarKeypair(key);
+  async #ensureStellarAccount(key: string, expected?: string): Promise<void> {
+    const readyKey = expected ?? key;
+    if (this.#stellarReady.has(readyKey)) return;
+    const kp = this.#stellarKeypair(key, expected);
     const horizon = new StellarSdk.Horizon.Server(STELLAR_HORIZON);
     let acct: any;
     try { acct = await horizon.loadAccount(kp.publicKey()); }
@@ -454,7 +591,7 @@ export class ShieldAddresses {
     }
     const hasTrust = (acct.balances ?? []).some(
       (b: any) => b.asset_code === "USDC" && b.asset_issuer === STELLAR_USDC_ISSUER);
-    if (hasTrust) { this.#stellarReady.add(key); return; }
+    if (hasTrust) { this.#stellarReady.add(readyKey); return; }
     const tx = new StellarSdk.TransactionBuilder(acct, {
       fee: StellarSdk.BASE_FEE, networkPassphrase: StellarSdk.Networks.TESTNET,
     }).addOperation(StellarSdk.Operation.changeTrust({
@@ -462,7 +599,7 @@ export class ShieldAddresses {
     })).setTimeout(120).build();
     tx.sign(kp as never);
     await horizon.submitTransaction(tx);
-    this.#stellarReady.add(key);
+    this.#stellarReady.add(readyKey);
     console.log(`shield-address stellar account ready ${kp.publicKey()}`);
   }
 
@@ -615,16 +752,20 @@ export class ShieldAddresses {
    *  platform kills the function mid-sweep. Defaults = solver process
    *  behaviour (unbounded, 10s interval). A sweep already in flight is
    *  never interrupted; its own 90s race still applies. */
-  async sweepAll(opts: { budgetMs?: number; maxJobs?: number; maxPending?: number } = {}):
-    Promise<{ skipped?: string; pendingTried: number; pendingLeft: number; jobsFound: number; jobsRun: number; jobsLeft: number; durationMs: number }> {
+  async sweepAll(opts: {
+    budgetMs?: number; maxJobs?: number; maxPending?: number;
+    /** Fencing: return true when the sweep lease was lost; no new job starts. */
+    shouldStop?: () => boolean;
+  } = {}):
+    Promise<{ skipped?: string; pendingTried: number; pendingLeft: number; jobsFound: number; jobsRun: number; jobsLeft: number; durationMs: number; parkedIntents?: number; backoffSkipped?: number }> {
     const cycleStart = Date.now();
-    const stats = { pendingTried: 0, pendingLeft: this.#pending.length, jobsFound: 0, jobsRun: 0, jobsLeft: 0, durationMs: 0 };
+    const stats = { pendingTried: 0, pendingLeft: this.#pending.length, jobsFound: 0, jobsRun: 0, jobsLeft: 0, durationMs: 0, parkedIntents: 0, backoffSkipped: 0 };
     if (this.#busy) return { skipped: "busy", ...stats };
     this.#busy = true;
     const deadline = opts.budgetMs ? cycleStart + opts.budgetMs : Infinity;
     try {
       for (const p of [...this.#pending].slice(0, opts.maxPending ?? Infinity)) {
-        if (Date.now() >= deadline) break;
+        if (Date.now() >= deadline || opts.shouldStop?.()) break;
         stats.pendingTried++;
         const drop = () => {
           this.#pending = this.#pending.filter((x) => x !== p);
@@ -680,9 +821,28 @@ export class ShieldAddresses {
       // cycle take minutes, so a funded shield address waited behind dozens
       // of empty balance reads. Check all balances in parallel first, then
       // sweep only the funded ones (sequential: one solver wallet, nonces).
-      type Job = { name: string; addr: string; run: () => Promise<void> };
+      type Job = { name: string; addr: string; receiver: string; run: () => Promise<void> };
       const checks: (() => Promise<Job | null>)[] = [];
-      for (const entry of this.#entries.values()) {
+      // Fair sweep cursor (H5): rotate entry order each cycle so early
+      // registrations cannot starve later victims under the job cap.
+      const allEntries = [...this.#entries.values()];
+      const cursor = allEntries.length ? this.#meta.cursor % allEntries.length : 0;
+      const orderedEntries = [...allEntries.slice(cursor), ...allEntries.slice(0, cursor)];
+      this.#meta.cursor = allEntries.length
+        ? (cursor + Math.max(1, opts.maxJobs ?? 1)) % allEntries.length : 0;
+      const noteCheck = (key: string, funded: boolean) => {
+        if (funded) delete this.#meta.backoff[key];
+        else {
+          const streak = (this.#meta.backoff[key]?.streak ?? 0) + 1;
+          this.#meta.backoff[key] = { streak, nextAt: Date.now() + emptyBackoffMs(streak) };
+        }
+      };
+      const backoffDue = (key: string) => {
+        const b = this.#meta.backoff[key];
+        if (b && b.nextAt > Date.now()) { stats.backoffSkipped++; return false; }
+        return true;
+      };
+      for (const entry of orderedEntries) {
         // Standing + every slot (expired/rotated keep forwarding).
         const targets: { key: string; vaults: Record<string, string>; escrowSlot?: number; legacy?: Record<string, string> }[] = [
           { key: this.#standingKey(entry), vaults: entry.vaults, escrowSlot: entry.escrowSlot, legacy: entry.legacyVaults },
@@ -697,21 +857,24 @@ export class ShieldAddresses {
           for (const [name, addr] of Object.entries(allVaults)) {
             const isEscrow = name !== "stellar" && t.escrowSlot !== undefined
               && this.#escrowFor(entry.receiver, t.escrowSlot)[name]?.toLowerCase() === addr.toLowerCase();
-            const run = () => name === "stellar" ? this.#sweepStellar(entry.receiver, t.key)
+            const run = () => name === "stellar" ? this.#sweepStellar(entry.receiver, t.key, addr)
               : isEscrow ? this.#sweepEscrow(name, entry.receiver, addr as Hex, t.escrowSlot!)
-              : name === "sei" ? this.#sweepSei(entry.receiver, t.key)
+              : name === "sei" ? this.#sweepSei(entry.receiver, t.key, addr)
               : this.#sweepOne(name, entry.receiver, addr as Hex, t.key);
+            const checkKey = `${entry.receiver}|${name}|${addr.toLowerCase()}`;
             checks.push(async (): Promise<Job | null> => {
+              if (!backoffDue(checkKey)) return null;
               try {
                 if (name === "stellar") {
                   if (!this.#stellarAsp) return null;
-                  await this.#ensureStellarAccount(t.key);
+                  await this.#ensureStellarAccount(t.key, addr);
                   const horizon = new StellarSdk.Horizon.Server(STELLAR_HORIZON);
-                  const acct: any = await horizon.loadAccount(this.#stellarKeypair(t.key).publicKey());
+                  const acct: any = await horizon.loadAccount(addr);
                   const line = (acct.balances ?? []).find(
                     (b: any) => b.asset_code === "USDC" && b.asset_issuer === STELLAR_USDC_ISSUER);
                   const bal = line ? BigInt(Math.round(Number(line.balance) * 1e7)) : 0n;
-                  return bal >= MIN_STELLAR ? { name, addr, run } : null;
+                  noteCheck(checkKey, bal >= MIN_STELLAR);
+                  return bal >= MIN_STELLAR ? { name, addr, receiver: entry.receiver, run } : null;
                 }
                 const { cfg, chain } = this.#clients(name);
                 // Short timeout, no retries: a slow RPC must not hold the
@@ -720,7 +883,8 @@ export class ShieldAddresses {
                 const bal = await pub.readContract({
                   address: cfg.usdc, abi: ERC20, functionName: "balanceOf", args: [addr as Hex],
                 }) as bigint;
-                return bal >= MIN ? { name, addr, run } : null;
+                noteCheck(checkKey, bal >= MIN);
+                return bal >= MIN ? { name, addr, receiver: entry.receiver, run } : null;
               } catch (e) {
                 console.error(`shield-address check ${name} ${addr}:`, (e as Error).message);
                 return null;
@@ -734,14 +898,17 @@ export class ShieldAddresses {
               for (const [assetId, a] of Object.entries(cfg.assets)) {
                 const addr = this.#escrowV2For(entry.receiver, t.escrowSlot)[`${chainName}:${assetId}`] as Hex;
                 const run = () => this.#sweepEscrowV2(chainName, Number(assetId), entry.receiver, addr, t.escrowSlot!);
+                const checkKey = `${entry.receiver}|${chainName}:${assetId}|${addr.toLowerCase()}`;
                 checks.push(async (): Promise<Job | null> => {
+                  if (!backoffDue(checkKey)) return null;
                   try {
                     const { cfg: chainCfg, chain } = this.#clients(chainName);
                     const pub = createPublicClient({ chain, transport: http(chainCfg.rpc, { timeout: 4_000, retryCount: 0 }) });
                     const bal = await pub.readContract({
                       address: a.token, abi: ERC20, functionName: "balanceOf", args: [addr],
                     }) as bigint;
-                    return bal >= MIN ? { name: `${chainName}:${assetId}`, addr, run } : null;
+                    noteCheck(checkKey, bal >= MIN);
+                    return bal >= MIN ? { name: `${chainName}:${assetId}`, addr, receiver: entry.receiver, run } : null;
                   } catch (e) {
                     console.error(`shield-address check ${chainName}:${assetId} ${addr}:`, (e as Error).message);
                     return null;
@@ -768,12 +935,29 @@ export class ShieldAddresses {
         new Promise((r) => setTimeout(r, Math.max(0, Math.min(12_000, deadline - Date.now())))),
       ]);
       stats.jobsFound = jobs.length;
+      this.#saveMeta();
       for (const job of jobs.slice(0, opts.maxJobs ?? Infinity)) {
-        if (Date.now() >= deadline) break;
+        if (Date.now() >= deadline || opts.shouldStop?.()) break;
+        const intentKey = `${job.receiver}|${job.name}|${job.addr.toLowerCase()}`;
+        const existing = this.#meta.intents[intentKey];
+        if (existing && Date.now() - existing.at < 15 * 60_000) {
+          // Intent without a recorded receipt: a sweep may be in flight
+          // from a killed holder. Park this target, sweep others.
+          stats.parkedIntents++;
+          continue;
+        }
+        this.#meta.intents[intentKey] = {
+          receiver: job.receiver, chain: job.name, addr: job.addr, at: Date.now(),
+        };
+        this.#saveMeta();
         stats.jobsRun++;
         try {
+          // Durable intent BEFORE the money tx (serverless flush hook).
+          await this.#onSweepIntent?.({ receiver: job.receiver, chain: job.name, addr: job.addr });
           await Promise.race([job.run(), new Promise((_, rej) =>
             setTimeout(() => rej(new Error("sweep timeout 90s")), 90_000))]);
+          delete this.#meta.intents[intentKey];
+          this.#saveMeta();
         } catch (e) { console.error(`shield-address sweep ${job.name} ${job.addr}:`, (e as Error).message); }
       }
       stats.jobsLeft = stats.jobsFound - stats.jobsRun;
@@ -910,9 +1094,9 @@ export class ShieldAddresses {
   }
 
   /** Sei: operator EOA approves + shields directly (no vault deploy). */
-  async #sweepSei(receiver: string, key: string = receiver) {
+  async #sweepSei(receiver: string, key: string = receiver, expected?: string) {
     const { cfg, chain, pub, wal } = this.#clients("sei");
-    const acct = this.#seiAccount(key);
+    const acct = this.#seiAccount(key, expected);
     const bal = await pub.readContract({
       address: cfg.usdc, abi: ERC20, functionName: "balanceOf", args: [acct.address],
     }) as bigint;
@@ -948,10 +1132,10 @@ export class ShieldAddresses {
   }
 
   /** Stellar: operator account shields to the receiver, ASP auto-approves. */
-  async #sweepStellar(receiver: string, key: string = receiver) {
+  async #sweepStellar(receiver: string, key: string = receiver, expected?: string) {
     if (!this.#stellarAsp) return;
-    const kp = this.#stellarKeypair(key);
-    await this.#ensureStellarAccount(key);
+    const kp = this.#stellarKeypair(key, expected);
+    await this.#ensureStellarAccount(key, expected);
     const horizon = new StellarSdk.Horizon.Server(STELLAR_HORIZON);
     const acct: any = await horizon.loadAccount(kp.publicKey());
     const line = (acct.balances ?? []).find(
@@ -960,7 +1144,7 @@ export class ShieldAddresses {
     const bal = BigInt(Math.round(Number(line.balance) * 1e7));
     if (bal < MIN_STELLAR) return;
     const amount = bal > MAX_STELLAR ? MAX_STELLAR : bal;
-    const wallet = new BatinStellarWallet(this.#seed, {
+    const wallet = new BatinStellarWallet(this.#proverSeed, {
       prover: this.#groth16 as never, signer: kp, aspPoster: this.#stellarAsp,
       archiveUrl: "https://batin.online/api/stellar-events/v1",
     });

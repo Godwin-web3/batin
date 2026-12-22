@@ -1,4 +1,6 @@
 // Names live in BatinNames on Sei. This file only reads that contract.
+// Claim/move authority is the auth key (never the view key); reserved
+// official names are constructor-seeded and cannot be claimed.
 import type { PublicClient } from "viem";
 import { addressFromName, decodeAddress, normalizeTag, parseTag } from "@batin/sdk";
 import { CONTRACTS } from "@/lib/config";
@@ -21,6 +23,8 @@ export const NAMES_ABI = [
       { name: "ownerPub", type: "uint256" },
       { name: "viewX", type: "uint256" },
       { name: "viewY", type: "uint256" },
+      { name: "authX", type: "uint256" },
+      { name: "authY", type: "uint256" },
       { name: "sigRx", type: "uint256" },
       { name: "sigRy", type: "uint256" },
       { name: "sigS", type: "uint256" },
@@ -46,6 +50,19 @@ export const NAMES_ABI = [
       { name: "viewX", type: "uint256" },
       { name: "viewY", type: "uint256" },
     ],
+  },
+  {
+    type: "function", name: "resolveAuth", stateMutability: "view",
+    inputs: [{ name: "name", type: "string" }],
+    outputs: [
+      { name: "authX", type: "uint256" },
+      { name: "authY", type: "uint256" },
+    ],
+  },
+  {
+    type: "function", name: "isReserved", stateMutability: "view",
+    inputs: [{ name: "name", type: "string" }],
+    outputs: [{ name: "", type: "bool" }],
   },
 ] as const;
 
@@ -91,17 +108,25 @@ export async function resolvePayee(client: PublicClient, input: string): Promise
   const raw = input.trim();
   if (raw.startsWith("batin1") || parseTag(raw)) {
     const local = lookupPayee(raw);
+    // Never silently overwrite a saved @name (TagConflict propagates).
     if (local.tag) rememberTag(local.tag);
-    return local;
+    return { ...local, source: local.tag ? "tag" : "address" };
   }
   let name: string;
   try { name = normalizeTag(raw); }
   catch { throw new Error("Paste a batin1 address, a tag link, or a name."); }
+  let rpcFailed = false;
   try {
     const on = await readName(client, name);
-    if (on) return { address: on, name, tag: null };
-  } catch { /* the RPC failed; a tag already on this phone can still be paid */ }
+    if (on) return { address: on, name, tag: null, source: "chain" };
+  } catch { rpcFailed = true; }
   const saved = findTag(name);
-  if (saved) return { address: saved.address, name, tag: null };
-  throw new Error("That name is not on Sei.");
+  if (saved) {
+    // A saved tag may be paid, but if the chain could not be read the
+    // caller must say so: the name may have moved on-chain since.
+    return { address: saved.address, name, tag: null, source: rpcFailed ? "tag-fallback" : "tag" };
+  }
+  throw new Error(rpcFailed
+    ? "Couldn't check that name on Sei just now, and this device has no saved tag for it. Try again."
+    : "That name is not on Sei.");
 }

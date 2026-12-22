@@ -36,7 +36,7 @@ test("private-elysium quote: fee 0, MockUSDC disclosure, chain flag, no inventor
   assert.equal(quote.trustDisclosure, ELYSIUM_TRUST_DISCLOSURE);
   assert.match(quote.trustDisclosure!, /MockUSDC/);
   assert.match(quote.trustDisclosure!, /no value/);
-  assert.deepEqual(solver.ledger.inventoryFor(99801), before);
+  assert.equal(solver.ledger.inventoryFor(99801).reserved, "2000000", "H4 durable reservation");
   const pub = publicQuote(quote) as any;
   assert.equal(pub.mode, "private-elysium");
   assert.equal(pub.elysium.stage, "quoted");
@@ -78,6 +78,7 @@ test("private-elysium full flow: claim seen -> shielded -> paid", async () => {
 
 test("private-elysium crash after shield intent parks, never blind-retries", async () => {
   const crashing: PrivateElysiumAdapter = {
+    mintableInventory: true,
     quoteFee: async () => ({ fee: "0", payoutAmount: "2000000", trustDisclosure: ELYSIUM_TRUST_DISCLOSURE }),
     execute: async (_q: Quote, onStage) => {
       onStage({ stage: "shielding", intent: { stage: "shielding", at: new Date().toISOString() } });

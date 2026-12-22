@@ -40,7 +40,7 @@ export interface MerchantDraft { amount: string; name: string; purpose: string; 
  * One request for money. `linkFirst` (Receive, Checkout, a guest's request): the main act is
  * "Create link", with share and copy up front and the QR one tap away. Without it (the till), the QR leads.
  */
-export function MerchantRequestCard({ initial, autoCreate = false, linkFirst = false }: { initial?: Partial<MerchantDraft>; autoCreate?: boolean; linkFirst?: boolean }) {
+export function MerchantRequestCard({ initial, linkFirst = false }: { initial?: Partial<MerchantDraft>; linkFirst?: boolean }) {
   const [showQr, setShowQr] = useState(!linkFirst);
   const w = useWallet();
   const [toast, say] = useToast();
@@ -104,10 +104,9 @@ export function MerchantRequestCard({ initial, autoCreate = false, linkFirst = f
     } catch (e) { setErr(explain(e).message); } finally { setMaking(false); }
   };
 
-  useEffect(() => {
-    if (autoCreate && w.address && !url) make();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoCreate, w.address]);
+  // No auto-create (audit Slice B): checkout URL params are attacker-
+  // controlled, so a request is only made when the receiver taps create
+  // after seeing the amount/name/reference prefilled from the link.
 
   const reset = () => { setUrl(null); setMade(null); setShowQr(!linkFirst); };
 

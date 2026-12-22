@@ -447,8 +447,56 @@ export interface PollQuoteOptions {
   timeoutMs?: number;
   signal?: AbortSignal;
   onUpdate?: (quote: SolverQuote) => void;
+  /** The quote the user accepted. Every polled update must match its terms
+   *  (assertQuoteBinding) or polling fails closed instead of reporting a
+   *  "paid" for different terms. Strongly recommended; claimLinkViaSolver
+   *  always passes it. */
+  accepted?: SolverQuote;
   /** Injectable for tests. */
   sleep?: (ms: number) => Promise<void>;
+}
+
+const QUOTE_ORDER: Record<SolverQuoteStatus, number> = {
+  quoted: 0, claim_seen: 1, paying: 2, paid: 3, failed: 3, expired: 3,
+};
+
+/**
+ * A polled quote must be the quote the user accepted: same id, mode, chain,
+ * asset, amounts, destination and solver receiving address, and a status
+ * that only moves forward. A "paid" must carry payout evidence (a tx hash,
+ * or the approved stage for private modes) — a bare status flip from a
+ * compromised solver must not make a merchant release goods. Throws
+ * SolverError code "quote_binding_mismatch" on any drift.
+ */
+export function assertQuoteBinding(accepted: SolverQuote, polled: SolverQuote): void {
+  const bad = (what: string) => {
+    throw new SolverError(
+      `The solver's quote update does not match the quote you accepted (${what}). It has not been marked paid. Check the destination balance directly before releasing anything.`,
+      { code: "quote_binding_mismatch", quote: polled },
+    );
+  };
+  if (polled.id !== accepted.id) bad("id");
+  if (polled.mode !== accepted.mode) bad("mode");
+  if (polled.chainId !== accepted.chainId) bad("chain");
+  if ((polled.assetId ?? 2n) !== (accepted.assetId ?? 2n)) bad("asset");
+  if (polled.amount !== accepted.amount) bad("amount");
+  if (polled.fee !== accepted.fee) bad("fee");
+  if (polled.payoutAmount !== accepted.payoutAmount) bad("payout amount");
+  if (polled.destinationAddress !== accepted.destinationAddress) bad("destination");
+  if ((polled.destinationBatinAddress ?? null) !== (accepted.destinationBatinAddress ?? null)) bad("destination");
+  if (polled.batinAddress !== accepted.batinAddress) bad("solver receiving address");
+  if (polled.expiresAt !== accepted.expiresAt) bad("expiry");
+  if (QUOTE_ORDER[polled.status] < QUOTE_ORDER[accepted.status]) bad("status went backwards");
+  if (polled.status === "paid") {
+    const hash = polled.payoutTxHash
+      ?? polled.cctp?.forwardTxHash ?? polled.stellar?.txs.cctpShield
+      ?? polled.elysium?.txs.shield ?? polled.bnb?.txs.shield ?? polled.celo?.txs.shield;
+    const approved = polled.cctp?.stage === "approved" || polled.stellar?.stage === "approved"
+      || polled.elysium?.stage === "approved" || polled.bnb?.stage === "approved" || polled.celo?.stage === "approved";
+    if (!approved && !(typeof hash === "string" && /^0x[0-9a-fA-F]{64}$/.test(hash))) {
+      bad("paid without payout evidence");
+    }
+  }
 }
 
 export class SolverClient {
@@ -621,6 +669,8 @@ export class SolverClient {
       if (opts.signal?.aborted) throw new SolverError("Stopped watching the payout.", { code: "aborted", quote: last });
       try {
         last = await this.getQuote(id, opts.signal);
+        if (opts.accepted) assertQuoteBinding(opts.accepted, last);
+        else if (last.id !== id) throw new SolverError("The solver answered about a different quote. Nothing was marked paid.", { code: "quote_binding_mismatch", quote: last });
         opts.onUpdate?.(last);
         if (SOLVER_TERMINAL_STATUSES.includes(last.status)) return last;
       } catch (e: any) {
@@ -755,7 +805,7 @@ export async function claimLinkViaSolver(
 ): Promise<{ claim: SolverClaimResult; quote: SolverQuote }> {
   const claim = await claimLinkToSolver(wallet, urlOrLink, quote, submit, opts.relayer ?? ZERO_ADDRESS);
   if (claim.status !== "claimed-to-solver") return { claim, quote };
-  const final = await solver.pollQuote(quote.id, opts);
+  const final = await solver.pollQuote(quote.id, { ...opts, accepted: opts.accepted ?? quote });
   return { claim, quote: final };
 }
 

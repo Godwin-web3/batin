@@ -72,6 +72,9 @@ export class PrivateCeloExecutor implements PrivateCeloAdapter {
     this.#pub = o.publicClient ?? publicClient(o.rpcUrl ?? CELO_SEPOLIA.rpcUrls.default.http[0], CELO_SEPOLIA);
   }
 
+  /** Live inventory balance for durable reservation reconciliation (H4). */
+  async inventoryBalance(): Promise<bigint> { return this.#usdcBalance(); }
+
   /** Solver wallet's live Celo Sepolia USDC balance (6-dec base units). */
   async #usdcBalance(): Promise<bigint> {
     const account = privateKeyToAccount(this.#o.evmPrivateKey);
@@ -144,11 +147,16 @@ export class PrivateCeloExecutor implements PrivateCeloAdapter {
       // the receiver outright with no refund path.
       const balance = await this.#usdcBalance();
       if (balance < amount) {
-        throw new Error(
+        // Unpayable before any shield intent: solver auto-refunds the Sei
+        // claim when a refund adapter is configured, else parks (H4).
+        const e = new Error(
           `Celo solver USDC inventory insufficient: holds ${balance} base units, ` +
           `needs ${amount}; manual reconciliation required (fund the solver ` +
           `wallet with Celo Sepolia USDC, then restart to resume).`,
-        );
+        ) as Error & { unpayable?: boolean; code?: string };
+        e.unpayable = true;
+        e.code = "INSUFFICIENT_INVENTORY";
+        throw e;
       }
       const allowance = (await this.#pub.readContract({
         address: usdc, abi: ERC20, functionName: "allowance", args: [account.address, CELO_POOL],
@@ -220,6 +228,9 @@ export class PrivateCeloExecutor implements PrivateCeloAdapter {
 
 /** Demo/test adapter: fee 0, fake tx hash. */
 export class MockPrivateCeloAdapter implements PrivateCeloAdapter {
+  /** Pretend inventory for demo/tests; override in tests for scarcity. */
+  balance = 10_000_000_000n;
+  async inventoryBalance(): Promise<bigint> { return this.balance; }
   async quoteFee(input: { amountIn: string }) {
     return { fee: "0", payoutAmount: input.amountIn, trustDisclosure: CELO_TRUST_DISCLOSURE };
   }

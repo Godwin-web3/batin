@@ -32,7 +32,7 @@ export function GuestRequest() {
       <div className="app"><Top title="Request payment" /><div className="app-col"><main id="main"><div className="screen">
         <h2>Get paid, privately.</h2>
         <p className="intro">Share the link, or show its QR in person. They pay from any wallet.</p>
-        <MerchantRequestCard initial={draft} autoCreate={!!draft.amount || !!draft.purpose || !!draft.name} linkFirst />
+        <MerchantRequestCard initial={draft} linkFirst />
         <RequestList />
         <Link href="/app" className="btn ghost block">Open your wallet</Link>
         <p className="tiny">Testnet only. Not audited. Your passkey is your wallet.</p>

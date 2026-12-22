@@ -76,6 +76,19 @@ export interface CctpState {
   unshieldTxHash: string | null;
   burnTxHash: string | null;
   forwardTxHash: string | null;
+  /** Persisted BEFORE each money-moving send. Intent with no hash parks
+   *  the quote (never blind re-send) until chain/Iris reconciliation by
+   *  the deterministic nonce below proves the send did/did not land. */
+  intent?: { stage: string; at: string } | null;
+  /** Deterministic sender nonces, persisted with intent and REUSED on any
+   *  re-send, so at most one tx per money step can ever land. */
+  unshieldNonce?: number | null;
+  burnNonce?: number | null;
+  forwardNonce?: number | null;
+  /** sha256(quoteId|payout|destination|commitments): burn idempotency key. */
+  burnIdempotencyKey?: string | null;
+  /** Sei head when burn intent was persisted; reconciliation scan start. */
+  intentBlock?: string | null;
   /** True when forwarding failed and the solver called wrapper.execute itself. */
   selfRelayed: boolean;
   depositId: string | null;
@@ -119,6 +132,22 @@ export interface Quote {
   celo?: ElysiumState | null;
   /** Private-stellar trust disclosure, shipped in every such quote. */
   trustDisclosure?: string | null;
+  /** Durable inventory reservation (public + private-elysium/bnb/celo).
+   *  Signed when present. Released on expiry/definite failure/refund,
+   *  moved to paidOut exactly once on paid. */
+  reservation?: { chainId: number; amount: string } | null;
+  reservationReleased?: boolean;
+  /** Hash of the creating client key (never the raw IP). Internal. */
+  clientKeyHash?: string | null;
+  /** Auto-refund of the Sei claim when inventory cannot pay. */
+  claimVerification?: { at: string; ok: boolean } | null;
+  refund?: {
+    stage: "queued" | "intent" | "sent" | "done" | "parked";
+    txHash: string | null;
+    amount: string;
+    reason: string;
+    at: string;
+  } | null;
   /** Internal idempotency handle. Never exposed by the API (see publicQuote). */
   idempotencyKey?: string | null;
   /** USDC base units the receiver claims into the one-time Batin address on Sei. */
@@ -147,6 +176,12 @@ export interface Inventory {
   available: string;
   reserved: string;
   paidOut: string;
+  /** Last on-chain balance reconciled against (base units), if ever. */
+  onChain?: string | null;
+  reconciledAt?: string | null;
+  /** reserved - onChain when positive: reservations the wallet cannot
+   *  currently honour. New quotes are refused while a deficit stands. */
+  deficit?: string;
 }
 
 /** Persisted Sei-watcher state: scan cursor + notes already acted on. */
@@ -164,6 +199,13 @@ export interface LedgerData {
   inventory: Record<string, Inventory>;
   quotes: Record<string, Quote>;
   watcher: WatcherState;
+  /** Durable quote-creation budget (survives cold starts): fixed window
+   *  counters, global + per hashed client key. */
+  creationBudget?: {
+    windowStart: number;
+    count: number;
+    perClient: Record<string, { windowStart: number; count: number }>;
+  };
 }
 
 /** What the Sei watcher reports when a note lands at a quote's one-time address. */
@@ -202,6 +244,19 @@ export interface SeiWatcher {
     quote: Quote,
     opts?: { amount?: string; tokenId?: string },
   ): Promise<void>;
+  /** Re-verify on-chain, at payout time, that this quote's exact Sei note
+   *  exists (amount/token/commitment). Guards against a tampered state
+   *  store flipping quoted -> claim_seen. Absent = demo/test watcher. */
+  verifyClaim?(quote: Quote): Promise<boolean>;
+}
+
+/** Returns the receiver's Sei claim when inventory cannot pay. Intent is
+ *  persisted via onStage BEFORE the refund tx is sent. */
+export interface RefundAdapter {
+  refund(
+    quote: Quote,
+    onStage: (patch: Partial<NonNullable<Quote["refund"]>>) => void | Promise<void>,
+  ): Promise<{ txHash: string }>;
 }
 
 export interface PayRequest {
@@ -224,6 +279,9 @@ export type TxStatus = "confirmed" | "reverted" | "pending" | "not_found";
 export interface PayoutAdapter {
   pay(req: PayRequest): Promise<{ txHash: string }>;
   getTxStatus?(chainId: number, txHash: string): Promise<TxStatus>;
+  /** Live on-chain USDC balance of the payout wallet, for inventory
+   *  reconciliation. Absent = ledger-only (demo/mock). */
+  inventoryBalance?(chainId: number): Promise<bigint>;
 }
 
 export interface ChainInfo {
@@ -320,6 +378,11 @@ export interface PrivateElysiumAdapter {
     onStage: (patch: Partial<ElysiumState>) => void | Promise<void>,
   ): Promise<{ txHash: string }>;
   info?(): Record<string, unknown>;
+  /** Live on-chain inventory balance for durable reservation checks. */
+  inventoryBalance?(): Promise<bigint>;
+  /** True when inventory is freely mintable testnet MockUSDC: reservation
+   *  is accounting/caps, scarcity does not apply. */
+  mintableInventory?: boolean;
 }
 
 /** Private-bnb leg: same contract as private-elysium (solver-inventory MockUSDC shield, no CCTP on BNB). */

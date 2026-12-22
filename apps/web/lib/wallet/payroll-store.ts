@@ -1,6 +1,6 @@
 // The payroll book is encrypted with the same seed-derived key as the activity log.
 // It holds names, amounts and claim links. Those links are cash. The chain does not have this file.
-import { b64url, fromB64url, randomBytes } from "@batin/sdk";
+import { readSealed, writeSealed } from "./sealed-store";
 import type { PayrollBook } from "./payroll";
 import { normalizeSchedule } from "./payroll";
 
@@ -9,17 +9,10 @@ export type PayBookSlot = "payroll" | "split";
 const keyOf = (slot: PayBookSlot) => (slot === "split" ? "batin.v1.split" : "batin.v1.payroll");
 export const EMPTY_PAYROLL: PayrollBook = { draft: "", asset: 2, runs: [] };
 
-async function aes(key: Uint8Array) {
-  return crypto.subtle.importKey("raw", key as BufferSource, "AES-GCM", false, ["encrypt", "decrypt"]);
-}
-
 export async function readPayroll(key: Uint8Array, slot: PayBookSlot = "payroll"): Promise<PayrollBook> {
   try {
-    const raw = localStorage.getItem(keyOf(slot));
-    if (!raw) return EMPTY_PAYROLL;
-    const { iv, ct } = JSON.parse(raw);
-    const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB64url(iv) as BufferSource }, await aes(key), fromB64url(ct) as BufferSource);
-    const book = JSON.parse(new TextDecoder().decode(pt)) as PayrollBook;
+    const book = await readSealed<PayrollBook>(key, keyOf(slot));
+    if (!book) return EMPTY_PAYROLL;
     if (!book || !Array.isArray(book.runs)) return EMPTY_PAYROLL;
     return {
       draft: typeof book.draft === "string" ? book.draft : "",
@@ -34,10 +27,6 @@ export async function readPayroll(key: Uint8Array, slot: PayBookSlot = "payroll"
 }
 
 export async function writePayroll(key: Uint8Array, book: PayrollBook, slot: PayBookSlot = "payroll"): Promise<void> {
-  const iv = randomBytes(12);
   const next = { ...book, runs: book.runs.slice(0, 20) };
-  const ct = new Uint8Array(await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv: iv as BufferSource }, await aes(key), new TextEncoder().encode(JSON.stringify(next)),
-  ));
-  localStorage.setItem(keyOf(slot), JSON.stringify({ iv: b64url(iv), ct: b64url(ct) }));
+  await writeSealed(key, keyOf(slot), next);
 }

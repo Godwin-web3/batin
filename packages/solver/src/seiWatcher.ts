@@ -103,7 +103,7 @@ export interface FoundNote {
  * live chain. The real implementation is SdkPoolScanner below.
  */
 export interface QuoteScanner {
-  scan(keys: AccountKeys, quote: Quote): Promise<FoundNote[]>;
+  scan(keys: AccountKeys, quote?: Quote, opts?: { full?: boolean }): Promise<FoundNote[]>;
   /** Last Sei block included in the scan, for the persisted cursor. */
   cursorBlock?(): bigint | null;
 }
@@ -181,6 +181,21 @@ export class SeiPoolWatcher implements SeiWatcher {
 
   watchQuote(quote: Quote, onClaimSeen: (claim: ClaimSeenEvent) => Promise<Quote>): void {
     this.#watched.set(quote.id, { quote, onClaimSeen });
+  }
+
+  /** Payout-time on-chain re-verification: full scan with the quote's
+   *  one-time keys; the exact note (amount/token, commitment when
+   *  recorded) must exist. A tampered claim_seen record fails this. */
+  async verifyClaim(quote: Quote): Promise<boolean> {
+    if (!quote.seiClaim) return false;
+    const ref = quote.invoiceRef ?? quoteRef(quote.id);
+    const keys = invoiceKeys(this.#seed, ref);
+    const notes = await this.#scanner.scan(keys, quote, { full: true });
+    return notes.some((n) => n.kind === "note"
+      && n.tokenId === ASSET_USDC
+      && n.amount === BigInt(quote.amountIn)
+      && (!quote.seiClaim!.noteCommitment
+        || hex32(n.commitment) === quote.seiClaim!.noteCommitment.toLowerCase()));
   }
 
   start(): void {
@@ -356,11 +371,11 @@ export class SdkPoolScanner implements QuoteScanner {
     }
   }
 
-  async scan(keys: AccountKeys, quote?: Quote): Promise<FoundNote[]> {
+  async scan(keys: AccountKeys, quote?: Quote, opts?: { full?: boolean }): Promise<FoundNote[]> {
     const cache = await this.#sync();
     const leafCount = cache.events.commitments.length;
-    const from = quote ? (this.#scannedUpTo.get(quote.id) ?? 0) : 0;
-    if (quote && from >= leafCount && this.#scannedUpTo.has(quote.id)) return [];
+    const from = quote && !opts?.full ? (this.#scannedUpTo.get(quote.id) ?? 0) : 0;
+    if (quote && !opts?.full && from >= leafCount && this.#scannedUpTo.has(quote.id)) return [];
     // Trial decryption is CPU-heavy and synchronous; scan in small chunks and
     // yield between them so quote/health requests stay responsive while the
     // watcher works through open quotes.

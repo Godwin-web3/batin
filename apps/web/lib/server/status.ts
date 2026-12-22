@@ -43,7 +43,7 @@ export interface StatusReport {
   caps: { perDepositSei: string; perDepositUsdc: string; totalSei: string; totalUsdc: string; usedSei: number | null; usedUsdc: number | null } | null;
   relayer: { address: Hex | null; balanceSei: string | null; health: Health };
   asp: { address: Hex | null; onChainPoster: Hex | null; matches: boolean; balanceSei: string | null; pending: number | null; health: Health };
-  keySeparation: { relayer: Hex | null; asp: Hex | null; separated: boolean };
+  keySeparation: ReturnType<typeof webKeySeparation>;
 }
 
 const sei = (w: bigint) => formatUnits(w, 18);

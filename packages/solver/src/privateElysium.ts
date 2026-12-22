@@ -55,6 +55,8 @@ export interface PrivateElysiumOptions {
 }
 
 export class PrivateElysiumExecutor implements PrivateElysiumAdapter {
+  /** MockUSDC is freely mintable: reservation is accounting, not scarcity. */
+  mintableInventory = true;
   #o: PrivateElysiumOptions;
   #pub: PublicClient;
   constructor(o: PrivateElysiumOptions) {
@@ -189,6 +191,7 @@ export class PrivateElysiumExecutor implements PrivateElysiumAdapter {
 
 /** Demo/test adapter: fee 0, fake tx hash. */
 export class MockPrivateElysiumAdapter implements PrivateElysiumAdapter {
+  mintableInventory = true;
   async quoteFee(input: { amountIn: string }) {
     return { fee: "0", payoutAmount: input.amountIn, trustDisclosure: ELYSIUM_TRUST_DISCLOSURE };
   }

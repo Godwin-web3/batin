@@ -37,7 +37,9 @@ export function checkoutEmbedSnippet(origin:string,p:CheckoutParams={}):string{
 }
 export function parseCheckoutParams(q:URLSearchParams):CheckoutParams{
   const assetRaw=q.get("asset"); const asset=assetRaw==="3"?3:assetRaw==="4"?4:assetRaw===null||assetRaw==="2"?undefined:(()=>{throw new TypeError("asset must be 2 (USDC), 3 (USDG) or 4 (cNGN)");})();
-  return {amount:q.get("amount")||undefined,asset,name:clean(q.get("name")||undefined,32),purpose:clean(q.get("purpose")||undefined),reference:clean(q.get("reference")||undefined,24),successUrl:returnUrlOrUndefined(q.get("success")),cancelUrl:returnUrlOrUndefined(q.get("cancel"))};
+  const amountRaw=q.get("amount")||undefined;
+  if(amountRaw!==undefined&&(!/^\d+(\.\d{1,6})?$/.test(amountRaw)||Number(amountRaw)<=0||Number(amountRaw)>1_000_000)) throw new TypeError("bad amount");
+  return {amount:amountRaw,asset,name:clean(q.get("name")||undefined,32),purpose:clean(q.get("purpose")||undefined),reference:clean(q.get("reference")||undefined,24),successUrl:returnUrlOrUndefined(q.get("success")),cancelUrl:returnUrlOrUndefined(q.get("cancel"))};
 }
 // Phone identity: number never on-chain/in link. Lookup id is a domain-separated
 // hash; directory stores hash -> batin address only after OTP verification.

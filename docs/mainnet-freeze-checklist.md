@@ -436,9 +436,16 @@ both against Circle docs + on-chain symbol/decimals at deploy (script asserts).
   publish only new-generation addresses, atomically with new factories.**
 - Relayer policy accepts 12-signal freeze txs (outputCount 0..2 checked),
   so emergency exits are relayable; legacy 11 still accepted.
-- DeployMainnet.s.sol: chain guard 8453/1329, verified USDC, on-chain
-  symbol/decimals assert, env-required leaf fee (nonzero)/sunset/caps/
-  Poseidon5/tag, levels 27, post-deploy immutable readback. Not run.
+- DeployMainnet.s.sol: chain guard 8453/1329/4663, token symbol/decimals
+  assert, ceremony-manifest verifier codehash pin (signed manifest,
+  JoinSplit(27), 12 inputs, freeze-commit + lifecycle gates), derived
+  TAG (factory constructor; env disagreement reverts), beta-range
+  asserts (poolCap <= $2,500, maxDeposit <= $50, minDeposit == $1,
+  sunset 80-100d, leaf-fee per-chain cap, escrow fee <= $1),
+  pre-broadcast simulation (verifier pin, immutables, garbage-proof
+  rejection, escrow), post-deploy readback. Guard tests in
+  `test/DeployMainnetGuards.t.sol`. Not run; current testnet verifier
+  correctly fails the ceremony pin.
 
 ### Must-fix before deploy — still open (decisions/gates)
 - Ceremony verifier (real Phase 2, contributor count discrepancy 5 vs 10 to
@@ -447,8 +454,10 @@ both against Circle docs + on-chain symbol/decimals at deploy (script asserts).
   base64 encoding is gone.)
 - View-tag decision: 113-byte ciphertext kept (O(pool) scan). Accept for
   beta scale in writing or change format pre-freeze — later = new pool.
-- Caps/leaf-fee/sunset values: Godwin to confirm (beta proposal $2,500 pool
-  / $50 tx, leaf fee ~$0.001, sunset date) with USD basis recorded.
+- Caps/leaf-fee/sunset values: beta ranges now asserted in DeployMainnet;
+  Godwin sign-off that $100/user + $50/tx are app-level only (hard bound
+  is poolCap) in `docs/beta-caps-risk-signoff.md`, USD basis recorded at
+  deploy.
 - EVM version (prague) compatibility: permanent Base/Robinhood fork tests
   are committed (`ForkBaseRobinhood.t.sol`, skip without
   `BASE_RPC_URL`/`ROBINHOOD_RPC_URL`) and must be run against live RPCs

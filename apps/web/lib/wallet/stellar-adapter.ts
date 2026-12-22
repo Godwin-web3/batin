@@ -306,7 +306,10 @@ async function sponsoredSubmit(txJson: unknown): Promise<{ hash: string; ledger?
 async function stellarWallet(ctx: StellarWalletCtx, withSponsor = true): Promise<BatinStellarWallet> {
   const h = handle(ctx);
   let viewSource: string | undefined;
-  if (withSponsor) { try { viewSource = (await relayInfo()).relayer; } catch { /* balance still readable */ } }
+  // No view source = SDK sync refuses the unverified archive (fail closed,
+  // audit H7): a forged archive is self-consistent, so balance must not be
+  // shown from it without checking the root against the pool.
+  if (withSponsor) { try { viewSource = (await relayInfo()).relayer; } catch { /* sync will refuse plainly */ } }
   const { BatinStellarWallet } = await sdk();
   return new BatinStellarWallet(h.keys, {
     prover: h.prover,
@@ -421,6 +424,7 @@ export const realStellarAdapter: StellarAdapter = {
     let lastStage: StellarStage = "cctp";
     const final = await solver.pollQuote(quote.id, {
       timeoutMs: 15 * 60_000,
+      accepted: solverQuotes.get(quote.id),
       onUpdate: (q) => {
         const st = q.stellar ? stageMap[q.stellar.stage] : undefined;
         if (st && st !== lastStage) { report?.(lastStage, "done"); lastStage = st; report?.(st, "active"); }

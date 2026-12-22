@@ -10,6 +10,8 @@ import { limits, clientKey } from "@/lib/server/limits";
 import { RateLimiter } from "../../../../../../../packages/relayer/src/policy.ts";
 import { CONTRACTS, NETWORK } from "@/lib/config";
 import { readLeafFeeWei } from "@/lib/wallet/leaf-fee";
+import { reserveDurableBudget, releaseDurableBudget } from "@/lib/server/durable-budget";
+import { createHash } from "node:crypto";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -55,9 +57,26 @@ export async function POST(req: Request) {
     if (s.daily.day !== day) s.daily = { day, count: 0 };
     if (s.daily.count >= DAILY_MAX) return j(429, { code: "DailyLimit", error: "Today's sponsored gas is used up." });
     if (!s.perAddress.take(to.toLowerCase()) || !s.perClient.take(clientKey(req))) return j(429, { code: "RateLimited", error: "This account already had sponsored gas today." });
+    // Durable budget (audit medium): cold starts must not reset caps.
+    // Per-address 1/day also stops drip cycling with the same 0.5 USDC.
+    const clientHash = createHash("sha256").update(clientKey(req)).digest("hex").slice(0, 32);
+    const budgetReq = [
+      { key: "sponsor-sei:global", maxCount: DAILY_MAX, windowMs: 86_400_000, holdWei: drip.toString(), maxWei: (2n * 10n ** 18n).toString() },
+      { key: `sponsor-sei:addr:${to.toLowerCase()}`, maxCount: 1, windowMs: 86_400_000 },
+      { key: `sponsor-sei:client:${clientHash}`, maxCount: 3, windowMs: 86_400_000 },
+    ];
+    if (!(await reserveDurableBudget(budgetReq))) {
+      return j(429, { code: "DailyLimit", error: "Today's sponsored gas is used up." });
+    }
     s.daily.count++;
     const w = createWalletClient({ account: acct, chain: ATLANTIC_2, transport: http(NETWORK.rpc) });
-    const hash = await w.sendTransaction({ to, value: drip, chain: ATLANTIC_2 });
+    let hash: Hex;
+    try {
+      hash = await w.sendTransaction({ to, value: drip, chain: ATLANTIC_2 });
+    } catch (e) {
+      await releaseDurableBudget(budgetReq);
+      throw e;
+    }
     const rc = await c.waitForTransactionReceipt({ hash, timeout: 45_000 });
     if (rc.status !== "success") return j(502, { code: "SendFailed", error: "The gas transfer failed on-chain.", hash });
     limits.stats.submitted++;

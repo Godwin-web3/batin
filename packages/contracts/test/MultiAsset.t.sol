@@ -248,18 +248,18 @@ contract MultiAssetTest is Test {
     // ------------------------------------------------------------ escrow per asset
     function test_escrowFactoryPerAsset() public {
         IPoseidon5 poseidon = IPoseidon5(Poseidon5Fixture.deploy());
-        uint256 tag = 12345;
+        uint256 tag; // set from factory below (factory derives the real tag)
         // Factory for USDG; wrong token for the id must revert at deploy.
         vm.expectRevert(EscrowShieldFactory.BadConstructor.selector);
-        new EscrowShieldFactory(address(pool), 3, address(usdc), 1e6, address(poseidon), tag);
+        new EscrowShieldFactory(address(pool), 3, address(usdc), 1e6, address(poseidon));
         // Native / sentinel ids have no escrow.
         vm.expectRevert(EscrowShieldFactory.BadConstructor.selector);
-        new EscrowShieldFactory(address(pool), 1, address(usdg), 1e6, address(poseidon), tag);
+        new EscrowShieldFactory(address(pool), 1, address(usdg), 1e6, address(poseidon));
 
         EscrowShieldFactory fUsdg =
-            new EscrowShieldFactory(address(pool), 3, address(usdg), 1e6, address(poseidon), tag);
+            new EscrowShieldFactory(address(pool), 3, address(usdg), 1e6, address(poseidon));
         EscrowShieldFactory fCngn =
-            new EscrowShieldFactory(address(pool), 4, address(cngn), 1500e6, address(poseidon), tag);
+            new EscrowShieldFactory(address(pool), 4, address(cngn), 1500e6, address(poseidon));
         (uint256 bx, uint256 by) = BabyJubJub.base();
         (uint256 vx, uint256 vy) = BabyJubJub.mul(bx, by, 7);
         address escUsdg = fUsdg.deploy(777, vx, vy, 0);
@@ -267,6 +267,7 @@ contract MultiAssetTest is Test {
         assertTrue(escUsdg != escCngn, "one shield address per asset");
         assertEq(EscrowShield(escUsdg).assetId(), 3);
         assertEq(EscrowShield(escCngn).maxFeeAbs(), 1500e6);
+        tag = fCngn.tagCommitment();
 
         // Sweep cNGN escrow: note commitment binds assetId 4, fee cap is
         // cNGN-sized (1000 naira sweeper fee is allowed here).

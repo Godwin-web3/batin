@@ -1,7 +1,12 @@
 # Solver key separation
 
-Testnet only, unaudited. Branch `feat/solver-key-separation` (preview only;
-nothing here is merged or deployed to production). Written 2026-12-22.
+Testnet only, unaudited. Written 2026-12-22; updated same day (audit
+Slice D, H2): production is now fail-closed across solver + serverless
+relay/shield/quotes + Sei/Stellar modules, role addresses are published
+in health, and custody/prover seeds are separated from the quote seed.
+Rotation procedure: `docs/key-rotation.md`. Nothing here is deployed;
+the first production deploy of this branch disables shared-key roles
+until split keys/seeds are set in production env (intended).
 
 ## Before: one key, every power
 
@@ -46,10 +51,15 @@ role holds only its own float and rotates independently.
 Rules enforced in code:
 
 - Role env wins; legacy `SOLVER_EVM_*` is a migration fallback with a loud
-  per-role warning, so the current deployment keeps running unchanged.
-- `SOLVER_REQUIRE_SPLIT_KEYS=1` refuses startup if any role in use falls
-  back to legacy, if two roles resolve to the same address, or if a hot
-  role equals the cold rescue address. This is the mainnet gate.
+  per-role warning **outside production only** (preview/local unchanged).
+- Production (`BATIN_ENV`/`VERCEL_ENV`/`NODE_ENV`, preview excluded)
+  forces split keys: legacy key present refuses solver startup and fills
+  no serverless role; `SOLVER_REQUIRE_SPLIT_KEYS=0` is refused; any two
+  roles resolving to the same address disable the affected module
+  (relay/ASP, sweeper, quotes, Sei relayer/ASP, Stellar relayer/ASP).
+- Seeds split three ways (quote / custody / prover, `packages/solver/src/seeds.ts`):
+  production requires all three present and pairwise distinct; legacy
+  custody seed is sweep-only during rotation.
 - Rescue key material in the hot environment (`SOLVER_RESCUE_PRIVATE_KEY` /
   `SOLVER_RESCUE_KEY_FILE`) refuses to start. Only the public address is
   configured, for alerts and the rescue runbook.
@@ -57,8 +67,9 @@ Rules enforced in code:
 - Startup logs role **addresses** (public) so operators can verify floats.
 - Relay `info()` now reports `relayer` (sponsor) and `aspPoster` separately;
   gen-3 pools report `aspPoster: null`.
-- Web: `BATIN_RELAYER_KEY` vs `BATIN_ASP_KEY` same-account is flagged in
-  `/api/status` as `keySeparation.separated: false` with a server warning.
+- Web: `BATIN_RELAYER_KEY` vs `BATIN_ASP_KEY` same-account disables both
+  Sei roles in production; `/api/status` and `/api/solver/health`
+  publish every role address + separation problems (env names only).
 
 ## What cannot rotate without redeploy (honest blockers)
 
