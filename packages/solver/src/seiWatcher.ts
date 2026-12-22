@@ -199,12 +199,20 @@ export class SeiPoolWatcher implements SeiWatcher {
     this.#timer = null;
   }
 
-  /** One sync + check of every open quote. Public so tests can drive it. */
-  async pollOnce(): Promise<void> {
-    if (this.#polling) return;
+  /**
+   * One sync + check of open quotes. Public so tests can drive it.
+   * Bounded form (serverless tick): at most maxQuotes scans, and no new
+   * scan starts after deadlineMs (epoch ms). Unscanned quotes stay watched
+   * for the next tick; seen-marking only happens after the solver acted.
+   */
+  async pollOnce(opts: { maxQuotes?: number; deadlineMs?: number } = {}): Promise<number> {
+    if (this.#polling) return 0;
     this.#polling = true;
+    let scanned = 0;
     try {
       for (const [quoteId, watched] of [...this.#watched]) {
+        if (opts.maxQuotes !== undefined && scanned >= opts.maxQuotes) break;
+        if (opts.deadlineMs !== undefined && Date.now() >= opts.deadlineMs) break;
         const { quote } = watched;
         if (quote.status !== "quoted") {
           this.#watched.delete(quoteId);
@@ -217,9 +225,11 @@ export class SeiPoolWatcher implements SeiWatcher {
           notes = await this.#scanner.scan(keys, quote);
         } catch (err) {
           // RPC outage or incomplete event range: retry next poll, never guess.
+          scanned += 1;
           this.#log(`sei watcher scan for quote ${quoteId} failed: ${(err as Error).message}`);
           continue;
         }
+        scanned += 1;
         const cursor = this.#scanner.cursorBlock?.();
         if (cursor !== null && cursor !== undefined) this.#store.setCursor(cursor.toString());
 
@@ -261,6 +271,7 @@ export class SeiPoolWatcher implements SeiWatcher {
     } finally {
       this.#polling = false;
     }
+    return scanned;
   }
 }
 

@@ -78,16 +78,16 @@ export class StellarParkedError extends Error {
  *  exists so the executor persists it before confirmation. */
 export interface StellarRouteAdapters {
   quoteFeeBps(): Promise<number>;
-  unshield(quote: Quote, onBroadcast: (hash: string) => void): Promise<{ txHash: string }>;
-  burn(quote: Quote, onBroadcast: (hash: string) => void): Promise<{ txHash: string }>;
+  unshield(quote: Quote, onBroadcast: (hash: string) => void | Promise<void>): Promise<{ txHash: string }>;
+  burn(quote: Quote, onBroadcast: (hash: string) => void | Promise<void>): Promise<{ txHash: string }>;
   fetchAttestation(burnTxHash: string): Promise<{ message: string; attestation: string } | null>;
-  mint(quote: Quote, onBroadcast: (hash: string) => void): Promise<{ txHash: string; ledger?: number | null }>;
+  mint(quote: Quote, onBroadcast: (hash: string) => void | Promise<void>): Promise<{ txHash: string; ledger?: number | null }>;
   shield(
     quote: Quote, enc: { enc0: Uint8Array; enc1: Uint8Array; messageHash: string },
-    onBroadcast: (hash: string) => void,
+    onBroadcast: (hash: string) => void | Promise<void>,
   ): Promise<{ txHash: string; depositId: bigint | string | null }>;
   approve(
-    quote: Quote, onBroadcast: (hash: string) => void,
+    quote: Quote, onBroadcast: (hash: string) => void | Promise<void>,
   ): Promise<{ txHash: string | null; firstLeaf?: bigint | string | null }>;
   depositState?(depositId: string): Promise<number>;
 }
@@ -164,16 +164,16 @@ export class PrivateStellarExecutor implements PrivateStellarAdapter {
     };
   }
 
-  async execute(quote: Quote, onStage: (patch: StagePatch) => void): Promise<{ txHash: string }> {
+  async execute(quote: Quote, onStage: (patch: StagePatch) => void | Promise<void>): Promise<{ txHash: string }> {
     const state = quote.stellar;
     if (!state) throw new Error("private-stellar quote has no stellar state; refusing to pay");
-    const patch = (p: StagePatch): void => { Object.assign(state, p); onStage(p); };
+    const patch = async (p: StagePatch): Promise<void> => { Object.assign(state, p); await onStage(p); };
     const log = this.#o.log ?? ((m: string) => console.log(new Date().toISOString(), m));
     const pollMs = this.#o.pollMs ?? 5000;
     const attestationTimeoutMs = this.#o.attestationTimeoutMs ?? 30 * 60_000;
     const now = (): string => new Date().toISOString();
-    const park = (stage: string, message: string): never => {
-      patch({ intent: state.intent }); // persist current state before parking
+    const park = async (stage: string, message: string): Promise<never> => {
+      await patch({ intent: state.intent }); // persist current state before parking
       log(`stellar ${quote.id} PARKED at ${stage}: ${message}`);
       throw new StellarParkedError(message);
     };
@@ -183,11 +183,11 @@ export class PrivateStellarExecutor implements PrivateStellarAdapter {
       // Idempotent by construction (adapter re-scans: spent note + balance
       // covers the burn = already unshielded), so a crash here resumes.
       if (state.stage === "quoted" || state.stage === "unshielding") {
-        patch({ stage: "unshielding", intent: { stage: "unshielding", at: now() } });
-        const r = await this.#o.adapters.unshield(quote, (hash) => {
-          patch({ txs: { ...state.txs, unshield: hash } });
+        await patch({ stage: "unshielding", intent: { stage: "unshielding", at: now() } });
+        const r = await this.#o.adapters.unshield(quote, async (hash) => {
+          await patch({ txs: { ...state.txs, unshield: hash } });
         });
-        patch({
+        await patch({
           stage: "unshielded", intent: null,
           txs: { ...state.txs, unshield: r.txHash },
         });
@@ -197,14 +197,14 @@ export class PrivateStellarExecutor implements PrivateStellarAdapter {
       // ---- burn on Sei (solver wallet holds the unshielded USDC)
       if (state.stage === "unshielded" || state.stage === "burning") {
         if (state.intent?.stage === "burning" && !state.txs.burn) {
-          park("burning",
+          await park("burning",
             "Crash after burn intent with no tx hash; check Sei wallet/allowance before retrying.");
         }
-        patch({ stage: "burning", intent: { stage: "burning", at: now() } });
-        const r = await this.#o.adapters.burn(quote, (hash) => {
-          patch({ txs: { ...state.txs, burn: hash } });
+        await patch({ stage: "burning", intent: { stage: "burning", at: now() } });
+        const r = await this.#o.adapters.burn(quote, async (hash) => {
+          await patch({ txs: { ...state.txs, burn: hash } });
         });
-        patch({ stage: "burned", intent: null, txs: { ...state.txs, burn: r.txHash } });
+        await patch({ stage: "burned", intent: null, txs: { ...state.txs, burn: r.txHash } });
         log(`stellar ${quote.id}: burned on Sei (${r.txHash})`);
       }
 
@@ -218,7 +218,7 @@ export class PrivateStellarExecutor implements PrivateStellarAdapter {
             const verified = verifyStellarMessageForQuote(att.message, {
               amountIn: quote.amountIn, stellar: state,
             });
-            patch({
+            await patch({
               stage: "attested",
               attestation: att,
               feeExecuted: verified.feeExecuted6.toString(),
@@ -244,24 +244,24 @@ export class PrivateStellarExecutor implements PrivateStellarAdapter {
       // ---- mint_and_forward to the relayer
       if (state.stage === "attested" || state.stage === "minting") {
         if (state.intent?.stage === "minting" && !state.txs.mint) {
-          park("minting",
+          await park("minting",
             "Crash after mint intent with no tx hash; check relayer USDC balance / message nonce before retrying.");
         }
-        patch({ stage: "minting", intent: { stage: "minting", at: now() } });
-        const r = await this.#o.adapters.mint(quote, (hash) => {
-          patch({ txs: { ...state.txs, mint: hash } });
+        await patch({ stage: "minting", intent: { stage: "minting", at: now() } });
+        const r = await this.#o.adapters.mint(quote, async (hash) => {
+          await patch({ txs: { ...state.txs, mint: hash } });
         });
-        patch({ stage: "minted", intent: null, txs: { ...state.txs, mint: r.txHash } });
+        await patch({ stage: "minted", intent: null, txs: { ...state.txs, mint: r.txHash } });
         log(`stellar ${quote.id}: minted to relayer (${r.txHash})`);
       }
 
       // ---- cctp_shield (relayer pulls payout7 into the pool, PENDING)
       if (state.stage === "minted" || state.stage === "shielding") {
         if (state.intent?.stage === "shielding" && !state.txs.cctpShield) {
-          park("shielding",
+          await park("shielding",
             "Crash after shield intent with no tx hash; a blind retry could double-deposit. Reconcile against pool deposit records / relayer balance first.");
         }
-        patch({ stage: "shielding", intent: { stage: "shielding", at: now() } });
+        await patch({ stage: "shielding", intent: { stage: "shielding", at: now() } });
         const { enc0, enc1 } = encryptStellarNotes({
           seed: this.#o.seed, quoteId: quote.id,
           receiverBatinAddress: quote.destinationAddress,
@@ -270,15 +270,15 @@ export class PrivateStellarExecutor implements PrivateStellarAdapter {
         });
         const r = await this.#o.adapters.shield(
           quote, { enc0, enc1, messageHash: state.messageHash! },
-          (hash) => { patch({ txs: { ...state.txs, cctpShield: hash } }); },
+          async (hash) => { await patch({ txs: { ...state.txs, cctpShield: hash } }); },
         );
         const depositId = r.depositId?.toString() ?? null;
-        patch({ txs: { ...state.txs, cctpShield: r.txHash }, depositId });
+        await patch({ txs: { ...state.txs, cctpShield: r.txHash }, depositId });
         if (depositId === null) {
-          park("shielding",
+          await park("shielding",
             "cctp_shield succeeded but returned no deposit id; reconcile from pool events before approving.");
         }
-        patch({ stage: "shielded", intent: null });
+        await patch({ stage: "shielded", intent: null });
         log(`stellar ${quote.id}: shielded deposit=${depositId} (${r.txHash})`);
       }
 
@@ -287,19 +287,19 @@ export class PrivateStellarExecutor implements PrivateStellarAdapter {
         if (this.#o.adapters.depositState && state.depositId) {
           const depositState = await this.#o.adapters.depositState(state.depositId);
           if (depositState === 2) { // already approved (crash after approve tx)
-            patch({ stage: "approved", intent: null });
+            await patch({ stage: "approved", intent: null });
             return { txHash: state.txs.aspApprove ?? state.txs.cctpShield! };
           }
           if (depositState !== 1) {
-            park("approving",
+            await park("approving",
               `Deposit ${state.depositId} state=${depositState} (expected 1 pending); not approving.`);
           }
         }
-        patch({ stage: "approving", intent: { stage: "approving", at: now() } });
-        const r = await this.#o.adapters.approve(quote, (hash) => {
-          patch({ txs: { ...state.txs, aspApprove: hash } });
+        await patch({ stage: "approving", intent: { stage: "approving", at: now() } });
+        const r = await this.#o.adapters.approve(quote, async (hash) => {
+          await patch({ txs: { ...state.txs, aspApprove: hash } });
         });
-        patch({
+        await patch({
           stage: "approved", intent: null,
           txs: { ...state.txs, aspApprove: r.txHash ?? state.txs.aspApprove },
           firstLeaf: r.firstLeaf?.toString() ?? state.firstLeaf,
@@ -351,10 +351,10 @@ export class MockPrivateStellarAdapter implements PrivateStellarAdapter {
     };
   }
   async execute(
-    quote: Quote, onStage: (patch: StagePatch) => void,
+    quote: Quote, onStage: (patch: StagePatch) => void | Promise<void>,
   ): Promise<{ txHash: string }> {
     const zero = "00".repeat(32);
-    onStage({
+    await onStage({
       stage: "approved", intent: null, depositId: "0", firstLeaf: "0",
       feeExecuted: "0", mintAmount7: quote.stellar?.payoutAmount7 ?? null,
       txs: {
@@ -440,6 +440,8 @@ export interface StellarRealAdapterOptions {
   feeCapUsdc: string;
   fetchFn?: FetchFn;
   log?: (msg: string) => void;
+  /** Sei receipt wait cap (serverless ticks pass a short value). */
+  receiptTimeoutMs?: number;
 }
 
 /**
@@ -593,8 +595,8 @@ export function makeStellarRouteAdapters(
         ({ hash } = await relayerSubmitter(opts.relayerUrl)(tx));
         log(`stellar ${quote.id}: relayer unshield fallback, fee ${minFee}`);
       }
-      onBroadcast(hash);
-      const rc = await client.waitForTransactionReceipt({ hash, timeout: 180_000 });
+      await onBroadcast(hash);
+      const rc = await client.waitForTransactionReceipt({ hash, timeout: opts.receiptTimeoutMs ?? 180_000 });
       if (rc.status !== "success") throw new Error(`Sei unshield reverted: ${hash}`);
       const after = await balanceOf();
       if (after - before < expectedDelta) {
@@ -635,7 +637,7 @@ export function makeStellarRouteAdapters(
           args: [SEI_TOKEN_MESSENGER_V2 as Hex, amount6],
           ...(await seiFeeParams(150_000n)),
         } as never);
-        const rc = await client.waitForTransactionReceipt({ hash: h, timeout: 180_000 });
+        const rc = await client.waitForTransactionReceipt({ hash: h, timeout: opts.receiptTimeoutMs ?? 180_000 });
         if (rc.status !== "success") throw new Error(`Sei USDC approve reverted: ${h}`);
       }
       const { request } = await client.simulateContract({
@@ -648,8 +650,8 @@ export function makeStellarRouteAdapters(
       const hash = await wallet.writeContract({
         ...request, account, chain: ATLANTIC_2, ...(await seiFeeParams(400_000n)),
       } as never);
-      onBroadcast(hash);
-      const rc = await client.waitForTransactionReceipt({ hash, timeout: 180_000 });
+      await onBroadcast(hash);
+      const rc = await client.waitForTransactionReceipt({ hash, timeout: opts.receiptTimeoutMs ?? 180_000 });
       if (rc.status !== "success") throw new Error(`CCTP burn reverted: ${hash}`);
       log(`stellar ${quote.id}: burn ${hash} block=${rc.blockNumber} gas=${rc.gasUsed}`);
       return { txHash: hash };
@@ -692,7 +694,7 @@ export function makeStellarRouteAdapters(
         StellarSdk.nativeToScVal(
           Buffer.from(state.attestation!.attestation.replace(/^0x/, ""), "hex"), { type: "bytes" }),
       ], "CctpForwarder mint_and_forward -> operator");
-      onBroadcast(r.hash);
+      await onBroadcast(r.hash);
       return { txHash: r.hash, ledger: r.ledger };
     },
 
@@ -709,7 +711,7 @@ export function makeStellarRouteAdapters(
         messageHash: Buffer.from(enc.messageHash.replace(/^0x/, ""), "hex"),
         enc0: enc.enc0, enc1: enc.enc1,
       });
-      onBroadcast(r.hash);
+      await onBroadcast(r.hash);
       return { txHash: r.hash, depositId: r.depositId };
     },
 
@@ -725,7 +727,7 @@ export function makeStellarRouteAdapters(
         opts.aspKp, [BigInt(state.depositId!)],
         [[BigInt(state.commitment0), BigInt(state.commitment1)]],
       );
-      onBroadcast(r.hash);
+      await onBroadcast(r.hash);
       return { txHash: r.hash, firstLeaf: r.firstLeaf };
     },
 

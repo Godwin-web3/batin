@@ -106,3 +106,30 @@ test("shield receipts carry assetId; legacy receipts read back as USDC", () => {
   assert.equal(out.receipts[0].assetId, 2);
   assert.equal(out.receipts[1].assetId, 4);
 });
+
+test("serverless bounds: sweepAll caps pending retries, reports stats, onStateChange fires", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "batin-shield-test-"));
+  const file = path.join(dir, "shield-addresses.json");
+  fs.writeFileSync(file, JSON.stringify([]));
+  fs.writeFileSync(path.join(dir, "shield-pending-approvals.json"), JSON.stringify([
+    { chain: "base", id: "1", commitments: [], stage: "approve" },
+    { chain: "base", id: "2", commitments: [], stage: "approve" },
+    { chain: "base", id: "3", commitments: [], stage: "approve" },
+  ]));
+  let approved = 0, notified = 0;
+  const s = new ShieldAddresses({
+    file, evmPrivateKey: ("0x" + "11".repeat(32)) as never,
+    seed: new Uint8Array(32).fill(3), prover: { prove: async () => { throw new Error("unused"); } } as never,
+    groth16: {} as never, stellarAsp: null,
+    approve: async () => { approved++; },
+    onStateChange: () => { notified++; },
+  });
+  const stats = await s.sweepAll({ budgetMs: 30_000, maxJobs: 2, maxPending: 2 });
+  assert.equal(approved, 2); // third pending waits for the next tick
+  assert.equal(stats.pendingTried, 2);
+  assert.equal(stats.pendingLeft, 1);
+  assert.equal(stats.jobsRun, 0);
+  assert.ok(notified >= 2); // pending-file writes notify the persister
+  const again = await s.sweepAll({ maxPending: 4 });
+  assert.equal(again.pendingLeft, 0);
+});

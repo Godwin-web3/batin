@@ -103,6 +103,9 @@ export interface SolverOptions {
   nowFn?: () => number;
   /** Shared ledger instance (the Sei watcher persists its cursor/seen notes in the same file). */
   ledger?: Ledger;
+  /** Fire processQuote as soon as a claim is seen (standalone worker mode).
+   *  Serverless ticks set this false and drive payouts explicitly, bounded. */
+  autoProcess?: boolean;
 }
 
 export class Solver {
@@ -118,8 +121,9 @@ export class Solver {
   ledger: Ledger;
   processing: Set<string>;
   workerTimer: ReturnType<typeof setInterval> | null;
+  autoProcess: boolean;
 
-  constructor({ config, payoutAdapter, seiWatcher, privateBaseAdapter = null, privateStellarAdapter = null, privateElysiumAdapter = null, privateBnbAdapter = null, privateCeloAdapter = null, nowFn = () => Date.now(), ledger }: SolverOptions) {
+  constructor({ config, payoutAdapter, seiWatcher, privateBaseAdapter = null, privateStellarAdapter = null, privateElysiumAdapter = null, privateBnbAdapter = null, privateCeloAdapter = null, nowFn = () => Date.now(), ledger, autoProcess = true }: SolverOptions) {
     if (!config.hmacSecret) throw new Error("Solver needs config.hmacSecret (SOLVER_HMAC_SECRET).");
     this.config = config;
     this.payoutAdapter = payoutAdapter;
@@ -133,6 +137,7 @@ export class Solver {
     this.ledger = ledger ?? new Ledger(config.ledgerPath, config.inventory);
     this.processing = new Set(); // quote ids currently being paid
     this.workerTimer = null;
+    this.autoProcess = autoProcess;
   }
 
   // ------------------------------------------------------------- signing
@@ -504,6 +509,10 @@ export class Solver {
     }
     this.ledger.data.quotes[quote.id] = quote;
     this.ledger.save();
+    // Durable before the quote is issued: the receiver claims into the
+    // one-time address on the strength of this response, so a lost quote
+    // would strand their note. A persist failure refuses the quote.
+    await this.ledger.persist();
 
     this.seiWatcher.watchQuote(quote, (claim) => this.handleClaimSeen(claim));
     return quote;
@@ -533,6 +542,7 @@ export class Solver {
       this.#transition(quote, "expired");
       this.#releaseReservation(quote);
       this.ledger.save();
+      await this.ledger.persist();
       throw new SolverError("QUOTE_EXPIRED", "This quote expired before the Sei claim arrived.", 410);
     }
     if (amount !== undefined && String(amount) !== quote.amountIn) {
@@ -540,6 +550,7 @@ export class Solver {
       quote.lastError = `Sei claim amount ${amount} does not match quoted amount ${quote.amountIn}.`;
       this.#releaseReservation(quote);
       this.ledger.save();
+      await this.ledger.persist();
       throw new SolverError("CLAIM_AMOUNT_MISMATCH", quote.lastError, 409);
     }
     // The claimed note's token id must equal the quote's signed assetId
@@ -556,6 +567,7 @@ export class Solver {
       quote.lastError = `Sei claim token ${tokenId} does not match quoted assetId ${quoteAssetId}.`;
       this.#releaseReservation(quote);
       this.ledger.save();
+      await this.ledger.persist();
       throw new SolverError("CLAIM_TOKEN_MISMATCH", quote.lastError, 409);
     }
 
@@ -569,10 +581,12 @@ export class Solver {
     };
     this.#transition(quote, "claim_seen");
     this.ledger.save();
+    await this.ledger.persist();
 
-    // Fire and forget: the worker also sweeps claim_seen quotes, and
-    // processQuote is guarded against concurrent runs for the same quote.
-    this.processQuote(quote.id).catch(() => {});
+    // Fire and forget in worker mode: the worker also sweeps claim_seen
+    // quotes, and processQuote is guarded against concurrent runs for the
+    // same quote. Serverless ticks process explicitly instead.
+    if (this.autoProcess) this.processQuote(quote.id).catch(() => {});
     return quote;
   }
 
@@ -613,25 +627,41 @@ export class Solver {
         quote.lastError = "Quote signature verification failed before payout. Refusing to pay.";
         this.#releaseReservation(quote);
         this.ledger.save();
+        await this.ledger.persist();
         return quote;
       }
 
       this.#transition(quote, "paying");
       quote.payoutAttempts += 1;
       this.ledger.save();
+      try {
+        // `paying` must be durable BEFORE any adapter can move money: if
+        // this instance dies mid-payout, recovery sees `paying` and parks
+        // or reconciles instead of paying a second time. If the write
+        // fails (lost the writer lease / CAS), nothing has moved yet, so
+        // refuse to start.
+        await this.ledger.persist();
+      } catch (err) {
+        quote.status = "claim_seen";
+        quote.payoutAttempts -= 1;
+        throw err;
+      }
 
       try {
         if ((quote.mode ?? "public") === "private-base") {
           if (!this.privateBaseAdapter) {
             throw new Error("private-base quote but no CCTP adapter configured; refusing to pay");
           }
-          const { txHash } = await this.privateBaseAdapter.execute(quote, (patch: Partial<CctpState>) => {
+          const { txHash } = await this.privateBaseAdapter.execute(quote, async (patch: Partial<CctpState>) => {
             quote.cctp = { ...(quote.cctp as CctpState), ...patch };
             if (patch.forwardTxHash) quote.payoutTxHash = patch.forwardTxHash;
             this.ledger.save();
+            await this.ledger.persist();
           });
           quote.payoutTxHash = txHash;
           this.#markPaid(quote);
+          this.ledger.save();
+          await this.ledger.persist();
           return quote;
         }
         if ((quote.mode ?? "public") === "private-stellar") {
@@ -639,15 +669,18 @@ export class Solver {
             throw new Error("private-stellar quote but no Stellar adapter configured; refusing to pay");
           }
           const { txHash } = await this.privateStellarAdapter.execute(
-            quote, (patch: Partial<StellarState>) => {
+            quote, async (patch: Partial<StellarState>) => {
               quote.stellar = { ...(quote.stellar as StellarState), ...patch };
               const destTx = quote.stellar.txs.aspApprove ?? quote.stellar.txs.cctpShield;
               if (destTx) quote.payoutTxHash = destTx;
               this.ledger.save();
+              await this.ledger.persist();
             },
           );
           quote.payoutTxHash = txHash;
           this.#markPaid(quote);
+          this.ledger.save();
+          await this.ledger.persist();
           return quote;
         }
         if ((quote.mode ?? "public") === "private-elysium") {
@@ -655,15 +688,18 @@ export class Solver {
             throw new Error("private-elysium quote but no Elysium adapter configured; refusing to pay");
           }
           const { txHash } = await this.privateElysiumAdapter.execute(
-            quote, (patch: Partial<ElysiumState>) => {
+            quote, async (patch: Partial<ElysiumState>) => {
               quote.elysium = { ...(quote.elysium as ElysiumState), ...patch };
               const destTx = quote.elysium.txs.aspApprove ?? quote.elysium.txs.shield;
               if (destTx) quote.payoutTxHash = destTx;
               this.ledger.save();
+              await this.ledger.persist();
             },
           );
           quote.payoutTxHash = txHash;
           this.#markPaid(quote);
+          this.ledger.save();
+          await this.ledger.persist();
           return quote;
         }
         if ((quote.mode ?? "public") === "private-bnb") {
@@ -671,15 +707,18 @@ export class Solver {
             throw new Error("private-bnb quote but no Bnb adapter configured; refusing to pay");
           }
           const { txHash } = await this.privateBnbAdapter.execute(
-            quote, (patch: Partial<ElysiumState>) => {
+            quote, async (patch: Partial<ElysiumState>) => {
               quote.bnb = { ...(quote.bnb as ElysiumState), ...patch };
               const destTx = quote.bnb.txs.aspApprove ?? quote.bnb.txs.shield;
               if (destTx) quote.payoutTxHash = destTx;
               this.ledger.save();
+              await this.ledger.persist();
             },
           );
           quote.payoutTxHash = txHash;
           this.#markPaid(quote);
+          this.ledger.save();
+          await this.ledger.persist();
           return quote;
         }
         if ((quote.mode ?? "public") === "private-celo") {
@@ -687,15 +726,18 @@ export class Solver {
             throw new Error("private-celo quote but no Celo adapter configured; refusing to pay");
           }
           const { txHash } = await this.privateCeloAdapter.execute(
-            quote, (patch: Partial<ElysiumState>) => {
+            quote, async (patch: Partial<ElysiumState>) => {
               quote.celo = { ...(quote.celo as ElysiumState), ...patch };
               const destTx = quote.celo.txs.aspApprove ?? quote.celo.txs.shield;
               if (destTx) quote.payoutTxHash = destTx;
               this.ledger.save();
+              await this.ledger.persist();
             },
           );
           quote.payoutTxHash = txHash;
           this.#markPaid(quote);
+          this.ledger.save();
+          await this.ledger.persist();
           return quote;
         }
         const { txHash } = await this.payoutAdapter.pay({
@@ -703,9 +745,12 @@ export class Solver {
           to: quote.destinationAddress,
           amount: quote.payoutAmount,
           idempotencyKey: quote.id,
-          onBroadcast: (hash) => {
+          onBroadcast: async (hash) => {
             quote.payoutTxHash = hash;
             this.ledger.save();
+            // Hash durable before confirmation wait: recovery reconciles
+            // this exact tx instead of repaying.
+            await this.ledger.persist();
           },
         });
         quote.payoutTxHash = txHash;
@@ -724,23 +769,43 @@ export class Solver {
         }
         this.ledger.save();
       }
+      // Final state (paid / failed / parked) durable before reporting it.
+      // A persist failure here means the writer was lost after money may
+      // have moved: surface it loudly instead of pretending success.
+      this.ledger.save();
+      await this.ledger.persist();
       return quote;
     } finally {
       this.processing.delete(quoteId);
     }
   }
 
-  async processPending(): Promise<void> {
+  /**
+   * Process claim_seen quotes, optionally bounded (serverless tick):
+   * at most maxQuotes payouts, and no new payout starts after deadlineMs
+   * (epoch ms). A payout already running is never interrupted; adapters
+   * carry their own short timeouts in serverless mode and park/resume.
+   * Returns how many quotes were processed.
+   */
+  async processPending(opts: { maxQuotes?: number; deadlineMs?: number } = {}): Promise<number> {
     this.sweepExpired();
+    this.ledger.save();
+    await this.ledger.persist();
+    let processed = 0;
     for (const quote of Object.values(this.ledger.data.quotes)) {
-      if (quote.status === "claim_seen") await this.processQuote(quote.id);
+      if (quote.status !== "claim_seen") continue;
+      if (opts.maxQuotes !== undefined && processed >= opts.maxQuotes) break;
+      if (opts.deadlineMs !== undefined && this.nowFn() >= opts.deadlineMs) break;
+      await this.processQuote(quote.id);
+      processed += 1;
     }
+    return processed;
   }
 
   // Restart recovery: reconcile `paying` quotes against the chain via the
   // adapter, resume watching `quoted` quotes, process `claim_seen` quotes.
   // A `paying` quote with no tx hash is parked, never repaid automatically.
-  async recover(): Promise<void> {
+  async recover(opts: { process?: boolean; maxQuotes?: number; deadlineMs?: number } = {}): Promise<void> {
     for (const quote of Object.values(this.ledger.data.quotes)) {
       if (quote.status === "quoted") {
         this.seiWatcher.watchQuote(quote, (claim) => this.handleClaimSeen(claim));
@@ -825,7 +890,11 @@ export class Solver {
         this.ledger.save();
       }
     }
-    await this.processPending();
+    this.ledger.save();
+    await this.ledger.persist();
+    if (opts.process !== false) {
+      await this.processPending({ maxQuotes: opts.maxQuotes, deadlineMs: opts.deadlineMs });
+    }
   }
 
   // ------------------------------------------------------------- helpers

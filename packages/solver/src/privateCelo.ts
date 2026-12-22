@@ -60,6 +60,8 @@ export interface PrivateCeloOptions {
   prover: Prover;
   /** Injectable for tests. Defaults to a real Celo Sepolia client. */
   publicClient?: PublicClient;
+  /** Receipt wait cap (serverless ticks pass a short value). */
+  receiptTimeoutMs?: number;
 }
 
 export class PrivateCeloExecutor implements PrivateCeloAdapter {
@@ -115,7 +117,7 @@ export class PrivateCeloExecutor implements PrivateCeloAdapter {
 
   async execute(
     quote: Quote,
-    onStage: (patch: Partial<CeloState>) => void,
+    onStage: (patch: Partial<CeloState>) => void | Promise<void>,
   ): Promise<{ txHash: string }> {
     const st: CeloState = quote.celo ?? {
       stage: "quoted", depositId: null, commitments: null,
@@ -155,7 +157,7 @@ export class PrivateCeloExecutor implements PrivateCeloAdapter {
         const ah = await walletClient.writeContract({
           address: usdc, abi: ERC20, functionName: "approve", args: [CELO_POOL, amount],
         });
-        const arc = await this.#pub.waitForTransactionReceipt({ hash: ah, timeout: 120_000 });
+        const arc = await this.#pub.waitForTransactionReceipt({ hash: ah, timeout: this.#o.receiptTimeoutMs ?? 120_000 });
         if (arc.status !== "success") throw new Error(`USDC approve reverted: ${ah}`);
       }
       // Leaf fee read from the pool before the shielding intent is
@@ -172,7 +174,7 @@ export class PrivateCeloExecutor implements PrivateCeloAdapter {
       const tx = await w.shieldTo(2n, amount, decodeAddress(quote.destinationAddress));
       const h32 = (x: bigint) => ("0x" + x.toString(16).padStart(64, "0")) as Hex;
       st.commitments = [h32(tx.commitments[0]), h32(tx.commitments[1])];
-      onStage({
+      await onStage({
         stage: "shielding", commitments: st.commitments,
         intent: { stage: "shielding", at: new Date().toISOString() },
       });
@@ -180,7 +182,7 @@ export class PrivateCeloExecutor implements PrivateCeloAdapter {
         address: CELO_POOL, abi: BATIN_POOL_ABI, functionName: "shield",
         args: callArgs(tx) as any, value: shieldValue(2n, amount, leafFeeWei),
       });
-      const rc = await this.#pub.waitForTransactionReceipt({ hash, timeout: 120_000 });
+      const rc = await this.#pub.waitForTransactionReceipt({ hash, timeout: this.#o.receiptTimeoutMs ?? 120_000 });
       if (rc.status !== "success") {
         const e = new Error(`Celo shield reverted: ${hash}`) as Error & { definiteFailure?: boolean };
         e.definiteFailure = true;
@@ -196,12 +198,12 @@ export class PrivateCeloExecutor implements PrivateCeloAdapter {
       if (id < 0n) throw new Error(`Celo shield landed but deposit id unreadable: ${hash}`);
       st.txs.shield = hash;
       st.depositId = id.toString();
-      onStage({ stage: "shielded", txs: { ...st.txs }, depositId: st.depositId, intent: null });
+      await onStage({ stage: "shielded", txs: { ...st.txs }, depositId: st.depositId, intent: null });
     }
 
     if (!st.txs.aspApprove) {
       if (!st.depositId || !st.commitments) throw new Error("Celo state missing deposit/commitments for ASP approve.");
-      onStage({ stage: "approving" });
+      await onStage({ stage: "approving" });
       const hash = await approveDeposits({
         pool: CELO_POOL,
         privateKey: this.#o.aspPrivateKey ?? this.#o.evmPrivateKey,
@@ -210,7 +212,7 @@ export class PrivateCeloExecutor implements PrivateCeloAdapter {
         rpcUrl: this.#o.rpcUrl ?? CELO_SEPOLIA.rpcUrls.default.http[0],
       });
       st.txs.aspApprove = hash;
-      onStage({ stage: "approved", txs: { ...st.txs } });
+      await onStage({ stage: "approved", txs: { ...st.txs } });
     }
     return { txHash: st.txs.aspApprove ?? st.txs.shield! };
   }
@@ -224,8 +226,8 @@ export class MockPrivateCeloAdapter implements PrivateCeloAdapter {
   async execute(_q: Quote, onStage: (patch: Partial<CeloState>) => void): Promise<{ txHash: string }> {
     const shield = "0x" + "e1".repeat(32);
     const aspApprove = "0x" + "e2".repeat(32);
-    onStage({ stage: "shielded", depositId: "0", txs: { mint: null, shield, aspApprove: null }, intent: null });
-    onStage({ stage: "approved", txs: { mint: null, shield, aspApprove } });
+    await onStage({ stage: "shielded", depositId: "0", txs: { mint: null, shield, aspApprove: null }, intent: null });
+    await onStage({ stage: "approved", txs: { mint: null, shield, aspApprove } });
     return { txHash: aspApprove };
   }
   info(): Record<string, unknown> {

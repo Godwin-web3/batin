@@ -2,6 +2,48 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-22 (branch feat/serverless-stellar, not deployed) — Serverless Stellar relay
+
+`/api/solver/stellar-relay/info|transact|approve` now runs inside Vercel
+functions (`apps/web/lib/server/serverless-stellar.ts` +
+`serverless-stellar-core.ts`, same `StellarRelay` class, sponsor gate and
+200 sponsored/day per-instance soft cap unchanged; hard ceiling stays the
+relayer's small testnet XLM float) with split env keys
+(`BATIN_STELLAR_RELAYER_SECRET` / `BATIN_STELLAR_ASP_SECRET`, legacy
+`STELLAR_*_SECRET` fallback, same-account refused, optional
+`STELLAR_RPC_URL` / `STELLAR_POOL_ID`). Unconfigured falls through to the
+`SOLVER_URL` proxy as before; `/api/solver/health` reports
+`stellarRelayAvailable`/`stellarSendAvailable` from serverless config.
+No solver process/tunnel needed for Stellar relay once env is set.
+Branch only: not merged, not deployed, env values not yet set.## 2026-12-22 (preview) — Serverless shield-address watcher
+
+Shield-address registration, sweep watcher and receipts run in Vercel
+functions with durable state (solver-state) (`serverless-shield.ts`: hydrate
+state -> /tmp, unchanged `ShieldAddresses`, CAS persist with three-way
+merge, lease-guarded bounded ticks). Daily cron backstop
+(`GET /api/solver/shield-tick`, CRON_SECRET) plus opportunistic ticks
+after API requests and a rate-limited public nudge, since Hobby cron
+is daily-only. Checkout reads receipts locally when configured.
+Unconfigured deployments keep the SOLVER_URL proxy behaviour.
+Solver tests 114/114, web tests 91/91, typechecks clean. Preview only;
+production unchanged. See `docs/serverless-shield.md`.## 2026-12-22 — Serverless cross-chain quotes (no tunnel/VPS)
+
+`POST /api/solver/quotes`, `GET /api/solver/quotes/:id` and
+`GET /api/solver/chains` now run inside Vercel functions when configured
+(`apps/web/lib/server/serverless-quotes.ts`), reusing the solver state
+machine/adapters with the quote ledger as one durable CAS document
+behind `solver-state.ts`. Payout worker is a bounded tick driven by
+quote reads, opportunistic `after()` ticks, a rate-limited
+`POST /api/solver/tick` nudge, and a daily cron backstop
+(`GET /api/solver/tick` + `CRON_SECRET`; Hobby cron is daily-only).
+Persist is awaited before quote issuance, the `paying` transition,
+adapter stage/intent patches and payout broadcast hashes, so a killed
+function parks/reconciles instead of double-paying. Modes gate
+honestly by flag+role keys (public, private-base/stellar/elysium/bnb/
+celo); health reports gates + last tick. Shield-address and Stellar
+relay still need the optional solver process. Detail:
+`docs/serverless-quotes.md`. Not deployed; preview + env + cron wiring
+pending.
 ## 2026-12-22 — Zero-cost serverless relay (no tunnel/VPS)
 
 Per-chain EVM relay sponsor (Base/Elysium/BNB/Celo/Robinhood

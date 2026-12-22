@@ -144,7 +144,7 @@ test("private-celo execute with short inventory parks for reconciliation, never 
   await assert.rejects(
     short.execute(
       { payoutAmount: "2000000", destinationAddress: RECEIVER, celo: null } as never,
-      (patch) => stages.push(patch),
+      (patch) => { stages.push(patch); },
     ),
     (e: any) => /inventory insufficient/.test(e.message)
       && /manual reconciliation/.test(e.message)

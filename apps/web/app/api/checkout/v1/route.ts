@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { createHash, randomBytes } from "node:crypto";
 import { decodeAddress } from "@batin/sdk";
 import { checkoutStore, checkoutClaimStore } from "@/lib/server/backup-store";
@@ -7,6 +7,7 @@ import {
   webhookSignature, webhookUrlOk, type ShieldReceipt,
 } from "@/lib/server/checkout-core";
 import { limits, clientKey } from "@/lib/server/limits";
+import { shieldReceipts, shieldServerlessConfigured, maybeShieldTick } from "@/lib/server/serverless-shield";
 export const dynamic = "force-dynamic";
 const j = (s: number, b: any) => NextResponse.json(b, { status: s, headers: { "cache-control": "no-store" } });
 // Checkout sessions: merchant creates session (amount/assetId/reference/webhook),
@@ -114,14 +115,27 @@ export async function POST(req: Request) {
         // Legacy sessions have no assetId: USDC. A malformed stored assetId
         // disables detection rather than guessing an asset.
         const sessionAssetId = parseCheckoutAssetId(rec.blob.assetId);
-        if (origin && receiptsSecret && want !== null && sessionAssetId !== null) {
-          const r = await fetch(origin + "/shield-receipts", {
-            method: "POST",
-            headers: { "content-type": "application/json", "x-batin-receipts-secret": receiptsSecret },
-            body: JSON.stringify({ receiver: rec.blob.receiver, since: rec.blob.createdAt }),
-            signal: AbortSignal.timeout(10_000),
-          });
-          const data: any = await r.json().catch(() => ({}));
+        if (receiptsSecret && want !== null && sessionAssetId !== null && (shieldServerlessConfigured() || origin)) {
+          // Serverless watcher: receipts are local Blob state, and the
+          // status poll itself drives an opportunistic sweep tick after
+          // the response (next poll sees the paid receipt). Otherwise
+          // the solver process serves receipts as before.
+          let data: any = {};
+          if (shieldServerlessConfigured()) {
+            after(() => maybeShieldTick(new URL(req.url).origin));
+            data = await shieldReceipts(
+              { receiver: rec.blob.receiver, since: rec.blob.createdAt },
+              new URL(req.url).origin, { serverSecretOk: true },
+            ).catch(() => ({}));
+          } else {
+            const r = await fetch(origin + "/shield-receipts", {
+              method: "POST",
+              headers: { "content-type": "application/json", "x-batin-receipts-secret": receiptsSecret },
+              body: JSON.stringify({ receiver: rec.blob.receiver, since: rec.blob.createdAt }),
+              signal: AbortSignal.timeout(10_000),
+            });
+            data = await r.json().catch(() => ({}));
+          }
           const receipts: ShieldReceipt[] = Array.isArray(data.receipts) ? data.receipts : [];
           const claims = checkoutClaimStore();
           let hit: ShieldReceipt | null = null;
