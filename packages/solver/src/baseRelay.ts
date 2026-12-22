@@ -1,14 +1,20 @@
-// Pool relay sponsor + ASP approver (testnet prototype).
+// Pool relay sponsor + ASP approver (testnet prototype). Sponsor and ASP
+// poster are SEPARATE keys (relayPrivateKey vs aspPrivateKey): the sponsor
+// holds only a gas float, the ASP key only approves legacy-pool deposits.
 //
 // Base Sepolia is a full origin pool, not just a claim destination: a private
 // Base balance is useless if sending from it needs Base ETH the holder never
 // had. So the solver sponsors submission of proved transactions the holder
-// proves on their device with fee 0 and relayer = solver address, and this
-// endpoint submits that exact proved transaction to the pool, paying the gas.
-// Sponsored shapes (publicAssetId 2 = USDC, fee 0, relayer = solver):
-//   extAmount == 0  private transfer / claim-link creation / claim; the
-//                   recipient must be the zero address (nothing leaves the pool)
-//   extAmount < 0   USDC unshield to a valid non-zero recipient
+// proves on their device naming relayer = solver address, and this endpoint
+// submits that exact proved transaction to the pool, paying the gas.
+// Unnoticeable-gas model (sdk gas-policy): private sends/claims are free
+// for the receiver; cash-out pays the quoted network fee in the shielded
+// stablecoin. Sponsored shapes (relayer = solver):
+//   extAmount == 0  private transfer / claim-link creation / claim, fee 0
+//                   exactly; recipient must be the zero address (nothing
+//                   leaves the pool), receiver gets the exact amount
+//   extAmount < 0   stablecoin unshield to a valid non-zero recipient, fee
+//                   0..quoted network fee for the asset (cap in gas-policy)
 // Shields (extAmount > 0, deposits) are NEVER sponsored: depositing needs the
 // depositor's own wallet (they are moving public USDC in), and sponsoring
 // them would let anyone drain the gas float with self-deposits. Recipient,
@@ -35,6 +41,7 @@ import {
 import { privateKeyToAccount } from "viem/accounts";
 import {
   BASE_SEPOLIA, BASE_SEPOLIA_DEPLOYMENT, ELYSIUM_TESTNET_DEPLOYMENT, BNB_TESTNET_DEPLOYMENT, CELO_SEPOLIA_DEPLOYMENT, callArgs, poolAbiFor, poolFunctionName, provedTxFromJSON,
+  UNSHIELD_NETWORK_FEE, sponsoredFeeProblem,
   type ProvedTx,
 } from "../../sdk/src/index.ts";
 import { parseAbi, parseAbiItem, isAddress } from "viem";
@@ -104,10 +111,12 @@ export const robinhoodChain: Chain = defineChain({
 
 /**
  * Pure gate: is this proved tx sponsorable for `relayer`? Private sends
- * (extAmount == 0, zero recipient) and stablecoin unshields (extAmount < 0,
- * non-zero recipient) at fee 0 naming the solver as relayer. Never shields.
- * The sponsor pays gas only; which stablecoin leaves does not change its
- * risk, so USDC/USD G/cNGN unshields are all sponsorable.
+ * and claims (extAmount == 0, zero recipient) at fee 0 exactly — free for
+ * the receiver, exact amount — and stablecoin unshields (extAmount < 0,
+ * non-zero recipient) carrying at most the quoted network fee for their
+ * asset (sdk gas-policy caps), naming the solver as relayer. Never
+ * shields. Which stablecoin leaves does not change the sponsor's risk,
+ * so USDC/USD G/cNGN unshields are all sponsorable.
  */
 export function checkBaseSponsored(tx: ProvedTx, relayer: string): void {
   if (tx.extAmount > 0n) {
@@ -127,7 +136,8 @@ export function checkBaseSponsored(tx: ProvedTx, relayer: string): void {
   } else if (tx.publicAssetId !== 2n && tx.publicAssetId !== 3n && tx.publicAssetId !== 4n) {
     throw new SolverError("NOT_STABLECOIN", "Only stablecoin withdrawals are sponsored.", 422);
   }
-  if (tx.fee !== 0n) throw new SolverError("FEE_NOT_ZERO", "Sponsored transactions must carry fee 0.", 422);
+  const feeProblem = sponsoredFeeProblem(tx.extAmount, tx.publicAssetId, tx.fee);
+  if (feeProblem) throw new SolverError(feeProblem.code, feeProblem.message, 422);
   const recipient = tx.ext?.recipient ?? "";
   if (tx.extAmount === 0n) {
     if (!ZERO_ADDRESS_RE.test(recipient)) {
@@ -168,8 +178,13 @@ export function parseApproveDepositInput(id: unknown, commitments: unknown): App
 }
 
 export interface BaseRelayOptions {
-  /** Solver wallet key: relay submitter and pool ASP poster. Never logged. */
-  evmPrivateKey: string;
+  /** @deprecated Legacy single key for both roles. Prefer relayPrivateKey + aspPrivateKey. */
+  evmPrivateKey?: string;
+  /** Relay sponsor key: sponsored transact + gas drip. Gas float only. Never logged. */
+  relayPrivateKey?: string;
+  /** ASP poster key: legacy-pool approve() only. Omit on gen-3 (no ASP).
+   *  Immutable poster on deployed legacy pools = old solver address. Never logged. */
+  aspPrivateKey?: string;
   /** Pool chain. Default: Base Sepolia. */
   chain?: Chain;
   /** BatinPool address on that chain. Default: Base Sepolia deployment. */
@@ -226,7 +241,8 @@ export class BaseRelay {
   readonly chainId: number;
   readonly label: string;
   #account: ReturnType<typeof privateKeyToAccount>;
-  #privateKey: Hex;
+  #aspPrivateKey: Hex | null;
+  readonly aspPoster: Hex | null;
   #chain: Chain;
   #rpcUrl: string;
   #approve: typeof approveDeposits;
@@ -249,8 +265,12 @@ export class BaseRelay {
   static MAX_DRIPS_PER_DAY = 25;
 
   constructor(opts: BaseRelayOptions) {
-    this.#account = privateKeyToAccount(opts.evmPrivateKey as Hex);
-    this.#privateKey = opts.evmPrivateKey as Hex;
+    const relayKey = (opts.relayPrivateKey ?? opts.evmPrivateKey) as Hex | undefined;
+    if (!relayKey) throw new Error("BaseRelay needs relayPrivateKey (or legacy evmPrivateKey).");
+    this.#account = privateKeyToAccount(relayKey);
+    const aspKey = (opts.aspPrivateKey ?? opts.evmPrivateKey ?? null) as Hex | null;
+    this.#aspPrivateKey = aspKey;
+    this.aspPoster = aspKey ? privateKeyToAccount(aspKey).address : null;
     this.relayer = this.#account.address;
     this.#chain = opts.chain ?? BASE_SEPOLIA;
     this.chainId = this.#chain.id;
@@ -273,14 +293,34 @@ export class BaseRelay {
   info() {
     return {
       relayer: this.relayer,
+      aspPoster: this.generation === 3 ? null : this.aspPoster,
       chainId: this.chainId,
       pool: this.pool,
       label: this.label,
+      // Send/claim fee is 0 (free for the receiver); withdrawal pays the
+      // quoted network fee per asset, which is also the sponsor cap.
       fee: "0",
+      fees: {
+        send: "0",
+        claim: "0",
+        withdraw: Object.fromEntries(
+          Object.entries(UNSHIELD_NETWORK_FEE).map(([k, v]) => [k, v.toString()]),
+        ),
+      },
+      minUnshieldFee: Object.fromEntries(
+        Object.entries(UNSHIELD_NETWORK_FEE).map(([k, v]) => [k, v.toString()]),
+      ),
       publicAssetId: this.publicAssetId,
       token: this.#token,
       generation: this.generation,
       instantShield: this.generation === 3,
+      // Abuse caps on the free paths: fee-0 sends/claims are sponsor-paid,
+      // so they share a daily budget per relay (plus the server's per-IP
+      // rate limit); withdrawal/checkout/cross-chain fees fund the gas.
+      sponsorBudget: {
+        maxSponsoredPerDay: BaseRelay.MAX_SPONSORED_PER_DAY,
+        maxGasDripsPerDay: BaseRelay.MAX_DRIPS_PER_DAY,
+      },
       testnetOnly: true,
       capabilities: {
         privateSend: true, // extAmount == 0: transfer / claim-link / claim
@@ -290,8 +330,9 @@ export class BaseRelay {
         depositGas: true, // POST gas: tiny native drip so a deposit account can shield
       },
       note:
-        `Batin sponsors ${this.label} gas on testnet for private sends (extAmount 0) ` +
-        `and ${this.assetLabel} withdrawals (extAmount < 0) proved with fee 0 naming the solver as relayer. ` +
+        `Batin sponsors ${this.label} gas on testnet: private sends and claims (extAmount 0) are fee 0, ` +
+        `exact amount, free for the receiver; ${this.assetLabel} withdrawals (extAmount < 0) pay the quoted ` +
+        `network fee in the stablecoin (see fees.withdraw), naming the solver as relayer. ` +
         (this.generation === 3
           ? "Shields are instant on this pool: no ASP approval exists or is needed. "
           : "Pending deposits are ASP-approved via POST approve. ") +
@@ -513,9 +554,12 @@ export class BaseRelay {
     item: ApprovalItem,
   ): Promise<{ hash: Hex | null; alreadyApproved: boolean; id: string }> {
     try {
+      if (!this.#aspPrivateKey) {
+        throw new SolverError("ASP_NOT_CONFIGURED", `No ASP poster key configured for ${this.label}; set SOLVER_ASP_KEY_FILE.`, 503);
+      }
       const hash = await this.#approve({
         pool: this.pool,
-        privateKey: this.#privateKey,
+        privateKey: this.#aspPrivateKey,
         items: [item],
         rpcUrl: this.#rpcUrl,
         chain: this.#chain,

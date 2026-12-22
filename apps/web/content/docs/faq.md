@@ -41,7 +41,7 @@ On Base and Robinhood, you don't: their depth-27 pools shield deposits instantly
 
 ## Who pays gas for private payments?
 
-On testnet, a sponsor run by this site. If you paid gas from your own account, that account would be linked to the payment. Withdrawals pay a small fee from the withdrawn amount.
+A sponsor run by Batin. If you paid gas from your own account, that account would be linked to the payment. Private sends and claims are free for the receiver — exact amount, no gas needed, and Batin sponsors your first claim in the beta. The gas is funded at the edges: withdrawals and cash-out pay a quoted network fee in the stablecoin (0.05 USDC, exact-amount by default, so the recipient still gets exactly what you typed), and checkout and cross-chain fees contribute too. Free sends are capped by a daily sponsor budget and rate limits so nobody can drain the sponsor.
 
 ## What if I lose my phone?
 

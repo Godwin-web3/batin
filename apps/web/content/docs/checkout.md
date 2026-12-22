@@ -43,6 +43,13 @@ allowlists, expiry/revoke, ledger. New escrow pay-on-proof tools:
 Honest v1: server-enforced reservation, funds stay in wallet until release;
 not an on-chain escrow contract.
 
+## Fees fund the gas
+
+Receiving is free: private sends and claims are fee 0, exact amount, no gas
+needed, first claim sponsored in the beta. The sponsor's gas is funded at
+the edges — withdrawal/cash-out network fees, checkout fees and cross-chain
+fees — under a daily sponsor budget and rate limits on the free paths.
+
 ## Local cash-out — design only, not live
 Private USDC → unshield to licensed off-ramp partner (Yellow Card/Kotani/
 MoneyGram class) → bank/mobile money. Partner KYCs receiver for larger

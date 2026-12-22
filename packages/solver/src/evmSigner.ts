@@ -20,6 +20,7 @@ const VIEM_CHAINS: Record<number, Chain> = {
   11155111: sepolia,
 };
 
+/** @deprecated Legacy single-key loader. New wiring uses loadRoleKey (keys.ts). */
 export function loadEvmPrivateKey(opts: {
   evmPrivateKey: string | null;
   evmKeyFile: string | null;
@@ -29,7 +30,7 @@ export function loadEvmPrivateKey(opts: {
   else if (opts.evmKeyFile) raw = readFileSync(opts.evmKeyFile, "utf8").trim();
   if (!raw) {
     throw new Error(
-      "PAYOUT_MODE=evm needs SOLVER_EVM_PRIVATE_KEY or SOLVER_EVM_KEY_FILE (testnet key only).",
+      "PAYOUT_MODE=evm needs a role key (SOLVER_PAYOUT_KEY_FILE) or legacy SOLVER_EVM_KEY_FILE (testnet key only).",
     );
   }
   const hex = raw.startsWith("0x") ? raw : `0x${raw}`;

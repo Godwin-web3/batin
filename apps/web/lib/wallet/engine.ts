@@ -134,8 +134,8 @@ export function openWallet(seed: Uint8Array, client: PublicClient, onProve?: (p:
  * lib/config): today asset 2 everywhere (real testnet USDC on Base and
  * Celo, MockUSDC on Elysium and BNB); every operation takes the asset id
  * and refuses one the registry doesn't list for that chain.
- * Proofs are made on this device; submission of extAmount<=0, fee-0 transactions is sponsored by the
- * Batin solver (it pays the gas, testnet only) via /api/solver/<chain>-relay, so sending, linking,
+ * Proofs are made on this device; submission of extAmount<=0 transactions is sponsored by the
+ * Batin solver (it pays the gas; sends/claims fee 0, withdrawals carry the quoted network fee) via /api/solver/<chain>-relay, so sending, linking,
  * claiming and withdrawing need no wallet or gas on that chain. The sponsor can only submit the
  * exact proved transaction: recipient, amount and fee are bound in the proof. It learns the timing
  * (and, for a withdrawal, the recipient and amount), like any relayer. Shielding public USDC in is
@@ -144,7 +144,13 @@ export function openWallet(seed: Uint8Array, client: PublicClient, onProve?: (p:
  * from Sei; the screens say so. One seed/passkey gives the same keys on every pool, with a separate
  * private balance on each.
  */
-export interface BaseRelayInfo { relayer: Hex; chainId?: number; pool?: string; fee?: string }
+export interface BaseRelayInfo {
+  relayer: Hex; chainId?: number; pool?: string;
+  /** Send/claim fee: must be "0" (free for the receiver, exact amount). */
+  fee?: string;
+  fees?: { send?: string; claim?: string; withdraw?: Record<string, string> };
+  minUnshieldFee?: Record<string, string>;
+}
 
 /** Relay/sponsor calls must never hang the tracker: bound every fetch. */
 async function fetchBounded(url: string, init: RequestInit = {}, ms = 30_000): Promise<Response | null> {
@@ -234,13 +240,17 @@ function makeEvmChainOps(c: EvmChainSpec) {
     if (typeof info.pool === "string" && info.pool.toLowerCase() !== c.contracts.pool.toLowerCase()) {
       throw new OpError(`The ${label} sponsor is pointing at a different pool.`, "Nothing was sent. This is a deployment problem, not your balance.");
     }
-    if (info.fee !== undefined && String(info.fee) !== "0") {
-      throw new OpError(`The ${label} sponsor is not offering fee-free submission right now.`, "Nothing was sent, and no fee was taken from your balance.");
+    // Private sends/claims must stay fee 0 (free for the receiver). The
+    // withdrawal network fee is separate and quoted in the withdraw flow.
+    const sendFee = info.fees?.send ?? info.fee;
+    const claimFee = info.fees?.claim ?? info.fee;
+    if ((sendFee !== undefined && String(sendFee) !== "0") || (claimFee !== undefined && String(claimFee) !== "0")) {
+      throw new OpError(`The ${label} sponsor is not offering fee-free private sends right now.`, "Nothing was sent, and no fee was taken from your balance.");
     }
     return info as BaseRelayInfo;
   }
 
-  /** Hands one proved fee-0 transaction to the sponsor. Returns its hash; the caller waits/syncs. */
+  /** Hands one proved sponsored transaction to the sponsor. Returns its hash; the caller waits/syncs. */
   async function relaySubmit(tx: ProvedTx): Promise<{ hash: Hex }> {
     const r = await fetchBounded(relayUrl("transact"), {
       method: "POST", headers: { "content-type": "application/json" },
@@ -265,18 +275,30 @@ function makeEvmChainOps(c: EvmChainSpec) {
     return hash;
   }
 
-  /** Withdraw a private asset to a public address on this chain (sponsored, fee 0). */
-  async function withdraw(w: AppWallet, amount: bigint, recipient: Hex, report: Reporter, asset: AssetId = 2) {
+  /**
+   * Withdraw a private asset to a public address on this chain. Cash-out
+   * pays the quoted network fee in the shielded stablecoin (that fee
+   * funds the gas; private sends/claims stay fee 0). Exact-amount is the
+   * default: the recipient receives exactly `amount`, fee on top from
+   * the private balance. "deducted" takes the fee out of `amount`
+   * instead, for balances that only just cover the amount.
+   */
+  async function withdraw(w: AppWallet, amount: bigint, recipient: Hex, report: Reporter, asset: AssetId = 2, feeMode: "exact" | "deducted" = "exact") {
     needAsset(asset);
     const problem = evmAddressProblem(recipient, id);
     if (problem) throw new OpError(problem);
+    const fee = ASSETS[asset].minUnshieldFee;
+    if (feeMode === "deducted" && fee >= amount) {
+      throw new OpError(`That amount is smaller than the ${ASSETS[asset].symbol} network fee.`, "Claim privately instead — that is free — or withdraw a larger amount.");
+    }
     report("sync", "active");
     const [info] = await Promise.all([relayInfo(), w.sync()]);
     report("sync", "done");
     report("prove", "active");
-    const tx = await w.unshield(BigInt(asset), amount, recipient, 0n, info.relayer);
+    const recipientAmount = feeMode === "deducted" ? amount - fee : amount;
+    const tx = await w.unshield(BigInt(asset), recipientAmount, recipient, fee, info.relayer);
     report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
-    return { hash: await submitAndSync(w, tx, report), proveMs: tx.proveMs };
+    return { hash: await submitAndSync(w, tx, report), fee, proveMs: tx.proveMs };
   }
 
   /**
@@ -291,7 +313,7 @@ function makeEvmChainOps(c: EvmChainSpec) {
   }
 
   /**
-   * Pay a batin1 address from the private balance on this chain (sponsored, fee 0). @name resolution
+   * Pay a batin1 address from the private balance on this chain (sponsored, fee 0: receiver gets the exact amount, no gas needed). @name resolution
    * lives on Sei and is not wired here: the recipient's batin1 address itself is required. The same
    * address receives on every pool, but the money lands in their private balance on this chain.
    */
@@ -337,7 +359,7 @@ function makeEvmChainOps(c: EvmChainSpec) {
       && !!chainAsset(id, Number(link.tokenId));
   }
 
-  /** Claim a link into your own private balance on this chain (sponsored, fee 0). */
+  /** Claim a link into your own private balance on this chain (sponsored, fee 0: exact amount, no gas needed). */
   async function claimLink(w: AppWallet, link: Link, report: Reporter) {
     if (!isLink(link)) throw new OpError(`This isn't ${c.article} ${label} link this app can claim.`, `On ${label}, Batin holds ${chainAssets(id).map((a) => a.symbol).join(" and ")}.`);
     const info = await relayInfo();

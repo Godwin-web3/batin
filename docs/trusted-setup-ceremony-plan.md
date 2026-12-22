@@ -1,6 +1,6 @@
 # Trusted-setup ceremony plan (mainnet)
 
-Status: **plan only. No ceremony has run.** Testnet keys come from the
+Status: **plan only. No ceremony has run.** Freeze candidate: main `be1be5d` (2026-12-22), pending 2-3 more audit reports; any circuit fix restarts freeze. Testnet keys come from the
 single-party hackathon/testnet setup in
 `packages/circuits/setup/TRANSCRIPT.md`; whoever ran it could have kept the
 toxic waste and could forge proofs. Testnet only, unaudited, not for real
@@ -23,7 +23,7 @@ contributor" overwhelmingly likely and publicly checkable.
 ## Scope: what gets a ceremony
 
 - One Phase 2 per frozen circuit. Today that is the join-split circuit
-  (`JoinSplit(27)`, 16,002 constraints, 12 public inputs incl. outputCount, dummy-only ban; recount at freeze)
+  (`JoinSplit(27)`, 16,006 constraints, 12 public inputs incl. outputCount, dummy-only ban + shield-dummy rule (extAmount>0 => sumIns=0); recount at freeze)
   **after** the emergency-exit and variable-insertion decisions land
   (freeze checklist D2/G2/G3), because both change public inputs. If the
   emergency exit is a separate circuit, it gets its own Phase 2 from the
@@ -70,7 +70,7 @@ contributor" overwhelmingly likely and publicly checkable.
   used. Phase 1 is circuit-independent; reusing the public ceremony
   inherits its contributor set.
 - Power must exceed the frozen circuit's constraint count: depth-27
-  join-split is 16,002 constraints, so 2^15 = 32,768 suffices for it alone;
+  join-split is 16,006 constraints, so 2^15 = 32,768 suffices for it alone;
   if the emergency-exit circuit or variable insertion pushes any circuit
   past the chosen power, move up a power. Record the arithmetic in the
   transcript; do not assume.
@@ -213,13 +213,13 @@ silent config edit.
    constants is a fail — regenerate instead.
 2. Verify deployed bytecode/constants against the exported source and the
    final vkey; publish source verification (explorer/Sourcify) links.
-3. Deploy the pool with the deployment-freeze constructor arguments (ASP
-   poster, leaf fee + USD basis, caps, token addresses, depth 27) and
-   record them; constructor arguments are immutable, so a wrong argument
-   means redeploy, not repair.
-4. Prove the live path before announcing: shield → ASP approve → private
-   transfer → claim → unshield → ragequit of a pending deposit → emergency
-   exit, with ceremony keys, on the target chain (or its public testnet
+3. Deploy the pool with the deployment-freeze constructor arguments (no
+   ASP poster — deposits insert instantly; leaf fee, per-asset caps/mins,
+   token addresses, depth 27, sunset) and record them; constructor
+   arguments are immutable, so a wrong argument means redeploy, not repair.
+4. Prove the live path before announcing: instant shield → private
+   transfer → claim link → unshield → emergency exit → escrow sweep/escape,
+   with ceremony keys, on the target chain (or its public testnet
    with the same verifier first), txs recorded in `deployments/`.
 5. Confirm old-key proofs fail against the new verifier and new-key proofs
    fail against old pools, so clients cannot be confused between pools.

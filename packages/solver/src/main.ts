@@ -2,7 +2,8 @@
 // TESTNET ONLY. Unaudited. Batin-operated solver (not trustless).
 import { randomBytes } from "node:crypto";
 import { loadConfig } from "./config.ts";
-import { buildSolver, buildBaseRelay, buildElysiumRelay, buildBnbRelay, buildCeloRelay, buildRobinhoodRelay, buildStellarRelay, buildShieldRequester, buildShieldAddresses, createSolverServer } from "./server.ts";
+import { assertKeySeparation } from "./keys.ts";
+import { buildSolver, rolesInUse, buildBaseRelay, buildElysiumRelay, buildBnbRelay, buildCeloRelay, buildRobinhoodRelay, buildStellarRelay, buildShieldRequester, buildShieldAddresses, createSolverServer } from "./server.ts";
 
 const config = loadConfig();
 if (!config.hmacSecret) {
@@ -14,6 +15,7 @@ if (!config.hmacSecret) {
   console.warn("DEMO MODE: generated an ephemeral SOLVER_HMAC_SECRET. Quotes will not verify after a restart.");
 }
 
+assertKeySeparation(config.keys, rolesInUse(config)); // full gate incl. sweeper, before anything starts
 const solver = await buildSolver(config);
 solver.startWorker();
 const baseRelay = buildBaseRelay(config);
