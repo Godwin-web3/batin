@@ -12,6 +12,7 @@ export * from "./activity-sync.ts";
 export * from "./link.ts";
 export * from "./tag.ts";
 export * from "./auth.ts";
+export * from "./directory.ts";
 export * from "./name.ts";
 export * from "./request.ts";
 export * from "./scan.ts";

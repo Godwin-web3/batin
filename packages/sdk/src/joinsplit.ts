@@ -85,6 +85,14 @@ export interface JoinSplitParams {
    *  pools (deployed depth-20 testnet pools), which always insert both. */
   outputCount?: 0 | 1 | 2;
   leaves: readonly bigint[]; // full current tree contents
+  /** Root to prove against instead of the root of `leaves`. Only sound for
+   *  dummy-input shields (inputs are zero-amount, so the circuit does not
+   *  constrain their paths to the root): the caller reads currentRoot()
+   *  from the pool and the pool itself rejects an unknown root on-chain, so
+   *  a lying RPC can only make the shield revert, never redirect it. This
+   *  lets a payer build a merchant shield locally without syncing the tree
+   *  or trusting solver calldata (audit HIGH 6). Refused with real inputs. */
+  rootOverride?: bigint;
   tokenId: bigint;
   inputs: [SpendableNote, SpendableNote];
   outputs: [Note, Note];
@@ -112,6 +120,10 @@ export interface JoinSplitWitness {
 
 export function buildJoinSplit(p: JoinSplitParams): JoinSplitWitness {
   const depth = p.depth ?? LEVELS;
+  if (p.rootOverride !== undefined && p.inputs.some((i) => i.note.amount !== 0n)) {
+    throw new Error("rootOverride is only for dummy-input shields");
+  }
+
   if (!Number.isInteger(depth) || depth < 1 || depth > 32) throw new RangeError("bad depth");
   // Anti-spam (circuit-enforced for depth-27 pools): a private transfer/claim
   // (publicAssetId = 0) must spend real value. Dummy-only spends would insert
@@ -147,7 +159,7 @@ export function buildJoinSplit(p: JoinSplitParams): JoinSplitWitness {
   }
   const zeros = computeZeros(depth);
   const layers = buildLayers(p.leaves, depth);
-  const root = layers[depth].length ? layers[depth][0] : zeros[depth];
+  const root = p.rootOverride ?? (layers[depth].length ? layers[depth][0] : zeros[depth]);
   const path = (idx: number, real: boolean): bigint[] => {
     const els: bigint[] = [];
     for (let l = 0; l < depth; l++) {

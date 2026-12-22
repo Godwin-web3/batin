@@ -3,6 +3,7 @@
 // verified one, so starting a registration can never change where a number's money goes.
 import { createHash, createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import type { BackupStore } from "./backup-store-core.ts";
+import { verifyPhoneRecord } from "../../../../packages/sdk/src/directory.ts";
 
 export const CODE_TTL_MS = 600_000;
 export const MAX_ATTEMPTS = 5;
@@ -51,19 +52,27 @@ export async function phoneAction(
   if (!hmacKey) return r(503, { error: "phone directory not configured" });
   const id = phoneStoreKey(rawId, hmacKey);
   if (b.action === "lookup") {
-    const address = ((await stores.verified.get(id))?.blob as any)?.address;
-    if (!address) return r(404, { error: "That number is not registered on Batin yet. Send them a claim link instead." });
-    return r(200, { address });
+    const blob = (await stores.verified.get(id))?.blob as any;
+    if (!blob?.address) return r(404, { error: "That number is not registered on Batin yet. Send them a claim link instead." });
+    // Signed record (audit HIGH 9): payer verifies on-device that the
+    // address's view key signed this lookup id. Legacy records are flagged.
+    return r(200, { address: blob.address, sig: blob.sig ?? null, verified: verifyPhoneRecord(rawId, blob.address, blob.sig) });
   }
   if (b.action !== "start" && b.action !== "verify") return r(400, { error: "bad action" });
   if (!devCodes) return r(503, { error: "Phone registration is off until SMS verification is available." });
   if (!isAddress(b.address)) return r(400, { error: "bad batin address" });
+  // Registration must be signed by the address being registered, so nobody
+  // can point a number they control at someone else's address (or squat a
+  // record the real owner cannot later prove).
+  if (!verifyPhoneRecord(rawId, b.address, b.sig)) {
+    return r(403, { error: "This registration is not signed by that wallet. Unlock the wallet that owns the address and try again." });
+  }
   const updatedAt = new Date(now).toISOString();
   const save = (blob: unknown) => stores.pending.put(id, { blob, writeTokenHash: hash(b.address), updatedAt });
 
   if (b.action === "start") {
     const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
-    await save({ address: b.address, codeHash: hash(code), exp: now + CODE_TTL_MS, attempts: 0 });
+    await save({ address: b.address, sig: String(b.sig), codeHash: hash(code), exp: now + CODE_TTL_MS, attempts: 0 });
     return r(200, { ok: true, devCode: code });
   }
   const rec = (await stores.pending.get(id))?.blob as any;
@@ -75,7 +84,7 @@ export async function phoneAction(
     await save({ ...rec, attempts: rec.attempts + 1 });
     return r(400, { error: "wrong code" });
   }
-  await stores.verified.put(id, { blob: { address: rec.address }, writeTokenHash: hash(rec.address), updatedAt });
+  await stores.verified.put(id, { blob: { address: rec.address, sig: rec.sig }, writeTokenHash: hash(rec.address), updatedAt });
   await stores.pending.del(id);
   return r(200, { ok: true });
 }

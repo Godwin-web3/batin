@@ -9,7 +9,8 @@ import { IconCheck, IconDownload, IconEye, IconFile, IconLink, IconPlus, IconWar
 import { ASSETS, txUrl, baseTxUrl, elysiumTxUrl, bnbTxUrl, celoTxUrl, robinhoodTxUrl, stellarTxUrl, chainAssets, chainAsset, chainAssetSymbol, type AssetId } from "@/lib/config";
 import { getStellarAdapter } from "@/lib/wallet/stellar-adapter";
 import { combine, createLink, createLinkBase, createLinkElysium, createLinkBnb, createLinkCelo, createLinkRobinhood, explain, fmt, noteCount, payAddress, sendBase, sendElysium, sendBnb, sendCelo, sendRobinhood } from "@/lib/wallet/engine";
-import { phoneLookupId } from "@batin/sdk";
+import { phoneLookupId, verifyHandleRecord, verifyPhoneRecord, normalizePhone } from "@batin/sdk";
+import { checkDirectoryRecord, confirmPin } from "@/lib/wallet/redirection";
 import {
   capBlock, duePayday, editorLines, firstUnpayable, linesToCsv, onPayrollRunning, parsePayroll, paydayText, payrollCursor, payrollLiveId, payrollRunning, payrollStopRequested,
   requestPayrollStop, resultsCsv, runTotal, setPayrollRun, PAYROLL_CAP,
@@ -32,19 +33,35 @@ const chainTxUrl = (chain: PayrollChain | undefined, hash: string) =>
 
 /** Resolve a $handle/+phone row to a batin1 + the name to confirm. Verified
  *  phone entries only; registration stays off in production until SMS. */
-async function resolveRecipient(row: PayrollRow): Promise<{ address: string; displayName?: string }> {
+async function resolveRecipient(row: PayrollRow): Promise<{ address: string; displayName?: string; fingerprint?: string }> {
+  // Directory rows are verified on-device (view-key signature + pin).
+  // A changed pin or an unsigned record this device has never confirmed
+  // fails closed: payroll must not silently pay a redirected name.
+  const gate = (kind: "handle" | "phone", key: string, address: string, verify: () => boolean) => {
+    const check = checkDirectoryRecord(kind, key, address, verify);
+    if (check.pin.status === "changed") {
+      throw new Error(`${row.name}: ${row.address} now resolves to a different address (fingerprint ${check.fingerprint}, was ${check.pin.oldFingerprint}). Nothing was paid. Confirm the new address with them, then re-check it under Pay by handle/phone.`);
+    }
+    if (!check.verified && check.pin.status !== "same") {
+      throw new Error(`${row.name}: ${row.address} has an unsigned directory record (fingerprint ${check.fingerprint}). Nothing was paid. Check it under Pay by handle/phone and confirm the fingerprint with them first.`);
+    }
+    confirmPin(kind, key, address);
+    return check.fingerprint;
+  };
   if (row.kind === "handle") {
     const r = await fetch("/api/handle/v1", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "lookup", handle: row.address }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(`${row.name}: ${j.error || "handle lookup failed"} Leave the address blank to send a claim link instead.`);
-    return { address: j.address, displayName: j.displayName };
+    const fingerprint = gate("handle", j.handle, j.address, () => verifyHandleRecord(j.handle, j.displayName, j.address, j.sig));
+    return { address: j.address, displayName: j.displayName, fingerprint };
   }
   if (row.kind === "phone") {
     const id = await phoneLookupId(row.address.replace(/[\s()-]/g, ""));
     const r = await fetch("/api/phone/v1", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "lookup", id }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(`${row.name}: ${j.error || "phone lookup failed"}`);
-    return { address: j.address };
+    const fingerprint = gate("phone", normalizePhone(row.address), j.address, () => verifyPhoneRecord(id, j.address, j.sig));
+    return { address: j.address, fingerprint };
   }
   return { address: row.address };
 }
@@ -98,7 +115,7 @@ function PayrollInner({ back, lite = false }: { back?: () => void; lite?: boolea
   const [chain, setChain] = useState<PayrollChain>(w.payroll.chain ?? "sei");
   const [employer, setEmployer] = useState(w.payroll.employer ?? "");
   const [period, setPeriod] = useState(w.payroll.period ?? "");
-  const [resolved, setResolved] = useState<Record<number, { address: string; displayName?: string }>>({});
+  const [resolved, setResolved] = useState<Record<number, { address: string; displayName?: string; fingerprint?: string }>>({});
   const [resolving, setResolving] = useState(false);
   const [schedule, setSchedule] = useState<PayrollSchedule | null>(w.payroll.schedule ?? null);
   const [pub, setPub] = useState(false);
@@ -346,7 +363,7 @@ function PayrollInner({ back, lite = false }: { back?: () => void; lite?: boolea
             {rows.map((r, i) => (
               <li key={`${r.line}-${i}`}>
                 <span className="pp-av" aria-hidden="true">{(r.name || "?").slice(0, 1).toUpperCase()}</span>
-                <span className="pp-t"><b>{r.name || "No name"}</b><small>{r.kind === "link" ? "Gets a claim link. No wallet needed first" : resolved[r.line]?.displayName ? `Confirmed: ${resolved[r.line].displayName} (${r.address})` : r.kind === "phone" ? `Verified number ${r.address}` : short(r.address, 6)}</small></span>
+                <span className="pp-t"><b>{r.name || "No name"}</b><small>{r.kind === "link" ? "Gets a claim link. No wallet needed first" : resolved[r.line]?.displayName ? `Confirmed: ${resolved[r.line].displayName} (${r.address}) · ${resolved[r.line].fingerprint ?? ""}` : r.kind === "phone" ? `Verified number ${r.address} · ${resolved[r.line]?.fingerprint ?? ""}` : short(r.address, 6)}</small></span>
                 <span className="pp-v">{r.amount} <small>{sym}</small></span>
               </li>
             ))}
@@ -436,7 +453,7 @@ function PayrollInner({ back, lite = false }: { back?: () => void; lite?: boolea
           : <button className="btn block" type="button" disabled={!canPay || resolving} onClick={async () => {
               setResolving(true);
               try {
-                const out: Record<number, { address: string; displayName?: string }> = {};
+                const out: Record<number, { address: string; displayName?: string; fingerprint?: string }> = {};
                 for (const r of rows) if (r.kind === "handle" || r.kind === "phone") out[r.line] = await resolveRecipient(r);
                 setResolved(out);
                 setReview(true);

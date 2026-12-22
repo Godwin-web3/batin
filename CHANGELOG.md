@@ -2,6 +2,24 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-22 (branch fix/audit-client, not deployed) — Client redirection audit fixes (Slice B)
+
+HIGH 6/8/9 + client mediums from the 2026-12-22 own-audit. Merchant
+external pay builds and proves the shield on the payer's device (no solver
+calldata). Tag links cannot silently overwrite a saved `@name`.
+`$handle`/phone directory records are view-key-signed and verified
+on-device with fingerprints + pinning; the plaintext claim secret is gone.
+Shield addresses bind to the locally derived escrow (Stellar pinned +
+labelled); quote polling binds to the accepted quote with payout evidence
+and an explorer allowlist; `@name` review binds and re-resolves; checkout
+never auto-creates from URL params and labels return origins; QR/pay URLs
+confirm external origins; disclosure/payslip fragments are stripped with
+signer fingerprints; lock/forget clear scan memo, prover, event cache and
+every `batin.*` key; encrypted stores are slot-bound with rollback
+refusal; Robinhood RPC added to CSP connect-src. Phone OPRF not done —
+honest disclosure shipped instead (see doc). No circuit/contract changes.
+Detail: `docs/security/client-redirection-audit-2026-12-22.md`.
+
 ## 2026-12-22 (branch feat/serverless-stellar, not deployed) — Serverless Stellar relay
 
 `/api/solver/stellar-relay/info|transact|approve` now runs inside Vercel

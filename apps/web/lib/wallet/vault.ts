@@ -45,7 +45,11 @@ export function loadVault(): StoredVault | null {
 }
 export function saveVault(v: StoredVault) { localStorage.setItem(VAULT_KEY, JSON.stringify(v)); }
 export function forgetDevice() {
-  for (const k of Object.keys(localStorage)) if (k.startsWith("batin.v1.")) localStorage.removeItem(k);
+  // Every batin.* key, not just batin.v1.*: the legacy plaintext handle
+  // secret (batin.handle.secret.*) and event cache (batin.v2.events.*)
+  // survived the old prefix. See lib/wallet/device-keys.ts.
+  for (const k of Object.keys(localStorage)) if (k.startsWith("batin.") || k.startsWith("batin-")) localStorage.removeItem(k);
+  try { for (const k of Object.keys(sessionStorage)) if (k.startsWith("batin.")) sessionStorage.removeItem(k); } catch { /* ignore */ }
 }
 
 export type NewWallet = NewWalletHow;

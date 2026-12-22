@@ -11,6 +11,8 @@ import { ASSETS, txUrl, baseTxUrl, elysiumTxUrl, bnbTxUrl, celoTxUrl, robinhoodT
 import { StellarSendForm } from "../Stellar";
 import type { Activity } from "@/lib/wallet/activity";
 import { resolvePayee } from "@/lib/names";
+import { addressFingerprint, checkPin, confirmPin } from "@/lib/wallet/redirection";
+import type { Payee } from "@/lib/wallet/tags";
 import { sameUnresolved, type Inflight } from "@/lib/wallet/inflight-rules";
 import { ChainSeg, CHAIN_NAME } from "./shared";
 import type { View, ChainChoice } from "./shared";
@@ -33,6 +35,10 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode, 
   const [err, setErr] = useState<string | null>(null);
   // a payment to an address can't be undone, so it gets one look before it goes
   const [review, setReview] = useState(false);
+  // The exact resolution the review screen showed. Pay re-resolves and
+  // refuses if the address moved between review and pay.
+  const [reviewed, setReviewed] = useState<Payee | null>(null);
+  const [resolving, setResolving] = useState(false);
   const publicAddr = /^0x[0-9a-fA-F]{40}$/.test(to.trim()) || /^G[A-Z2-7]{55}$/.test(to.trim());
   const [result, setResult] = useState<{ url?: string; hash: string; chain: ChainChoice } | null>(null);
   // Asset list comes from the chain's registry (CHAIN_ASSETS): today Sei
@@ -134,6 +140,11 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode, 
     if (mode === "address") {
       let payee;
       try { payee = await resolvePayee(w.client, to); } catch (e) { return setErr(explain(e).message); }
+      if (reviewed && payee.address !== reviewed.address) {
+        setReviewed(null);
+        return setErr(`@${reviewed.name ?? "name"} now resolves to a different address than the one you reviewed (fingerprint ${addressFingerprint(payee.address)}). Nothing was paid. Review it again.`);
+      }
+      if (payee.name) confirmPin("name", payee.name, payee.address);
       const track = { kind: "payment" as const, chain: "sei" as const, asset: effAsset, amount: v.toString(), to: payee.name ? `@${payee.name}` : payee.address };
       if (holdIfRepeat(track)) return;
       const r = await op.run(defs, (rep) => payAddress(w.wallet!, relayer, effAsset, v, payee.address, rep), track);
@@ -233,21 +244,29 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode, 
           : mode === "address" && review ? (
             <div className="slip review" role="group" aria-label="Check this payment">
               <p className="rv-amt">{amount || "0"} <small>{evmSymbol}</small></p>
-              <p className="tiny">To <b className="mono">{to.trim().startsWith("@") ? to.trim() : short(to.trim(), 8)}</b>, from your {CHAIN_NAME[chain]} balance. They receive exactly this amount, free — no gas needed. A payment can&apos;t be taken back.</p>
+              <p className="tiny">To <b className="mono">{reviewed?.name ? `@${reviewed.name}` : short(reviewed?.address ?? to.trim(), 8)}</b>, from your {CHAIN_NAME[chain]} balance. They receive exactly this amount, free — no gas needed. A payment can&apos;t be taken back.</p>
+              {reviewed ? <p className="tiny">Address <span className="mono">{short(reviewed.address, 8)}</span> · fingerprint <span className="mono">{addressFingerprint(reviewed.address)}</span>{reviewed.source === "chain" ? " · resolved on Sei just now" : reviewed.source === "tag-fallback" ? " · Sei could not be read, using the tag saved on this device" : reviewed.source === "tag" ? " · from a signed tag on this device" : ""}</p> : null}
+              {reviewed?.source === "tag-fallback" ? <p className="field err" role="alert">Batin could not check Sei, so this uses the saved tag. If @{reviewed.name} moved on-chain, this pays the old address. Only continue if you know it is still theirs.</p> : null}
+              {reviewed?.name && checkPin("name", reviewed.name, reviewed.address).status === "changed" ? <p className="field err" role="alert">@{reviewed.name} paid a different address last time (fingerprint {checkPin("name", reviewed.name, reviewed.address).status === "changed" ? (checkPin("name", reviewed.name, reviewed.address) as { oldFingerprint: string }).oldFingerprint : ""}). Only continue if they told you they moved.</p> : null}
               <div className="row2">
-                <button className="btn ghost" type="button" onClick={() => setReview(false)}>Change</button>
+                <button className="btn ghost" type="button" onClick={() => { setReview(false); setReviewed(null); }}>Change</button>
                 <button className="btn" type="button" onClick={() => { setReview(false); void start(); }}>Pay now</button>
               </div>
             </div>
           )
-          : <button className="btn block" onClick={() => {
+          : <button className="btn block" onClick={async () => {
               if (mode !== "address") return void start();
               setErr(null);
               if (!amount.trim()) return setErr("Type an amount first.");
               if (!to.trim()) return setErr("Add who you're paying.");
               if (publicAddr) return;
-              setReview(true);
-            }} disabled={evm ? !evmState : !w.state}>{mode === "link" ? "Make the link" : "Review payment"}</button>}
+              if (evm) { setReviewed(null); setReview(true); return; }
+              // Resolve BEFORE review so the review binds a real address.
+              setResolving(true);
+              try { setReviewed(await resolvePayee(w.client, to)); setReview(true); }
+              catch (e) { setErr(explain(e).message); }
+              finally { setResolving(false); }
+            }} disabled={resolving || (evm ? !evmState : !w.state)}>{resolving ? "Checking that name…" : mode === "link" ? "Make the link" : "Review payment"}</button>}
       </div></div>
       {toast}
     </>
@@ -256,7 +275,7 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode, 
 
 
 export function PayeeLine({ input, client }: { input: string; client: ReturnType<typeof useWallet>["client"] }) {
-  const [line, setLine] = useState<{ name?: string; address: string } | null>(null);
+  const [line, setLine] = useState<{ name?: string; address: string; source?: string } | null>(null);
   const [bad, setBad] = useState<string | null>(null);
   useEffect(() => {
     let gone = false;
@@ -264,7 +283,7 @@ export function PayeeLine({ input, client }: { input: string; client: ReturnType
       setLine(null);
       setBad(null);
       resolvePayee(client, input).then(
-        (p) => { if (!gone) setLine({ name: p.name ?? undefined, address: p.address }); },
+        (p) => { if (!gone) setLine({ name: p.name ?? undefined, address: p.address, source: p.source }); },
         (e) => { if (!gone) setBad(explain(e).message); },
       );
     }, 250);
@@ -275,7 +294,7 @@ export function PayeeLine({ input, client }: { input: string; client: ReturnType
   return (
     <p className="payee" role="status">
       <span className="nc-av" aria-hidden="true">{line.name ? line.name.slice(0, 1).toUpperCase() : <IconShield width={16} height={16} />}</span>
-      <span>Pays {line.name ? <b>@{line.name}</b> : null}<span className="mono">{line.name ? " · " : ""}{short(line.address, 8)}</span></span>
+      <span>Pays {line.name ? <b>@{line.name}</b> : null}<span className="mono">{line.name ? " · " : ""}{short(line.address, 8)} · {addressFingerprint(line.address)}</span>{line.source === "tag-fallback" ? <span> · Sei unread, saved tag</span> : null}</span>
       <IconCheck width={16} height={16} aria-hidden="true" />
     </p>
   );

@@ -73,7 +73,7 @@ export interface ProvedTx {
 }
 
 /** Encrypts every output, runs the Spec 8.2 self-check, then builds the witness. */
-export function buildTx(plan: TxPlan, me: AccountKeys, leaves: readonly bigint[], chainId: bigint, pool: string, depth?: number): BuiltTx {
+export function buildTx(plan: TxPlan, me: AccountKeys, leaves: readonly bigint[], chainId: bigint, pool: string, depth?: number, rootOverride?: bigint): BuiltTx {
   const notes: Note[] = [];
   const cts: Uint8Array[] = [];
   for (const o of plan.outputs) {
@@ -105,7 +105,7 @@ export function buildTx(plan: TxPlan, me: AccountKeys, leaves: readonly bigint[]
   const witness = buildJoinSplit({
     depth, outputCount: plan.outputCount, leaves, tokenId: plan.tokenId, inputs: plan.inputs, outputs: [notes[0], notes[1]],
     extAmount: plan.extAmount, fee: plan.fee, publicAssetId: plan.publicAssetId, chainId, pool,
-    extData: { recipient: plan.recipient, relayer: plan.relayer, encryptedOutput0: cts[0], encryptedOutput1: cts[1] },
+    extData: { recipient: plan.recipient, relayer: plan.relayer, encryptedOutput0: cts[0], encryptedOutput1: cts[1] }, rootOverride,
   });
   if (witness.commitments[0] !== noteCommitment(notes[0]) || witness.commitments[1] !== noteCommitment(notes[1])) {
     throw new Error("commitment order mismatch");

@@ -68,6 +68,10 @@ export interface ScanResult {
 
 const openMemo = new Map<string, Plaintext | null>();
 
+/** Drop every memoised trial decryption (link secrets included). Called on
+ *  wallet lock/forget so plaintexts do not outlive the unlocked session. */
+export function clearScanMemo(): void { openMemo.clear(); }
+
 function* scanGen(
   ev: PoolEvents, keys: AccountKeys, chainId: bigint, pool: string,
   fromLeafIndex: number, toLeafIndex: number,

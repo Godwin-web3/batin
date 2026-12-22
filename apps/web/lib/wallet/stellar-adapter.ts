@@ -421,6 +421,7 @@ export const realStellarAdapter: StellarAdapter = {
     let lastStage: StellarStage = "cctp";
     const final = await solver.pollQuote(quote.id, {
       timeoutMs: 15 * 60_000,
+      accepted: solverQuotes.get(quote.id),
       onUpdate: (q) => {
         const st = q.stellar ? stageMap[q.stellar.stage] : undefined;
         if (st && st !== lastStage) { report?.(lastStage, "done"); lastStage = st; report?.(st, "active"); }
