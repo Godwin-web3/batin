@@ -2,17 +2,18 @@
 title: Withdrawals
 group: Concepts
 order: 14
-description: Leaving the pool, the relayer fee, and how withdrawals get linked.
+description: Leaving the pool, the network fee, and how withdrawals get linked.
 ---
 
-A withdrawal (unshield) is a join-split with a public exit: `publicAssetId` names the asset, `extAmount` is negative, and `recipient` receives the funds. It is submitted by the relayer, which takes a fee in the withdrawn asset.
+A withdrawal (unshield) is a join-split with a public exit: `publicAssetId` names the asset, `extAmount` is negative, and `recipient` receives the funds. It is submitted by the relayer, which takes the quoted network fee in the withdrawn asset. Private sends and claims carry no fee at all — the receiver gets the exact amount and needs no gas. Cash-out is where gas gets paid for, together with checkout and cross-chain fees.
 
-| Asset | Testnet minimum fee |
+| Asset | Quoted network fee |
 |---|---|
-| SEI | 0.01 SEI |
 | USDC | 0.05 USDC |
+| USDG | 0.05 USDG |
+| cNGN | 75 cNGN |
 
-On testnet the fee doesn't cover the relayer's gas; it exists to make spam cost something.
+Exact-amount is the default: the recipient receives exactly the amount and the fee is taken on top from your private balance. A deducted option takes the fee out of the amount instead. The sponsor refuses any withdrawal whose fee is above the quote, so a proof can never quietly take more. The $1 exit drill is sponsored in the beta and exits exactly $1; an emergency exit is still submitted by your own backup address, which needs a little native gas — no Batin service can submit it for you.
 
 ## What it reveals
 

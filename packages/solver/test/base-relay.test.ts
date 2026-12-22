@@ -30,12 +30,21 @@ function sendTx(over: Record<string, unknown> = {}): any {
   return tx({ extAmount: 0n, publicAssetId: 0n, ext: { recipient: ZERO, relayer: RELAYER }, ...over });
 }
 
-test("relay sponsors fee-0 USDC unshields naming the solver (unchanged)", () => {
-  assert.doesNotThrow(() => checkBaseSponsored(tx(), RELAYER));
+test("relay sponsors unshields at the quoted network fee, capped per asset", () => {
+  assert.doesNotThrow(() => checkBaseSponsored(tx(), RELAYER)); // fee 0 still fine
   assert.throws(() => checkBaseSponsored(tx({ publicAssetId: 1n }), RELAYER), /Only stablecoin/);
   assert.doesNotThrow(() => checkBaseSponsored(tx({ publicAssetId: 3n }), RELAYER)); // USDG
   assert.doesNotThrow(() => checkBaseSponsored(tx({ publicAssetId: 4n }), RELAYER)); // cNGN
-  assert.throws(() => checkBaseSponsored(tx({ fee: 1n }), RELAYER), /fee 0/);
+  // Quoted network fee per asset is allowed; one unit above is refused.
+  assert.doesNotThrow(() => checkBaseSponsored(tx({ fee: 50_000n }), RELAYER));
+  assert.doesNotThrow(() => checkBaseSponsored(tx({ publicAssetId: 3n, fee: 50_000n }), RELAYER));
+  assert.doesNotThrow(() => checkBaseSponsored(tx({ publicAssetId: 4n, fee: 75_000_000n }), RELAYER));
+  for (const over of [{ fee: 50_001n }, { publicAssetId: 3n, fee: 50_001n }, { publicAssetId: 4n, fee: 75_000_001n }]) {
+    assert.throws(
+      () => checkBaseSponsored(tx(over), RELAYER),
+      (e: any) => e instanceof SolverError && e.code === "FEE_TOO_HIGH" && e.httpStatus === 422,
+    );
+  }
   assert.throws(
     () => checkBaseSponsored(tx({ ext: { recipient: ZERO, relayer: RELAYER } }), RELAYER),
     /non-zero/,
@@ -125,6 +134,9 @@ test("BaseRelay defaults: Base Sepolia gen-3 pool, instant shield, no ASP", asyn
   assert.equal(info.chainId, 84532);
   assert.equal(info.pool, "0xCbdDF68bb92B75e094533de26b0e287b9fB435BF");
   assert.equal(info.fee, "0");
+  assert.deepEqual(info.fees, { send: "0", claim: "0", withdraw: { "2": "50000", "3": "50000", "4": "75000000" } });
+  assert.deepEqual(info.minUnshieldFee, { "2": "50000", "3": "50000", "4": "75000000" });
+  assert.deepEqual(info.sponsorBudget, { maxSponsoredPerDay: 200, maxGasDripsPerDay: 25 });
   assert.equal(info.publicAssetId, 2);
   assert.equal(info.testnetOnly, true);
   assert.deepEqual(info.capabilities, {

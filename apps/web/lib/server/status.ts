@@ -13,7 +13,7 @@ import "server-only";
 import { erc20Abi, formatUnits, parseAbi, type Hex } from "viem";
 import { BATIN_POOL_ABI } from "@batin/sdk";
 import { ASSETS, CONTRACTS, chainAssets } from "@/lib/config";
-import { client, relayerAccount, aspAccount, POOL } from "./chain";
+import { client, relayerAccount, aspAccount, webKeySeparation, POOL } from "./chain";
 import { readMetrics, sponsorState } from "./metrics";
 
 export type Health = "ok" | "low" | "down" | "off";
@@ -43,6 +43,7 @@ export interface StatusReport {
   caps: { perDepositSei: string; perDepositUsdc: string; totalSei: string; totalUsdc: string; usedSei: number | null; usedUsdc: number | null } | null;
   relayer: { address: Hex | null; balanceSei: string | null; health: Health };
   asp: { address: Hex | null; onChainPoster: Hex | null; matches: boolean; balanceSei: string | null; pending: number | null; health: Health };
+  keySeparation: { relayer: Hex | null; asp: Hex | null; separated: boolean };
 }
 
 const sei = (w: bigint) => formatUnits(w, 18);
@@ -134,5 +135,6 @@ export async function readStatus(): Promise<StatusReport> {
     } : null,
     relayer: { address: r?.address ?? null, balanceSei: relBal !== null ? sei(relBal) : null, health: relHealth },
     asp: { address: a?.address ?? null, onChainPoster: (poster as Hex) ?? null, matches, balanceSei: aspBal !== null ? sei(aspBal) : null, pending: metrics?.pending ?? null, health: aspHealth },
+    keySeparation: webKeySeparation(),
   };
 }

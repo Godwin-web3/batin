@@ -1,0 +1,552 @@
+[36;22m[DEBUG] [39;1msnarkJS[0m: Calculating First Challenge Hash
+[36;22m[DEBUG] [39;1msnarkJS[0m: Calculate Initial Hash: tauG1
+[36;22m[DEBUG] [39;1msnarkJS[0m: Calculate Initial Hash: tauG2
+[36;22m[DEBUG] [39;1msnarkJS[0m: Calculate Initial Hash: alphaTauG1
+[36;22m[DEBUG] [39;1msnarkJS[0m: Calculate Initial Hash: betaTauG1
+[36;22m[DEBUG] [39;1msnarkJS[0m: Blank Contribution Hash:
+		786a02f7 42015903 c6c6fd85 2552d272
+		912f4740 e1584761 8a86e217 f71f5419
+		d25e1031 afee5853 13896444 934eb04b
+		903a685b 1448b755 d56f701a fe9be2ce
+[32;22m[INFO]  [39;1msnarkJS[0m: First Contribution Hash:
+		95f0b449 9e50f8da 383b0d74 c174c169
+		8bdffe1b 35066754 005889a1 47849bbf
+		8d64ff6c 989bd89a 4736b569 a99a1c83
+		a50dc181 e9fe1d4d 23d1888a 98b3157e
+Enter a random text. (Entropy): [36;22m[DEBUG] [39;1msnarkJS[0m: Calculating First Challenge Hash
+[36;22m[DEBUG] [39;1msnarkJS[0m: Calculate Initial Hash: tauG1
+[36;22m[DEBUG] [39;1msnarkJS[0m: Calculate Initial Hash: tauG2
+[36;22m[DEBUG] [39;1msnarkJS[0m: Calculate Initial Hash: alphaTauG1
+[36;22m[DEBUG] [39;1msnarkJS[0m: Calculate Initial Hash: betaTauG1
+[36;22m[DEBUG] [39;1msnarkJS[0m: processing: tauG1: 0/2047
+[36;22m[DEBUG] [39;1msnarkJS[0m: processing: tauG2: 0/1024
+[36;22m[DEBUG] [39;1msnarkJS[0m: processing: alphaTauG1: 0/1024
+[36;22m[DEBUG] [39;1msnarkJS[0m: processing: betaTauG1: 0/1024
+[36;22m[DEBUG] [39;1msnarkJS[0m: processing: betaTauG2: 0/1
+[32;22m[INFO]  [39;1msnarkJS[0m: Contribution Response Hash imported: 
+		b869871b f4f261e2 cfa6cf20 27eee587
+		37e17299 bfb59dbc 589047db 217cf18b
+		e173f87d 6bc02b66 11645742 e1721478
+		a9327d20 ed5c90dc 04591a13 2a9f4321
+[32;22m[INFO]  [39;1msnarkJS[0m: Next Challenge Hash: 
+		8d1062ad 6d37fb52 eadfaf38 db3eef3e
+		a2517ff1 f0bad68d 6533a8ea a422a1a5
+		9b951948 d0dec3b7 046f5c38 056c26ba
+		d5354803 a7e92550 375b3724 91685d23
+[36;22m[DEBUG] [39;1msnarkJS[0m: Starting section: tauG1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 0 mix start: 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 0 mix end: 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 1 mix start: 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 1 mix end: 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 2 mix start: 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 2 mix end: 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 3 mix start: 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 3 mix end: 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 4 mix start: 0/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 4 mix start: 1/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 4 mix end: 0/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 4 mix end: 1/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft  4  join: 4/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 4 join  4/4  1/1 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 5 mix start: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 5 mix start: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 5 mix start: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 5 mix start: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 5 mix end: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 5 mix end: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 5 mix end: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 5 mix end: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft  5  join: 4/5
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 5 join  4/5  1/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 5 join  4/5  2/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft  5  join: 5/5
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 5 join  5/5  1/1 0/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 5 join  5/5  1/1 1/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 6 mix start: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 6 mix start: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 6 mix start: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 6 mix start: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 6 mix end: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 6 mix end: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 6 mix end: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 6 mix end: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft  6  join: 5/6
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 6 join  5/6  1/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 6 join  5/6  2/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft  6  join: 6/6
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 6 join  6/6  1/1 0/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 6 join  6/6  1/1 1/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 7 mix start: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 7 mix start: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 7 mix start: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 7 mix start: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 7 mix end: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 7 mix end: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 7 mix end: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 7 mix end: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft  7  join: 6/7
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 7 join  6/7  1/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 7 join  6/7  2/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft  7  join: 7/7
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 7 join  7/7  1/1 1/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 7 join  7/7  1/1 0/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 8 mix start: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 8 mix start: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 8 mix start: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 8 mix start: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 8 mix end: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 8 mix end: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 8 mix end: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 8 mix end: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft  8  join: 7/8
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 8 join  7/8  2/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 8 join  7/8  1/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft  8  join: 8/8
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 8 join  8/8  1/1 1/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 8 join  8/8  1/1 0/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 9 mix start: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 9 mix start: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 9 mix start: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 9 mix start: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 9 mix end: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 9 mix end: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 9 mix end: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 9 mix end: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft  9  join: 8/9
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 9 join  8/9  1/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 9 join  8/9  2/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft  9  join: 9/9
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 9 join  9/9  1/1 0/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 9 join  9/9  1/1 1/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 10 mix start: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 10 mix start: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 10 mix start: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 10 mix start: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 10 mix end: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 10 mix end: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 10 mix end: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 10 mix end: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft  10  join: 9/10
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 10 join  9/10  1/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 10 join  9/10  2/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft  10  join: 10/10
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 10 join  10/10  1/1 0/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 10 join  10/10  1/1 1/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 11 mix start: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 11 mix start: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 11 mix start: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 11 mix start: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 11 mix end: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 11 mix end: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 11 mix end: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 11 mix end: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft  11  join: 10/11
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 11 join  10/11  2/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 11 join  10/11  1/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft  11  join: 11/11
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 11 join  11/11  1/1 1/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG1: fft 11 join  11/11  1/1 0/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: Starting section: tauG2
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 0 mix start: 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 0 mix end: 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 1 mix start: 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 1 mix end: 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 2 mix start: 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 2 mix end: 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 3 mix start: 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 3 mix end: 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 4 mix start: 0/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 4 mix start: 1/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 4 mix end: 0/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 4 mix end: 1/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft  4  join: 4/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 4 join  4/4  1/1 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 5 mix start: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 5 mix start: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 5 mix start: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 5 mix start: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 5 mix end: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 5 mix end: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 5 mix end: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 5 mix end: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft  5  join: 4/5
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 5 join  4/5  1/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 5 join  4/5  2/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft  5  join: 5/5
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 5 join  5/5  1/1 0/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 5 join  5/5  1/1 1/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 6 mix start: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 6 mix start: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 6 mix start: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 6 mix start: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 6 mix end: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 6 mix end: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 6 mix end: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 6 mix end: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft  6  join: 5/6
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 6 join  5/6  1/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 6 join  5/6  2/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft  6  join: 6/6
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 6 join  6/6  1/1 1/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 6 join  6/6  1/1 0/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 7 mix start: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 7 mix start: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 7 mix start: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 7 mix start: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 7 mix end: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 7 mix end: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 7 mix end: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 7 mix end: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft  7  join: 6/7
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 7 join  6/7  2/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 7 join  6/7  1/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft  7  join: 7/7
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 7 join  7/7  1/1 0/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 7 join  7/7  1/1 1/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 8 mix start: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 8 mix start: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 8 mix start: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 8 mix start: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 8 mix end: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 8 mix end: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 8 mix end: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 8 mix end: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft  8  join: 7/8
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 8 join  7/8  2/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 8 join  7/8  1/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft  8  join: 8/8
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 8 join  8/8  1/1 1/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 8 join  8/8  1/1 0/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 9 mix start: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 9 mix start: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 9 mix start: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 9 mix start: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 9 mix end: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 9 mix end: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 9 mix end: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 9 mix end: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft  9  join: 8/9
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 9 join  8/9  2/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 9 join  8/9  1/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft  9  join: 9/9
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 9 join  9/9  1/1 1/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 9 join  9/9  1/1 0/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 10 mix start: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 10 mix start: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 10 mix start: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 10 mix start: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 10 mix end: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 10 mix end: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 10 mix end: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 10 mix end: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft  10  join: 9/10
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 10 join  9/10  2/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 10 join  9/10  1/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft  10  join: 10/10
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 10 join  10/10  1/1 1/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: tauG2: fft 10 join  10/10  1/1 0/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: Starting section: alphaTauG1
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 0 mix start: 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 0 mix end: 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 1 mix start: 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 1 mix end: 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 2 mix start: 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 2 mix end: 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 3 mix start: 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 3 mix end: 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 4 mix start: 0/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 4 mix start: 1/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 4 mix end: 0/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 4 mix end: 1/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft  4  join: 4/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 4 join  4/4  1/1 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 5 mix start: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 5 mix start: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 5 mix start: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 5 mix start: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 5 mix end: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 5 mix end: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 5 mix end: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 5 mix end: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft  5  join: 4/5
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 5 join  4/5  1/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 5 join  4/5  2/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft  5  join: 5/5
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 5 join  5/5  1/1 1/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 5 join  5/5  1/1 0/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 6 mix start: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 6 mix start: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 6 mix start: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 6 mix start: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 6 mix end: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 6 mix end: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 6 mix end: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 6 mix end: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft  6  join: 5/6
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 6 join  5/6  2/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 6 join  5/6  1/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft  6  join: 6/6
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 6 join  6/6  1/1 0/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 6 join  6/6  1/1 1/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 7 mix start: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 7 mix start: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 7 mix start: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 7 mix start: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 7 mix end: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 7 mix end: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 7 mix end: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 7 mix end: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft  7  join: 6/7
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 7 join  6/7  2/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 7 join  6/7  1/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft  7  join: 7/7
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 7 join  7/7  1/1 0/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 7 join  7/7  1/1 1/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 8 mix start: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 8 mix start: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 8 mix start: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 8 mix start: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 8 mix end: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 8 mix end: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 8 mix end: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 8 mix end: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft  8  join: 7/8
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 8 join  7/8  1/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 8 join  7/8  2/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft  8  join: 8/8
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 8 join  8/8  1/1 0/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 8 join  8/8  1/1 1/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 9 mix start: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 9 mix start: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 9 mix start: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 9 mix start: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 9 mix end: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 9 mix end: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 9 mix end: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 9 mix end: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft  9  join: 8/9
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 9 join  8/9  1/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 9 join  8/9  2/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft  9  join: 9/9
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 9 join  9/9  1/1 1/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 9 join  9/9  1/1 0/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 10 mix start: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 10 mix start: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 10 mix start: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 10 mix start: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 10 mix end: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 10 mix end: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 10 mix end: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 10 mix end: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft  10  join: 9/10
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 10 join  9/10  1/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 10 join  9/10  2/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft  10  join: 10/10
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 10 join  10/10  1/1 0/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: alphaTauG1: fft 10 join  10/10  1/1 1/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: Starting section: betaTauG1
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 0 mix start: 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 0 mix end: 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 1 mix start: 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 1 mix end: 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 2 mix start: 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 2 mix end: 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 3 mix start: 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 3 mix end: 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 4 mix start: 0/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 4 mix start: 1/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 4 mix end: 0/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 4 mix end: 1/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft  4  join: 4/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 4 join  4/4  1/1 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 5 mix start: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 5 mix start: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 5 mix start: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 5 mix start: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 5 mix end: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 5 mix end: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 5 mix end: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 5 mix end: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft  5  join: 4/5
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 5 join  4/5  2/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 5 join  4/5  1/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft  5  join: 5/5
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 5 join  5/5  1/1 0/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 5 join  5/5  1/1 1/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 6 mix start: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 6 mix start: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 6 mix start: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 6 mix start: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 6 mix end: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 6 mix end: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 6 mix end: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 6 mix end: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft  6  join: 5/6
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 6 join  5/6  1/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 6 join  5/6  2/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft  6  join: 6/6
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 6 join  6/6  1/1 0/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 6 join  6/6  1/1 1/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 7 mix start: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 7 mix start: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 7 mix start: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 7 mix start: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 7 mix end: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 7 mix end: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 7 mix end: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 7 mix end: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft  7  join: 6/7
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 7 join  6/7  2/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 7 join  6/7  1/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft  7  join: 7/7
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 7 join  7/7  1/1 0/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 7 join  7/7  1/1 1/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 8 mix start: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 8 mix start: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 8 mix start: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 8 mix start: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 8 mix end: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 8 mix end: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 8 mix end: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 8 mix end: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft  8  join: 7/8
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 8 join  7/8  2/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 8 join  7/8  1/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft  8  join: 8/8
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 8 join  8/8  1/1 1/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 8 join  8/8  1/1 0/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 9 mix start: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 9 mix start: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 9 mix start: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 9 mix start: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 9 mix end: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 9 mix end: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 9 mix end: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 9 mix end: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft  9  join: 8/9
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 9 join  8/9  1/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 9 join  8/9  2/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft  9  join: 9/9
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 9 join  9/9  1/1 0/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 9 join  9/9  1/1 1/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 10 mix start: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 10 mix start: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 10 mix start: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 10 mix start: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 10 mix end: 2/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 10 mix end: 1/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 10 mix end: 0/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 10 mix end: 3/4
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft  10  join: 9/10
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 10 join  9/10  2/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 10 join  9/10  1/2 0/1
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft  10  join: 10/10
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 10 join  10/10  1/1 0/2
+[36;22m[DEBUG] [39;1msnarkJS[0m: betaTauG1: fft 10 join  10/10  1/1 1/2
+[32;22m[INFO]  [39;1msnarkJS[0m: Reading r1cs
+[32;22m[INFO]  [39;1msnarkJS[0m: Reading tauG1
+[32;22m[INFO]  [39;1msnarkJS[0m: Reading tauG2
+[32;22m[INFO]  [39;1msnarkJS[0m: Reading alphatauG1
+[32;22m[INFO]  [39;1msnarkJS[0m: Reading betatauG1
+[32;22m[INFO]  [39;1msnarkJS[0m: Circuit hash: 
+		336d99d6 1b790674 79a1c69b 2baff926
+		bdf9aad2 9e005097 7f278582 86017bf1
+		099e40b0 c6937b84 1d2011fc 157aa006
+		ecc84aa7 0bde130e b285a82c 15f0f540
+Enter a random text. (Entropy): [36;22m[DEBUG] [39;1msnarkJS[0m: Applying key: L Section: 0/3
+[36;22m[DEBUG] [39;1msnarkJS[0m: Applying key: H Section: 0/8
+[32;22m[INFO]  [39;1msnarkJS[0m: Circuit Hash: 
+		336d99d6 1b790674 79a1c69b 2baff926
+		bdf9aad2 9e005097 7f278582 86017bf1
+		099e40b0 c6937b84 1d2011fc 157aa006
+		ecc84aa7 0bde130e b285a82c 15f0f540
+[32;22m[INFO]  [39;1msnarkJS[0m: Contribution Hash: 
+		e58b5fcf cacbca4a 4667c3b1 fcf54bb4
+		f60fb3f6 59e9eaab 5fb76a02 c662caf1
+		5d70d84e b798a8ce 86018cd8 47a5bf5f
+		ef76d980 e8bc38a3 91412aca 86186647
+984c48e59521158a69713d75a4ee02119ecfb6a5f1ee0443530473b19b880307  js_0001.zkey
+Enter a random text. (Entropy): [36;22m[DEBUG] [39;1msnarkJS[0m: Applying key: L Section: 0/3
+[36;22m[DEBUG] [39;1msnarkJS[0m: Applying key: H Section: 0/8
+[32;22m[INFO]  [39;1msnarkJS[0m: Circuit Hash: 
+		336d99d6 1b790674 79a1c69b 2baff926
+		bdf9aad2 9e005097 7f278582 86017bf1
+		099e40b0 c6937b84 1d2011fc 157aa006
+		ecc84aa7 0bde130e b285a82c 15f0f540
+[32;22m[INFO]  [39;1msnarkJS[0m: Contribution Hash: 
+		700e44cb a44dc33c cc7bd06b f0af5ef9
+		50a8764f 8be531db ccb10bc4 cea85eab
+		225b7c37 3b34d932 a52d6edf 427ac0b5
+		39f80ef0 2b246b64 323193af 6b148a2d
+3c0579264b6aa907c4968eb94f6f40590972b71272b42430bcf7e46cbdda0031  js_0002.zkey
+Enter a random text. (Entropy): [36;22m[DEBUG] [39;1msnarkJS[0m: Applying key: L Section: 0/3
+[36;22m[DEBUG] [39;1msnarkJS[0m: Applying key: H Section: 0/8
+[32;22m[INFO]  [39;1msnarkJS[0m: Circuit Hash: 
+		336d99d6 1b790674 79a1c69b 2baff926
+		bdf9aad2 9e005097 7f278582 86017bf1
+		099e40b0 c6937b84 1d2011fc 157aa006
+		ecc84aa7 0bde130e b285a82c 15f0f540
+[32;22m[INFO]  [39;1msnarkJS[0m: Contribution Hash: 
+		ad68e291 5dd21896 6486f1b2 42515fb5
+		265695ac d72d928c 1aa96a16 ef269245
+		e8cdbe62 e63849e4 ef85ec29 2c99839b
+		25d7cc5f adcb15ac a99cb033 c1c8a85b
+a6fdd48ee26f7a5c8e60397119c7a1d39b1562c03d64dfa412993ecde94da8cf  js_0003.zkey
+[32;22m[INFO]  [39;1msnarkJS[0m: Contribution Hash: 
+		a3e42655 5fecae4f acfcdfd7 bb8c5fa5
+		8ae73ffd 460ee183 b1d93240 00152d45
+		6591a8ff 16d93568 48b71374 ba1a2155
+		5ee1f858 243cd2a5 ea41c5e8 c5b647e9
+[32;22m[INFO]  [39;1msnarkJS[0m: Reading r1cs
+[32;22m[INFO]  [39;1msnarkJS[0m: Reading tauG1
+[32;22m[INFO]  [39;1msnarkJS[0m: Reading tauG2
+[32;22m[INFO]  [39;1msnarkJS[0m: Reading alphatauG1
+[32;22m[INFO]  [39;1msnarkJS[0m: Reading betatauG1
+[32;22m[INFO]  [39;1msnarkJS[0m: Circuit hash: 
+		336d99d6 1b790674 79a1c69b 2baff926
+		bdf9aad2 9e005097 7f278582 86017bf1
+		099e40b0 c6937b84 1d2011fc 157aa006
+		ecc84aa7 0bde130e b285a82c 15f0f540
+[32;22m[INFO]  [39;1msnarkJS[0m: Circuit Hash: 
+		336d99d6 1b790674 79a1c69b 2baff926
+		bdf9aad2 9e005097 7f278582 86017bf1
+		099e40b0 c6937b84 1d2011fc 157aa006
+		ecc84aa7 0bde130e b285a82c 15f0f540
+[32;22m[INFO]  [39;1msnarkJS[0m: -------------------------
+[32;22m[INFO]  [39;1msnarkJS[0m: contribution #4 dry-run beacon:
+		a3e42655 5fecae4f acfcdfd7 bb8c5fa5
+		8ae73ffd 460ee183 b1d93240 00152d45
+		6591a8ff 16d93568 48b71374 ba1a2155
+		5ee1f858 243cd2a5 ea41c5e8 c5b647e9
+[32;22m[INFO]  [39;1msnarkJS[0m: Beacon generator: 0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20
+[32;22m[INFO]  [39;1msnarkJS[0m: Beacon iterations Exp: 10
+[32;22m[INFO]  [39;1msnarkJS[0m: -------------------------
+[32;22m[INFO]  [39;1msnarkJS[0m: contribution #3 dry3:
+		ad68e291 5dd21896 6486f1b2 42515fb5
+		265695ac d72d928c 1aa96a16 ef269245
+		e8cdbe62 e63849e4 ef85ec29 2c99839b
+		25d7cc5f adcb15ac a99cb033 c1c8a85b
+[32;22m[INFO]  [39;1msnarkJS[0m: -------------------------
+[32;22m[INFO]  [39;1msnarkJS[0m: contribution #2 dry2:
+		700e44cb a44dc33c cc7bd06b f0af5ef9
+		50a8764f 8be531db ccb10bc4 cea85eab
+		225b7c37 3b34d932 a52d6edf 427ac0b5
+		39f80ef0 2b246b64 323193af 6b148a2d
+[32;22m[INFO]  [39;1msnarkJS[0m: -------------------------
+[32;22m[INFO]  [39;1msnarkJS[0m: contribution #1 dry1:
+		e58b5fcf cacbca4a 4667c3b1 fcf54bb4
+		f60fb3f6 59e9eaab 5fb76a02 c662caf1
+		5d70d84e b798a8ce 86018cd8 47a5bf5f
+		ef76d980 e8bc38a3 91412aca 86186647
+[32;22m[INFO]  [39;1msnarkJS[0m: -------------------------
+[32;22m[INFO]  [39;1msnarkJS[0m: ZKey Ok!
+[32;22m[INFO]  [39;1msnarkJS[0m: EXPORT VERIFICATION KEY STARTED
+[32;22m[INFO]  [39;1msnarkJS[0m: > Detected protocol: groth16
+[32;22m[INFO]  [39;1msnarkJS[0m: EXPORT VERIFICATION KEY FINISHED
+[32;22m[INFO]  [39;1msnarkJS[0m: EXPORT VERIFICATION KEY STARTED
+[32;22m[INFO]  [39;1msnarkJS[0m: > Detected protocol: groth16
+[32;22m[INFO]  [39;1msnarkJS[0m: EXPORT VERIFICATION KEY FINISHED
+7fe2722a9e569c67d80022cff741271bcfbc446fbcab2e68449e30396324c3bd  final.zkey
+f096e1d0e5ded4c724abf2ac52704adaddff3ec02565f2dc264e4f3980162c85  vkey.json
+543c404aa211d912e32b18541ca0f6b1ae57bbca3708fcfd2a1996ce18116d39  Verifier.sol
+DRY RUN OK keys destroyed

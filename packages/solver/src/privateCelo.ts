@@ -54,7 +54,8 @@ const ERC20 = parseAbi([
 
 export interface PrivateCeloOptions {
   seed: Uint8Array;
-  evmPrivateKey: Hex;
+  evmPrivateKey: Hex; // inventory role key: shield-from-inventory only
+  aspPrivateKey?: Hex; // ASP role key: legacy-pool approve only; defaults to inventory key (legacy)
   rpcUrl?: string;
   prover: Prover;
   /** Injectable for tests. Defaults to a real Celo Sepolia client. */
@@ -203,7 +204,7 @@ export class PrivateCeloExecutor implements PrivateCeloAdapter {
       onStage({ stage: "approving" });
       const hash = await approveDeposits({
         pool: CELO_POOL,
-        privateKey: this.#o.evmPrivateKey,
+        privateKey: this.#o.aspPrivateKey ?? this.#o.evmPrivateKey,
         items: [{ id: BigInt(st.depositId), c0: st.commitments[0] as Hex, c1: st.commitments[1] as Hex }],
         chain: celoChain, chainId: 11142220,
         rpcUrl: this.#o.rpcUrl ?? CELO_SEPOLIA.rpcUrls.default.http[0],

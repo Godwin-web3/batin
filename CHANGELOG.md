@@ -2,6 +2,41 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-22 (preview) — Unnoticeable-gas model
+
+Private sends and claims are free for the receiver on every sponsored
+EVM chain: fee 0, exact amount, no gas needed, first claim sponsored in
+the beta. Cash-out pays the quoted network fee in the shielded
+stablecoin (0.05 USDC / 0.05 USDG / 75 cNGN), exact-amount by default
+(recipient exact, fee on top), deducted option kept; claim-to-public
+uses deducted so a balance that only just covers the link still lands.
+Solver relay gate (`checkBaseSponsored`, shared pure policy in
+`packages/sdk/src/gas-policy.ts`): extAmount 0 must be fee 0, unshield
+fee capped at the quote per asset, above refused (`FEE_TOO_HIGH`);
+`info()` exposes `fees`/`minUnshieldFee`/`sponsorBudget`. Free paths
+stay capped: 200 sponsored/day/relay, 25 gas drips/day, 20 req/min/IP
+rate limit; withdrawal/checkout/cross-chain fees fund the gas. $1 exit
+drill sponsored copy, emergency-exit self-submit honesty kept. Solver
+tests 113/113, SDK gas-policy 4/4, web tests 85/85, typechecks + web
+build clean. Preview only; production unchanged.
+
+## 2026-12-22 (preview) — Solver key separation
+
+Branch `feat/solver-key-separation`, preview only, production unchanged.
+The single solver EVM key (payout inventory, CCTP burner, legacy ASP
+poster, wrapper rescue owner, relay sponsor/gas drip on five chains,
+shield sweeper/vault operator, private-inventory shielder) is split into
+least-privilege role keys (`packages/solver/src/keys.ts`):
+payout/cctp/asp/relay/sweeper/inventory, rescue cold with public address
+only, legacy `SOLVER_EVM_*` fallback with warnings,
+`SOLVER_REQUIRE_SPLIT_KEYS=1` mainnet gate refusing shared/legacy/rescue
+keys, 0600 key-file enforcement, relay info reporting sponsor vs ASP
+poster separately, web relayer/ASP same-account flag in `/api/status`.
+Legacy ASP poster, wrapper rescue owner and ShieldVault operator are
+immutable on deployed contracts, so the old key stays for those until
+retirement/redeploy (migration plan in `docs/solver-key-separation.md`).
+Solver tests 113/113, typecheck clean.
+
 ## 2026-12-22 (preview) — Seven-testnet copy
 
 - Landing, site chrome/menu, status page, docs, README: Robinhood is the

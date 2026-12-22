@@ -45,7 +45,8 @@ const ERC20 = parseAbi([
 
 export interface PrivateBnbOptions {
   seed: Uint8Array;
-  evmPrivateKey: Hex;
+  evmPrivateKey: Hex; // inventory role key: shield-from-inventory only
+  aspPrivateKey?: Hex; // ASP role key: legacy-pool approve only; defaults to inventory key (legacy)
   rpcUrl?: string;
   prover: Prover;
 }
@@ -171,7 +172,7 @@ export class PrivateBnbExecutor implements PrivateBnbAdapter {
       onStage({ stage: "approving" });
       const hash = await approveDeposits({
         pool: BNB_POOL,
-        privateKey: this.#o.evmPrivateKey,
+        privateKey: this.#o.aspPrivateKey ?? this.#o.evmPrivateKey,
         items: [{ id: BigInt(st.depositId), c0: st.commitments[0] as Hex, c1: st.commitments[1] as Hex }],
         chain: bnbChain, chainId: 97,
         rpcUrl: this.#o.rpcUrl ?? BNB_TESTNET.rpcUrls.default.http[0],

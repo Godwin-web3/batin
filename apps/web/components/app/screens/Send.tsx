@@ -73,7 +73,7 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode, 
     if (evm) {
       if (!evmWallet) return setErr("Wallet is locked.");
       const r = await op.run(
-        [{ id: "sync", label: `Check your ${evmName} balance` }, { id: "prove", label: "Get your balance ready on this phone" }, { id: "submit", label: "Send it. The testnet covers the fee" }, { id: "final", label: "Update your balance" }],
+        [{ id: "sync", label: `Check your ${evmName} balance` }, { id: "prove", label: "Get your balance ready on this phone" }, { id: "submit", label: "Send it — free for them, Batin sponsors the gas" }, { id: "final", label: "Update your balance" }],
         (rep) => (chain === "elysium" ? combineElysium(evmWallet!, rep, effAsset) : chain === "bnb" ? combineBnb(evmWallet!, rep, effAsset) : chain === "celo" ? combineCelo(evmWallet!, rep, effAsset) : chain === "robinhood" ? combineRobinhood(evmWallet!, rep, effAsset) : combineBase(evmWallet!, rep, effAsset)),
       );
       if (r) { await w.log({ kind: "combine", asset: effAsset, hash: r.hash, note: `private ${evmName} balance`, chain: chain === "elysium" ? "elysium" : chain === "bnb" ? "bnb" : chain === "celo" ? "celo" : chain === "robinhood" ? "robinhood" : "base" }); if (chain === "elysium") w.refreshElysium(); else if (chain === "bnb") w.refreshBnb(); else if (chain === "celo") w.refreshCelo(); else if (chain === "robinhood") w.refreshRobinhood(); else w.refreshBase(); op.reset(); say("Ready. Now send."); }
@@ -82,7 +82,7 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode, 
     let relayer: Hex;
     try { relayer = (w.relayer ?? (await w.getRelayer())).relayer; } catch (e) { return setErr(explain(e).message); }
     const r = await op.run(
-      [{ id: "sync", label: "Check your balance" }, { id: "prove", label: "Get your balance ready on this phone" }, { id: "submit", label: "Send it. The testnet covers the fee" }, { id: "final", label: "Update your balance" }],
+      [{ id: "sync", label: "Check your balance" }, { id: "prove", label: "Get your balance ready on this phone" }, { id: "submit", label: "Send it — free for them, Batin sponsors the gas" }, { id: "final", label: "Update your balance" }],
       (rep) => combine(w.wallet!, relayer, effAsset, rep),
     );
     if (r) { await w.log({ kind: "combine", asset: effAsset, hash: r.hash }); w.refresh(); op.reset(); say("Ready. Now send."); }
@@ -112,7 +112,7 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode, 
       if (mode === "address" && to.trim().startsWith("@")) {
         return setErr(`@names aren't resolved on ${evmName} yet. Ask them for their batin1 address and paste that instead.`);
       }
-      const defs = [{ id: "sync", label: `Check your ${evmName} balance` }, { id: "prove", label: "Seal the payment on this phone" }, { id: "submit", label: "Send it. The testnet covers the fee" }, { id: "final", label: "Update your balance" }];
+      const defs = [{ id: "sync", label: `Check your ${evmName} balance` }, { id: "prove", label: "Seal the payment on this phone" }, { id: "submit", label: "Send it — free for them, Batin sponsors the gas" }, { id: "final", label: "Update your balance" }];
       const logChain = chain === "elysium" ? "elysium" as const : chain === "bnb" ? "bnb" as const : chain === "celo" ? "celo" as const : chain === "robinhood" ? "robinhood" as const : "base" as const;
       const refresh = () => { if (chain === "elysium") w.refreshElysium(); else if (chain === "bnb") w.refreshBnb(); else if (chain === "celo") w.refreshCelo(); else if (chain === "robinhood") w.refreshRobinhood(); else w.refreshBase(); };
       if (mode === "address") {
@@ -130,7 +130,7 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode, 
     }
     let relayer: Hex;
     try { relayer = (w.relayer ?? (await w.getRelayer())).relayer; } catch (e) { return setErr(explain(e).message); }
-    const defs = [{ id: "sync", label: "Check your balance" }, { id: "prove", label: "Seal the payment on this phone" }, { id: "submit", label: "Send it. The testnet covers the fee" }, { id: "final", label: "Update your balance" }];
+    const defs = [{ id: "sync", label: "Check your balance" }, { id: "prove", label: "Seal the payment on this phone" }, { id: "submit", label: "Send it — free for them, Batin sponsors the gas" }, { id: "final", label: "Update your balance" }];
     if (mode === "address") {
       let payee;
       try { payee = await resolvePayee(w.client, to); } catch (e) { return setErr(explain(e).message); }
@@ -166,6 +166,7 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode, 
                 <div style={{ textAlign: "center" }}><RequestQr url={result.url} alt="QR code holding this payment link. Whoever scans it can claim the money." /></div>
                 <ShareCopy value={result.url} label="Share link" shareTitle="A private payment for you" toast={say} copyWarning="Copied. Clipboard history keeps copies. The share sheet is safer." />
                 <ul className="ticks" style={{ fontSize: "0.9375rem" }}>
+                  <li>They receive exactly this amount. Claiming is free for them — no gas needed. Batin sponsors their first claim in the beta.</li>
                   <li>A link is cash. Anyone who reads it can claim it, until it&apos;s claimed.</li>
                   <li>{result.chain === "sei" ? "You can take it back from Activity until it's claimed." : "You can take it back by opening the link yourself until it's claimed."}</li>
                 </ul>
@@ -199,8 +200,8 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode, 
         {mode === "link" || evm ? <p className="intro">{mode === "link" ? "A link is cash: whoever opens it first claims it." : `Paste their batin1 address. Names don't work on ${evmName} yet.`}</p> : null}
         <AssetSeg value={effAsset} assets={chainAssets(chain)} onChange={(a) => { setAsset(a); setAmount(""); setErr(null); }} />
         <AmountField asset={effAsset} value={amount} onChange={setAmount} max={notes > 2 ? hiddenBalance(st ?? undefined, effAsset) : max} help={evm
-          ? <>You have {evmState ? `${fmt(evmState.balances[String(effAsset)] ?? 0n, effAsset)} ${evmSymbol}` : "…"} on {evmName}. No fee on testnet.{effAsset === 4 ? " cNGN is naira, not dollars." : ""}</>
-          : <>You have {fmt(w.state?.balances[String(effAsset)] ?? 0n, effAsset)} {evmSymbol} on Sei. No fee on testnet.{effAsset === 4 ? " cNGN is naira, not dollars." : ""}</>} />
+          ? <>You have {evmState ? `${fmt(evmState.balances[String(effAsset)] ?? 0n, effAsset)} ${evmSymbol}` : "…"} on {evmName}. They receive exactly this amount — private sends and claims are free for the receiver, no gas needed. Batin sponsors their first claim in the beta.{effAsset === 4 ? " cNGN is naira, not dollars." : ""}</>
+          : <>You have {fmt(w.state?.balances[String(effAsset)] ?? 0n, effAsset)} {evmSymbol} on Sei. They receive exactly this amount — private sends and claims are free for the receiver, no gas needed. Batin sponsors their first claim in the beta.{effAsset === 4 ? " cNGN is naira, not dollars." : ""}</>} />
         {evm && evmSyncError ? <p className="field err" role="alert">Couldn&apos;t read the {evmName} pool just now. Your money is safe. <button className="textbtn" type="button" onClick={() => { if (chain === "elysium") w.syncElysium(); else if (chain === "bnb") w.syncBnb(); else if (chain === "celo") w.syncCelo(); else if (chain === "robinhood") w.syncRobinhood(); else w.syncBase(); }}>Sync again</button></p> : null}
         {mode === "address" ? (
           <div className="field">
@@ -232,7 +233,7 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode, 
           : mode === "address" && review ? (
             <div className="slip review" role="group" aria-label="Check this payment">
               <p className="rv-amt">{amount || "0"} <small>{evmSymbol}</small></p>
-              <p className="tiny">To <b className="mono">{to.trim().startsWith("@") ? to.trim() : short(to.trim(), 8)}</b>, from your {CHAIN_NAME[chain]} balance. A payment can&apos;t be taken back.</p>
+              <p className="tiny">To <b className="mono">{to.trim().startsWith("@") ? to.trim() : short(to.trim(), 8)}</b>, from your {CHAIN_NAME[chain]} balance. They receive exactly this amount, free — no gas needed. A payment can&apos;t be taken back.</p>
               <div className="row2">
                 <button className="btn ghost" type="button" onClick={() => setReview(false)}>Change</button>
                 <button className="btn" type="button" onClick={() => { setReview(false); void start(); }}>Pay now</button>

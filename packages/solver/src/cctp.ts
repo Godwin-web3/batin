@@ -288,7 +288,8 @@ export function createSnarkjsProver(opts: {
 export interface CctpExecutorOptions {
   /** Solver Batin seed (one-time receiving keys derive from it). Never logged. */
   seed: Uint8Array;
-  /** Solver EVM key: Sei burner, Base ASP poster, wrapper rescue owner. Never logged. */
+  /** CCTP role key: Sei unshield recipient + burn + wrapper.execute self-relay.
+   *  NOT the ASP poster and NOT the wrapper rescue owner (cold, offline). Never logged. */
   evmPrivateKey: Hex;
   wrapper: string;
   irisUrl: string;

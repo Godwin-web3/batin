@@ -25,6 +25,19 @@ let _asp: PrivateKeyAccount | null | undefined;
 export const relayerAccount = () => (_relayer === undefined ? (_relayer = account("BATIN_RELAYER_KEY")) : _relayer);
 export const aspAccount = () => (_asp === undefined ? (_asp = account("BATIN_ASP_KEY")) : _asp);
 
+/** Key separation (web roles): Sei relay/sponsor and ASP poster must be
+ *  different keys. They already have separate env vars; this flags the
+ *  same-value misconfiguration instead of silently running one key as both.
+ *  Addresses are public; no key material is exposed. */
+export function webKeySeparation(): { relayer: Hex | null; asp: Hex | null; separated: boolean } {
+  const r = relayerAccount(), a = aspAccount();
+  const separated = Boolean(r && a && r.address.toLowerCase() !== a.address.toLowerCase());
+  if (r && a && !separated) {
+    console.warn("WARNING key-separation: BATIN_RELAYER_KEY and BATIN_ASP_KEY are the same account. Split them (docs/solver-key-separation.md).");
+  }
+  return { relayer: r?.address ?? null, asp: a?.address ?? null, separated };
+}
+
 async function assertTestnet() {
   const id = await client().getChainId();
   if (id !== 1328) throw new Error("refusing to run: not Sei Atlantic-2 testnet");

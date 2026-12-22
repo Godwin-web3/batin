@@ -210,7 +210,7 @@ export class ShieldAddresses {
   #rpcs: Record<string, string>;
 
   constructor(opts: {
-    file: string; evmPrivateKey: Hex; seed: Uint8Array; prover: ShieldRequester;
+    file: string; evmPrivateKey: Hex; /* sweeper role key: escrow/vault/Sei sweeps + claimFee/refund; legacy ShieldVault operator is immutable */ seed: Uint8Array; prover: ShieldRequester;
     groth16: Prover; stellarAsp?: StellarKeypair | null;
     approve: (chain: string, id: bigint, commitments: string[]) => Promise<void>;
     escrowRegistry?: Record<string, EscrowChainCfg>;

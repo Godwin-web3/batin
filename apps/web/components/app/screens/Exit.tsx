@@ -232,7 +232,7 @@ export function EmergencyExit({ back }: { back: () => void }) {
           <p className="help" id="exit-amt-help">
             {sweep
               ? `Sweeps your two largest notes whole${notes > 2 ? `; the rest stays private and needs another exit` : ""}. No change note is left behind.`
-              : `One exit spends at most two notes. The $1 drill is a cheap way to prove the path works before you need it.`}
+              : `One exit spends at most two notes. The $1 drill is sponsored in the beta and exits exactly $1 — no fee comes out of it — so you can prove the path works before you need it. An emergency exit is still submitted by your own backup address, which needs a little ${m.gasName} for gas; no Batin service can submit it for you.`}
           </p>
         </div>
         <AddressField id="exit-to" label={`To (${m.name} address)`} value={to} placeholder="0x…"

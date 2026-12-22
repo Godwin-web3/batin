@@ -226,8 +226,7 @@ mock adapters and still needs a live run with split keys before preview.
 
 ### Payout (`src/payout.ts`, `src/evmSigner.ts`)
 
-- `PAYOUT_MODE=evm`: viem wallet client, key from `SOLVER_EVM_KEY_FILE` /
-  `SOLVER_EVM_PRIVATE_KEY`. Before signing, the adapter checks the RPC
+- `PAYOUT_MODE=evm`: viem wallet client, key from `SOLVER_PAYOUT_KEY_FILE` (legacy `SOLVER_EVM_*` fallback during migration; see `docs/solver-key-separation.md`). Before signing, the adapter checks the RPC
   reports the expected chain id and the wallet holds enough USDC. The tx
   hash is persisted the moment it is broadcast; receipt polling confirms.
 - A quote in `paying`/`paid` is never paid again. An ambiguous outcome
@@ -315,7 +314,8 @@ openssl rand -hex 32 > /path/to/solver-seed && chmod 600 /path/to/solver-seed
 
 SOLVER_HMAC_SECRET=<long-random-string> \
 SOLVER_SEED_FILE=/path/to/solver-seed \
-SOLVER_EVM_KEY_FILE=/path/to/solver-evm-key \
+SOLVER_PAYOUT_KEY_FILE=/path/to/payout.key \
+SOLVER_SWEEPER_KEY_FILE=/path/to/sweeper.key \
 PAYOUT_MODE=evm SEI_WATCHER=sdk \
 INVENTORY_84532=100000000 \
 npm start

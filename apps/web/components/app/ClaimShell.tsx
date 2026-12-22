@@ -224,9 +224,9 @@ export function ClaimShell() {
         <>
           <p className="intro">Choose where it lands on Base.</p>
           <button className="btn block" onClick={() => baseClaim.startPrivate()}>Claim into my private Base balance</button>
-          <p className="help">Stays private. No gas needed.</p>
+          <p className="help">Stays private. You receive exactly this amount — claiming is free, no gas needed. Batin sponsors your first claim in the beta.</p>
           <button className="btn ghost block" onClick={() => setBaseDest("public")}>Claim to a public Base address</button>
-          <p className="help">The withdrawal is public.</p>
+          <p className="help">The withdrawal is public, and the network fee comes out of the amount. Claiming privately above is free and exact.</p>
         </>
       )}
       <p className="tiny">Testnet funds only. A link works once; the first claim wins.</p>
@@ -285,9 +285,9 @@ export function ClaimShell() {
         <>
           <p className="intro">Choose where it lands on Elysium.</p>
           <button className="btn block" onClick={() => elysiumClaim.startPrivate()}>Claim into my private Elysium balance</button>
-          <p className="help">Stays private. No gas needed.</p>
+          <p className="help">Stays private. You receive exactly this amount — claiming is free, no gas needed. Batin sponsors your first claim in the beta.</p>
           <button className="btn ghost block" onClick={() => setElysiumDest("public")}>Claim to a public Elysium address</button>
-          <p className="help">The withdrawal is public.</p>
+          <p className="help">The withdrawal is public, and the network fee comes out of the amount. Claiming privately above is free and exact.</p>
         </>
       )}
       <p className="tiny">Testnet funds only. A link works once; the first claim wins.</p>
@@ -346,9 +346,9 @@ export function ClaimShell() {
         <>
           <p className="intro">Choose where it lands on BNB.</p>
           <button className="btn block" onClick={() => bnbClaim.startPrivate()}>Claim into my private BNB balance</button>
-          <p className="help">Stays private. No gas needed.</p>
+          <p className="help">Stays private. You receive exactly this amount — claiming is free, no gas needed. Batin sponsors your first claim in the beta.</p>
           <button className="btn ghost block" onClick={() => setBnbDest("public")}>Claim to a public BNB address</button>
-          <p className="help">The withdrawal is public.</p>
+          <p className="help">The withdrawal is public, and the network fee comes out of the amount. Claiming privately above is free and exact.</p>
         </>
       )}
       <p className="tiny">Testnet funds only. A link works once; the first claim wins.</p>
@@ -407,9 +407,9 @@ export function ClaimShell() {
         <>
           <p className="intro">Choose where it lands on Celo.</p>
           <button className="btn block" onClick={() => celoClaim.startPrivate()}>Claim into my private Celo balance</button>
-          <p className="help">Stays private. No gas needed.</p>
+          <p className="help">Stays private. You receive exactly this amount — claiming is free, no gas needed. Batin sponsors your first claim in the beta.</p>
           <button className="btn ghost block" onClick={() => setCeloDest("public")}>Claim to a public Celo address</button>
-          <p className="help">The withdrawal is public.</p>
+          <p className="help">The withdrawal is public, and the network fee comes out of the amount. Claiming privately above is free and exact.</p>
         </>
       )}
       <p className="tiny">Testnet funds only. A link works once; the first claim wins.</p>
@@ -468,9 +468,9 @@ export function ClaimShell() {
         <>
           <p className="intro">Choose where it lands on Robinhood.</p>
           <button className="btn block" onClick={() => robinhoodClaim.startPrivate()}>Claim into my private Robinhood balance</button>
-          <p className="help">Stays private. No gas needed.</p>
+          <p className="help">Stays private. You receive exactly this amount — claiming is free, no gas needed. Batin sponsors your first claim in the beta.</p>
           <button className="btn ghost block" onClick={() => setRobinhoodDest("public")}>Claim to a public Robinhood address</button>
-          <p className="help">The withdrawal is public.</p>
+          <p className="help">The withdrawal is public, and the network fee comes out of the amount. Claiming privately above is free and exact.</p>
         </>
       )}
       <p className="tiny">Testnet funds only. A link works once; the first claim wins.</p>
@@ -549,6 +549,7 @@ export function ClaimShell() {
   else body = (
     <div className="screen">
       <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Payment link</p><h2 className="gift-amt">{amount}</h2></div></div>
+      <p className="help">You receive exactly this amount. Claiming is free — no gas needed. Batin sponsors your first claim in the beta.</p>
       {op.view}
       {res?.status === "claimed" ? (
         <div className="result">

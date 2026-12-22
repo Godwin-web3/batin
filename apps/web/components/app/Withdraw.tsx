@@ -9,11 +9,15 @@
 //           what the world sees) -> Confirm withdrawal
 //   run:    tracker (read pool -> prove -> submit -> update balance) ->
 //           result with explorer link, or a plain stopped state with retry
-// Fee models: Sei charges the relayer fee from the private balance;
-// Base/Elysium/BNB/Celo/Robinhood are sponsor-paid fee-0 on testnet; Stellar prices
-// the exact fee in a quote at review time. Sponsored submission goes
-// through the solver relay (EVM) / stellar relayer; the proof binds
-// recipient and amount, so a sponsor can only submit what was proved.
+// Fee model (unnoticeable gas): private sends and claims are free for
+// the receiver on every chain. Cash-out pays the quoted network fee in
+// the shielded stablecoin — exact-amount by default (they receive
+// exactly the amount, fee on top from the private balance), with a
+// deducted option. Stellar prices its fee in a quote at review time.
+// Sponsored submission goes through the solver relay (EVM) / stellar
+// relayer; the proof binds recipient, amount and fee, so a sponsor can
+// only submit what was proved. Withdrawal/checkout/cross-chain fees
+// fund the gas that keeps sends and claims free.
 import { sameUnresolved } from "@/lib/wallet/inflight-rules";
 import { useState } from "react";
 import type { Hex } from "viem";
@@ -45,13 +49,17 @@ interface AssetOpt {
   logAsset: AssetId;
 }
 
-/** Withdrawable assets for a chain, from CHAIN_ASSETS. */
-function registryAssets(chain: Exclude<ChainKey, "stellar">, feeModel: "relayer" | "sponsored"): AssetOpt[] {
+const networkFeeHelp = (a: AssetOpt) =>
+  `Network fee ${fmt(a.fee!, a.logAsset)} ${a.symbol}, taken from your private balance on top, so they receive exactly the amount. Private sends and claims are free for the receiver.`;
+
+/** Withdrawable assets for a chain, from CHAIN_ASSETS. Every chain's
+ *  cash-out pays the quoted network fee for the asset. */
+function registryAssets(chain: Exclude<ChainKey, "stellar">): AssetOpt[] {
   return chainAssets(chain).map((a) => ({
     key: String(a.asset), symbol: a.symbol,
     decimals: a.decimals ?? ASSETS[a.asset].decimals,
     presets: ASSETS[a.asset].presets,
-    fee: feeModel === "relayer" ? ASSETS[a.asset].minUnshieldFee : 0n,
+    fee: ASSETS[a.asset].minUnshieldFee,
     logAsset: a.asset,
   }));
 }
@@ -63,17 +71,17 @@ const META: Record<WithdrawChain, {
 }> = {
   sei: {
     name: "Sei", network: "Sei Atlantic-2 (testnet)", explorer: "Seiscan", txUrl,
-    assets: registryAssets("sei", "relayer"),
+    assets: registryAssets("sei"),
     addressLabel: "To (Sei EVM address)", addressPlaceholder: "0x…",
     addressHelp: "A public Sei EVM address (0x…). Not a sei1… Cosmos address, and not another network's deposit address.",
-    feeHelp: (a) => `Relayer fee: ${fmt(a.fee!, a.logAsset)} ${a.symbol}, taken from your private Sei balance on top of the amount. A private payment has no fee. This one is only for leaving the pool.`,
+    feeHelp: networkFeeHelp,
   },
   base: {
     name: "Base", network: "Base Sepolia (testnet)", explorer: "Basescan", txUrl: baseTxUrl,
-    assets: registryAssets("base", "sponsored"),
+    assets: registryAssets("base"),
     addressLabel: "To (Base address)", addressPlaceholder: "0x…",
     addressHelp: "A public Base address on Base Sepolia. Not a batin1 address, and not another network's deposit address.",
-    feeHelp: () => "No fee: Batin sponsors the Base gas on testnet, so the full amount lands.",
+    feeHelp: networkFeeHelp,
   },
   stellar: {
     name: "Stellar", network: "Stellar testnet", explorer: "Stellar explorer", txUrl: stellarTxUrl,
@@ -82,35 +90,35 @@ const META: Record<WithdrawChain, {
     ],
     addressLabel: "To (Stellar address)", addressPlaceholder: "G…",
     addressHelp: "A public Stellar address (G…). For USDC, the receiving account needs a USDC trustline or the payout cannot land.",
-    feeHelp: () => "The exact fee is priced when you review, before anything moves. Nothing is sent by reviewing.",
+    feeHelp: () => "The network fee is quoted when you review, before anything moves. Nothing is sent by reviewing. Private sends and claims are free for the receiver.",
   },
   elysium: {
     name: "Elysium", network: "Elysium testnet", explorer: "Elysium explorer", txUrl: elysiumTxUrl,
-    assets: registryAssets("elysium", "sponsored"),
+    assets: registryAssets("elysium"),
     addressLabel: "To (Elysium address)", addressPlaceholder: "0x…",
     addressHelp: "A public Elysium address. MockUSDC is test money with no value.",
-    feeHelp: () => "No fee: Batin sponsors the Elysium gas on testnet, so the full amount lands.",
+    feeHelp: networkFeeHelp,
   },
   bnb: {
     name: "BNB", network: "BNB Smart Chain testnet", explorer: "BNB explorer", txUrl: bnbTxUrl,
-    assets: registryAssets("bnb", "sponsored"),
+    assets: registryAssets("bnb"),
     addressLabel: "To (BNB address)", addressPlaceholder: "0x…",
     addressHelp: "A public BNB address on BNB Smart Chain testnet. MockUSDC is test money with no value.",
-    feeHelp: () => "No fee: Batin sponsors the BNB gas on testnet, so the full amount lands.",
+    feeHelp: networkFeeHelp,
   },
   celo: {
     name: "Celo", network: "Celo Sepolia (testnet)", explorer: "Celo explorer", txUrl: celoTxUrl,
-    assets: registryAssets("celo", "sponsored"),
+    assets: registryAssets("celo"),
     addressLabel: "To (Celo address)", addressPlaceholder: "0x…",
     addressHelp: "A public Celo address on Celo Sepolia. Not a batin1 address, and not another network's deposit address.",
-    feeHelp: () => "No fee: Batin sponsors the Celo gas on testnet, so the full amount lands.",
+    feeHelp: networkFeeHelp,
   },
   robinhood: {
     name: "Robinhood", network: "Robinhood Chain testnet", explorer: "Robinhood explorer", txUrl: robinhoodTxUrl,
-    assets: registryAssets("robinhood", "sponsored"),
+    assets: registryAssets("robinhood"),
     addressLabel: "To (Robinhood address)", addressPlaceholder: "0x…",
     addressHelp: "A public Robinhood Chain testnet address. MockUSDG is test money with no value, not Paxos USDG.",
-    feeHelp: () => "No fee: Batin sponsors the Robinhood gas on testnet, so the full amount lands.",
+    feeHelp: networkFeeHelp,
   },
 };
 
@@ -173,7 +181,7 @@ export function WithdrawFlow({ chain, back, seg, onEmergencyExit }: { chain: Wit
   const steps = [
     { id: "sync", label: `Read the ${m.name} pool` },
     { id: "prove", label: "Prove the withdrawal on this device" },
-    { id: "submit", label: chain === "sei" ? "Submit through the testnet relayer" : `Submit (Batin pays the ${m.name} gas, testnet)` },
+    { id: "submit", label: "Submit (the network fee covers the gas)" },
     { id: "final", label: `Update your ${m.name} balance` },
   ];
 
@@ -245,7 +253,7 @@ export function WithdrawFlow({ chain, back, seg, onEmergencyExit }: { chain: Wit
       const wallet = chain === "base" ? w.baseWallet : chain === "elysium" ? w.elysiumWallet : chain === "bnb" ? w.bnbWallet : chain === "robinhood" ? w.robinhoodWallet : w.celoWallet;
       if (!wallet) throw new OpError("Wallet is locked.");
       const fn = chain === "base" ? withdrawBase : chain === "elysium" ? withdrawElysium : chain === "bnb" ? withdrawBnb : chain === "robinhood" ? withdrawRobinhood : withdrawCelo;
-      return fn(wallet, v, dest as Hex, rep, asset.logAsset);
+      return fn(wallet, v, dest as Hex, rep, asset.logAsset, feeMode);
     };
     const track = { kind: "withdraw" as const, chain, asset: asset.logAsset, amount: v.toString(), to: dest };
     const same = sameUnresolved(w.inflight, track);
@@ -298,7 +306,7 @@ export function WithdrawFlow({ chain, back, seg, onEmergencyExit }: { chain: Wit
     const feeShown = chain === "stellar" && quote ? quote.fee : fee;
     const receive = chain === "stellar" && quote ? quote.payoutAmount
       : feeMode === "deducted" && fee > 0n ? reviewAmt - fee : reviewAmt;
-    const from = chain === "sei" && feeMode === "exact" ? reviewAmt + fee : reviewAmt;
+    const from = chain !== "stellar" && feeMode === "exact" ? reviewAmt + fee : reviewAmt;
     return (
       <>
         <Top title="Withdraw" onBack={() => { setPhase("form"); setQuote(null); }} />
@@ -307,7 +315,7 @@ export function WithdrawFlow({ chain, back, seg, onEmergencyExit }: { chain: Wit
           <h2>Check before it goes public.</h2>
           <Summary rows={[
             [`From your private ${m.name} balance`, `${fmtAmt(from)} ${asset.symbol}`],
-            ["Fee", feeShown === 0n ? `None. Batin sponsors the ${m.name} gas on testnet` : `${fmtAmt(feeShown)} ${asset.symbol}${chain === "sei" ? ", paid to the testnet sender" : ""}`],
+            ["Network fee", feeShown === 0n ? "None on this quote" : `${fmtAmt(feeShown)} ${asset.symbol}${feeMode === "exact" && chain !== "stellar" ? ", on top of the amount" : ""}`],
             ["Lands at", <span className="mono" key="to">{short(to.trim(), 8)}</span>],
             ["They receive", `${fmtAmt(receive)} ${asset.symbol}`],
             ["Network", m.network],
@@ -316,7 +324,7 @@ export function WithdrawFlow({ chain, back, seg, onEmergencyExit }: { chain: Wit
           {fee > 0n ? (
             <div className="seg" role="group" aria-label="Relayer fee">
               <button type="button" aria-pressed={feeMode === "exact"} onClick={() => setFeeMode("exact")}>They receive exactly {fmtAmt(reviewAmt)}</button>
-              <button type="button" aria-pressed={feeMode === "deducted"} onClick={() => setFeeMode("deducted")}>Fee from amount</button>
+              <button type="button" aria-pressed={feeMode === "deducted"} onClick={() => setFeeMode("deducted")}>Take fee from amount</button>
             </div>
           ) : null}
           <p className="help">Check the address. A withdrawal to the wrong address or network can&apos;t be undone.</p>

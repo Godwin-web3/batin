@@ -30,7 +30,8 @@ import { timingSafeEqual } from "node:crypto";
 import { loadConfig, type SolverConfig } from "./config.ts";
 import { Solver, publicQuote } from "./solver.ts";
 import { MockPayoutAdapter, EvmPayoutAdapter } from "./payout.ts";
-import { createViemSigner, loadEvmPrivateKey } from "./evmSigner.ts";
+import { createViemSigner } from "./evmSigner.ts";
+import { assertKeySeparation, loadRoleKey, type KeyRole } from "./keys.ts";
 import {
   MockSeiWatcher,
   SdkPoolScanner,
@@ -395,7 +396,30 @@ export function createSolverServer(opts: {
  * restart recovery. Fails fast on unsafe or incomplete combinations rather
  * than silently never detecting claims or paying pretend money.
  */
+/** EVM key roles this deployment actually loads (for the separation gate). */
+export function rolesInUse(config: SolverConfig): KeyRole[] {
+  if (config.demoMode) return [];
+  const roles = new Set<KeyRole>();
+  if (config.payoutMode === "evm") roles.add("payout");
+  if (config.privateBaseEnabled || config.privateStellarEnabled) roles.add("cctp");
+  if (config.privateElysiumEnabled || config.privateBnbEnabled || config.privateCeloEnabled) {
+    roles.add("inventory"); roles.add("asp");
+  }
+  if (config.privateBaseEnabled || config.elysiumRelayEnabled || config.bnbRelayEnabled ||
+      config.celoRelayEnabled || config.robinhoodRelayEnabled) roles.add("relay");
+  if (config.elysiumRelayEnabled || config.bnbRelayEnabled || config.celoRelayEnabled) roles.add("asp");
+  if (config.watcherMode === "sdk") roles.add("sweeper"); // shield-address watcher
+  return [...roles];
+}
+
 export async function buildSolver(config: SolverConfig): Promise<Solver> {
+  // Key-separation gate: in split mode every role in use must resolve to a
+  // distinct address and none may be the cold rescue owner (keys.ts).
+  const roleAddresses = assertKeySeparation(config.keys, rolesInUse(config).filter((r) => r !== "sweeper")); // sweeper loads in buildShieldAddresses
+  if (Object.keys(roleAddresses).length) {
+    console.log("solver key roles:", Object.entries(roleAddresses).map(([r, a]) => `${r}=${a}`).join(" "),
+      config.keys.requireSplitKeys ? "(split enforced)" : "(legacy fallback allowed)");
+  }
   if (config.demoMode && config.payoutMode === "evm") {
     throw new Error(
       "DEMO_MODE with PAYOUT_MODE=evm is refused: the demo confirm endpoint would let anyone trigger a real payout.",
@@ -410,7 +434,7 @@ export async function buildSolver(config: SolverConfig): Promise<Solver> {
     payoutAdapter = new MockPayoutAdapter();
   } else {
     const signer = createViemSigner({
-      privateKey: loadEvmPrivateKey(config),
+      privateKey: loadRoleKey(config.keys, "payout"),
       rpcUrls: config.rpcUrls,
     });
     payoutAdapter = new EvmPayoutAdapter({ rpcUrls: config.rpcUrls, signer });
@@ -445,7 +469,7 @@ export async function buildSolver(config: SolverConfig): Promise<Solver> {
       }
       privateBaseAdapter = new CctpPrivateBaseExecutor({
         seed: loadSolverSeed(config),
-        evmPrivateKey: loadEvmPrivateKey(config),
+        evmPrivateKey: loadRoleKey(config.keys, "cctp"),
         wrapper: config.cctpWrapperAddress,
         irisUrl: config.irisUrl,
         seiRpcUrl: config.seiRpcUrl,
@@ -494,7 +518,7 @@ export async function buildSolver(config: SolverConfig): Promise<Solver> {
         seed,
         adapters: makeStellarRouteAdapters({
           seed,
-          evmPrivateKey: loadEvmPrivateKey(config),
+          evmPrivateKey: loadRoleKey(config.keys, "cctp"),
           irisUrl: config.irisUrl,
           seiRpcUrl: config.seiRpcUrl,
           stellarRpcUrl: config.stellarRpcUrl,
@@ -541,7 +565,8 @@ export async function buildSolver(config: SolverConfig): Promise<Solver> {
       }
       privateElysiumAdapter = new PrivateElysiumExecutor({
         seed: loadSolverSeed(config),
-        evmPrivateKey: loadEvmPrivateKey(config),
+        evmPrivateKey: loadRoleKey(config.keys, "inventory"),
+        aspPrivateKey: loadRoleKey(config.keys, "asp"),
         rpcUrl: config.elysiumRpcUrl,
         prover: createSnarkjsProver({ wasmPath: config.circuitWasmPath, zkeyPath: config.circuitZkeyPath }),
       });
@@ -558,7 +583,8 @@ export async function buildSolver(config: SolverConfig): Promise<Solver> {
       }
       privateBnbAdapter = new PrivateBnbExecutor({
         seed: loadSolverSeed(config),
-        evmPrivateKey: loadEvmPrivateKey(config),
+        evmPrivateKey: loadRoleKey(config.keys, "inventory"),
+        aspPrivateKey: loadRoleKey(config.keys, "asp"),
         rpcUrl: config.bnbRpcUrl,
         prover: createSnarkjsProver({ wasmPath: config.circuitWasmPath, zkeyPath: config.circuitZkeyPath }),
       });
@@ -576,7 +602,8 @@ export async function buildSolver(config: SolverConfig): Promise<Solver> {
       }
       privateCeloAdapter = new PrivateCeloExecutor({
         seed: loadSolverSeed(config),
-        evmPrivateKey: loadEvmPrivateKey(config),
+        evmPrivateKey: loadRoleKey(config.keys, "inventory"),
+        aspPrivateKey: loadRoleKey(config.keys, "asp"),
         rpcUrl: config.celoRpcUrl,
         prover: createSnarkjsProver({ wasmPath: config.circuitWasmPath, zkeyPath: config.circuitZkeyPath }),
       });
@@ -598,7 +625,7 @@ export { loadConfig };
 export function buildBaseRelay(config: SolverConfig): BaseRelay | null {
   if (!config.privateBaseEnabled || config.demoMode) return null;
   return new BaseRelay({
-    evmPrivateKey: loadEvmPrivateKey(config),
+    relayPrivateKey: loadRoleKey(config.keys, "relay"),
     baseRpcUrl: config.rpcUrls[84532],
   });
 }
@@ -606,13 +633,14 @@ export function buildBaseRelay(config: SolverConfig): BaseRelay | null {
 /**
  * Elysium testnet relay: same BaseRelay class against the Elysium pool
  * (chain 99801), ASP poster = solver wallet. Only when ELYSIUM_RELAY=1 and
- * not in demo mode; enabling it without a solver EVM key fails fast at
- * startup (loadEvmPrivateKey throws) rather than answering 503 forever.
+ * not in demo mode; enabling it without relay/ASP role keys fails fast at
+ * startup (loadRoleKey throws) rather than answering 503 forever.
  */
 export function buildElysiumRelay(config: SolverConfig): BaseRelay | null {
   if (!config.elysiumRelayEnabled || config.demoMode) return null;
   return new BaseRelay({
-    evmPrivateKey: loadEvmPrivateKey(config),
+    relayPrivateKey: loadRoleKey(config.keys, "relay"),
+    aspPrivateKey: loadRoleKey(config.keys, "asp"),
     chain: elysiumChain,
     pool: ELYSIUM_POOL,
     rpcUrl: config.elysiumRpcUrl,
@@ -623,7 +651,8 @@ export function buildElysiumRelay(config: SolverConfig): BaseRelay | null {
 export function buildBnbRelay(config: SolverConfig): BaseRelay | null {
   if (!config.bnbRelayEnabled || config.demoMode) return null;
   return new BaseRelay({
-    evmPrivateKey: loadEvmPrivateKey(config),
+    relayPrivateKey: loadRoleKey(config.keys, "relay"),
+    aspPrivateKey: loadRoleKey(config.keys, "asp"),
     chain: bnbChain,
     pool: BNB_POOL,
     rpcUrl: config.bnbRpcUrl,
@@ -634,7 +663,8 @@ export function buildBnbRelay(config: SolverConfig): BaseRelay | null {
 export function buildCeloRelay(config: SolverConfig): BaseRelay | null {
   if (!config.celoRelayEnabled || config.demoMode) return null;
   return new BaseRelay({
-    evmPrivateKey: loadEvmPrivateKey(config),
+    relayPrivateKey: loadRoleKey(config.keys, "relay"),
+    aspPrivateKey: loadRoleKey(config.keys, "asp"),
     chain: celoChain,
     pool: CELO_POOL,
     rpcUrl: config.celoRpcUrl,
@@ -652,7 +682,7 @@ export function buildCeloRelay(config: SolverConfig): BaseRelay | null {
 export function buildRobinhoodRelay(config: SolverConfig): BaseRelay | null {
   if (!config.robinhoodRelayEnabled || config.demoMode) return null;
   return new BaseRelay({
-    evmPrivateKey: loadEvmPrivateKey(config),
+    relayPrivateKey: loadRoleKey(config.keys, "relay"),
     chain: robinhoodChain,
     pool: ROBINHOOD_POOL,
     rpcUrl: config.robinhoodRpcUrl,
@@ -708,7 +738,7 @@ export function buildShieldAddresses(
     : null;
   const svc = new ShieldAddresses({
     file: path.join(path.dirname(config.ledgerPath), "shield-addresses.json"),
-    evmPrivateKey: loadEvmPrivateKey(config) as `0x${string}`,
+    evmPrivateKey: loadRoleKey(config.keys, "sweeper"),
     seed: loadSolverSeed(config),
     prover,
     groth16: createSnarkjsProver({ wasmPath: config.circuitWasmPath, zkeyPath: config.circuitZkeyPath }),

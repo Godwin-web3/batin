@@ -204,7 +204,7 @@ test("buildSolver fails fast when evm payout has no key", async () => {
     LEDGER_PATH: path.join(dir, "ledger.json"),
     INVENTORY_84532: "10000000000",
   });
-  await assert.rejects(buildSolver(config), /SOLVER_EVM_PRIVATE_KEY or SOLVER_EVM_KEY_FILE/);
+  await assert.rejects(buildSolver(config), /SOLVER_PAYOUT_KEY_FILE/);
 });
 
 test("evm signer: key loading and address derivation (well-known test key)", () => {
@@ -217,7 +217,7 @@ test("evm signer: key loading and address derivation (well-known test key)", () 
   );
   assert.throws(
     () => loadEvmPrivateKey({ evmPrivateKey: null, evmKeyFile: null }),
-    /SOLVER_EVM_PRIVATE_KEY/,
+    /SOLVER_PAYOUT_KEY_FILE/,
   );
   assert.throws(
     () => loadEvmPrivateKey({ evmPrivateKey: "0x1234", evmKeyFile: null }),
@@ -395,7 +395,7 @@ test("elysium relay enablement: ELYSIUM_RELAY=1 only, never in demo mode", () =>
   assert.equal(relay.info().relayer, TEST_ADDR);
 
   const noKey = loadConfig({ ELYSIUM_RELAY: "1" });
-  assert.throws(() => buildElysiumRelay(noKey), /SOLVER_EVM_PRIVATE_KEY or SOLVER_EVM_KEY_FILE/);
+  assert.throws(() => buildElysiumRelay(noKey), /SOLVER_RELAY_KEY_FILE/);
 });
 
 test("celo relay HTTP: info + approve pinned to Celo Sepolia; health/chains flags", async (t) => {
@@ -451,7 +451,7 @@ test("celo relay enablement: CELO_RELAY=1 only, never in demo mode", () => {
   assert.equal(relay.info().relayer, TEST_ADDR);
 
   const noKey = loadConfig({ CELO_RELAY: "1" });
-  assert.throws(() => buildCeloRelay(noKey), /SOLVER_EVM_PRIVATE_KEY or SOLVER_EVM_KEY_FILE/);
+  assert.throws(() => buildCeloRelay(noKey), /SOLVER_RELAY_KEY_FILE/);
 });
 
 test("robinhood relay HTTP: info + approve instant/no-ASP; health flags", async (t) => {
@@ -503,5 +503,5 @@ test("robinhood relay enablement: ROBINHOOD_RELAY=1 only, never in demo mode", (
   assert.equal(relay.info().publicAssetId, 3);
   assert.equal(relay.info().relayer, TEST_ADDR);
   const noKey = loadConfig({ ROBINHOOD_RELAY: "1" });
-  assert.throws(() => buildRobinhoodRelay(noKey), /SOLVER_EVM_PRIVATE_KEY or SOLVER_EVM_KEY_FILE/);
+  assert.throws(() => buildRobinhoodRelay(noKey), /SOLVER_RELAY_KEY_FILE/);
 });

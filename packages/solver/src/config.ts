@@ -5,6 +5,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CHAINS } from "./chains.ts";
+import { loadKeyConfig, type SolverKeyConfig } from "./keys.ts";
 
 const solverRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
@@ -35,9 +36,11 @@ export interface SolverConfig {
   /** Solver Batin seed: hex env var, or a file containing hex. Exactly one, outside demo/mock. */
   solverSeedHex: string | null;
   solverSeedFile: string | null;
-  /** Destination-chain payout key: hex env var, or a file containing hex. Only for PAYOUT_MODE=evm. */
+  /** Legacy single EVM key (migration fallback for every role). Prefer keys.roles. */
   evmPrivateKey: string | null;
   evmKeyFile: string | null;
+  /** Least-privilege role keys: payout/cctp/asp/relay/sweeper/inventory + cold rescue address. */
+  keys: SolverKeyConfig;
   /** Pool asset id for USDC. Verified against the SDK: ASSET_USDC = 2n (packages/sdk/src/constants.ts). */
   seiUsdcTokenId: string;
   /** Private Base claiming via CCTP (PRIVATE_BASE=1). Needs the sdk watcher + evm payout
@@ -210,6 +213,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     solverSeedFile: env.SOLVER_SEED_FILE || null,
     evmPrivateKey: env.SOLVER_EVM_PRIVATE_KEY || null,
     evmKeyFile: env.SOLVER_EVM_KEY_FILE || null,
+    keys: loadKeyConfig(env),
     seiUsdcTokenId: "2",
     privateBaseEnabled: parseBool(env.PRIVATE_BASE),
     cctpWrapperAddress: env.CCTP_WRAPPER_ADDRESS || "0x3aeA3E8a51e4A8724c7aC6dbAEaB12Be4e8Bdf28",

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { SolverConfig } from "../src/config.ts";
+import { loadKeyConfig } from "../src/keys.ts";
 import type { Solver } from "../src/solver.ts";
 import type { Quote, QuoteStatus } from "../src/types.ts";
 
@@ -36,6 +37,7 @@ export function makeConfig(overrides: Partial<SolverConfig> = {}): SolverConfig 
     solverSeedFile: null,
     evmPrivateKey: null,
     evmKeyFile: null,
+    keys: loadKeyConfig({}),
     seiUsdcTokenId: "2",
     privateBaseEnabled: false,
     cctpWrapperAddress: "0xF0873772F0fA5c9c1ad22017F267a8eDB95D69B1",

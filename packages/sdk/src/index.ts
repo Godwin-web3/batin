@@ -17,6 +17,7 @@ export * from "./request.ts";
 export * from "./scan.ts";
 export * from "./tx.ts";
 export * from "./escrow.ts";
+export * from "./gas-policy.ts";
 export * from "./chain.ts";
 export * from "./client.ts";
 export * from "./cache.ts";
