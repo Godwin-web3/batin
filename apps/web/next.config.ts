@@ -79,6 +79,9 @@ const config: NextConfig = {
       "@zk-kit/baby-jubjub": nm("@zk-kit/baby-jubjub"),
       "poseidon-lite": nm("poseidon-lite"),
       "@stellar/stellar-sdk": nm("@stellar/stellar-sdk"),
+      // solver package (packages/solver) proves server-side too; its own
+      // node_modules is not installed in the Vercel build.
+      snarkjs: nm("snarkjs"),
     },
   },
   async rewrites() {
