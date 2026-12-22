@@ -15,8 +15,8 @@ import { Top, AssetSeg, AmountField, short, Success, ChainMark, ShareCopy, useTo
 import { RequestQr } from "./Merchant";
 import { derivedEscrowAddress } from "./Deposit";
 import { Busy } from "./chrome";
-import { explain, fmt, maxSpendable, noteCount, splitBlocks, hiddenBalance, parseAmount, payAddress, combine, sendBase, sendElysium, sendBnb, sendCelo } from "@/lib/wallet/engine";
-import { ASSETS, NETWORK, CONTRACTS, txUrl, baseTxUrl, elysiumTxUrl, bnbTxUrl, celoTxUrl, SOLVER_URL, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, STELLAR_ENABLED, BASE_NETWORK, BASE_CONTRACTS, ELYSIUM_NETWORK, ELYSIUM_CONTRACTS, BNB_NETWORK, BNB_CONTRACTS, CELO_NETWORK, CELO_CONTRACTS, type AssetId } from "@/lib/config";
+import { explain, fmt, maxSpendable, noteCount, splitBlocks, hiddenBalance, parseAmount, payAddress, combine, sendBase, sendElysium, sendBnb, sendCelo, sendRobinhood } from "@/lib/wallet/engine";
+import { ASSETS, NETWORK, CONTRACTS, txUrl, baseTxUrl, elysiumTxUrl, bnbTxUrl, celoTxUrl, robinhoodTxUrl, SOLVER_URL, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, ROBINHOOD_ENABLED, STELLAR_ENABLED, BASE_NETWORK, BASE_CONTRACTS, ELYSIUM_NETWORK, ELYSIUM_CONTRACTS, BNB_NETWORK, BNB_CONTRACTS, CELO_NETWORK, CELO_CONTRACTS, chainAssets, chainAsset, isAssetId, type AssetId } from "@/lib/config";
 import type { Intent } from "./AppShell";
 import { IconWarn } from "./icons";
 
@@ -31,7 +31,7 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
   const op = useOp();
   const [req, setReq] = useState<PaymentRequest | null>(null);
   const [merchant, setMerchant] = useState<MerchantRequest | null>(null);
-  const [chain, setChain] = useState<"sei" | "base" | "elysium" | "bnb" | "celo">("sei");
+  const [chain, setChain] = useState<"sei" | "base" | "elysium" | "bnb" | "celo" | "robinhood">("sei");
   const [mode, setMode] = useState<"private" | "external">("private");
   const [wantPrivate, setWantPrivate] = useState(false);
   const [bad, setBad] = useState<string | null>(null);
@@ -45,9 +45,12 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
   const read = useRef(false);
   const ran = useRef(false);
   // No wallet on this device: any-wallet is the zero-friction default.
+  // Deposit addresses are USDC-only rails: a non-USDC (v4) request can only
+  // be paid privately, never via the external USDC deposit flow.
+  const merchantUsdc = !merchant || merchant.assetId === 2n;
   useEffect(() => {
-    if (merchant && (merchant.evmDeposit || merchant.stellarDeposit) && (w.phase === "none" || w.phase === "locked")) setMode("external");
-  }, [merchant, w.phase]);
+    if (merchant && merchantUsdc && (merchant.evmDeposit || merchant.stellarDeposit) && (w.phase === "none" || w.phase === "locked")) setMode("external");
+  }, [merchant, merchantUsdc, w.phase]);
 
   useEffect(() => {
     if (boot.kind !== "new" || ran.current || w.phase === "loading") return;
@@ -60,22 +63,29 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
       if (isMerchantRequest(raw)) {
         const m = parseMerchantRequest(raw);
         setMerchant(m);
-        setReq({ chainId: BigInt(NETWORK.chainId), pool: CONTRACTS.pool, tokenId: 2n, amount: m.amount, address: m.address, label: m.purpose });
-        setAsset(2);
-        if (m.amount > 0n) setAmount(asInput(m.amount, 2));
+        const a = Number(m.assetId) as AssetId;
+        setReq({ chainId: BigInt(NETWORK.chainId), pool: CONTRACTS.pool, tokenId: m.assetId, amount: m.amount, address: m.address, label: m.purpose });
+        setAsset(a);
+        if (m.amount > 0n) setAmount(asInput(m.amount, a));
         if (merchantRequestExpired(m)) setBad("This payment request has expired. Ask them for a new QR. Nothing was paid.");
         return;
       }
       const r = parseRequest(raw);
       if (r.chainId !== BigInt(NETWORK.chainId) || r.pool.toLowerCase() !== CONTRACTS.pool.toLowerCase()) {
         setBad("This request is for a different network or pool than this app.");
-      } else if (r.tokenId !== 0n && r.tokenId !== 1n && r.tokenId !== 2n) {
+      } else if (r.tokenId < 0n || r.tokenId > 4n) {
         setBad("This request names an asset Batin doesn't know.");
+      } else if (r.tokenId >= 1n && !chainAsset("sei", Number(r.tokenId))) {
+        setBad(`They asked for ${ASSETS[Number(r.tokenId) as AssetId].symbol}, which the Sei pool doesn't hold yet. On Sei, Batin holds ${chainAssets("sei").map((a) => a.symbol).join(" and ")}. Nothing was paid, and it will not be paid as another asset instead.`);
       }
       setReq(r);
-      const a: AssetId = r.tokenId === 1n ? 1 : 2;
-      if (r.tokenId === 1n || r.tokenId === 2n) setAsset(a);
-      if (r.amount > 0n && (r.tokenId === 1n || r.tokenId === 2n)) setAmount(asInput(r.amount, a));
+      // Never coerce an unknown asset to USDC: cNGN mislabelled as dollars
+      // is a ~1500x value error. Registry assets set the picker exactly.
+      if (r.tokenId >= 1n && r.tokenId <= 4n) {
+        const a = Number(r.tokenId) as AssetId;
+        setAsset(a);
+        if (r.amount > 0n) setAmount(asInput(r.amount, a));
+      }
     } catch {
       setBad("This isn't a complete Batin payment request. Ask them to share it again.");
     }
@@ -97,11 +107,11 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
     }
   }, []);
 
-  const fixedAsset = req?.tokenId === 1n || req?.tokenId === 2n;
+  const fixedAsset = !!req && isAssetId(Number(req.tokenId)) && !!chainAsset(merchant ? chain : "sei", Number(req.tokenId));
   const fixedAmount = !!req && req.amount > 0n && !unlockAmount;
   const payee = req ? encodeAddress(req.address) : "";
   const self = !!(w.address && payee && w.address === payee);
-  const chainState = chain === "base" ? w.baseState : chain === "elysium" ? w.elysiumState : chain === "bnb" ? w.bnbState : chain === "celo" ? w.celoState : w.state;
+  const chainState = chain === "base" ? w.baseState : chain === "elysium" ? w.elysiumState : chain === "bnb" ? w.bnbState : chain === "celo" ? w.celoState : chain === "robinhood" ? w.robinhoodState : w.state;
   const max = maxSpendable((merchant ? chainState : w.state) ?? undefined, asset);
   let typed: bigint | null = null;
   try { typed = amount.trim() ? parseAmount(amount, asset) : null; } catch { typed = null; }
@@ -127,6 +137,7 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
     let v: bigint;
     try { v = parseAmount(amount, asset); } catch (e) { return setErr(explain(e).message); }
     if (fixedAsset && BigInt(asset) !== req.tokenId) return setErr(`They asked for ${ASSETS[Number(req.tokenId) as AssetId].symbol}.`);
+    if (merchant && !merchantUsdc && !(asset === 3 && chain === "robinhood") && chain !== "sei") return setErr(`${ASSETS[asset].symbol} requests are paid from your Sei private balance${asset === 3 ? " or your Robinhood MockUSDG balance" : ""} for now. Nothing was paid.`);
     if (v > max) {
       if (splitBlocks(w.state ?? undefined, asset, v)) return setErr(`This amount is split across ${noteCount(w.state ?? undefined, asset)} notes. One payment can spend two.`);
       return setErr(max === 0n
@@ -144,15 +155,16 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
         { id: "submit", label: "Submit through the testnet sponsor" },
         { id: "final", label: "Update your balance" },
       ],
-      (rep) => merchant && chain === "base" && w.baseWallet ? sendBase(w.baseWallet, v, payee, rep)
-        : merchant && chain === "elysium" && w.elysiumWallet ? sendElysium(w.elysiumWallet, v, payee, rep)
-        : merchant && chain === "bnb" && w.bnbWallet ? sendBnb(w.bnbWallet, v, payee, rep)
-        : merchant && chain === "celo" && w.celoWallet ? sendCelo(w.celoWallet, v, payee, rep)
+      (rep) => merchant && chain === "base" && w.baseWallet ? sendBase(w.baseWallet, v, payee, rep, asset)
+        : merchant && chain === "elysium" && w.elysiumWallet ? sendElysium(w.elysiumWallet, v, payee, rep, asset)
+        : merchant && chain === "bnb" && w.bnbWallet ? sendBnb(w.bnbWallet, v, payee, rep, asset)
+        : merchant && chain === "celo" && w.celoWallet ? sendCelo(w.celoWallet, v, payee, rep, asset)
+        : merchant && chain === "robinhood" && w.robinhoodWallet ? sendRobinhood(w.robinhoodWallet, v, payee, rep, asset)
         : payAddress(w.wallet!, relayer!, asset, v, payee, rep),
     );
     if (r) {
       await w.log({ kind: "payment", asset, amount: v.toString(), hash: r.hash, to: short(payee, 8), chain: merchant ? chain : "sei", note: merchant ? `request${merchant.reference ? ` ${merchant.reference}` : ""}${merchant.name ? ` · ${merchant.name}` : ""}` : req.label ? `request: ${req.label}` : "payment request" });
-      w.refresh(); if (chain === "base") w.refreshBase(); if (chain === "elysium") w.refreshElysium(); if (chain === "bnb") w.refreshBnb(); if (chain === "celo") w.refreshCelo();
+      w.refresh(); if (chain === "base") w.refreshBase(); if (chain === "elysium") w.refreshElysium(); if (chain === "bnb") w.refreshBnb(); if (chain === "celo") w.refreshCelo(); if (chain === "robinhood") w.refreshRobinhood();
       try { sessionStorage.removeItem(STASH); } catch { /* ignore */ }
       setDone({ hash: r.hash, amount: `${fmt(v, asset)} ${ASSETS[asset].symbol}`, asset });
     }
@@ -176,7 +188,7 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
     return <div className="app"><Top title="Payment request" /><div className="app-col"><main id="main"><Busy text={boot.kind === "new" ? "Making your wallet…" : "Opening your wallet…"} /></main></div></div>;
   }
   // Pay-from-any-wallet needs no Batin wallet: offer it before onboarding.
-  if (merchant && (merchant.evmDeposit || merchant.stellarDeposit) && (w.phase === "none" || w.phase === "locked") && !wantPrivate) {
+  if (merchant && merchantUsdc && (merchant.evmDeposit || merchant.stellarDeposit) && (w.phase === "none" || w.phase === "locked") && !wantPrivate) {
     return (
       <div className="app"><Top title="Payment request" /><div className="app-col"><main id="main"><div className="screen">
         <MerchantSummary m={merchant} />
@@ -214,7 +226,7 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
         <div className="result">
           <Success />
           <p className="big">{done.amount} is on its way into their private balance.</p>
-          <p className="muted">They see it next time their app syncs. <a href={merchant && chain === "base" ? baseTxUrl(done.hash) : merchant && chain === "elysium" ? elysiumTxUrl(done.hash) : merchant && chain === "bnb" ? bnbTxUrl(done.hash) : merchant && chain === "celo" ? celoTxUrl(done.hash) : txUrl(done.hash)}>View the transaction</a>.</p>
+          <p className="muted">They see it next time their app syncs. <a href={merchant && chain === "base" ? baseTxUrl(done.hash) : merchant && chain === "elysium" ? elysiumTxUrl(done.hash) : merchant && chain === "bnb" ? bnbTxUrl(done.hash) : merchant && chain === "celo" ? celoTxUrl(done.hash) : merchant && chain === "robinhood" ? robinhoodTxUrl(done.hash) : txUrl(done.hash)}>View the transaction</a>.</p>
           <Link href="/app" className="btn block">Open your wallet</Link>
         </div>
       ) : op.error && !op.running ? (
@@ -225,7 +237,7 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
       ) : null}
     </div>
   );
-  else if (merchant && mode === "external" && (merchant.evmDeposit || merchant.stellarDeposit)) body = (
+  else if (merchant && merchantUsdc && mode === "external" && (merchant.evmDeposit || merchant.stellarDeposit)) body = (
     <div className="screen">
       <MerchantSummary m={merchant} />
       <PayModeSeg mode={mode} setMode={setMode} />
@@ -235,25 +247,28 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
   else body = (
     <div className="screen">
       {merchant ? <MerchantSummary m={merchant} /> : <RequestSummary req={req} />}
-      {merchant && (merchant.evmDeposit || merchant.stellarDeposit) ? <PayModeSeg mode={mode} setMode={setMode} /> : null}
-      {merchant && !merchant.evmDeposit && !merchant.stellarDeposit ? (
+      {merchant && merchantUsdc && (merchant.evmDeposit || merchant.stellarDeposit) ? <PayModeSeg mode={mode} setMode={setMode} /> : null}
+      {merchant && merchantUsdc && !merchant.evmDeposit && !merchant.stellarDeposit ? (
         <p className="tiny">Older request: Batin payment only. Ask for a new one to pay from any wallet.</p>
+      ) : null}
+      {merchant && !merchantUsdc ? (
+        <p className="tiny">This request asks for {ASSETS[Number(merchant.assetId) as AssetId].symbol}. Pay it from your Sei private balance{Number(merchant.assetId) === 3 ? " or your Robinhood MockUSDG balance" : ""}; the any-wallet deposit addresses only take USDC.</p>
       ) : null}
       {merchant ? (
         <>
           <p className="label">Pay from your private balance on</p>
           <div className="seg" role="group" aria-label="Pay from chain">
-            {(["sei", ...(SOLVER_URL ? ["base"] : []), ...(ELYSIUM_ENABLED ? ["elysium"] : []), ...(BNB_ENABLED ? ["bnb"] : []), ...(CELO_ENABLED ? ["celo"] : [])] as ("sei"|"base"|"elysium"|"bnb"|"celo")[]).map((c) => (
+            {((merchantUsdc ? ["sei", ...(SOLVER_URL ? ["base"] : []), ...(ELYSIUM_ENABLED ? ["elysium"] : []), ...(BNB_ENABLED ? ["bnb"] : []), ...(CELO_ENABLED ? ["celo"] : [])] : asset === 3 && ROBINHOOD_ENABLED ? ["sei", "robinhood"] : ["sei"]) as ("sei"|"base"|"elysium"|"bnb"|"celo"|"robinhood")[]).map((c) => (
               <button key={c} type="button" aria-pressed={chain === c} onClick={() => setChain(c)}>
-                <ChainMark chain={c} size={18} /> {c === "sei" ? "Sei" : c === "base" ? "Base" : c === "elysium" ? "Elysium" : c === "celo" ? "Celo" : "BNB"}
+                <ChainMark chain={c} size={18} /> {c === "sei" ? "Sei" : c === "base" ? "Base" : c === "elysium" ? "Elysium" : c === "celo" ? "Celo" : c === "robinhood" ? "Robinhood" : "BNB"}
               </button>
             ))}
           </div>
-          <p className="tiny">It lands in their private {chain === "sei" ? "Sei" : chain === "base" ? "Base" : chain === "elysium" ? "Elysium (test MockUSDC)" : chain === "celo" ? "Celo" : "BNB (test MockUSDC)"} balance.</p>
+          <p className="tiny">It lands in their private {chain === "sei" ? "Sei" : chain === "base" ? "Base" : chain === "elysium" ? "Elysium (test MockUSDC)" : chain === "celo" ? "Celo" : chain === "robinhood" ? "Robinhood (test MockUSDG)" : "BNB (test MockUSDC)"} balance.</p>
         </>
       ) : null}
       {self ? <div className="notice"><p>This request pays your own address. The money stays yours, in a new note.</p></div> : null}
-      {fixedAsset ? <p className="label">They asked for {ASSETS[asset].symbol}</p> : <AssetSeg value={asset} onChange={(a) => { setAsset(a); setAmount(""); }} />}
+      {fixedAsset ? <p className="label">They asked for {ASSETS[asset].symbol}{asset === 4 ? " (naira, not dollars)" : ""}</p> : <AssetSeg value={asset} assets={chainAssets(merchant ? chain : "sei")} onChange={(a) => { setAsset(a); setAmount(""); }} />}
       <AmountField
         asset={asset}
         value={amount}
@@ -282,7 +297,7 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
 }
 
 function RequestSummary({ req }: { req: PaymentRequest }) {
-  const named = req.tokenId === 1n || req.tokenId === 2n;
+  const named = req.tokenId >= 1n && req.tokenId <= 4n;
   const a = (named ? Number(req.tokenId) : 2) as AssetId;
   const amountText = named && req.amount > 0n ? `${fmt(req.amount, a)} ${ASSETS[a].symbol}` : null;
   const iv = asInvoice(req.label);
@@ -306,7 +321,7 @@ function MerchantSummary({ m }: { m: MerchantRequest }) {
   return (
     <>
       <p className="label">{m.name ? `Pay ${m.name}` : "Payment request"}</p>
-      <h2>{m.amount > 0n ? `${fmt(m.amount, 2)} USDC` : "Pay them privately"}</h2>
+      <h2>{m.amount > 0n ? `${fmt(m.amount, Number(m.assetId) as AssetId)} ${ASSETS[Number(m.assetId) as AssetId].symbol}` : "Pay them privately"}</h2>
       {m.purpose ? <p className="intro" style={{ marginTop: 0 }}>{m.purpose}</p> : null}
       <dl className="kv">
         {m.reference ? <><dt>Reference</dt><dd className="mono">{m.reference}</dd></> : null}
@@ -416,8 +431,10 @@ function ExternalPay({ m }: { m: MerchantRequest }) {
   // unsigned — anyone re-sharing the request could swap in their own
   // address and collect manual payments under the merchant's name. The
   // escrow is bound to the receiver on-chain; nobody can redirect it.
+  // Merchant requests are USDC-denominated (asset 2): the shield address
+  // is the receiver's USDC escrow on this chain, never another asset's.
   const escrowAddress = chain === "stellar" ? null
-    : derivedEscrowAddress(chain, encodeAddress(m.address));
+    : derivedEscrowAddress(chain, encodeAddress(m.address), 2);
   const address = chain === "stellar" ? (m.stellarDeposit ?? "") : (escrowAddress ?? "");
   let want: bigint | null = null;
   try { want = amount.trim() ? parseAmount(amount, 2) : null; } catch { want = null; }

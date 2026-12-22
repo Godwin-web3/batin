@@ -85,27 +85,47 @@ export const celoChain: Chain = defineChain({
   testnet: true,
 });
 
+/** Robinhood Chain testnet pool (relay instance, ROBINHOOD_RELAY=1).
+ *  Gen-3 depth-27 multi-asset pool, instant shield, NO ASP poster.
+ *  Dollar asset is MockUSDG (asset id 3), not USDC; native ETH is asset 1.
+ *  deployments/robinhood-testnet.json (deployed 2026-12-21). */
+export const ROBINHOOD_CHAIN_ID = 46630;
+export const ROBINHOOD_POOL = "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca" as Hex;
+export const ROBINHOOD_MOCK_USDG = "0x6A57A748771f2d499E4B499B51075feB382218A2" as Hex;
+export const ROBINHOOD_RPC_URL = "https://rpc.testnet.chain.robinhood.com";
+export const robinhoodChain: Chain = defineChain({
+  id: ROBINHOOD_CHAIN_ID,
+  name: "Robinhood Chain testnet",
+  nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+  rpcUrls: { default: { http: [ROBINHOOD_RPC_URL] } },
+  blockExplorers: { default: { name: "Robinhood Chain testnet explorer", url: "https://explorer.testnet.chain.robinhood.com" } },
+  testnet: true,
+});
+
 /**
  * Pure gate: is this proved tx sponsorable for `relayer`? Private sends
- * (extAmount == 0, zero recipient) and USDC unshields (extAmount < 0,
+ * (extAmount == 0, zero recipient) and stablecoin unshields (extAmount < 0,
  * non-zero recipient) at fee 0 naming the solver as relayer. Never shields.
+ * The sponsor pays gas only; which stablecoin leaves does not change its
+ * risk, so USDC/USD G/cNGN unshields are all sponsorable.
  */
 export function checkBaseSponsored(tx: ProvedTx, relayer: string): void {
   if (tx.extAmount > 0n) {
     throw new SolverError(
       "SHIELD_NOT_SPONSORED",
-      "Shields (deposits) are never sponsored; only private sends and USDC withdrawals are.",
+      "Shields (deposits) are never sponsored; only private sends and stablecoin withdrawals are.",
       422,
     );
   }
   // Private sends carry publicAssetId 0 (ASSET_NONE — nothing public moves;
-  // SDK planPay/planClaim). Unshields name the public asset leaving: USDC (2).
+  // SDK planPay/planClaim). Unshields name the public asset leaving:
+  // a stablecoin (2 USDC, 3 USDG, 4 cNGN).
   if (tx.extAmount === 0n) {
     if (tx.publicAssetId !== 0n) {
       throw new SolverError("NOT_PRIVATE_SEND", "Private sends (extAmount 0) must carry publicAssetId 0.", 422);
     }
-  } else if (tx.publicAssetId !== 2n) {
-    throw new SolverError("NOT_USDC", "Only USDC withdrawals are sponsored.", 422);
+  } else if (tx.publicAssetId !== 2n && tx.publicAssetId !== 3n && tx.publicAssetId !== 4n) {
+    throw new SolverError("NOT_STABLECOIN", "Only stablecoin withdrawals are sponsored.", 422);
   }
   if (tx.fee !== 0n) throw new SolverError("FEE_NOT_ZERO", "Sponsored transactions must carry fee 0.", 422);
   const recipient = tx.ext?.recipient ?? "";
@@ -166,6 +186,13 @@ export interface BaseRelayOptions {
   token?: Hex;
   /** Native-token drip for one approve+shield. Default 0.001. */
   dripWei?: bigint;
+  /** Pool ABI generation. 3 = multi-asset instant-shield (no ASP/pending);
+   *  default: 3 for Base Sepolia (2026-12-21 redeploy), 1 elsewhere. */
+  generation?: 1 | 2 | 3;
+  /** Public asset id info() advertises (2 USDC default, 3 USDG on Robinhood). */
+  publicAssetId?: number;
+  /** Human asset name for info()/gas errors (e.g. "MockUSDG"). */
+  assetLabel?: string;
 }
 
 const ERC20_BALANCE = parseAbi(["function balanceOf(address) view returns (uint256)"]);
@@ -175,14 +202,14 @@ export const GAS_DRIP_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 /** Pure gate for a deposit-gas drip. Throws SolverError with a plain code. */
 export function checkGasDrip(input: {
   address: unknown; tokenBalance: bigint; nativeBalance: bigint; dripWei: bigint;
-  lastDripAt: number | undefined; now: number;
+  lastDripAt: number | undefined; now: number; assetLabel?: string;
 }): Hex {
   const { address, tokenBalance, nativeBalance, dripWei, lastDripAt, now } = input;
   if (typeof address !== "string" || !EVM_ADDRESS_RE.test(address) || ZERO_ADDRESS_RE.test(address)) {
     throw new SolverError("BAD_ADDRESS", "Send a valid deposit address.", 422);
   }
   if (tokenBalance < GAS_DRIP_MIN_TOKEN) {
-    throw new SolverError("NO_DEPOSIT", "That address holds less than 0.5 USDC, so there is nothing to shield yet.", 422);
+    throw new SolverError("NO_DEPOSIT", `That address holds less than 0.5 ${input.assetLabel ?? "USDC"}, so there is nothing to shield yet.`, 422);
   }
   if (nativeBalance >= dripWei) {
     throw new SolverError("HAS_GAS", "That address already has gas for the deposit.", 200);
@@ -205,6 +232,9 @@ export class BaseRelay {
   #approve: typeof approveDeposits;
   #token: Hex;
   #dripWei: bigint;
+  readonly generation: 1 | 2 | 3;
+  readonly publicAssetId: number;
+  readonly assetLabel: string;
   #drips = new Map<string, number>();
   // Sponsor abuse bounds (mirror the Sei web relay): a valid dummy private
   // transfer costs the sponsor gas, so sponsored sends get a daily cap and
@@ -232,8 +262,12 @@ export class BaseRelay {
     this.#token = opts.token ?? (this.chainId === ELYSIUM_CHAIN_ID
       ? ELYSIUM_TESTNET_DEPLOYMENT.usdc
       : this.chainId === BNB_CHAIN_ID ? BNB_TESTNET_DEPLOYMENT.usdc
-      : this.chainId === CELO_CHAIN_ID ? CELO_SEPOLIA_DEPLOYMENT.usdc : BASE_SEPOLIA_DEPLOYMENT.usdc);
+      : this.chainId === CELO_CHAIN_ID ? CELO_SEPOLIA_DEPLOYMENT.usdc
+      : this.chainId === ROBINHOOD_CHAIN_ID ? ROBINHOOD_MOCK_USDG : BASE_SEPOLIA_DEPLOYMENT.usdc);
     this.#dripWei = opts.dripWei ?? 10n ** 15n; // 0.001 native: approve+shield with headroom
+    this.generation = opts.generation ?? (this.chainId === 84532 || this.chainId === ROBINHOOD_CHAIN_ID ? 3 : 1);
+    this.publicAssetId = opts.publicAssetId ?? (this.chainId === ROBINHOOD_CHAIN_ID ? 3 : 2);
+    this.assetLabel = opts.assetLabel ?? ({ 2: "USDC", 3: "USDG", 4: "cNGN" } as Record<number, string>)[this.publicAssetId] ?? "stablecoin";
   }
 
   info() {
@@ -243,20 +277,25 @@ export class BaseRelay {
       pool: this.pool,
       label: this.label,
       fee: "0",
-      publicAssetId: 2,
+      publicAssetId: this.publicAssetId,
+      token: this.#token,
+      generation: this.generation,
+      instantShield: this.generation === 3,
       testnetOnly: true,
       capabilities: {
         privateSend: true, // extAmount == 0: transfer / claim-link / claim
-        unshield: true, // extAmount < 0: USDC withdrawal
-        aspApprove: true, // POST approve for pending deposits
+        unshield: true, // extAmount < 0: stablecoin withdrawal
+        aspApprove: this.generation !== 3, // gen-3 pools shield instantly, no ASP
         shield: false, // the shield tx itself is submitted by the depositor
         depositGas: true, // POST gas: tiny native drip so a deposit account can shield
       },
       note:
         `Batin sponsors ${this.label} gas on testnet for private sends (extAmount 0) ` +
-        "and USDC withdrawals (extAmount < 0) proved with fee 0 naming the solver as relayer, " +
-        "and ASP-approves pending deposits. Shields are never sponsored. " +
-        "The proof binds recipient and amount.",
+        `and ${this.assetLabel} withdrawals (extAmount < 0) proved with fee 0 naming the solver as relayer. ` +
+        (this.generation === 3
+          ? "Shields are instant on this pool: no ASP approval exists or is needed. "
+          : "Pending deposits are ASP-approved via POST approve. ") +
+        "Shields are never sponsored. The proof binds recipient and amount.",
     };
   }
 
@@ -298,7 +337,7 @@ export class BaseRelay {
     let request: unknown;
     try {
       ({ request } = await pub.simulateContract({
-        address: this.pool, abi: poolAbiFor(tx), functionName: poolFunctionName(tx),
+        address: this.pool, abi: poolAbiFor(tx, this.generation), functionName: poolFunctionName(tx),
         args: callArgs(tx) as any, account: this.#account, value,
       }));
     } catch (e: any) {
@@ -339,7 +378,7 @@ export class BaseRelay {
     try {
       to = checkGasDrip({
         address, tokenBalance, nativeBalance, dripWei,
-        lastDripAt: this.#drips.get(address.toLowerCase()), now: Date.now(),
+        lastDripAt: this.#drips.get(address.toLowerCase()), now: Date.now(), assetLabel: this.assetLabel,
       });
     } catch (e) {
       if (e instanceof SolverError && e.code === "HAS_GAS") return { code: "HasGas" };
@@ -426,7 +465,13 @@ export class BaseRelay {
   async approveDeposit(
     id: unknown,
     commitments: unknown,
-  ): Promise<{ hash: Hex | null; alreadyApproved: boolean; id: string }> {
+  ): Promise<{ hash: Hex | null; alreadyApproved: boolean; id: string; instantShield?: boolean; aspRequired?: boolean }> {
+    if (this.generation === 3) {
+      // Instant-shield pool: leaves inserted in the shield tx, nothing to
+      // approve and no ASP poster. Idempotent success, explicitly reported
+      // as instant/no-ASP so clients do not wait for an approval stage.
+      return { hash: null, alreadyApproved: true, id: String(id), instantShield: true, aspRequired: false };
+    }
     // Recovery path: a client that was killed/tab-switched mid-shield may
     // only know the deposit id. Commitments are public in the
     // DepositPending event, so look them up on-chain instead of stranding

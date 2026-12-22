@@ -20,18 +20,12 @@ contract Deploy is Script {
         vm.startBroadcast(key);
         verifier = new Groth16Verifier();
         // Testnet caps (Spec v2.1): 100 SEI / 500 USDC per deposit; 10,000 SEI / 25,000 USDC per pool.
-        pool = new BatinPool(
-            IJoinSplitVerifier(address(verifier)),
-            USDC,
-            deployer, // testnet ASP poster = deployer
-            LEVELS,
-            [uint256(100 ether), 500e6, 10_000 ether, 25_000e6],
-        vm.envOr("LEAF_FEE_WEI", uint256(0)), // anti-spam; set <= ~0.001 USD equiv.
-            vm.envOr("DEPOSITS_CLOSE_AT", uint256(0)) // beta sunset; 0 = never
-        );
+        BatinPool.AssetConfig[] memory assets = new BatinPool.AssetConfig[](2);
+        assets[0] = BatinPool.AssetConfig(1, address(0), 100 ether, 10_000 ether, 0);
+        assets[1] = BatinPool.AssetConfig(2, USDC, 500e6, 25_000e6, 0);
+        pool = new BatinPool(BatinPool.Params(IJoinSplitVerifier(address(verifier)), LEVELS, assets, vm.envOr("LEAF_FEE_WEI", uint256(0)), vm.envOr("DEPOSITS_CLOSE_AT", uint256(0)), "TESTNET ONLY - unaudited, single-party trusted setup"));
         vm.stopBroadcast();
         console.log("Groth16Verifier", address(verifier));
         console.log("BatinPool      ", address(pool));
-        console.log("ASP poster     ", deployer);
-    }
+            }
 }

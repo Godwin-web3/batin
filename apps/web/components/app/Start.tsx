@@ -21,9 +21,9 @@ function formatPlain(amount: bigint, decimals: number): string {
 
 /** First screen of a payment request. The amount is the only headline. The note is not. */
 export function RequestLead({ tokenId, amount, label }: { tokenId: bigint; amount: bigint; label: string }) {
-  const named = tokenId === 1n || tokenId === 2n;
+  const named = tokenId >= 1n && tokenId <= 4n;
   const asset = (named ? Number(tokenId) : 2) as AssetId;
-  const amountText = named && amount > 0n ? `${formatPlain(amount, ASSETS[asset].decimals)} ${ASSETS[asset].symbol}` : null;
+  const amountText = named && amount > 0n ? `${formatPlain(amount, ASSETS[asset].decimals)} ${ASSETS[asset].symbol}${asset === 4 ? " (naira, not dollars)" : ""}` : null;
   return (
     <>
       <h2>{amountText ?? "Someone asked you to pay them."}</h2>
@@ -147,7 +147,7 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }
           <p className="tiny onboard-count" aria-label={`Step ${step + 1} of ${ONBOARDING.length}`}>{step + 1} of {ONBOARDING.length}</p>
           <h2>{current.head}</h2>
           <p className="intro" style={{ maxWidth: "26rem" }}>{current.body}</p>
-          <p className="tiny chains-line">USDC on six testnets: Sei, Base, Stellar, Elysium, BNB and Celo. MockUSDC on Elysium and BNB.</p>
+          <p className="tiny chains-line">Stablecoins on seven testnets: Sei, Base, Stellar, Elysium, BNB, Celo and Robinhood. MockUSDC on Elysium and BNB, MockUSDG on Robinhood. SEI is gas only.</p>
           <div className="onboard-dots" aria-hidden="true">
             {ONBOARDING.map((_, i) => <span key={i} className={i === step ? "on" : undefined} />)}
           </div>
@@ -190,7 +190,7 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }
           <>
             <h2>{head}</h2>
             <p className="intro" style={{ maxWidth: "26rem" }}>{body}</p>
-            <p className="tiny chains-line">USDC on six testnets: Sei, Base, Stellar, Elysium, BNB and Celo. MockUSDC on Elysium and BNB.</p>
+            <p className="tiny chains-line">Stablecoins on seven testnets: Sei, Base, Stellar, Elysium, BNB, Celo and Robinhood. MockUSDC on Elysium and BNB, MockUSDG on Robinhood. SEI is gas only.</p>
           </>
         )}
       </div>

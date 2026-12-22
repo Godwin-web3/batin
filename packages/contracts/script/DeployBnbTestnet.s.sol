@@ -33,19 +33,13 @@ contract DeployBnbTestnet is Script {
         // Testnet caps: 1 BNB / 500 USDC per deposit; 10 BNB / 25,000 USDC per pool,
         // mirroring Base Sepolia (testnet native asset is the scarce one; this pool only
         // needs to prove shield/unshield on BNB Chain).
-        pool = new BatinPool(
-            IJoinSplitVerifier(address(verifier)),
-            address(usdc),
-            deployer, // testnet ASP poster = deployer (solver wallet)
-            LEVELS,
-            [uint256(1 ether), 500e6, 10 ether, 25_000e6],
-        vm.envOr("LEAF_FEE_WEI", uint256(0)), // anti-spam; set <= ~0.001 USD equiv.
-            vm.envOr("DEPOSITS_CLOSE_AT", uint256(0)) // beta sunset; 0 = never
-        );
+        BatinPool.AssetConfig[] memory assets = new BatinPool.AssetConfig[](2);
+        assets[0] = BatinPool.AssetConfig(1, address(0), 1 ether, 10 ether, 0);
+        assets[1] = BatinPool.AssetConfig(2, address(usdc), 500e6, 25_000e6, 0);
+        pool = new BatinPool(BatinPool.Params(IJoinSplitVerifier(address(verifier)), LEVELS, assets, vm.envOr("LEAF_FEE_WEI", uint256(0)), vm.envOr("DEPOSITS_CLOSE_AT", uint256(0)), "TESTNET ONLY - unaudited, single-party trusted setup"));
         vm.stopBroadcast();
         console.log("MockUSDC       ", address(usdc));
         console.log("Groth16Verifier", address(verifier));
         console.log("BatinPool      ", address(pool));
-        console.log("ASP poster     ", deployer);
-    }
+            }
 }

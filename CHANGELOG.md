@@ -2,17 +2,222 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-22 (preview) — Seven-testnet copy
+
+- Landing, site chrome/menu, status page, docs, README: Robinhood is the
+  seventh testnet (Sei, Base, Stellar, Elysium, BNB, Celo, Robinhood) with
+  MockUSDG named as a test token; depth-27/no-ASP instant shield stated for
+  Base and Robinhood only, the other five pools depth 20 and ASP-approved;
+  stablecoin-first copy (SEI and other native tokens are gas only, not a
+  balance). Copy only; production unchanged.
+
+## 2026-12-21 (preview) — Robinhood testnet deploy + proof
+
+Godwin claimed the official faucet (0.01 test ETH). Robinhood Chain testnet
+(46630) deployed, testnet only, unaudited, single-party setup: depth-27
+multi-asset pool `0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca` (ETH id 1 +
+MockUSDG id 3, no ASP, leaf fee 0, no sunset), MockUSDG
+`0x6A57A748771f2d499E4B499B51075feB382218A2`, verifier
+`0x4451f9364AC7CF3f4a1791b6C613F471A969AB45`, Poseidon5
+`0x51e3bca940aebf614b994fcfac9ab2db6e0e792d`, asset-3 escrow factory
+`0x6c90875714f92934a0134b725d639ef83548897e`. Record:
+`deployments/robinhood-testnet.json`.
+
+Proven live (`robinhood-testnet-proof.ts`, all balance asserts passed):
+instant shield 5 MockUSDG, private send 2, claim link 1, emergency exit 1,
+per-asset escrow sweep 1. MockUSDG proves asset plumbing only; real Paxos
+USDG verification remains a mainnet gate.
+
+## 2026-12-21 (preview) — Integration + Base Sepolia depth-27 redeploy
+
+Branch `feat/pre-redeploy-integration` from freeze `16ab795`: merged Dave
+tracks (`3058836`, `f05b470`, `6f696c9`, `1352e5b`), assetId solver/checkout
+(`5c5e665`), per-asset UI (`b50a1a9`), escrow factory deploy (`e5bee35`),
+Poseidon pin/real binaries (`883beea`), in-house audit (`fa69240`) and
+origin/main onboarding (`806fb90`). Final circuit is the shield-dummy-only
+16,006-constraint build as real binaries in `packages/circuits/build/`
+(legacy depth-20 separate, no b64). Escrow creation pin regenerated.
+
+Base Sepolia redeployed (testnet only, unaudited, single-party setup):
+pool `0xCbdDF68bb92B75e094533de26b0e287b9fB435BF` (depth 27, leaf fee 0,
+no sunset, assets ETH/USDC/MockUSDG), MockUSDG
+`0xE7fC362c1389BfbA9c799E312f31F2F746a53361`, per-asset escrow factories,
+CCTP wrapper `0x3aeA3E8a51e4A8724c7aC6dbAEaB12Be4e8Bdf28`. App + solver
+registries cut to the new addresses; solver watcher registers
+`chain:assetId` escrows and sweeps with the freeze ABI. Robinhood testnet
+(46630) not deployed: deployer balance 0, faucet blocker.
+
+Proven live on Base Sepolia (`base-sepolia-redeploy-proof.ts`): instant
+shield 5 USDG, private send 2, claim link 1, emergency exit 1, per-asset
+escrow sweep 1, and old depth-20 pool rescue (shield/approve/unshield
+USDC). Suites: forge 107 pass/2 skip, circuits 33, SDK 142, solver 101,
+relayer 5, MCP 17, web typecheck + 85 tests + production build.
+
 ## 2026-12-21 (preview) — Three-step onboarding
 
-Branch `feat/onboarding-3step`. Preview only.
+Branch `feat/onboarding-3step` (merged via origin/main 806fb90). Preview only.
 
 - Opening the app now shows three plain steps before passkey creation or
   restore: private destination, shield address/payment link claiming, and
   passkey wallet with restore on a new device. Skip and Back are included;
   the final step offers Start and Restore on this device. Claim, request,
-  POS, and checkout entry flows are unchanged. The landing “What Batin
-  does” section also gets more breathing room around the headline and a
+  POS, and checkout entry flows are unchanged. The landing "What Batin
+  does" section also gets more breathing room around the headline and a
   narrower lede so the text wraps cleanly.
+
+## Unreleased (branch `fix/dave-contracts`) — Dave report track I (contracts)
+
+- #6 split-sweep fee: EscrowShield absolute sweeper-fee cap is now per
+  rolling 24h window per escrow, not per sweep, so splitting a large
+  balance cannot multiply maxFeeAbs into 2% of the whole balance;
+  fee-free sweeps always work. Sweep also requires outputCount == 1.
+- #11 garbage ciphertext: Swept re-emits the public blinding; SDK scanner
+  recovers a swept note from Swept data (commitment-verified) even when
+  the sweeper supplied garbage ciphertext, and chain.ts gains
+  fetchEscrowSweeps for the receiver's own escrow. App sync still has to
+  call it. Escrow creation code V2 + ABI regenerated (new escrow
+  addresses — new generation only).
+- Verified already-fixed at freeze 16ab795 with new regression tests:
+  #2 BatinNames replay (cross-chain/contract/label/nonce), #3 CCTP
+  wrapper has no pending state (shield atomically or heldUsdc +
+  owner rescue capped at held), #5 escrow signed escape after sunset
+  and after asset cap full.
+
+## Unreleased (branch `fix/dave-circuit-shield-dummy`) — Shield is dummy-only in-circuit
+
+- Dave report finding 4: a join-split shield (`extAmount > 0`) could also
+  burn a real note (`ins + extAmount = outs`), but shield callers account
+  only for `extAmount` (pool backing/pull, escrow sweep checks
+  `commitment0` only, CCTP refund returns `extAmount` only), so the burned
+  note's value escaped that accounting. Circuit now enforces
+  `extAmount > 0 ⇒ sumIns = 0` (sign from bit 96 of the
+  `extAmount + 2^96` range check; transfer/unshield/exit unchanged);
+  SDK `buildJoinSplit`/`buildStellarJoinSplit` mirror the guard.
+  16,002 → 16,006 constraints at depth 27. Depth-27 wasm/zkey/verifier
+  regenerated (single-party testnet setup reusing the depth-27 phase-1
+  ptau; see packages/circuits/setup/TRANSCRIPT.md), b64 artifacts +
+  manifest + proof vectors updated. Deployed depth-20 pools unaffected
+  (their circuit predates the rule; successor pools get it). Not deployed.
+
+## Unreleased (branch `fix/poseidon-pin-binaries`) — Verification blockers
+
+- Poseidon5 pin: `Poseidon5Pin` (runtime codehash `0xa8ed314c…`, creation
+  sha256 `4e2f87a3…`, functional `poseidon([1,2,3,4,5])` vector) enforced
+  in the `EscrowShieldFactory` constructor, `DeployMainnet` (pre-broadcast
+  + readback) and the testnet escrow deploy script (creation hash before
+  broadcast, codehash + vector after; stale factory args fixed). Contract
+  tests now deploy the real circomlib Poseidon5 bytecode
+  (`test/Poseidon5Fixture.sol`); mock kept only for pin-rejection tests.
+  EscrowShield logic unchanged; only its solc metadata hash moved, so the
+  SDK `ESCROW_CREATION_CODE_V2` pin + factory ABI were regenerated to match
+  forge output (new-generation shield addresses derive from the new pin;
+  already-deployed factories/addresses are unaffected).
+- Circuit artifacts un-mixed: real depth-27 binaries in
+  `packages/circuits/build/` (wasm 3,203,587 B `02029451…`, zkey
+  10,585,101 B `e6067420…`, 12-input vkey), depth-20 binaries under their
+  own names in `packages/circuits/legacy-depth20/` (`e6b020ae…` /
+  `a1a6e0bc…`, 11-input vkey). Base64 parts deleted; prepare-assets
+  decode/fallback paths removed, both sets hash-pinned. Solver default,
+  e2e live-testnet scripts and smoke/gate5 now point at legacy-depth20;
+  pool-flow depth follows `variableOutputs` (27 candidate / 20 legacy).
+- Docs: stale depth-27 numbers fixed to 16,002 constraints / 12 public
+  inputs (historical phase-1 comparisons kept); artifact-state sections
+  updated in freeze checklist, ceremony plan, depth-27 and exit docs.
+- Permanent Base/Robinhood mainnet fork tests
+  (`test/ForkBaseRobinhood.t.sol`): token identity + DeployMainnet shape
+  on live state, skip without `BASE_RPC_URL`/`ROBINHOOD_RPC_URL`.
+  No broadcast, no mainnet deploy. Testnet only, unaudited.
+
+## Unreleased (branch `fix/dave-scan-archive-address`) — Dave report SDK track (#1, #7, #8, #12)
+
+- #1 scan memo keyed by domain-separated viewKey hash (was public ownerPub
+  only: cross-wallet plaintext/link-secret leak + negative-cache fund
+  hiding in multi-wallet processes); ciphertext memo hash widened 32-bit
+  to SHA-256. Regression PoC both directions.
+- #7 archive: conflicting deposit/approval/leaf/log entries throw instead
+  of first-write-wins (EVM fromArchive/fromJSON/merge); Stellar archive
+  with leaves but rootMatches=null refused; Stellar scan tries every
+  ciphertext candidate per duplicate commitment (#12). Residual
+  unauthenticated ciphertext/nullifier/deposit trust documented in
+  docs/archive-trust.md.
+- #8 object-form addresses validated like string form everywhere
+  (validateAddress in encode/tx-plan/Stellar-normalize/escrow, viewPub
+  subgroup check in encryptNote): ownerPub>=FIELD, off-curve and
+  small-subgroup viewPub rejected.
+
+## Unreleased (branch `feat/per-asset-ui`) — Registry-driven per-asset web UI
+
+- Web asset lists now come from one per-chain registry (`CHAIN_ASSETS` in
+  `apps/web/lib/config.ts`): only assets a deployed pool actually holds
+  are listed, with pinned token, symbol, decimals, mock flag and
+  auto-shield floor. Adding USDG/cNGN after a pool deployment is a
+  registry entry, not a screen rewrite. Nothing new is live: USDG and
+  cNGN are not deployed and are not shown as if they were.
+- Home shows one row per registry asset per chain (plus any unlisted
+  nonzero balance, labelled honestly, never hidden). The dollar total
+  counts only flagged dollar assets; cNGN (naira), mock and native
+  balances never enter it, and the total stays hidden until every
+  counted chain has synced. Covered by `asset-rows.test.ts`.
+- Send/Add/Withdraw/Exit/Claim/request/payroll asset lists are
+  registry-driven; off-Sei engine calls take an explicit asset and
+  refuse assets the chain's pool doesn't hold instead of coercing to
+  USDC. Claim links for an asset a pool doesn't hold say so plainly.
+- Shield-address watcher registers per chain + asset; a shield address
+  is only published when the registry pins a fixed per-asset escrow
+  factory. The old single-asset escrows stay paused and unpublished.
+- Status page reads held/backing/caps per registry asset and warns if
+  the pool's registered token differs from the registry pin.
+  Testnet only, unaudited, no deploy.
+
+## Unreleased (branch `feat/multi-asset-pool`) — Shared multi-asset pool
+
+- Track A asset binding (branch `fix/assetid-merchant-checkout-solver`):
+  merchant request v4 asset field (v2/v3 parse as USDC, non-USDC never
+  priced as USDC in the payer UI; external deposit pay stays USDC-only);
+  shield receipts + checkout sessions carry `assetId` and paid detection
+  matches asset exactly (cNGN sweep cannot satisfy a USDC checkout,
+  legacy receipts/sessions are USDC); solver quotes store and HMAC-sign
+  `assetId` (legacy quotes keep verifying, tampering breaks the
+  signature), non-USDC quote requests refused instead of coerced, claim
+  note asset checked against the signed quote asset. Tests in SDK,
+  solver, and web checkout-core. Testnet only, no deploy.
+
+- One shared shielded pool per chain for allowlisted 6dp stablecoins
+  (USDC 2, USDG 3, cNGN 4; native 1 testnet-only), replacing the
+  pool-per-asset plan after checking Railgun/Privacy Pools v2/Penumbra.
+  Circuit and ceremony unchanged: note commitments already bind tokenId,
+  conservation is same-asset only, asset revealed only at the pool edge.
+- Pool constructor takes an asset allowlist (id, token, maxDeposit,
+  poolCap, minDeposit); per-asset backing/caps; unknown ids revert
+  everywhere; no setter/admin — adding an asset means a successor pool
+  generation + migration. Escrow factories are per asset (one shield
+  address per asset per chain, per-asset sweeper fee cap). SDK asset
+  registry + V3 ABIs + per-asset escrow derivation; solver/web shield
+  value and sponsored-unshield gate accept USDG/cNGN. Deploy scripts:
+  Base Sepolia native+USDC+MockUSDG, Robinhood testnet native+MockUSDG,
+  DeployMainnet Base/Sei USDC + Robinhood USDG (not run).
+  Design: docs/multi-asset-pool.md. Testnet only, unaudited, no mainnet.
+- Escrow factory deploy path (branch `fix/escrow-factory-deploy`, fork-simulated
+  only, nothing broadcast): `DeployEscrowFactories.s.sol` deploys one factory
+  per stablecoin asset after the pool deploy (Base Sepolia USDC id 2 + MockUSDG
+  id 3; Robinhood testnet MockUSDG id 3), pool/token from env, Poseidon5
+  reused-or-deployed with pinned codehash + test-vector check, tag commitment
+  derived in-script, optional BatinNames (default off; names canonical on Sei).
+  `DeployCctpShieldWrapper` takes `BATIN_POOL` from env (legacy pool hardcode
+  removed) with a pool-asset preflight. Stale TS escrow deploy script updated
+  to the 6-arg factory constructor and per-asset env config.
+
+## Unreleased (branch `fix/contract-freeze-audit`) — Contract freeze audit
+
+- ASP removed from pool (instant shield, no pending/approve/refund);
+  named Params constructor with deploy guards, min deposit, constructor
+  security notice; escrow view-key-bound with signed sunset/cap escape;
+  BatinNames domain-separated replay-proof signatures; CCTP wrapper
+  mint-and-hold on bad hook (never strands a burn); SDK escrow pin/ABIs
+  regenerated (shield addresses change — new generation only); relayer
+  accepts 12-signal txs; DeployMainnet script with hard assertions
+  (not run). Checklist: docs/mainnet-freeze-checklist.md. Testnet only,
+  unaudited, no mainnet deploy.
 
 ## 2026-12-21 (preview) — Landing screens in Android device frames
 

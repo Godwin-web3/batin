@@ -8,7 +8,7 @@ import { FundingCard } from "../Funding";
 import { DepositCard } from "../Deposit";
 import { MerchantRequestCard, RequestList, RequestQr } from "../Merchant";
 import { parseAmount, deposit, explain } from "@/lib/wallet/engine";
-import { NETWORK, CONTRACTS, txUrl, addr, SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, type AssetId } from "@/lib/config";
+import { NETWORK, CONTRACTS, txUrl, addr, SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, ROBINHOOD_ENABLED, type AssetId } from "@/lib/config";
 import { formatRequest, requestFor, formatTag } from "@batin/sdk";
 import { findTag, myListedName, myTagName, rememberListed } from "@/lib/wallet/tags";
 import { ownName, readName } from "@/lib/names";
@@ -110,7 +110,7 @@ export function Receive({ back, go, initialTab = "deposit" }: { back: () => void
         try { amt = parseAmount(amount, asset); } catch (e) { return setErr(explain(e).message); }
       }
     } else if (amount.trim()) {
-      return setErr("Pick USDC or SEI to ask for an amount.");
+      return setErr("Pick USDC to ask for an amount.");
     }
     let text = label;
     if (inv) {
@@ -124,9 +124,9 @@ export function Receive({ back, go, initialTab = "deposit" }: { back: () => void
     } catch (e) { setErr(explain(e).message); }
   };
 
-  const chains = (["base", "sei", "stellar", "celo", "elysium", "bnb"] as ChainChoice[]).filter(chainAvailable);
+  const chains = (["base", "sei", "stellar", "celo", "elysium", "bnb", "robinhood"] as ChainChoice[]).filter(chainAvailable);
   const on = chains.includes(pick) ? pick : chains[0];
-  const mock = on === "elysium" || on === "bnb";
+  const mock = on === "elysium" || on === "bnb" || on === "robinhood";
 
   return (
     <>
@@ -139,8 +139,8 @@ export function Receive({ back, go, initialTab = "deposit" }: { back: () => void
         </div>
         {tab === "deposit" ? (
           <>
-            <h2>{on === "stellar" ? "Your shield address." : "Shield address paused."}</h2>
-            <p className="intro">{on === "stellar"
+            <h2>{on === "stellar" || on === "robinhood" || on === "base" ? "Your shield address." : "Shield address paused."}</h2>
+            <p className="intro">{on === "stellar" || on === "robinhood" || on === "base"
               ? "Share it and get paid from any wallet or exchange. The arrival is public; it settles in your private balance."
               : "Old EVM shield addresses can be drained before a payment becomes private, so Batin no longer shows or shares them. Do not reuse an old one. Use the backup address below, a payment request, or your Batin address until fixed shield addresses are deployed."}</p>
             <Seen chain="Who sent it, the amount and the time it arrived." you="That it joined your balance, and everything you do with it next." />
@@ -153,7 +153,7 @@ export function Receive({ back, go, initialTab = "deposit" }: { back: () => void
                   </button>
                 ))}
               </div>
-              <p className="help">Only send on {CHAIN_NAME[on]}. Money sent on another network won&apos;t arrive.{mock ? " MockUSDC is test money." : ""}</p>
+              <p className="help">Only send on {CHAIN_NAME[on]}. Money sent on another network won&apos;t arrive.{on === "robinhood" ? " MockUSDG is test money." : mock ? " MockUSDC is test money." : ""}</p>
             </div>
             {on === "sei" ? <FundingCard compact say={say} minimal />
               : on === "base" && SOLVER_URL ? <DepositCard chain="base" say={say} compact minimal />
@@ -161,6 +161,7 @@ export function Receive({ back, go, initialTab = "deposit" }: { back: () => void
               : on === "elysium" && ELYSIUM_ENABLED ? <DepositCard chain="elysium" say={say} compact minimal />
               : on === "bnb" && BNB_ENABLED ? <DepositCard chain="bnb" say={say} compact minimal />
               : on === "celo" && CELO_ENABLED ? <DepositCard chain="celo" say={say} compact minimal />
+              : on === "robinhood" && ROBINHOOD_ENABLED ? <DepositCard chain="robinhood" say={say} compact minimal />
               : null}
             <p className="tiny">Payer uses Batin? Give them your <button type="button" className="textbtn" onClick={() => setTab("private")}>Batin address</button> instead.</p>
           </>
@@ -214,7 +215,7 @@ export function Receive({ back, go, initialTab = "deposit" }: { back: () => void
             <div className="h-sec"><h3>Your open requests</h3></div>
             <ul className="list">
               {w.asks.map((a) => {
-                const fixed = (a.asset === 1 || a.asset === 2) && a.amount !== "0";
+                const fixed = a.asset >= 1 && a.asset <= 4 && a.amount !== "0";
                 const amb = fixed && w.ambiguous.some((x) => x.asset === a.asset && x.amount === a.amount);
                 const iv = asInvoice(a.label);
                 const st = iv && !a.paidCommitment ? invoiceStatus(iv) : null;

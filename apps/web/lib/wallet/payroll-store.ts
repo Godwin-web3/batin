@@ -25,7 +25,7 @@ export async function readPayroll(key: Uint8Array, slot: PayBookSlot = "payroll"
       draft: typeof book.draft === "string" ? book.draft : "",
       asset: book.asset === 1 ? 1 : 2,
       runs: book.runs.slice(0, 20),
-      chain: ["sei", "base", "stellar", "elysium", "bnb", "celo"].includes(book.chain ?? "") ? book.chain : "sei",
+      chain: ["sei", "base", "stellar", "elysium", "bnb", "celo", "robinhood"].includes(book.chain ?? "") ? book.chain : "sei",
       employer: typeof book.employer === "string" ? book.employer.slice(0, 60) : "",
       period: typeof book.period === "string" ? book.period.slice(0, 40) : "",
       schedule: normalizeSchedule(book.schedule),

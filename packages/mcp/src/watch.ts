@@ -57,6 +57,7 @@ export function detect(deps: Pick<Deps, "wallet" | "seed">, invoices: Invoice[],
     const k = n.commitment.toString();
     if (n.kind !== "note" || seen.has(k)) continue;
     seen.add(k);
+    if (n.note.tokenId !== 1n && n.note.tokenId !== 2n) continue; // USDG/cNGN: never mislabel as USDC
     const asset: Asset = n.note.tokenId === 1n ? "SEI" : "USDC";
     const label = n.note.tokenId === 1n && chainId === 11142220n ? "CELO" : asset;
     out.push({ id: randomUUID(), type: "payment.received", createdAt: now.toISOString(), data: { address: addressOf(deps.wallet.keys), asset: label, amount: formatAmount(n.note.amount, asset), leafIndex: n.leafIndex, chainId: Number(chainId) } });

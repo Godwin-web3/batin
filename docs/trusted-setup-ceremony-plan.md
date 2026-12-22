@@ -23,7 +23,7 @@ contributor" overwhelmingly likely and publicly checkable.
 ## Scope: what gets a ceremony
 
 - One Phase 2 per frozen circuit. Today that is the join-split circuit
-  (`JoinSplit(27)`, 15,997 constraints, 11 public inputs, dummy-only ban)
+  (`JoinSplit(27)`, 16,002 constraints, 12 public inputs incl. outputCount, dummy-only ban; recount at freeze)
   **after** the emergency-exit and variable-insertion decisions land
   (freeze checklist D2/G2/G3), because both change public inputs. If the
   emergency exit is a separate circuit, it gets its own Phase 2 from the
@@ -48,12 +48,13 @@ contributor" overwhelmingly likely and publicly checkable.
 2. **Circuit audit passed** (G10) on the frozen circuit, critical/high
    findings fixed and re-reviewed. Running a ceremony on an unaudited
    circuit risks ceremonialising a bug and paying for it twice.
-3. **Artifact hygiene**: real binaries in the repo, base64 preview
-   artifacts (`packages/circuits/build/depth27-artifacts/`) and the
-   decode/fallback paths in `apps/web/scripts/prepare-assets.mjs` deleted,
-   `build/` containing exactly one circuit's artifact set. The current
-   mixed state (depth-20 zkey/wasm beside depth-27 vkey/verifier) must be
-   resolved before anyone hashes anything for the transcript.
+3. **Artifact hygiene**: done for the testnet sets — real binaries in
+   the repo, base64 preview artifacts and decode/fallback paths deleted,
+   `packages/circuits/build/` containing exactly the depth-27 set and
+   `legacy-depth20/` the depth-20 set, both hash-pinned in
+   prepare-assets. The ceremony set must land the same way, with a
+   signed hash manifest, before anyone hashes anything for the
+   transcript.
 4. **People and schedule named** (D8): coordinator, contributor list,
    verifiers, beacon round, contribution windows, replacement rules.
    Published before the first contribution, so the participant set cannot
@@ -69,7 +70,7 @@ contributor" overwhelmingly likely and publicly checkable.
   used. Phase 1 is circuit-independent; reusing the public ceremony
   inherits its contributor set.
 - Power must exceed the frozen circuit's constraint count: depth-27
-  join-split is 15,997 constraints, so 2^15 = 32,768 suffices for it alone;
+  join-split is 16,002 constraints, so 2^15 = 32,768 suffices for it alone;
   if the emergency-exit circuit or variable insertion pushes any circuit
   past the chosen power, move up a power. Record the arithmetic in the
   transcript; do not assume.

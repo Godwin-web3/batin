@@ -120,6 +120,15 @@ export function buildJoinSplit(p: JoinSplitParams): JoinSplitWitness {
   if (p.publicAssetId === 0n && p.inputs[0].note.amount + p.inputs[1].note.amount === 0n) {
     throw new Error("private transfer must spend a real note (dummy-only spend banned)");
   }
+  // Shield is dummy-only (circuit-enforced): extAmount > 0 must not also
+  // burn a real note. Shield callers (pool backing/pull, escrow sweep,
+  // CCTP refund) account only for extAmount, so a mixed shield would put
+  // the burned note's value in an unchecked output or lose it on refund.
+  // Deposit and spend are two transactions. Unshield/exit (extAmount < 0)
+  // and private transfer (extAmount = 0) keep real inputs.
+  if (p.extAmount > 0n && p.inputs[0].note.amount + p.inputs[1].note.amount !== 0n) {
+    throw new Error("shield must use dummy inputs only (extAmount > 0 with a real input note banned)");
+  }
   if (p.outputCount !== undefined) {
     if (p.outputCount !== 0 && p.outputCount !== 1 && p.outputCount !== 2) {
       throw new RangeError("outputCount must be 0, 1 or 2");

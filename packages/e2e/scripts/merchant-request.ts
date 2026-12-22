@@ -28,9 +28,11 @@ const log = (step: string, data: Record<string, unknown> = {}) => {
 const seedOf = (h: string) => Uint8Array.from(Buffer.from(h.replace(/^0x/, ""), "hex"));
 const senderSecrets = load(process.env.SENDER_SECRETS!, {});
 const pub = publicClient(BASE_SEPOLIA.rpcUrls.default.http[0], BASE_SEPOLIA);
-const BUILD = new URL("../../circuits/build/", import.meta.url).pathname;
+// Deployed testnet pools are depth 20 / 11-input: prove with the legacy
+// artifacts, never packages/circuits/build (depth-27 candidate).
+const BUILD = new URL("../../circuits/legacy-depth20/", import.meta.url).pathname;
 const prover = async (i: Record<string, unknown>) =>
-  snarkjs.groth16.fullProve(i, BUILD + "main_joinsplit_js/main_joinsplit.wasm", BUILD + "joinsplit_final.zkey");
+  snarkjs.groth16.fullProve(i, BUILD + "main_joinsplit.wasm", BUILD + "joinsplit_final.zkey");
 const open = (s: string) => new BatinWallet(deriveKeys(seedOf(s)), {
   client: pub, prover, pool: BASE_SEPOLIA_DEPLOYMENT.pool as Hex,
   chainId: BASE_SEPOLIA_DEPLOYMENT.chainId, fromBlock: BASE_SEPOLIA_DEPLOYMENT.deployBlock,

@@ -59,6 +59,100 @@ export interface StellarInvokeResult {
   native: unknown;
 }
 
+/** Hard ceiling on the total fee (inclusion + Soroban resource fee) of a
+ *  signed invoke: 2 XLM. Simulation normally prices pool invokes far below
+ *  this; the cap exists so a hostile/buggy RPC cannot drain the signer's
+ *  XLM through the assembled fee. Raise explicitly per call if a future
+ *  pool operation legitimately costs more. */
+export const STELLAR_MAX_INVOKE_FEE_STROOPS = 20_000_000n;
+
+const scValXdr = (v: unknown): string => (v as { toXDR(fmt: string): string }).toXDR("base64");
+const argsXdr = (args: readonly unknown[]): string => args.map(scValXdr).join(",");
+
+/** Verify an RPC-assembled transaction before signing it.
+ *
+ *  assembleTransaction copies the operation from our tx but takes the fee,
+ *  Soroban data and — critically — the authorization entries from the RPC's
+ *  simulation response. Signing unchecked would let a hostile RPC attach
+ *  auth entries authorizing e.g. a SAC transfer out of the signer's account
+ *  (source-account credentials are authorized by the tx signature itself),
+ *  or inflate the fee. So before signing we require:
+ *   - same source, passphrase, sequence-bearing single invoke op, no memo,
+ *     bounded time bounds, fee under the cap;
+ *   - the invoked contract/function/args byte-identical to what we built;
+ *   - every auth entry's root invocation is exactly that call, its
+ *     credentials are the tx source, and every sub-invocation is a token
+ *     transfer/approve FROM the source TO the invoked contract (the pool
+ *     pulling a shield/fee in) — nothing else is ever authorized.
+ *  Throws with the reason; callers must not sign on failure. */
+export function verifyAssembledInvokeTx(
+  tx: any,
+  expected: {
+    source: string; contractId: string; fn: string; args: readonly unknown[];
+    networkPassphrase: string; maxFeeStroops?: bigint; nowMs?: number;
+  },
+): void {
+  const refuse = (why: string): never => {
+    throw new Error(`refusing to sign assembled Stellar tx: ${why}`);
+  };
+  if (!tx || typeof tx !== "object") refuse("not a transaction");
+  if (tx.source !== expected.source) refuse("source account changed");
+  if (tx.networkPassphrase !== expected.networkPassphrase) refuse("network passphrase changed");
+  if (tx.memo && tx.memo.type !== "none") refuse("memo added");
+  const fee = (() => { try { return BigInt(tx.fee); } catch { return -1n; } })();
+  const cap = expected.maxFeeStroops ?? STELLAR_MAX_INVOKE_FEE_STROOPS;
+  if (fee <= 0n || fee > cap) refuse(`fee ${tx.fee} stroops outside (0, ${cap}]`);
+  const nowSec = Math.floor((expected.nowMs ?? Date.now()) / 1000);
+  const tb = tx.timeBounds;
+  if (!tb || !Number.isFinite(Number(tb.maxTime)) || Number(tb.maxTime) === 0) refuse("no max time bound");
+  if (Number(tb.maxTime) < nowSec - 60 || Number(tb.maxTime) > nowSec + 900) refuse("max time bound out of range");
+  if (Number(tb.minTime ?? 0) > nowSec + 60) refuse("min time bound in the future");
+  if (!Array.isArray(tx.operations) || tx.operations.length !== 1) refuse("not exactly one operation");
+  const op = tx.operations[0];
+  if (op.type !== "invokeHostFunction") refuse(`operation type ${op.type}`);
+  if (op.source && op.source !== expected.source) refuse("operation source changed");
+  const ic = op.func?.invokeContract;
+  if (!ic) refuse("not a contract invocation");
+  if (Address.fromScAddress(ic.contractAddress).toString() !== expected.contractId) refuse("invoked contract changed");
+  if (ic.functionName.toString() !== expected.fn) refuse("invoked function changed");
+  if (argsXdr(ic.args) !== argsXdr(expected.args)) refuse("invoked args changed");
+
+  const checkSub = (inv: any, depth: number): void => {
+    if (depth > 3) refuse("auth sub-invocation nesting too deep");
+    const cf = inv?.function?.contractFn;
+    if (!cf) refuse("auth sub-invocation is not a contract call");
+    const name = cf.functionName.toString();
+    if (name !== "transfer" && name !== "approve") refuse(`auth sub-invocation ${name} not allowed`);
+    // transfer(from, to, amount) / approve(from, spender, amount, expiry):
+    // only the pool pulling from the signer is ever legitimate here.
+    let from: unknown, to: unknown;
+    try { from = scValToNative(cf.args[0]); to = scValToNative(cf.args[1]); } catch { refuse("auth sub-invocation args unreadable"); }
+    if (from !== expected.source) refuse("auth sub-invocation from is not the signer");
+    if (to !== expected.contractId) refuse("auth sub-invocation recipient is not the invoked contract");
+    for (const sub of inv.subInvocations ?? []) checkSub(sub, depth + 1);
+  };
+
+  const auth: any[] = op.auth ?? [];
+  if (!Array.isArray(auth) || auth.length > 4) refuse("too many auth entries");
+  for (const entry of auth) {
+    const cred = entry?.credentials;
+    if (cred?.type === "sorobanCredentialsAddress") {
+      let addr: string | null = null;
+      try { addr = Address.fromScAddress(cred.address.address).toString(); } catch { addr = null; }
+      if (addr !== expected.source) refuse("auth entry credentials are not the signer");
+    } else if (cred?.type !== "sorobanCredentialsSourceAccount") {
+      refuse(`auth entry credential type ${cred?.type}`);
+    }
+    const root = entry?.rootInvocation;
+    const cf = root?.function?.contractFn;
+    if (!cf) refuse("auth root invocation is not a contract call");
+    if (Address.fromScAddress(cf.contractAddress).toString() !== expected.contractId) refuse("auth root contract changed");
+    if (cf.functionName.toString() !== expected.fn) refuse("auth root function changed");
+    if (argsXdr(cf.args) !== argsXdr(expected.args)) refuse("auth root args changed");
+    for (const sub of root.subInvocations ?? []) checkSub(sub, 1);
+  }
+}
+
 export class StellarPoolClient {
   cfg: StellarConfig;
   rpc: StellarRpcServer;
@@ -90,6 +184,7 @@ export class StellarPoolClient {
   async invoke(
     sourceKp: StellarKeypair, contractId: string, fn: string,
     args: unknown[] = [], label: string = fn,
+    opts: { maxFeeStroops?: bigint } = {},
   ): Promise<StellarInvokeResult> {
     const account = await this.rpc.getAccount(sourceKp.publicKey());
     let tx = new TransactionBuilder(account as never,
@@ -101,6 +196,13 @@ export class StellarPoolClient {
       throw new Error(`${label}: simulation failed: ${sim.error}`);
     }
     tx = rpc.assembleTransaction(tx, sim as never).build();
+    // The RPC supplied the fee and auth entries in the assembled tx; verify
+    // them against exactly what we built before the signature authorizes it.
+    verifyAssembledInvokeTx(tx, {
+      source: sourceKp.publicKey(), contractId, fn, args,
+      networkPassphrase: this.cfg.networkPassphrase,
+      maxFeeStroops: opts.maxFeeStroops,
+    });
     tx.sign(sourceKp);
     const sent = await this.rpc.sendTransaction(tx);
     if (sent.status === "ERROR") {

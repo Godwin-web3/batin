@@ -9,7 +9,7 @@ import { makeClient } from "@/lib/wallet/engine";
 import { units, statementCsv, type StatementRow } from "@/lib/wallet/records";
 import { addr, CONTRACTS } from "@/lib/config";
 
-const SYM: Record<string, string> = { "1": "SEI", "2": "USDC" };
+const SYM: Record<string, string> = { "2": "USDC", "3": "MockUSDG" }; // native SEI (asset 1) is gas only, never shown as a balance
 
 export function Viewer() {
   const [d, setD] = useState<Disclosure | null>(null);

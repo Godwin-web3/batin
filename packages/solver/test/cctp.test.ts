@@ -41,7 +41,7 @@ test("shield payload is abi.encode(Proof, TxArgs, ExtData)", () => {
     publicSignals: [0xaan],
     nullifiers: [0xbbn, 0xccn],
     commitments: [0xddn, 0xeen],
-    extAmount: 2_950_000n, fee: 0n, publicAssetId: 2n,
+    extAmount: 2_950_000n, fee: 0n, publicAssetId: 2n, outputCount: 1,
     ext: {
       recipient: "0x0000000000000000000000000000000000000000",
       relayer: "0x0000000000000000000000000000000000000000",
@@ -51,12 +51,13 @@ test("shield payload is abi.encode(Proof, TxArgs, ExtData)", () => {
   };
   const payload = shieldPayloadFromProvedTx(tx);
   const [proof, args, ext] = decodeAbiParameters(
-    parseAbiParameters("(uint256[2],uint256[2][2],uint256[2]),(bytes32,bytes32[2],bytes32[2],int256,uint256,uint256),(address,address,bytes,bytes)"),
+    parseAbiParameters("(uint256[2],uint256[2][2],uint256[2]),(bytes32,bytes32[2],bytes32[2],int256,uint256,uint256,uint256),(address,address,bytes,bytes)"),
     payload,
   ) as any;
   assert.deepEqual(proof[0], [1n, 2n]);
   assert.equal(args[3], 2_950_000n);
   assert.equal(args[5], 2n);
+  assert.equal(args[6], 1n); // outputCount, freeze TxArgs
   assert.equal(ext[2], "0x" + "11".repeat(113));
 });
 

@@ -9,30 +9,31 @@
 import "server-only";
 import { put, list } from "@vercel/blob";
 import { createPublicClient, http, encodeAbiParameters, keccak256, parseAbiItem, type Hex, type PublicClient } from "viem";
-import { ATLANTIC_2, BASE_SEPOLIA, ELYSIUM_TESTNET, BNB_TESTNET, BATIN_POOL_ABI, fullTreeRoot, TREE_DEPTH } from "@batin/sdk";
-import { CONTRACTS, NETWORK, BASE_CONTRACTS, BASE_NETWORK, ELYSIUM_CONTRACTS, ELYSIUM_NETWORK, BNB_CONTRACTS, BNB_NETWORK, CELO_CONTRACTS, CELO_NETWORK, CELO_SEPOLIA } from "@/lib/config";
+import { ATLANTIC_2, BASE_SEPOLIA, ELYSIUM_TESTNET, BNB_TESTNET, ROBINHOOD_TESTNET, BATIN_POOL_ABI, fullTreeRoot, TREE_DEPTH } from "@batin/sdk";
+import { CONTRACTS, NETWORK, BASE_CONTRACTS, BASE_NETWORK, ELYSIUM_CONTRACTS, ELYSIUM_NETWORK, BNB_CONTRACTS, BNB_NETWORK, CELO_CONTRACTS, CELO_NETWORK, CELO_SEPOLIA, ROBINHOOD_CONTRACTS, ROBINHOOD_NETWORK } from "@/lib/config";
 
 export interface RawLog { k: string; b: number; i: number; e: string; a: Record<string, string>; tx: string }
 export interface Archive { v: 1; pool: string; to: number; logs: RawLog[] }
 
-export type ArchivePool = "sei" | "base" | "elysium" | "bnb" | "celo";
-export const ARCHIVE_POOLS: Record<ArchivePool, { pool: Hex; deployBlock: number; rpc: string; chain: any; chunk: bigint }> = {
+export type ArchivePool = "sei" | "base" | "elysium" | "bnb" | "celo" | "robinhood";
+export const ARCHIVE_POOLS: Record<ArchivePool, { pool: Hex; deployBlock: number; rpc: string; chain: any; chunk: bigint; depth?: number }> = {
   sei: { pool: CONTRACTS.pool as Hex, deployBlock: CONTRACTS.deployBlock, rpc: NETWORK.rpc, chain: ATLANTIC_2, chunk: 2000n },
   // Base archive extends via PublicNode (10,000-block log ranges). With the
   // official 200-block cap the archive fell ~295k blocks behind and extend
   // timed out before writing, so phones faced ~1,500 ranges and sync stalled.
-  base: { pool: BASE_CONTRACTS.pool as Hex, deployBlock: BASE_CONTRACTS.deployBlock, rpc: BASE_NETWORK.rpc, chain: BASE_SEPOLIA, chunk: 10_000n },
+  base: { pool: BASE_CONTRACTS.pool as Hex, deployBlock: BASE_CONTRACTS.deployBlock, rpc: BASE_NETWORK.rpc, chain: BASE_SEPOLIA, chunk: 10_000n, depth: 27 },
   elysium: { pool: ELYSIUM_CONTRACTS.pool as Hex, deployBlock: ELYSIUM_CONTRACTS.deployBlock, rpc: ELYSIUM_NETWORK.rpc, chain: ELYSIUM_TESTNET, chunk: 2000n },
   // BNB testnet RPC caps eth_getLogs at 10,000 blocks; pool address equals Elysium's (same deployer/nonce, different chain).
   bnb: { pool: BNB_CONTRACTS.pool as Hex, deployBlock: BNB_CONTRACTS.deployBlock, rpc: BNB_NETWORK.rpc, chain: BNB_TESTNET, chunk: 9000n },
   // Celo Sepolia pool (real USDC). Chain-prefixed archive path below.
   celo: { pool: CELO_CONTRACTS.pool as Hex, deployBlock: CELO_CONTRACTS.deployBlock, rpc: CELO_NETWORK.rpc, chain: CELO_SEPOLIA, chunk: 9000n },
+  robinhood: { pool: ROBINHOOD_CONTRACTS.pool as Hex, deployBlock: ROBINHOOD_CONTRACTS.deployBlock, rpc: ROBINHOOD_NETWORK.rpc, chain: ROBINHOOD_TESTNET, chunk: 9000n, depth: 27 },
 };
 export const archivePoolKey = (raw: string | null): ArchivePool =>
-  raw === "base" || raw === "elysium" || raw === "bnb" || raw === "celo" ? raw : "sei";
+  raw === "base" || raw === "elysium" || raw === "bnb" || raw === "celo" || raw === "robinhood" ? raw : "sei";
 // Chain-prefixed key in path where pools share an address on different
 // chains (Elysium keeps its original unprefixed path; BNB and Celo prefix).
-const pathFor = (k: ArchivePool) => k === "bnb" || k === "celo" ? `events/v1/${k}-${ARCHIVE_POOLS[k].pool.toLowerCase()}.json` : `events/v1/${ARCHIVE_POOLS[k].pool.toLowerCase()}.json`;
+const pathFor = (k: ArchivePool) => k === "bnb" || k === "celo" || k === "robinhood" ? `events/v1/${k}-${ARCHIVE_POOLS[k].pool.toLowerCase()}.json` : `events/v1/${ARCHIVE_POOLS[k].pool.toLowerCase()}.json`;
 const clients = new Map<ArchivePool, PublicClient>();
 const poolClient = (k: ArchivePool): PublicClient => {
   let c = clients.get(k);
@@ -43,10 +44,11 @@ const EV = [
   parseAbiItem("event DepositPending(uint256 indexed id, address indexed depositor, uint256 assetId, uint256 amount, bytes32 commitment0, bytes32 commitment1, bytes encryptedOutput0, bytes encryptedOutput1)"),
   parseAbiItem("event DepositApproved(uint256 indexed id, uint256 firstLeafIndex)"),
   parseAbiItem("event DepositRefunded(uint256 indexed id, address indexed depositor, uint256 assetId, uint256 amount)"),
+  parseAbiItem("event Shielded(address indexed depositor, uint256 indexed assetId, uint256 amount, uint256 firstLeafIndex, uint256 outputCount, bytes32 commitment0, bytes32 commitment1, bytes encryptedOutput0, bytes encryptedOutput1)"),
   parseAbiItem("event NewCommitment(bytes32 indexed commitment, uint256 indexed leafIndex, bytes encryptedOutput)"),
   parseAbiItem("event NewNullifier(bytes32 indexed nullifier)"),
 ] as const;
-const NAMES = new Set(["DepositPending", "DepositApproved", "DepositRefunded", "NewCommitment", "NewNullifier"]);
+const NAMES = new Set(["DepositPending", "DepositApproved", "DepositRefunded", "Shielded", "NewCommitment", "NewNullifier"]);
 
 export const archiveConfigured = () => !!process.env.BLOB_READ_WRITE_TOKEN;
 const g = globalThis as any;
@@ -93,7 +95,7 @@ export async function verifyLogs(logs: RawLog[], k: ArchivePool = "sei"): Promis
   const leaves = leavesOf(logs);
   if (!leaves || !leaves.length) return "leaves are not contiguous from 0";
   const c = poolClient(k);
-  const root = fullTreeRoot(leaves, TREE_DEPTH);
+  const root = fullTreeRoot(leaves, ARCHIVE_POOLS[k].depth ?? TREE_DEPTH);
   const known = (await c.readContract({ address: ARCHIVE_POOLS[k].pool, abi: BATIN_POOL_ABI, functionName: "isKnownRoot", args: [h32(root)] })) as boolean;
   if (!known) return "the leaves don't hash to a root the pool knows";
   const nfs = [...new Set(logs.filter((l) => l.e === "NewNullifier").map((l) => l.a.nullifier))];

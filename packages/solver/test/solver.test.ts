@@ -393,3 +393,63 @@ test("EVM adapter definite-fails when the solver wallet lacks USDC", async () =>
       err.definiteFailure === true && /holds 10 USDC/.test(err.message),
   );
 });
+
+test("quote assetId: stored, signed, exposed; non-USDC refused, not coerced", async () => {
+  const { solver } = makeSolver();
+  const quote = await solver.createQuote({ chainId: 84532, destinationAddress: DEST, amount: "10000000" });
+  assert.equal(quote.assetId, 2);
+  assert.equal(solver.verifyQuoteSignature(quote), true);
+  const pub = publicQuote(quote) as Record<string, unknown>;
+  assert.equal(pub.assetId, 2);
+  assert.equal(pub.asset, "USDC");
+  // Flipping or deleting the signed assetId breaks the signature.
+  assert.equal(solver.verifyQuoteSignature({ ...quote, assetId: 4 }), false);
+  assert.equal(solver.verifyQuoteSignature({ ...quote, assetId: 3 }), false);
+  const { assetId: _dropped, ...noAsset } = quote;
+  assert.equal(solver.verifyQuoteSignature(noAsset as typeof quote), false);
+  // Explicit USDC is fine; USDG/cNGN are refused plainly (no USDC coercion),
+  // and unknown ids are bad requests. No quote is persisted for refusals.
+  const explicit = await solver.createQuote({ chainId: 84532, destinationAddress: DEST, amount: "10000000", assetId: 2 });
+  assert.equal(explicit.assetId, 2);
+  const before = Object.keys(solver.ledger.data.quotes).length;
+  await assert.rejects(
+    solver.createQuote({ chainId: 84532, destinationAddress: DEST, amount: "10000000", assetId: 4 }),
+    (err: Error & { code?: string }) => err.code === "UNSUPPORTED_ASSET",
+  );
+  await assert.rejects(
+    solver.createQuote({ chainId: 84532, destinationAddress: DEST, amount: "10000000", assetId: 3 }),
+    (err: Error & { code?: string }) => err.code === "UNSUPPORTED_ASSET",
+  );
+  await assert.rejects(
+    solver.createQuote({ chainId: 84532, destinationAddress: DEST, amount: "10000000", assetId: 9 }),
+    (err: Error & { code?: string }) => err.code === "BAD_ASSET",
+  );
+  assert.equal(Object.keys(solver.ledger.data.quotes).length, before);
+});
+
+test("legacy quote without assetId still verifies; adding one breaks it", async () => {
+  const { solver } = makeSolver();
+  const quote = await solver.createQuote({ chainId: 84532, destinationAddress: DEST, amount: "10000000" });
+  // Rebuild a pre-assetId quote: no assetId field, signed over legacy fields.
+  const { assetId: _a, ...legacy } = quote;
+  const legacyQuote = { ...legacy, signature: "" } as typeof quote;
+  legacyQuote.signature = solver.signQuote(legacyQuote);
+  assert.equal(solver.verifyQuoteSignature(legacyQuote), true);
+  assert.equal((publicQuote(legacyQuote) as Record<string, unknown>).assetId, 2);
+  // Someone stamping a different asset onto the legacy quote is tampering.
+  assert.equal(solver.verifyQuoteSignature({ ...legacyQuote, assetId: 4 }), false);
+  assert.equal(solver.verifyQuoteSignature({ ...legacyQuote, assetId: 2 }), false);
+});
+
+test("claim note asset must match the quote assetId", async () => {
+  const { solver, adapter } = makeSolver();
+  const quote = await solver.createQuote({ chainId: 84532, destinationAddress: DEST, amount: "10000000" });
+  // A cNGN note (token 4) of the same numeric amount must not settle it.
+  await assert.rejects(
+    solver.confirmClaimDemo(quote.id, { tokenId: "4" }),
+    (err: Error & { code?: string }) => err.code === "CLAIM_TOKEN_MISMATCH",
+  );
+  assert.equal(solver.ledger.data.quotes[quote.id].status, "failed");
+  assert.equal(adapter.payments.size, 0);
+  assert.equal(solver.ledger.inventoryFor(84532).available, "10000000000");
+});

@@ -15,7 +15,7 @@ import {ShieldVaultFactory} from "../src/ShieldVault.sol";
 ///         trusted setup and the contracts are unaudited.
 /// @dev Same contracts, circuit and verifier as Sei Atlantic-2 and Base Sepolia;
 ///      only the chain, the USDC token and the caps differ. Asset id 1 is CELO
-///      (the contract's ASSET_SEI name is frozen). Asset id 2 is Circle's real
+///      (ASSET_NATIVE). Asset id 2 is Circle's real
 ///      Celo Sepolia testnet USDC (verified on-chain 2026-12-18: symbol USDC,
 ///      6 decimals) — no MockUSDC. CCTP does not serve Celo, so cross-chain
 ///      private claiming into Celo is solver-inventory based. Forge deploys and
@@ -32,20 +32,14 @@ contract DeployCeloSepolia is Script {
         vm.startBroadcast(key);
         verifier = new Groth16Verifier();
         // Testnet caps: 1 CELO / 500 USDC per deposit; 10 CELO / 25,000 USDC pool.
-        pool = new BatinPool(
-            IJoinSplitVerifier(address(verifier)),
-            USDC,
-            deployer,
-            LEVELS,
-            [uint256(1 ether), 500e6, 10 ether, 25_000e6],
-        vm.envOr("LEAF_FEE_WEI", uint256(0)), // anti-spam; set <= ~0.001 USD equiv.
-            vm.envOr("DEPOSITS_CLOSE_AT", uint256(0)) // beta sunset; 0 = never
-        );
+        BatinPool.AssetConfig[] memory assets = new BatinPool.AssetConfig[](2);
+        assets[0] = BatinPool.AssetConfig(1, address(0), 1 ether, 10 ether, 0);
+        assets[1] = BatinPool.AssetConfig(2, USDC, 500e6, 25_000e6, 0);
+        pool = new BatinPool(BatinPool.Params(IJoinSplitVerifier(address(verifier)), LEVELS, assets, vm.envOr("LEAF_FEE_WEI", uint256(0)), vm.envOr("DEPOSITS_CLOSE_AT", uint256(0)), "TESTNET ONLY - unaudited, single-party trusted setup"));
         factory = new ShieldVaultFactory(address(pool), USDC, deployer);
         vm.stopBroadcast();
         console.log("Groth16Verifier", address(verifier));
         console.log("BatinPool      ", address(pool));
-        console.log("ASP poster     ", deployer);
-        console.log("ShieldFactory  ", address(factory));
+                console.log("ShieldFactory  ", address(factory));
     }
 }

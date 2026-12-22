@@ -263,7 +263,7 @@ html.sf-bar { scrollbar-width: none; } html.sf-bar::-webkit-scrollbar { display:
 .sf-proof h2 { max-width: 21ch; line-height: 1.06; }
 .sf-proof-lede { margin-top: 32px; font-size: 19px; line-height: 1.55; color: var(--lit-2); max-width: 38ch; text-wrap: pretty; }
 .sf-proof-live { margin-top: 20px; font-weight: 500; color: var(--lit); }
-.sf-chains { list-style: none; margin-top: clamp(36px, 5vw, 64px); padding: 22px 0; display: grid; grid-template-columns: repeat(6, 1fr); gap: 18px; border-top: 1px solid rgba(245, 230, 226, .16); border-bottom: 1px solid rgba(245, 230, 226, .16); }
+.sf-chains { list-style: none; margin-top: clamp(36px, 5vw, 64px); padding: 22px 0; display: grid; grid-template-columns: repeat(7, 1fr); gap: 18px; border-top: 1px solid rgba(245, 230, 226, .16); border-bottom: 1px solid rgba(245, 230, 226, .16); }
 .sf-chains li { display: flex; align-items: center; gap: 12px; font: 400 20px/1.15 var(--display); min-width: 0; }
 .sf-chains img { border-radius: 50%; flex: none; }
 .sf-chains small { display: block; font: 400 13px/1.3 var(--sans); color: var(--lit-2); }

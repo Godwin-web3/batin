@@ -140,7 +140,12 @@ export async function makeDeps(): Promise<Deps> {
 }
 
 export const addressOf = (k: AccountKeys) => encodeAddress({ ownerPub: k.ownerPub, viewPub: k.viewPub });
-const assetOf = (tokenId: bigint): Asset => (tokenId === 1n ? "SEI" : "USDC");
+const assetOf = (tokenId: bigint): Asset => {
+  if (tokenId === 1n) return "SEI";
+  if (tokenId === 2n) return "USDC";
+  // Never report USDG/cNGN as USDC to an agent (cNGN would be ~1500x off).
+  throw new Error(`unsupported asset id ${tokenId} in this MCP server`);
+};
 
 export async function balances(d: Deps) {
   await d.wallet.sync();

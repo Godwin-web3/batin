@@ -13,6 +13,7 @@ import { Reveal } from "@/components/landing/Reveal";
 const chains = [
   ["sei", "Sei", "USDC"], ["base", "Base", "USDC"], ["stellar", "Stellar", "USDC"],
   ["elysium", "Elysium", "MockUSDC"], ["bnb", "BNB", "MockUSDC"], ["celo", "Celo", "USDC"],
+  ["robinhood", "Robinhood", "MockUSDG"],
 ] as const;
 
 const proof = [
@@ -25,8 +26,9 @@ const proof = [
 ] as const;
 
 const live = [
-  "Six testnet pools: Sei, Base, Stellar, Elysium, BNB and Celo",
-  "Stellar shield address; EVM shield addresses paused until fixed ones are deployed",
+  "Seven testnet pools: Sei, Base, Stellar, Elysium, BNB, Celo and Robinhood",
+  "Depth-27 instant-shield pools on Base and Robinhood: deposits join at once, with no approval service (ASP). The other five pools are depth 20 and still ASP-approved",
+  "Fixed shield addresses on Base and Robinhood, plus Stellar; old shield addresses on Sei, Elysium, BNB and Celo stay paused",
   "Payment links and QR cash, with take-back until claimed",
   "Payment requests anyone can pay, wallet or no wallet first",
   "Passkey wallet with encrypted backup and restore",
@@ -34,10 +36,10 @@ const live = [
 ];
 
 const notReady = [
-  "EVM shield addresses: the old ones can be drained before a payment becomes private, so do not send to a saved or shared old address. Fixed ones are not deployed yet; rotating to another old address does not help",
-  "Mainnet. The deeper depth-27 pools are not live either",
+  "Old shield addresses on Sei, Elysium, BNB and Celo: they can be drained before a payment becomes private, so do not send to a saved or shared old address. Fixed shield addresses are live on Base and Robinhood; rotating to another old address does not help",
+  "Mainnet, and depth-27 pools on Sei, Stellar, Elysium, BNB and Celo: only Base and Robinhood run the deeper depth-27 pool today",
   "An audit, and a public setup ceremony. Neither has happened",
-  "Real value on Elysium and BNB: both use MockUSDC, a test token",
+  "Real value on Elysium, BNB and Robinhood: Elysium and BNB use MockUSDC and Robinhood uses MockUSDG, all test tokens with no value",
   "Stellar shielding without an operator: today it is operator-swept",
   "Phone-number registration: it stays off until SMS is in place",
   "Fiat or local-currency cash-out: design only, no partner yet",
@@ -45,9 +47,9 @@ const notReady = [
 
 const trust = [
   ["The test setup", "One operator ran it, and could forge proofs and drain the pool. Mainnet needs a public ceremony."],
-  ["The approval service", "It can refuse or delay a deposit. It can't move your money or block a refund."],
+  ["The approval service", "On the depth-20 pools (Sei, Stellar, Elysium, BNB and Celo) it can refuse or delay a deposit. Base and Robinhood have none: deposits shield instantly. It can't move your money or block a refund."],
   ["The relayer and solver", "They see timing. When money changes chain, they see the amount and where it goes. They can delay or refuse."],
-  ["The shield address service", "We run the watcher that moves arrivals into your private balance. Old EVM shield addresses are paused because they can be drained; do not reuse one."],
+  ["The shield address service", "We run the watcher that moves arrivals into your private balance. Old shield addresses on Sei, Elysium, BNB and Celo are paused because they can be drained; do not reuse one. Fixed ones work on Base and Robinhood."],
   ["Circle", "It can freeze the USDC a pool holds."],
   ["Your phone", "Malware on an unlocked phone can spend."],
 ];
@@ -86,7 +88,7 @@ function Screens() {
           <div className="sf-phone-body">
             <p className="sf-phone-h">Paid in the open. Kept out of sight.</p>
             <p>Share one address and get paid from any wallet. The chain sees money arrive. Only you see what you hold and who you pay.</p>
-            <p className="sf-phone-fine">USDC on six testnets: Sei, Base, Stellar, Elysium, BNB and Celo. MockUSDC on Elysium and BNB.</p>
+            <p className="sf-phone-fine">Stablecoins on seven testnets: Sei, Base, Stellar, Elysium, BNB, Celo and Robinhood. MockUSDC on Elysium and BNB, MockUSDG on Robinhood. SEI is gas only, not a balance.</p>
           </div>
           <div className="sf-phone-acts"><span className="sf-phone-btn">Start</span><span className="sf-phone-btn ghost">Restore a wallet</span></div>
         </div></Device>
@@ -118,14 +120,14 @@ function Screens() {
           <div className="sf-phone-body">
             <p className="sf-phone-h sm">Receive</p>
             <div className="sf-phone-tabs"><span data-on="true">Any wallet</span><span>Batin</span><span>Request</span></div>
-            <p>From any wallet: EVM shield addresses are paused, so use the backup address or a payment request. Stellar shield address still works.</p>
+            <p>From any wallet: use the fixed shield address on Base, Robinhood or Stellar, or a payment request. Old shield addresses on the other chains stay paused.</p>
             <div className="sf-phone-nets pick">
               {chains.map(([id, n]) => <span key={id}><img src={`/chains/${id}.svg`} alt="" width={22} height={22} />{n}</span>)}
             </div>
             <div className="sf-phone-addr"><span>Your backup address</span><b>Copy</b></div>
           </div>
         </div></Device>
-        <figcaption><b>Receive.</b> The address to share on their network, with EVM shield addresses paused.</figcaption>
+        <figcaption><b>Receive.</b> The address to share on their network; fixed shield addresses on Base, Robinhood and Stellar.</figcaption>
       </figure>
     </div>
   );
@@ -142,9 +144,9 @@ export default function Home() {
           <Kick>What Batin does</Kick>
           <h2 id="proof-h">Money moves publicly. Batin gives it a private destination.</h2>
           <p className="sf-proof-lede">Batin is a private payment and settlement layer for people, businesses, and applications.</p>
-          <p className="sf-proof-live">Live across six testnets.</p>
+          <p className="sf-proof-live">Live across seven testnets.</p>
         </div>
-        <ul className="sf-chains sf-reveal" aria-label="The six testnet networks">
+        <ul className="sf-chains sf-reveal" aria-label="The seven testnet networks">
           {chains.map(([id, n, asset]) => (
             <li key={id}><img src={`/chains/${id}.svg`} alt="" width={34} height={34} /><span>{n}<small>{asset} · testnet</small></span></li>
           ))}
@@ -175,7 +177,7 @@ export default function Home() {
           </div>
           <div className="sf-reveal"><LinkDemo /></div>
           <ul className="sf-points sf-reveal">
-            <li><b>Get paid without exposing your balance.</b><span>Share a payment request, or the backup address while EVM shield addresses are paused. Do not reuse an old shield address.</span></li>
+            <li><b>Get paid without exposing your balance.</b><span>Share a payment request or a fixed shield address (Base, Robinhood, Stellar). Do not reuse an old shield address.</span></li>
             <li><b>Pay without publishing your life.</b><span>The chain sees a private payment happened, not who paid whom, or how much.</span></li>
             <li><b>No wallet needed to receive.</b><span>A link or QR code is enough to claim. A passkey makes their wallet on the spot.</span></li>
           </ul>
@@ -217,7 +219,7 @@ export default function Home() {
           <div className="sf-reveal">
             <Kick>For developers</Kick>
             <h2 id="dev-h">Add private settlement to your app.</h2>
-            <p>The TypeScript library behind Batin: payment links, payment requests and checkout on the same six testnets. You bring the prover.</p>
+            <p>The TypeScript library behind Batin: payment links, payment requests and checkout on the same seven testnets. You bring the prover.</p>
             <CopyLine text="npm install batin-sdk" />
             <p className="sf-links"><Link href="/docs/sdk-quickstart">Read the quickstart</Link><a href={NPM_URL} rel="noreferrer">View on npm</a><Link href="/docs/contracts">Contracts</Link><Link href="/status">Live status</Link></p>
           </div>
@@ -279,7 +281,7 @@ await batinSubmitter()(tx);`}</code></pre>
           </div>
           <ul>{foot.map(([h, t]) => <li key={h}><Link href={h}>{t}</Link></li>)}<li><a href="https://github.com/Godwin-web3/batin" rel="noreferrer">GitHub</a></li></ul>
         </div>
-        <p className="sf-fine">Testnet only. Not audited. Use test funds. Elysium and BNB use MockUSDC. The SDK is Apache-2.0.</p>
+        <p className="sf-fine">Testnet only. Not audited. Use test funds. Elysium and BNB use MockUSDC; Robinhood uses MockUSDG. The SDK is Apache-2.0.</p>
       </footer>
     </main>
   );

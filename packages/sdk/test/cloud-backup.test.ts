@@ -56,3 +56,20 @@ test("validation rejects malformed blobs and lookup ids", async () => {
   assert.equal(isCloudLookupId("short"), false);
   assert.equal(isCloudLookupId(42), false);
 });
+
+test("short PRF output is refused for sealing, opening and write tokens", async () => {
+  const short = { credentialId: prf.credentialId, prfOutput: randomBytes(16) };
+  await assert.rejects(makeCloudBackup(seed, short), /too short/);
+  const { blob } = await makeCloudBackup(seed, prf);
+  await assert.rejects(openCloudBackup(blob, short), /too short/);
+  assert.throws(() => cloudWriteToken(short.prfOutput), /too short/);
+});
+
+test("rollback to an older blob is refused when a newer one was seen", async () => {
+  const { blob } = await makeCloudBackup(seed, prf);
+  const newer = new Date(Date.parse(blob.createdAt) + 60_000).toISOString();
+  await assert.rejects(openCloudBackup(blob, prf, { minCreatedAt: newer }), /rollback/);
+  assert.deepEqual(await openCloudBackup(blob, prf, { minCreatedAt: blob.createdAt }), seed);
+  const future = { ...blob, createdAt: new Date(Date.now() + 7 * 24 * 3600_000).toISOString() };
+  assert.match(validateCloudBackup(future) ?? "", /future/);
+});

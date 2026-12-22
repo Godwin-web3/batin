@@ -26,10 +26,11 @@ export function readLeafFeeWei(pub: PublicClient, pool: Hex): Promise<bigint> {
   return p;
 }
 
-/** msg.value for BatinPool.shield: USDC (asset 2) pays the leaf fee only
- *  (the USDC is pulled by transferFrom); native (asset 1) pays amount + fee. */
+/** msg.value for BatinPool.shield: stablecoins (2 USDC, 3 USDG, 4 cNGN)
+ *  pay the leaf fee only (the amount is pulled by transferFrom); native
+ *  (asset 1) pays amount + fee. */
 export function shieldValue(assetId: bigint, amount: bigint, leafFeeWei: bigint): bigint {
-  if (assetId === 2n) return leafFeeWei;
+  if (assetId === 2n || assetId === 3n || assetId === 4n) return leafFeeWei;
   if (assetId === 1n) return amount + leafFeeWei;
   throw new Error(`shieldValue: unknown assetId ${assetId}`);
 }

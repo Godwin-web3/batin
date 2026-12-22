@@ -35,7 +35,7 @@ export async function GET(req: Request) {
   const done = new Set(logs.filter((l) => l.eventName !== "DepositPending").map((l) => String(l.args.id)));
   const pending = logs.filter((l) => l.eventName === "DepositPending" && !done.has(String(l.args.id)))
     // Defence in depth: the pool already refuses over-cap deposits; never approve one if it somehow exists.
-    .filter((l) => { const a = Number(l.args.assetId); return (a === 1 || a === 2) && (l.args.amount as bigint) <= DEPOSIT_CAP[a]; })
+    .filter((l) => { const cap = DEPOSIT_CAP[Number(l.args.assetId) as 1 | 2 | 3 | 4]; return cap !== undefined && (l.args.amount as bigint) <= cap; })
     .slice(0, 10)
     .map((l) => ({ id: l.args.id as bigint, c0: l.args.commitment0 as Hex, c1: l.args.commitment1 as Hex }));
   if (!pending.length) return NextResponse.json({ approved: [], scannedRanges: ranges.length, archive });

@@ -7,8 +7,7 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { lifecycle } from "../test/scenarios.ts";
 import { PUBLIC_INPUT_NAMES } from "../../sdk/src/index.ts";
 
-const WASM = new URL("../build/main_joinsplit_js/main_joinsplit.wasm", import.meta.url).pathname;
-const ZKEY = new URL("../build/joinsplit_final.zkey", import.meta.url).pathname;
+import { WASM, ZKEY } from "../test/artifacts.ts";
 const OUT = new URL("../../../test-vectors/joinsplit-proofs.json", import.meta.url).pathname;
 const VKEY = JSON.parse(readFileSync(new URL("../build/verification_key.json", import.meta.url), "utf8"));
 const h = (x: string | bigint) => "0x" + BigInt(x).toString(16).padStart(64, "0");

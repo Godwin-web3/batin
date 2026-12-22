@@ -147,7 +147,10 @@ commitment  = H(TAG_COMMITMENT, tokenId, amount, ownerPub, blinding)
 nullifier   = H(TAG_NULLIFIER, commitment, leafIndex, spendKey)
 ```
 
-- `tokenId ∈ {1, 2}` for real notes.
+- `tokenId` for real notes is an allowlisted asset id of the pool: 1 native
+  (testnet only), 2 USDC, 3 USDG, 4 cNGN (see docs/multi-asset-pool.md).
+  The circuit itself accepts any field element; the pool contract's
+  constructor allowlist is what gives an id backing.
 - `amount` is in `[0, 2^96)`, in base units (wei for SEI, 10^-6 USDC for USDC).
 - `blinding` is a uniform field element. It's sampled as 48 random bytes mod `r`, so the bias is below 2^-128.
 - `spendKey` is a field element. It never leaves the device, and it's the only secret needed to spend.
@@ -190,6 +193,7 @@ There are two inputs and two outputs, always [Established: Zcash Sprout, Tornado
    - `nf_0 ≠ nf_1`, which is also checked on-chain.
 7. **Outputs:** `outCm_j == H(TAG_COMMITMENT, tokenId, outAmount_j, outOwnerPub_j, outBlinding_j)`.
 8. **Binding:** `chainId`, `pool` and `extDataHash` are public inputs, squared once in-circuit so they can't be optimised away [Established: the Tornado pattern].
+9. **Shield is dummy-only (depth-27 candidate):** `extAmount > 0 ⇒ in0 + in1 == 0`. A shield must be a pure deposit: shield callers account only for `extAmount` (pool backing/pull, escrow sweep checks `commitment0` only, CCTP refund returns `extAmount` only), so a shield that also burned a real note would put that note's value in an unchecked second output or lose it on refund. Sign is read off the range check: bit 96 of `extAmount + 2^96` is 1 exactly for `extAmount ∈ [0, 2^96)`, and `extAmount = 0` (transfer) is excluded. Unshield/exit (`extAmount < 0`) keep real inputs. Deployed depth-20 pools predate this rule.
 
 **Fee and gas decision (review issue 1) [Design]: option A, private transfers have `fee = 0`.**
 
@@ -214,7 +218,7 @@ There are two inputs and two outputs, always [Established: Zcash Sprout, Tornado
 
 ### 5.1 As built at Gate 3 [Design]
 
-`packages/circuits/circuits/joinsplit.circom`, `JoinSplit(20)` as built at Gate 3 (mainnet candidate: `JoinSplit(27)`, 16,002 constraints, 12 public inputs, plus the dummy-only ban and `outputCount`):
+`packages/circuits/circuits/joinsplit.circom`, `JoinSplit(20)` as built at Gate 3 (mainnet candidate: `JoinSplit(27)`, 16,006 constraints, 12 public inputs, plus the dummy-only ban, shield-dummy-only rule and `outputCount`):
 - **Size:** 12,606 non-linear constraints and 11 public inputs at depth 20. Gate 3 measured 22,292 and 12, before `aspRoot` was dropped.
 - **Private inputs:**
   - `tokenId`.

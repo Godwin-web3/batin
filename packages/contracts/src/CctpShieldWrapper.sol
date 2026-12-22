@@ -46,6 +46,7 @@ interface IBatinPoolShield {
         returns (uint256 id);
 
     function leafFeeWei() external view returns (uint256);
+    function assetToken(uint256 assetId) external view returns (address);
 }
 
 /// @title CctpShieldWrapper: CCTP V2 forwarding wrapper that shields minted USDC into Batin.
@@ -88,10 +89,9 @@ interface IBatinPoolShield {
 ///      Trust: the owner can rescue any USDC balance sitting in this contract. That is the
 ///      documented recovery path for stuck claims, and it means the solver operator is trusted
 ///      for funds in flight (same trust as the v1 solver leg). The shield itself is atomic with
-///      the mint in the happy path; the deposit then sits PENDING until the ASP poster approves.
+///      the mint in the happy path; the shield inserts instantly (no ASP).
 contract CctpShieldWrapper {
-    string public constant SECURITY_NOTICE =
-        "TESTNET ONLY - NOT FOR PRODUCTION: single-party trusted setup (forgeable by its operator), unaudited";
+    string public securityNotice;
 
     /// @notice Batin pool asset id for USDC (BatinPool.ASSET_USDC).
     uint256 public constant ASSET_USDC = 2;
@@ -160,18 +160,24 @@ contract CctpShieldWrapper {
         address _pool,
         address _owner,
         uint32[] memory _sourceDomains,
-        uint32 _destinationDomain
+        uint32 _destinationDomain,
+        string memory _securityNotice
     ) {
         require(
             _messageTransmitter != address(0) && _usdc != address(0) && _pool != address(0) && _owner != address(0),
             "zero address"
         );
         require(_sourceDomains.length > 0, "no source domains");
+        // Multi-asset pool: asset id 2 must be exactly this USDC, or minted
+        // USDC would shield as a different asset's backing. Legacy pools
+        // without assetToken() keep their legacy wrapper generation.
+        require(IBatinPoolShield(_pool).assetToken(ASSET_USDC) == _usdc, "pool asset 2 != usdc");
         messageTransmitter = IMessageTransmitterV2(_messageTransmitter);
         usdc = IERC20Wrapper(_usdc);
         pool = IBatinPoolShield(_pool);
         owner = _owner;
         destinationDomain = _destinationDomain;
+        securityNotice = _securityNotice;
         for (uint256 i = 0; i < _sourceDomains.length; i++) {
             uint32 d = _sourceDomains[i];
             require(d != _destinationDomain, "source == destination");
@@ -200,15 +206,22 @@ contract CctpShieldWrapper {
         if (_addr(message, OFF_MINT_RECIPIENT) != address(this)) revert WrongRecipient();
         uint256 burnAmount = _u256(message, OFF_AMOUNT);
 
-        bytes calldata payload = _shieldPayload(message[OFF_HOOK_DATA:]);
-        (IBatinPoolShield.Proof memory proof, IBatinPoolShield.TxArgs memory args, IBatinPoolShield.ExtData memory ext) =
-            abi.decode(payload, (IBatinPoolShield.Proof, IBatinPoolShield.TxArgs, IBatinPoolShield.ExtData));
-        if (
-            args.publicAssetId != ASSET_USDC || args.fee != 0 || args.extAmount <= 0
-                || ext.recipient != address(0) || ext.relayer != address(0)
-        ) revert BadShieldArgs();
-        uint256 shieldAmount = uint256(args.extAmount);
-        if (shieldAmount != burnAmount) revert BadShieldArgs();
+        // Past domain/caller/recipient checks, NEVER revert before mint:
+        // destinationCaller is pinned to this wrapper, so a revert strands
+        // the burn in CCTP forever. Bad hook/args mint-and-hold for rescue.
+        bool argsOk;
+        IBatinPoolShield.Proof memory proof;
+        IBatinPoolShield.TxArgs memory args;
+        IBatinPoolShield.ExtData memory ext;
+        try this.parseShield(message[OFF_HOOK_DATA:]) returns (
+            IBatinPoolShield.Proof memory p_, IBatinPoolShield.TxArgs memory a_, IBatinPoolShield.ExtData memory e_
+        ) {
+            proof = p_; args = a_; ext = e_;
+            argsOk = args.publicAssetId == ASSET_USDC && args.fee == 0 && args.extAmount > 0
+                && ext.recipient == address(0) && ext.relayer == address(0)
+                && uint256(args.extAmount) == burnAmount;
+        } catch { argsOk = false; }
+        uint256 shieldAmount = argsOk ? uint256(args.extAmount) : 0;
 
         uint256 before = usdc.balanceOf(address(this));
         if (!messageTransmitter.receiveMessage(message, attestation)) revert ReceiveFailed();
@@ -217,6 +230,11 @@ contract CctpShieldWrapper {
         // ---- past this point the message is consumed; never revert (see contract doc) ----
         if (minted == 0) {
             emit MintedZero(args.extAmount);
+            return true;
+        }
+        if (!argsOk) {
+            heldUsdc += minted;
+            emit ShieldSkipped(minted, args.extAmount, "badHookOrArgs");
             return true;
         }
         if (minted != shieldAmount) {
@@ -266,6 +284,12 @@ contract CctpShieldWrapper {
 
     receive() external payable {}
 
+    function parseShield(bytes calldata hookData) external pure returns (
+        IBatinPoolShield.Proof memory, IBatinPoolShield.TxArgs memory, IBatinPoolShield.ExtData memory
+    ) {
+        bytes calldata payload = _shieldPayload(hookData);
+        return abi.decode(payload, (IBatinPoolShield.Proof, IBatinPoolShield.TxArgs, IBatinPoolShield.ExtData));
+    }
     // ------------------------------------------------------------------ parsing
 
     /// @dev Finds the batin-shield frame payload in v1 composable hook data and requires a

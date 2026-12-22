@@ -1,121 +1,77 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
 
-/// @notice Permissionless escrow shield address (testnet). Anyone can plain-
-///         transfer USDC here from an exchange or public wallet. ANYONE can
-///         then sweep it into the pool — but only as a private note owned by
-///         the receiver bound into this escrow at derivation: the escrow
-///         checks on-chain that output commitment 0 equals
-///         Poseidon(TAG_COMMITMENT, assetId=2, netAmount, ownerPub, blinding)
-///         before calling pool.shield. A sweeper therefore cannot redirect
-///         the money to themselves or anyone else; their only power is to
-///         submit (or not) and collect the capped fee encoded in the sweep.
-///         No operator, no registration server: the address is CREATE2-
-///         derived client-side from (factory, ownerPub, slot).
-/// @dev Fee safety (the sweep/refund drain fix): the sweeper fee is NOT paid
-///      at sweep time. It stays in this escrow, reserved against the deposit
-///      it belongs to, and becomes claimable only once the pool reports that
-///      deposit APPROVED (leaf inserted, receiver's note live). If the
-///      deposit is instead refunded, the fee is forfeited back into the
-///      escrow's available balance, so a refund restores the gross amount
-///      and a sweep -> refund -> sweep loop extracts nothing. Reserved fees
-///      are also excluded from the balance later sweeps may spend, so one
-///      sweep's fee cannot be re-swept (and re-fee'd) by the next.
-///      Refunds are timelocked (REFUND_DELAY after the sweep): the ASP
-///      gets a real window to approve before anyone can ragequit the
-///      deposit back to the escrow, so a griefer cannot keep a receiver's
-///      deposit permanently pending-and-refunded. After the delay anyone
-///      may refund; funds return gross to this escrow, ready to re-sweep.
-///      Receiver recovery: there is deliberately no withdrawal to an EVM
-///      address — the escrow is bound to a Batin ownerPub, not an EVM key,
-///      so no on-chain proof can name a safe payout address, and adding one
-///      would create a redirection surface. Recovery IS the timelocked
-///      gross refund-to-escrow plus re-sweep (by the receiver's app or any
-///      sweeper): the receiver's claim never leaves the ownerPub-bound
-///      path, and no fee is lost on a failed approval.
-/// @dev Trust limits (honest): the pool's ASP poster must still approve the
-///      pending deposit before it is spendable (it can delay, not steal;
-///      after REFUND_DELAY the ragequit above returns funds gross to this
-///      escrow for a re-sweep). The blinding is public in sweep calldata —
-///      knowing it does not allow spending (nullifier needs the receiver's
-///      spend key), and the receiver scans the note from the encrypted
-///      output as usual. USDC only; wrong-token sends to the escrow are not
-///      rescuable in v1. Testnet, unaudited.
+import {BabyJubJub} from "./BabyJubJub.sol";
+import {Poseidon5Pin} from "./Poseidon5Pin.sol";
+
+/// @notice Permissionless escrow shield address, one factory per allowlisted
+///         asset. Anyone can plain-transfer that asset's token here; ANYONE
+///         can sweep it into the shared multi-asset pool, but only as a note
+///         bound to the receiver's ownerPub and this factory's asset id
+///         (commitment checked on-chain). Pool shield inserts instantly
+///         (no ASP), so the sweeper fee is paid at sweep time: there is no
+///         pending/refund loop to farm.
+/// @dev Escape hatch: if the pool can no longer accept shields of this asset
+///      (deposit sunset passed, or this asset's pool cap full), the
+///      receiver's viewing key can sign an escape of the full balance to a
+///      named EVM address (e.g. a successor pool's escrow). Without this,
+///      tokens arriving at an old shield address after sunset would trap
+///      forever.
+/// @dev Sweeper-fee anti-split: the absolute cap is per rolling 24h window
+///      per escrow, not per sweep -- otherwise splitting one large balance
+///      into many sweeps multiplies the intended maxFeeAbs into 2% of the
+///      whole balance. After the window cap is spent, sweeps still work
+///      fee-free (receiver/watcher) and paid sweeping resumes next window.
+///      Garbage ciphertext cannot trap the note: blinding is public sweep
+///      calldata and is re-emitted in Swept, so the receiver's scanner
+///      reconstructs (assetId, netAmount, ownerPub, blinding) and accepts
+///      the note iff its commitment matches the leaf, ciphertext or not. Wrong-token sends are not rescuable. A receiver therefore
+///      has one shield address per asset per chain; clients must label them
+///      by asset and never reuse an address across assets. Unaudited until
+///      the beta audit lands.
 interface IERC20Escrow {
     function balanceOf(address) external view returns (uint256);
     function approve(address, uint256) external returns (bool);
     function transfer(address, uint256) external returns (bool);
 }
-
 interface IPoseidon5 {
     function poseidon(uint256[5] calldata input) external pure returns (uint256);
 }
-
 interface IBatinPoolShield {
-    struct Proof {
-        uint256[2] a;
-        uint256[2][2] b;
-        uint256[2] c;
-    }
+    struct Proof { uint256[2] a; uint256[2][2] b; uint256[2] c; }
     struct TxArgs {
-        bytes32 root;
-        bytes32[2] nullifiers;
-        bytes32[2] commitments;
-        int256 extAmount;
-        uint256 fee;
-        uint256 publicAssetId;
-        uint256 outputCount; // mirror of BatinPool.TxArgs (12-input circuit pools)
+        bytes32 root; bytes32[2] nullifiers; bytes32[2] commitments;
+        int256 extAmount; uint256 fee; uint256 publicAssetId; uint256 outputCount;
     }
-    struct ExtData {
-        address recipient;
-        address relayer;
-        bytes encryptedOutput0;
-        bytes encryptedOutput1;
-    }
-    function shield(Proof calldata proof, TxArgs calldata args, ExtData calldata ext)
-        external
-        payable
-        returns (uint256 id);
-    function refund(uint256 id) external;
-    /// @notice BatinPool.DepositState: 0 None, 1 Pending, 2 Approved, 3 Refunded.
-    function depositState(uint256 id) external view returns (uint8);
+    struct ExtData { address recipient; address relayer; bytes encryptedOutput0; bytes encryptedOutput1; }
+    function shield(Proof calldata proof, TxArgs calldata args, ExtData calldata ext) external payable returns (uint256);
     function leafFeeWei() external view returns (uint256);
+    function assetToken(uint256 assetId) external view returns (address);
+    function assetConfig(uint256 assetId) external view returns (uint256, address, uint256, uint256, uint256);
+    function depositsCloseAt() external view returns (uint256);
+    function backingTotal(uint256 assetId) external view returns (uint256);
 }
 
 contract EscrowShield {
     address public immutable pool;
-    address public immutable usdc;
+    uint256 public immutable assetId;
+    address public immutable token;
+    /// @notice Sweeper fee absolute cap in raw token units, set per asset at
+    ///         factory deploy (1 dollar stablecoin, ~1500 cNGN): a single
+    ///         hardcoded cap would price cNGN sweeps at one naira.
+    uint256 public immutable maxFeeAbs;
     address public immutable poseidon5;
     uint256 public immutable tagCommitment;
     uint256 public immutable ownerPub;
+    uint256 public immutable viewX;
+    uint256 public immutable viewY;
+    uint256 public escapeNonce;
+    /// @notice Rolling-window sweeper-fee accounting (see contract doc).
+    uint256 public feeWindowStart;
+    uint256 public feeWindowTotal;
+    uint256 public constant FEE_WINDOW = 1 days;
 
-    /// @notice Sweeper fee caps: at most 2% of the gross amount and at most
-    ///         1 USDC (6dp), whichever is smaller. Enforced on-chain so a
-    ///         sweeper cannot gouge; competition sets the actual fee.
     uint256 public constant MAX_FEE_BPS = 200;
-    uint256 public constant MAX_FEE_ABS = 1_000_000;
-
-    /// @notice How long a swept deposit must sit pending before anyone may
-    ///         ragequit it back to this escrow. Long enough for the ASP
-    ///         poster to approve in normal operation (and to ride out an
-    ///         ASP outage of a few days); short enough that a censored or
-    ///         abandoned deposit is recoverable within a week.
-    uint256 public constant REFUND_DELAY = 7 days;
-
-    uint8 internal constant STATE_APPROVED = 2;
-
-    /// @dev One record per sweep, keyed by pool deposit id. `sweeper == 0`
-    ///      means no live record (never swept here, fee claimed, or refunded).
-    struct SweepRecord {
-        address sweeper;
-        uint64 sweptAt;
-        uint256 fee; // reserved in this escrow until approval (claim) or refund (forfeit)
-    }
-
-    mapping(uint256 depositId => SweepRecord) public sweeps;
-    /// @notice Sum of fees reserved for not-yet-resolved sweeps. Excluded
-    ///         from what later sweeps may spend.
-    uint256 public reservedFees;
 
     error BadSweep();
     error CommitmentMismatch();
@@ -123,136 +79,132 @@ contract EscrowShield {
     error InsufficientBalance();
     error TransferFailed();
     error BadLeafFee();
-    error UnknownDeposit();
-    error NotApproved();
-    error RefundTooEarly(uint256 refundableAt);
+    error BadConstructor();
+    error PoolStillOpen();
+    error BadSignature();
 
-    event Swept(address indexed sweeper, uint256 netAmount, uint256 fee, uint256 depositId);
-    event FeeClaimed(address indexed sweeper, uint256 fee, uint256 depositId);
-    event Refunded(uint256 depositId, uint256 feeForfeited);
+    event Swept(address indexed sweeper, uint256 netAmount, uint256 fee, uint256 firstLeafIndex, uint256 blinding);
+    event Escaped(address indexed to, uint256 amount, uint256 nonce);
 
-    constructor(address _pool, address _usdc, address _poseidon5, uint256 _tagCommitment, uint256 _ownerPub) {
-        pool = _pool;
-        usdc = _usdc;
-        poseidon5 = _poseidon5;
-        tagCommitment = _tagCommitment;
-        ownerPub = _ownerPub;
+    constructor(address _pool, uint256 _assetId, address _token, uint256 _maxFeeAbs, address _poseidon5, uint256 _tagCommitment, uint256 _ownerPub, uint256 _viewX, uint256 _viewY) {
+        if (_pool == address(0) || _token == address(0) || _poseidon5 == address(0)) revert BadConstructor();
+        // Native (id 1) has no escrow; id 0 is the private-transfer sentinel.
+        if (_assetId < 2 || _assetId > 255) revert BadConstructor();
+        if (_maxFeeAbs == 0 || _maxFeeAbs > 100_000e6) revert BadConstructor();
+        if (_pool.code.length == 0 || _poseidon5.code.length == 0) revert BadConstructor();
+        if (IBatinPoolShield(_pool).assetToken(_assetId) != _token) revert BadConstructor();
+        if (_ownerPub == 0 || _ownerPub >= BabyJubJub.Q) revert BadConstructor();
+        if (!BabyJubJub.onCurve(_viewX, _viewY) || (_viewX == 0 && _viewY == 1) || !BabyJubJub.inSubgroup(_viewX, _viewY)) revert BadConstructor();
+        pool = _pool; assetId = _assetId; token = _token; maxFeeAbs = _maxFeeAbs; poseidon5 = _poseidon5;
+        tagCommitment = _tagCommitment; ownerPub = _ownerPub; viewX = _viewX; viewY = _viewY;
     }
 
-    /// @notice USDC a new sweep may spend: balance minus fees reserved for
-    ///         earlier sweeps that have not resolved yet.
     function availableBalance() public view returns (uint256) {
-        uint256 bal = IERC20Escrow(usdc).balanceOf(address(this));
-        return bal > reservedFees ? bal - reservedFees : 0;
+        return IERC20Escrow(token).balanceOf(address(this));
     }
 
-    /// @notice Sweep `netAmount + fee` of the escrow's available USDC:
-    ///         netAmount shields into the pool as the receiver's note; fee
-    ///         stays reserved here and is claimable by the sweeper only
-    ///         after the pool approves the deposit (see claimFee).
-    /// @dev Payable for the pool's anti-spam leaf fee: msg.value must equal
-    ///      pool.leafFeeWei() exactly and is forwarded to pool.shield. The
-    ///      sweeper fronts it (like gas) and recovers it via the USDC fee.
-    /// @param blinding Note blinding chosen by the sweeper; public, harmless
-    ///        (spending needs the receiver's spend key). The encrypted output
-    ///        in `ext` must carry it to the receiver's view key as usual.
     function sweep(
         IBatinPoolShield.Proof calldata proof,
         IBatinPoolShield.TxArgs calldata args,
         IBatinPoolShield.ExtData calldata ext,
         uint256 blinding,
         uint256 fee
-    ) external payable returns (uint256 depositId) {
-        if (args.publicAssetId != 2 || args.extAmount <= 0 || args.fee != 0) revert BadSweep();
+    ) external payable returns (uint256 firstLeafIndex) {
+        if (args.publicAssetId != assetId || args.extAmount <= 0 || args.fee != 0 || args.outputCount != 1) revert BadSweep();
         if (ext.recipient != address(0) || ext.relayer != address(0)) revert BadSweep();
         if (msg.value != IBatinPoolShield(pool).leafFeeWei()) revert BadLeafFee();
         uint256 net = uint256(args.extAmount);
         uint256 gross = net + fee;
-        if (fee > MAX_FEE_ABS || fee * 10_000 > gross * MAX_FEE_BPS) revert FeeTooHigh();
+        if (fee > maxFeeAbs || fee * 10_000 > gross * MAX_FEE_BPS) revert FeeTooHigh();
+        if (fee > 0) {
+            if (block.timestamp >= feeWindowStart + FEE_WINDOW) {
+                feeWindowStart = block.timestamp;
+                feeWindowTotal = 0;
+            }
+            if (feeWindowTotal + fee > maxFeeAbs) revert FeeTooHigh();
+            feeWindowTotal += fee;
+        }
         if (availableBalance() < gross) revert InsufficientBalance();
-
-        uint256 expected = IPoseidon5(poseidon5).poseidon([tagCommitment, 2, net, ownerPub, blinding]);
+        uint256 expected = IPoseidon5(poseidon5).poseidon([tagCommitment, assetId, net, ownerPub, blinding]);
         if (uint256(args.commitments[0]) != expected) revert CommitmentMismatch();
-
-        if (!IERC20Escrow(usdc).approve(pool, net)) revert TransferFailed();
-        depositId = IBatinPoolShield(pool).shield{value: msg.value}(proof, args, ext);
-        // Fee is reserved, not paid: it leaves only via claimFee after the
-        // pool approves this deposit, or returns to available on refund.
-        sweeps[depositId] = SweepRecord({sweeper: msg.sender, sweptAt: uint64(block.timestamp), fee: fee});
-        reservedFees += fee;
-        emit Swept(msg.sender, net, fee, depositId);
+        if (!IERC20Escrow(token).approve(pool, net)) revert TransferFailed();
+        firstLeafIndex = IBatinPoolShield(pool).shield{value: msg.value}(proof, args, ext);
+        if (fee > 0 && !IERC20Escrow(token).transfer(msg.sender, fee)) revert TransferFailed();
+        emit Swept(msg.sender, net, fee, firstLeafIndex, blinding);
     }
 
-    /// @notice Pay a sweep's reserved fee to its sweeper once the pool has
-    ///         approved the deposit. Anyone may trigger it; the money can
-    ///         only go to the recorded sweeper.
-    function claimFee(uint256 depositId) external {
-        SweepRecord memory rec = sweeps[depositId];
-        if (rec.sweeper == address(0)) revert UnknownDeposit();
-        if (IBatinPoolShield(pool).depositState(depositId) != STATE_APPROVED) revert NotApproved();
-        delete sweeps[depositId];
-        reservedFees -= rec.fee;
-        if (rec.fee > 0 && !IERC20Escrow(usdc).transfer(rec.sweeper, rec.fee)) revert TransferFailed();
-        emit FeeClaimed(rec.sweeper, rec.fee, depositId);
+    /// @notice Receiver-signed escape, only when the pool cannot take shields
+    ///         (sunset passed or this asset's cap full). Signature: BabyJubJub Schnorr
+    ///         by the viewing key over label||chainid||this||to||nonce||R.
+    function escape(address to, uint256 sigRx, uint256 sigRy, uint256 sigS) external {
+        uint256 closeAt = IBatinPoolShield(pool).depositsCloseAt();
+        bool closed = closeAt != 0 && block.timestamp >= closeAt;
+        (,,, uint256 poolCap,) = IBatinPoolShield(pool).assetConfig(assetId);
+        bool capFull = poolCap != 0 && IBatinPoolShield(pool).backingTotal(assetId) >= poolCap;
+        if (!closed && !capFull) revert PoolStillOpen();
+        if (to == address(0)) revert BadSignature();
+        uint256 nonce = escapeNonce;
+        if (!_sig(to, nonce, sigRx, sigRy, sigS)) revert BadSignature();
+        escapeNonce = nonce + 1;
+        uint256 amount = availableBalance();
+        if (amount > 0 && !IERC20Escrow(token).transfer(to, amount)) revert TransferFailed();
+        emit Escaped(to, amount, nonce);
     }
 
-    /// @notice Ragequit a deposit the ASP never approved, after REFUND_DELAY:
-    ///         the pool returns the net amount to this escrow and the
-    ///         reserved fee is forfeited back into the available balance, so
-    ///         the escrow is whole (gross) and ready to be re-swept by
-    ///         anyone. Caller earns nothing. This is also the receiver's
-    ///         recovery path (see contract doc): no EVM payout address is
-    ///         bound to the escrow, so recovery stays on the ownerPub path.
-    function refund(uint256 depositId) external {
-        SweepRecord memory rec = sweeps[depositId];
-        if (rec.sweeper == address(0)) revert UnknownDeposit();
-        uint256 refundableAt = uint256(rec.sweptAt) + REFUND_DELAY;
-        if (block.timestamp < refundableAt) revert RefundTooEarly(refundableAt);
-        delete sweeps[depositId];
-        reservedFees -= rec.fee;
-        IBatinPoolShield(pool).refund(depositId);
-        emit Refunded(depositId, rec.fee);
+    function _sig(address to, uint256 nonce, uint256 rx, uint256 ry, uint256 s) private view returns (bool) {
+        if (s == 0 || s >= BabyJubJub.L) return false;
+        if (!BabyJubJub.onCurve(rx, ry) || (rx == 0 && ry == 1)) return false;
+        uint256 e = uint256(keccak256(abi.encodePacked(
+            "batin-escrow-escape-v1", block.chainid, address(this), to, nonce, rx, ry))) % BabyJubJub.L;
+        if (e == 0) e = 1;
+        (uint256 bx, uint256 by) = BabyJubJub.base();
+        (uint256 sx, uint256 sy) = BabyJubJub.mul(bx, by, s);
+        (uint256 ex, uint256 ey) = BabyJubJub.mul(viewX, viewY, e);
+        (uint256 rhsX, uint256 rhsY) = BabyJubJub.add(rx, ry, ex, ey);
+        return sx == rhsX && sy == rhsY;
     }
 }
 
-/// @notice CREATE2 factory: escrow address is deterministic per
-///         (ownerPub, slot), so the client derives and displays it with zero
-///         server calls, funds can be sent before deployment, and rotating
-///         is just a new slot. Anyone can deploy; deployment is not custody.
 contract EscrowShieldFactory {
     address public immutable pool;
-    address public immutable usdc;
+    uint256 public immutable assetId;
+    address public immutable token;
+    /// @notice Sweeper fee absolute cap in raw token units, set per asset at
+    ///         factory deploy (1 dollar stablecoin, ~1500 cNGN): a single
+    ///         hardcoded cap would price cNGN sweeps at one naira.
+    uint256 public immutable maxFeeAbs;
     address public immutable poseidon5;
     uint256 public immutable tagCommitment;
-
     event EscrowDeployed(uint256 indexed ownerPub, uint256 slot, address escrow);
+    error BadConstructor();
 
-    constructor(address _pool, address _usdc, address _poseidon5, uint256 _tagCommitment) {
-        pool = _pool;
-        usdc = _usdc;
-        poseidon5 = _poseidon5;
-        tagCommitment = _tagCommitment;
+    constructor(address _pool, uint256 _assetId, address _token, uint256 _maxFeeAbs, address _poseidon5, uint256 _tagCommitment) {
+        if (_pool == address(0) || _token == address(0) || _poseidon5 == address(0)) revert BadConstructor();
+        // Native (id 1) has no escrow; id 0 is the private-transfer sentinel.
+        if (_assetId < 2 || _assetId > 255) revert BadConstructor();
+        if (_maxFeeAbs == 0 || _maxFeeAbs > 100_000e6) revert BadConstructor();
+        if (_pool.code.length == 0) revert BadConstructor();
+        // Poseidon5 is bound forever and recomputes commitments in sweep():
+        // require the exact pinned circomlib bytecode + functional vector,
+        // not merely "some contract". Escrows inherit this immutable, so
+        // the factory is the enforcement point (see Poseidon5Pin).
+        Poseidon5Pin.requirePinned(_poseidon5);
+        if (IBatinPoolShield(_pool).assetToken(_assetId) != _token) revert BadConstructor();
+        pool = _pool; assetId = _assetId; token = _token; maxFeeAbs = _maxFeeAbs; poseidon5 = _poseidon5; tagCommitment = _tagCommitment;
     }
 
-    function saltFor(uint256 ownerPub, uint256 slot) public pure returns (bytes32) {
-        return keccak256(abi.encode(ownerPub, slot));
+    function saltFor(uint256 ownerPub, uint256 viewX, uint256 viewY, uint256 slot) public pure returns (bytes32) {
+        return keccak256(abi.encode(ownerPub, viewX, viewY, slot));
     }
-
-    function escrowAddress(uint256 ownerPub, uint256 slot) public view returns (address) {
-        bytes32 initHash = keccak256(
-            abi.encodePacked(
-                type(EscrowShield).creationCode, abi.encode(pool, usdc, poseidon5, tagCommitment, ownerPub)
-            )
-        );
-        return address(
-            uint160(uint256(keccak256(abi.encodePacked(bytes1(0xff), address(this), saltFor(ownerPub, slot), initHash))))
-        );
+    function escrowAddress(uint256 ownerPub, uint256 viewX, uint256 viewY, uint256 slot) public view returns (address) {
+        bytes32 initHash = keccak256(abi.encodePacked(
+            type(EscrowShield).creationCode, abi.encode(pool, assetId, token, maxFeeAbs, poseidon5, tagCommitment, ownerPub, viewX, viewY)));
+        return address(uint160(uint256(keccak256(abi.encodePacked(bytes1(0xff), address(this), saltFor(ownerPub, viewX, viewY, slot), initHash)))));
     }
-
-    function deploy(uint256 ownerPub, uint256 slot) external returns (address escrow) {
-        escrow = escrowAddress(ownerPub, slot);
+    function deploy(uint256 ownerPub, uint256 viewX, uint256 viewY, uint256 slot) external returns (address escrow) {
+        escrow = escrowAddress(ownerPub, viewX, viewY, slot);
         if (escrow.code.length > 0) return escrow;
-        escrow = address(new EscrowShield{salt: saltFor(ownerPub, slot)}(pool, usdc, poseidon5, tagCommitment, ownerPub));
+        escrow = address(new EscrowShield{salt: saltFor(ownerPub, viewX, viewY, slot)}(pool, assetId, token, maxFeeAbs, poseidon5, tagCommitment, ownerPub, viewX, viewY));
         emit EscrowDeployed(ownerPub, slot, escrow);
     }
 }

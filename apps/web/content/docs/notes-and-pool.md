@@ -7,7 +7,7 @@ description: How a balance becomes a set of commitments in a Merkle tree.
 
 ## Notes
 
-A note is four numbers: `tokenId` (1 = SEI, 2 = USDC), `amount`, `ownerPub` and a random `blinding`. The chain stores only its commitment:
+A note is four numbers: `tokenId` (2 = USDC, 3 = MockUSDG on Base/Robinhood; 1 is the native token, which the app treats as gas only — stablecoin-first, never a user-facing balance — though legacy native notes still exit), `amount`, `ownerPub` and a random `blinding`. The chain stores only its commitment:
 
 ```
 commitment = Poseidon(TAG_COMMITMENT, tokenId, amount, ownerPub, blinding)
@@ -18,7 +18,7 @@ All values are elements of the BN254 scalar field. The domain tags are derived c
 
 ## The tree
 
-Commitments are appended to an incremental Merkle tree of depth 20 on the deployed testnet pools (about one million leaves; the mainnet candidate is depth 27, about 134 million leaves), hashed with Poseidon. Every root the tree has ever had stays valid forever, so a proof made against an older root still verifies ([Spec §7.1](/docs/spec#s7-1)). That costs a storage slot per insertion and reveals an upper bound on when a note was inserted.
+Commitments are appended to an incremental Merkle tree: depth 27 on the Base Sepolia and Robinhood Chain testnet pools (about 134 million leaves, deposits shield instantly with no approval service), depth 20 on the other five testnet pools (about one million leaves, ASP-approved deposits), hashed with Poseidon. Every root the tree has ever had stays valid forever, so a proof made against an older root still verifies ([Spec §7.1](/docs/spec#s7-1)). That costs a storage slot per insertion and reveals an upper bound on when a note was inserted.
 
 ## Spending
 

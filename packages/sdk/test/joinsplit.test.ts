@@ -59,4 +59,24 @@ test("depth: default witness is depth 27, legacy depth 20 explicit, dummy-only p
     outputs: [note(0n, 13n), note(0n, 14n)], extAmount: 0n, fee: 0n, publicAssetId: ASSET_NONE,
     chainId: 1328n, pool, extData,
   }), /dummy-only/);
+  // Shield is dummy-only: extAmount > 0 must not also burn a real note
+  // (shield callers account only for extAmount). Dave finding 4.
+  const real = { note: note(10n, 15n), spendKey: 7n, leafIndex: 0 };
+  assert.throws(() => buildJoinSplit({
+    leaves: [noteCommitment(real.note)], tokenId: ASSET_USDC,
+    inputs: [real, dummyInput(ASSET_USDC)],
+    outputs: [note(5n, 16n), note(10n, 17n)], extAmount: 5n, fee: 0n, publicAssetId: ASSET_USDC,
+    chainId: 1328n, pool, extData,
+  }), /shield must use dummy inputs only/);
+  // Same real input stays fine for transfer (extAmount = 0) and
+  // unshield/exit shapes (extAmount < 0).
+  for (const [extAmount, publicAssetId, out] of [[0n, ASSET_NONE, 10n], [-5n, ASSET_USDC, 5n]] as const) {
+    const w = buildJoinSplit({
+      leaves: [noteCommitment(real.note)], tokenId: ASSET_USDC,
+      inputs: [real, dummyInput(ASSET_USDC)],
+      outputs: [note(out, 18n), note(0n, 19n)], extAmount, fee: 0n, publicAssetId,
+      chainId: 1328n, pool, extData,
+    });
+    assert.equal(w.publicSignals[5], encodeExtAmount(extAmount));
+  }
 });

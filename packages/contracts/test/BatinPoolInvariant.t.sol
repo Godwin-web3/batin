@@ -6,6 +6,7 @@ import {StdInvariant} from "forge-std/StdInvariant.sol";
 import {BatinPool, IJoinSplitVerifier} from "../src/BatinPool.sol";
 import {MockUSDC, AcceptAllVerifier} from "./mocks/Mocks.sol";
 import {TreeBatchHarness} from "./TreeHarness.sol";
+import {PoolParams} from "./PoolParams.sol";
 
 /// @dev Drives the pool with an accept-all verifier and only ever submits value-conserving
 ///      join-splits (what a sound circuit permits). It keeps a ghost ledger of notes, so the
@@ -15,6 +16,7 @@ contract PoolHandler is Test {
     uint256 constant R = 21888242871839275222246405745257275088548364400416034343698204186575808495617;
     BatinPool public pool;
     MockUSDC public usdc;
+    MockUSDC public usdg;
     address public asp;
     address[3] public users;
     address public constant OUT = address(0xBEEF);
@@ -47,17 +49,25 @@ contract PoolHandler is Test {
     uint256 public ghostLeaves;
     uint256 public calls;
 
-    constructor(BatinPool p, MockUSDC u, address a) {
+    constructor(BatinPool p, MockUSDC u, MockUSDC g, address a) {
         pool = p;
         usdc = u;
+        usdg = g;
         asp = a;
         users = [makeAddr("u0"), makeAddr("u1"), makeAddr("u2")];
         for (uint256 i; i < 3; ++i) {
             vm.deal(users[i], 1_000_000 ether);
             usdc.mint(users[i], 1e15);
+            usdg.mint(users[i], 1e15);
             vm.prank(users[i]);
             usdc.approve(address(p), type(uint256).max);
+            vm.prank(users[i]);
+            usdg.approve(address(p), type(uint256).max);
         }
+    }
+
+    function _token(uint256 asset) internal view returns (MockUSDC) {
+        return asset == 3 ? usdg : usdc;
     }
 
     function _f() internal returns (bytes32) {
@@ -84,7 +94,7 @@ contract PoolHandler is Test {
 
     // ------------------------------------------------------------------ actions
     function shield(uint256 assetSeed, uint256 amount, uint256 userSeed) external {
-        uint256 asset = 1 + (assetSeed % 2);
+        uint256 asset = 1 + (assetSeed % 3); // native, USDC, USDG share one tree
         amount = bound(amount, 1, asset == 1 ? 100 ether : 500e6);
         uint256 cap = asset == 1 ? 10_000 ether : 25_000e6;
         // Cap is on internal backing, not raw balance (donations excluded).
@@ -104,72 +114,27 @@ contract PoolHandler is Test {
         p.notes[1] = Note(asset, 0, _f(), false);
         p.outputCount = a.outputCount;
         p.open = true;
-        ghostPending[asset] += amount;
+        ghostUnspent[asset] += amount; ghostLeaves += a.outputCount; notes.push(p.notes[0]); if (a.outputCount == 2) notes.push(p.notes[1]); p.open = false;
         ++calls;
     }
 
     /// @dev Donations / forced sends: raw balance grows, backing and cap
     ///      headroom must not move.
     function donate(uint256 assetSeed, uint256 amount) external {
-        uint256 asset = 1 + (assetSeed % 2);
+        uint256 asset = 1 + (assetSeed % 3);
         amount = bound(amount, 1, asset == 1 ? 10 ether : 1_000e6);
         if (asset == 1) {
             vm.deal(address(pool), address(pool).balance + amount);
         } else {
-            usdc.mint(address(pool), amount);
+            _token(asset).mint(address(pool), amount);
         }
         ghostDonated[asset] += amount;
         ++calls;
     }
 
-    function approve(uint256 seed, uint256 count) external {
-        count = bound(count, 1, 3);
-        uint256[] memory ids = new uint256[](count);
-        bytes32[2][] memory cms = new bytes32[2][](count);
-        uint256[] memory counts = new uint256[](count);
-        uint256[] memory idx = new uint256[](count);
-        uint256 n;
-        for (uint256 k; k < pendings.length && n < count; ++k) {
-            uint256 i = (seed % pendings.length + k) % pendings.length;
-            if (!pendings[i].open) continue;
-            pendings[i].open = false; // mark now so it isn't picked twice
-            idx[n] = i;
-            ids[n] = pendings[i].id;
-            cms[n] = pendings[i].cms;
-            counts[n] = pendings[i].outputCount;
-            ++n;
-        }
-        if (n == 0) return;
-        assembly {
-            mstore(ids, n)
-            mstore(cms, n)
-            mstore(counts, n)
-        }
-        vm.prank(asp);
-        pool.approve(ids, cms, counts);
-        for (uint256 j; j < n; ++j) {
-            Pending storage p = pendings[idx[j]];
-            ghostPending[p.asset] -= p.amount;
-            ghostUnspent[p.asset] += p.amount;
-            notes.push(p.notes[0]);
-            if (p.outputCount == 2) notes.push(p.notes[1]);
-            ghostLeaves += p.outputCount;
-        }
-        ++calls;
-    }
+    function approve(uint256, uint256) external { ++calls; } // ASP removed: shield is instant
 
-    function refund(uint256 seed) external {
-        for (uint256 k; k < pendings.length; ++k) {
-            Pending storage p = pendings[(seed % pendings.length + k) % pendings.length];
-            if (!p.open) continue;
-            p.open = false;
-            vm.prank(p.depositor);
-            pool.refund(p.id);
-            ghostPending[p.asset] -= p.amount;
-            ++calls;
-            return;
-        }
-    }
+    function refund(uint256) external { ++calls; } // no pending deposits to refund
 
     function _pickUnspent(uint256 seed, uint256 asset, uint256 skip) internal view returns (bool, uint256) {
         for (uint256 k; k < notes.length; ++k) {
@@ -271,24 +236,22 @@ contract PoolHandler is Test {
     receive() external payable {}
 }
 
-contract BatinPoolInvariantTest is StdInvariant, Test {
+contract BatinPoolInvariantTest is StdInvariant, Test, PoolParams {
     BatinPool pool;
     MockUSDC usdc;
+    MockUSDC usdg;
     PoolHandler handler;
     address asp = makeAddr("asp");
 
     function setUp() public {
         usdc = new MockUSDC();
-        pool = new BatinPool(
-            IJoinSplitVerifier(address(new AcceptAllVerifier())),
-            address(usdc),
-            asp,
-            20,
-            [uint256(100 ether), 500e6, 10_000 ether, 25_000e6],
-            0, // leaf fee off in invariant harness
-            0 // no deposit sunset
-        );
-        handler = new PoolHandler(pool, usdc, asp);
+        usdg = new MockUSDC(); // 6dp stand-in for USDG (id 3)
+        BatinPool.AssetConfig[] memory assets = new BatinPool.AssetConfig[](3);
+        assets[0] = BatinPool.AssetConfig(1, address(0), 100 ether, 10_000 ether, 0);
+        assets[1] = BatinPool.AssetConfig(2, address(usdc), 500e6, 25_000e6, 0);
+        assets[2] = BatinPool.AssetConfig(3, address(usdg), 500e6, 25_000e6, 0);
+        pool = new BatinPool(BatinPool.Params(IJoinSplitVerifier(address(new AcceptAllVerifier())), 20, assets, 0, 0, "testnet unaudited"));
+        handler = new PoolHandler(pool, usdc, usdg, asp);
         targetContract(address(handler));
         bytes4[] memory sel = new bytes4[](6);
         sel[0] = PoolHandler.shield.selector;
@@ -303,17 +266,18 @@ contract BatinPoolInvariantTest is StdInvariant, Test {
     /// Per asset: backing == unspent approved notes + pending deposits, and
     /// raw balance == backing + donations (leaf fee is off in this harness).
     function invariant_balanceEqualsUnspentPlusPending() public view {
-        assertEq(pool.backingTotal(1), handler.unspentSum(1) + pool.pendingTotal(1), "backing SEI");
-        assertEq(pool.backingTotal(2), handler.unspentSum(2) + pool.pendingTotal(2), "backing USDC");
+        assertEq(pool.backingTotal(1), handler.unspentSum(1), "backing native");
+        assertEq(pool.backingTotal(2), handler.unspentSum(2), "backing USDC");
+        assertEq(pool.backingTotal(3), handler.unspentSum(3), "backing USDG");
         assertEq(address(pool).balance, pool.backingTotal(1) + handler.ghostDonated(1), "balance SEI");
         assertEq(usdc.balanceOf(address(pool)), pool.backingTotal(2) + handler.ghostDonated(2), "balance USDC");
+        assertEq(usdg.balanceOf(address(pool)), pool.backingTotal(3) + handler.ghostDonated(3), "balance USDG");
     }
 
     function invariant_ghostLedgerMatchesPool() public view {
-        assertEq(pool.pendingTotal(1), handler.ghostPending(1));
-        assertEq(pool.pendingTotal(2), handler.ghostPending(2));
         assertEq(handler.unspentSum(1), handler.ghostUnspent(1));
         assertEq(handler.unspentSum(2), handler.ghostUnspent(2));
+        assertEq(handler.unspentSum(3), handler.ghostUnspent(3));
         assertEq(pool.nextIndex(), handler.ghostLeaves());
     }
 
@@ -328,7 +292,7 @@ contract BatinPoolInvariantTest is StdInvariant, Test {
     }
 }
 
-contract BatinFuzzTest is Test {
+contract BatinFuzzTest is Test, PoolParams {
     uint256 constant R = 21888242871839275222246405745257275088548364400416034343698204186575808495617;
 
     /// Batch approval root == root after the same pairs inserted one call at a time.
@@ -356,15 +320,7 @@ contract BatinFuzzTest is Test {
     /// Shield amount limits: anything above the per-deposit cap reverts before the verifier runs.
     function testFuzz_shieldCapAndKind(uint256 amount, int256 ext) public {
         MockUSDC u = new MockUSDC();
-        BatinPool p = new BatinPool(
-            IJoinSplitVerifier(address(new AcceptAllVerifier())),
-            address(u),
-            address(this),
-            20,
-            [uint256(100 ether), 500e6, 10_000 ether, 25_000e6],
-            0, // leaf fee off in invariant harness
-            0 // no deposit sunset
-        );
+        BatinPool p = new BatinPool(_poolParams(IJoinSplitVerifier(address(new AcceptAllVerifier())), address(u), 20, _defaultCaps(), 0, 0));
         BatinPool.Proof memory pr;
         BatinPool.TxArgs memory a;
         a.root = p.currentRoot();
@@ -386,15 +342,7 @@ contract BatinFuzzTest is Test {
     /// Unshield amounts outside (-2^96, 0) are rejected.
     function testFuzz_extAmountRange(int256 ext) public {
         MockUSDC u = new MockUSDC();
-        BatinPool p = new BatinPool(
-            IJoinSplitVerifier(address(new AcceptAllVerifier())),
-            address(u),
-            address(this),
-            20,
-            [uint256(100 ether), 500e6, 10_000 ether, 25_000e6],
-            0, // leaf fee off in invariant harness
-            0 // no deposit sunset
-        );
+        BatinPool p = new BatinPool(_poolParams(IJoinSplitVerifier(address(new AcceptAllVerifier())), address(u), 20, _defaultCaps(), 0, 0));
         vm.assume(ext <= -int256(1 << 96));
         BatinPool.Proof memory pr;
         BatinPool.TxArgs memory a;

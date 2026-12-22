@@ -95,9 +95,11 @@ const baseUsdc = (a: Hex) => base.readContract({ address: BASE_SEPOLIA_DEPLOYMEN
 const seiWallet = (account: any) => createWalletClient({ account, chain: ATLANTIC_2, transport: http(SEI_RPC) });
 const baseWallet = (account: any) => createWalletClient({ account, chain: BASE_SEPOLIA, transport: http(BASE_RPC) });
 
-const BUILD = new URL("../../circuits/build/", import.meta.url).pathname;
+// Deployed testnet pools are depth 20 / 11-input: prove with the legacy
+// artifacts, never packages/circuits/build (depth-27 candidate).
+const BUILD = new URL("../../circuits/legacy-depth20/", import.meta.url).pathname;
 const prover = (input: Record<string, unknown>) =>
-  snarkjs.groth16.fullProve(input, BUILD + "main_joinsplit_js/main_joinsplit.wasm", BUILD + "joinsplit_final.zkey");
+  snarkjs.groth16.fullProve(input, BUILD + "main_joinsplit.wasm", BUILD + "joinsplit_final.zkey");
 const senderKeys = deriveKeys(Buffer.from(secrets.senderSeedHex, "hex"));
 const receiverKeys = deriveKeys(Buffer.from(secrets.receiverSeedHex, "hex"));
 const receiverBatin = encodeAddress({ ownerPub: receiverKeys.ownerPub, viewPub: receiverKeys.viewPub });
@@ -358,7 +360,7 @@ try {
     // SDK SolverQuote shape, built by hand: the SDK parser still expects an EVM
     // destinationAddress (phase 3), but claimLinkToSolver only needs these fields.
     const sdkQuote: any = {
-      id: quote.id, status: quote.status, chainId: 84532, destinationAddress: receiverBatin,
+      id: quote.id, status: quote.status, assetId: 2n, chainId: 84532, destinationAddress: receiverBatin,
       amount: BigInt(quote.amount), fee: BigInt(quote.fee), payoutAmount: payout,
       batinAddress: quote.batinAddress, expiresAt: quote.expiresAt, createdAt: quote.createdAt,
       payoutTxHash: null, explorerUrl: quote.explorerUrl, raw: quote,

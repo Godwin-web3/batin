@@ -36,9 +36,11 @@ secrets.receiver2SeedHex ??= Buffer.from(generateSeed()).toString("hex");
 saveSecrets();
 const funder = load(process.env.FUNDER_SECRETS ?? "", {});
 if (!funder.senderSeedHex) throw new Error("FUNDER_SECRETS with senderSeedHex (shielded Sei USDC) required");
-const BUILD = new URL("../../circuits/build/", import.meta.url).pathname;
+// Deployed testnet pools are depth 20 / 11-input: prove with the legacy
+// artifacts, never packages/circuits/build (depth-27 candidate).
+const BUILD = new URL("../../circuits/legacy-depth20/", import.meta.url).pathname;
 const prover = (input: Record<string, unknown>) =>
-  snarkjs.groth16.fullProve(input, BUILD + "main_joinsplit_js/main_joinsplit.wasm", BUILD + "joinsplit_final.zkey");
+  snarkjs.groth16.fullProve(input, BUILD + "main_joinsplit.wasm", BUILD + "joinsplit_final.zkey");
 const sei = publicClient("https://evm-rpc-testnet.sei-apis.com", ATLANTIC_2);
 const senderKeys = deriveKeys(Buffer.from(funder.senderSeedHex, "hex"));
 const receiverKeys = deriveKeys(Buffer.from(secrets.receiverSeedHex, "hex"));

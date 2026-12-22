@@ -254,5 +254,117 @@
       }
     ]
   },
-  "usdc": "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
+  "usdc": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+  "redeploy20261221": {
+    "note": "Depth-27 multi-asset instant-shield pool (freeze contracts, shield-dummy-only circuit 16006 constraints). Supersedes current (15 Dec depth-20 ASP pool) for new shields; old pool remains for old-shield rescue only. Testnet only, unaudited, single-party setup.",
+    "deployedAt": "2026-12-21",
+    "deployer": "0xd53802c416195560bdba2b63FfB91F657cDEC6ff",
+    "pool": "0xCbdDF68bb92B75e094533de26b0e287b9fB435BF",
+    "verifier": "0x5248725894242467dE2e81acff983C37D0fE5C8E",
+    "mockUsdg": "0xE7fC362c1389BfbA9c799E312f31F2F746a53361",
+    "poseidon5": "0xc479ABfb05501EBAdC2B11973Da8360641e98cd2",
+    "escrowFactories": {
+      "2": "0x188F5828d11f6c9b3E093F6dd9e3CFf81E7Bc3A1",
+      "3": "0xbE26214FF631b5D8BaBaaD3E80A0f5d96286f605"
+    },
+    "escrowMaxFeeAbs": "1000000",
+    "cctpWrapper": "0x3aeA3E8a51e4A8724c7aC6dbAEaB12Be4e8Bdf28",
+    "levels": 27,
+    "leafFeeWei": "0",
+    "depositsCloseAt": "0",
+    "assets": [
+      {
+        "id": 1,
+        "symbol": "ETH",
+        "token": null,
+        "maxDeposit": "1 ETH",
+        "poolCap": "10 ETH",
+        "minDeposit": "0"
+      },
+      {
+        "id": 2,
+        "symbol": "USDC",
+        "token": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+        "maxDeposit": "500 USDC",
+        "poolCap": "25000 USDC",
+        "minDeposit": "0"
+      },
+      {
+        "id": 3,
+        "symbol": "USDG (mock)",
+        "token": "0xE7fC362c1389BfbA9c799E312f31F2F746a53361",
+        "maxDeposit": "500 USDG",
+        "poolCap": "25000 USDG",
+        "minDeposit": "0"
+      }
+    ],
+    "txs": [
+      {
+        "contract": "Groth16Verifier",
+        "address": "0x5248725894242467dE2e81acff983C37D0fE5C8E",
+        "tx": "0x782346606e5dd1672a7234fd10b9eb4f4777bdc3335d6d40333e2d86c2d29f0d",
+        "block": 74840287,
+        "gasUsed": 571213
+      },
+      {
+        "contract": "MockUSDG",
+        "address": "0xE7fC362c1389BfbA9c799E312f31F2F746a53361",
+        "tx": "0xcf2a01b3ae091599ae8b5f63ec082cc293ce1964828460ef269d4de86d8a6d81",
+        "block": 74840287,
+        "gasUsed": 410331
+      },
+      {
+        "contract": "BatinPool",
+        "address": "0xCbdDF68bb92B75e094533de26b0e287b9fB435BF",
+        "tx": "0x8a7e163d0030b5895fe713d6caf08891a15f854c82afbec4e54c6c9a257d8722",
+        "block": 74840287,
+        "gasUsed": 2992715
+      },
+      {
+        "contract": "Poseidon5",
+        "address": "0xc479ABfb05501EBAdC2B11973Da8360641e98cd2",
+        "tx": "0x009028cece802a0c9ca2896e640ef1cac144a9d7d1aa1fc9bfbbfe3245a0a0d8",
+        "block": 74840528,
+        "gasUsed": 4261625
+      },
+      {
+        "contract": "EscrowShieldFactory asset2",
+        "address": "0x188F5828d11f6c9b3E093F6dd9e3CFf81E7Bc3A1",
+        "tx": "0x43abb7c03eb30c7abab209386c2711773823ae410712f82d8002f6ba34d2ba99",
+        "block": 74840528,
+        "gasUsed": 2261594
+      },
+      {
+        "contract": "EscrowShieldFactory asset3",
+        "address": "0xbE26214FF631b5D8BaBaaD3E80A0f5d96286f605",
+        "tx": "0x0e0f58624e2e6dbcce34e75da4a86e581c35a6cc1615ea13c3fb33d38535a78f",
+        "block": 74840529,
+        "gasUsed": 2261594
+      },
+      {
+        "contract": "CctpShieldWrapper",
+        "address": "0x3aeA3E8a51e4A8724c7aC6dbAEaB12Be4e8Bdf28",
+        "tx": "0xfb4849ca972bd0404b766db6d8494ea55c43a9c5fe660c00b876f5cfd08b77c0",
+        "block": 74840585,
+        "gasUsed": 1936876
+      }
+    ],
+    "deployBlock": 74840287,
+    "robinhoodTestnet": {
+      "chainId": 46630,
+      "status": "not deployed \u2014 deployer balance 0, faucet blocker (checked 2026-12-21)"
+    },
+    "proofTxs": {
+      "script": "packages/e2e/scripts/base-sepolia-redeploy-proof.ts",
+      "shield5Usdg": "0xbcb7d852111ebfd13ac891e85f0a96d34324961157714d4bd049f1fc828cd3c5",
+      "send2Usdg": "0x436c330f63174039f907969e2446fed545a51137e2b9f64e162923dafadaed50",
+      "createLink1Usdg": "0xc328c2f6e3eef2e218b71467c593971b00356a15ab548043df46fc2069e65fee",
+      "claimLink1Usdg": "0x326c07ba523a862efb32095516ca73fb696f843bcf05b0f889f624b15e520a53",
+      "emergencyExit1Usdg": "0xa937cd0da2e8875603d703bc5cb1197e4a6faef99711f110a7d044f1b626f2be",
+      "escrowSweep1Usdg": "0x4241fd34a0dd065a65e4c87123ce8bad4c7217f76450c7da8d57b3b5ba60d92a",
+      "oldShieldUsdc": "0xff9ee494496e97f76d45068f0bbfc92b30b9618ecf4f62c7ad7a1ae05c2d2a9c",
+      "oldAspApprove": "0x73eee7698a599f850323640be75dcac2e8e33b994b406e744462dac73c787133",
+      "oldUnshieldUsdc": "0x8f58895ab39cd02dc9dbc29560b0de3cb74b98c30a8fc491c577bbe1a014a6dd"
+    }
+  }
 }

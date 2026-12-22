@@ -236,3 +236,62 @@ test("stellar events: decode + pagination + retention error (mock RPC)", async (
   const staleRpc = { getEvents: async () => page([], "c", cfg.deployLedger + 1) };
   await assert.rejects(fetchStellarPoolEvents(cfg, staleRpc as never, {}), EventRetentionError);
 });
+
+import { verifyAssembledInvokeTx, scAddress, scI128 } from "../src/stellar/pool.ts";
+
+test("assembled invoke tx is verified before signing (hostile RPC auth/fee refused)", () => {
+  const kp = StellarSdk.Keypair.random();
+  const sac = STELLAR_TESTNET.assets["2"].sac;
+  const args = [scAddress(kp.publicKey()), scI128(500n)];
+  const build = () => new StellarSdk.TransactionBuilder(new StellarSdk.Account(kp.publicKey(), "100"), {
+    fee: "1000000", networkPassphrase: StellarSdk.Networks.TESTNET,
+  }).addOperation(StellarSdk.Operation.invokeContractFunction({ contract: POOL, function: "shield", args: args as never }))
+    .setTimeout(180).build();
+  const inv = (contract: string, fn: string, a: unknown[], subs: unknown[] = []) =>
+    new StellarSdk.xdr.SorobanAuthorizedInvocation({
+      function: StellarSdk.xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+        new StellarSdk.xdr.InvokeContractArgs({
+          contractAddress: StellarSdk.Address.fromString(contract).toScAddress(), functionName: fn, args: a as never,
+        })),
+      subInvocations: subs as never,
+    });
+  const assemble = (entry: unknown, resourceFee = 50_000n) => {
+    const data = new StellarSdk.xdr.SorobanTransactionData({
+      ext: StellarSdk.xdr.SorobanTransactionDataExt.v0(),
+      resources: new StellarSdk.xdr.SorobanResources({
+        footprint: new StellarSdk.xdr.LedgerFootprint({ readOnly: [], readWrite: [] }),
+        instructions: 1_000_000, diskReadBytes: 0, writeBytes: 0,
+      }),
+      resourceFee,
+    });
+    const sim = {
+      transactionData: data.toXDR("base64"), minResourceFee: resourceFee.toString(),
+      results: [{ auth: [(entry as any).toXDR("base64")], xdr: StellarSdk.xdr.ScVal.scvVoid().toXDR("base64") }],
+      latestLedger: 1,
+    };
+    return StellarSdk.rpc.assembleTransaction(build(), sim as never).build();
+  };
+  const entry = (subs: unknown[]) => new StellarSdk.xdr.SorobanAuthorizationEntry({
+    credentials: StellarSdk.xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
+    rootInvocation: inv(POOL, "shield", args, subs),
+  });
+  const expected = {
+    source: kp.publicKey(), contractId: POOL, fn: "shield", args,
+    networkPassphrase: StellarSdk.Networks.TESTNET,
+  };
+  const pullToPool = inv(sac, "transfer", [scAddress(kp.publicKey()), scAddress(POOL), scI128(500n)]);
+  // Honest assembly: pool pulls the shield amount from the signer. Accepted.
+  verifyAssembledInvokeTx(assemble(entry([pullToPool])), expected);
+  // Hostile RPC: auth entry also authorizes a transfer to an attacker.
+  const attacker = StellarSdk.Keypair.random().publicKey();
+  const drain = inv(sac, "transfer", [scAddress(kp.publicKey()), scAddress(attacker), scI128(999_999n)]);
+  assert.throws(() => verifyAssembledInvokeTx(assemble(entry([pullToPool, drain])), expected), /refusing to sign/);
+  // Hostile RPC: inflated resource fee drains XLM through the fee.
+  assert.throws(() => verifyAssembledInvokeTx(assemble(entry([pullToPool]), 500_000_000n), expected), /fee/);
+  // Hostile RPC: root invocation swapped for another contract function.
+  const swapped = new StellarSdk.xdr.SorobanAuthorizationEntry({
+    credentials: StellarSdk.xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
+    rootInvocation: inv(sac, "transfer", [scAddress(kp.publicKey()), scAddress(attacker), scI128(1n)]),
+  });
+  assert.throws(() => verifyAssembledInvokeTx(assemble(swapped), expected), /refusing to sign/);
+});

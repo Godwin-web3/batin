@@ -23,7 +23,7 @@ import {
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import * as StellarSdk from "@stellar/stellar-sdk";
-import { decodeAddress, escrowShieldAddress, randomField, verifyShieldAuth, BatinStellarWallet, type Prover } from "../../sdk/src/index.ts";
+import { decodeAddress, escrowShieldAddress, escrowShieldAddressV2, randomField, verifyShieldAuth, BatinStellarWallet, type Prover } from "../../sdk/src/index.ts";
 import type { StellarKeypair } from "../../sdk/src/stellar/pool.ts";
 import { SolverError } from "./errors.ts";
 import type { ShieldRequester } from "./shieldRequest.ts";
@@ -47,6 +47,48 @@ export const ESCROW_FACTORIES: Record<string, { factory: Hex; poseidon5: Hex }> 
   bnb: { factory: "0xd6fcd7ecd8b59039746d7c2c2e8168ba07577f0f", poseidon5: "0x2ef273470de68ca8642112b82c61e61dbf8eccf4" },
   celo: { factory: "0xfa9fb7bc847068e5edf177152a6c7c51c1c1ed5a", poseidon5: "0xbca5205e087f3e7187a13e9c38ae8cf9faafa47f" },
 };
+/** Fixed per-asset escrow generation (freeze contracts): one factory per
+ *  (chain, asset), instant-shield pool, fee paid at sweep (watcher sweeps
+ *  fee 0), rolling 24h fee cap, Swept re-emits blinding for recovery.
+ *  Registry is chain -> assetId -> factory/token; env ESCROW_REGISTRY_JSON
+ *  overrides/merges per chain for redeploys. */
+export interface EscrowAssetCfg { factory: Hex; token: Hex; poseidon5: Hex; maxFeeAbs: string }
+export interface EscrowChainCfg { pool: Hex; assets: Record<string, EscrowAssetCfg> }
+export const DEFAULT_ESCROW_REGISTRY: Record<string, EscrowChainCfg> = {
+  base: {
+    pool: "0xCbdDF68bb92B75e094533de26b0e287b9fB435BF",
+    assets: {
+      "2": { factory: "0x188F5828d11f6c9b3E093F6dd9e3CFf81E7Bc3A1", token: "0x036CbD53842c5426634e7929541eC2318f3dCF7e", poseidon5: "0xc479ABfb05501EBAdC2B11973Da8360641e98cd2", maxFeeAbs: "1000000" },
+      "3": { factory: "0xbE26214FF631b5D8BaBaaD3E80A0f5d96286f605", token: "0xE7fC362c1389BfbA9c799E312f31F2F746a53361", poseidon5: "0xc479ABfb05501EBAdC2B11973Da8360641e98cd2", maxFeeAbs: "1000000" },
+    },
+  },
+  // Robinhood Chain testnet gen-3 pool, MockUSDG asset 3 only
+  // (deployments/robinhood-testnet.json). Instant shield, no ASP stage:
+  // the generic v2 watcher sweeps it like Base.
+  robinhood: {
+    pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca",
+    assets: {
+      "3": { factory: "0x6c90875714f92934a0134b725d639ef83548897e", token: "0x6A57A748771f2d499E4B499B51075feB382218A2", poseidon5: "0x51e3bca940aebf614b994fcfac9ab2db6e0e792d", maxFeeAbs: "1000000" },
+    },
+  },
+};
+export function parseEscrowRegistry(json: string | null | undefined): Record<string, EscrowChainCfg> {
+  const out: Record<string, EscrowChainCfg> = JSON.parse(JSON.stringify(DEFAULT_ESCROW_REGISTRY));
+  if (!json) return out;
+  const parsed = JSON.parse(json);
+  for (const [chain, cfg] of Object.entries<any>(parsed)) {
+    if (!cfg?.pool || !cfg?.assets) throw new Error(`ESCROW_REGISTRY_JSON: ${chain} needs pool + assets`);
+    out[chain] = cfg;
+  }
+  return out;
+}
+const ESCROW_FACTORY_V2_ABI = parseAbi(["function deploy(uint256,uint256,uint256,uint256) returns (address)"]);
+const ESCROW_V2_ABI = parseAbi([
+  // Freeze TxArgs carries outputCount; fee paid to sweeper at sweep time.
+  "function sweep((uint256[2],uint256[2][2],uint256[2]),(bytes32,bytes32[2],bytes32[2],int256,uint256,uint256,uint256),(address,address,bytes,bytes),uint256,uint256) payable returns (uint256)",
+  "function availableBalance() view returns (uint256)",
+  "event Swept(address indexed sweeper, uint256 netAmount, uint256 fee, uint256 firstLeafIndex, uint256 blinding)",
+]);
 const ESCROW_FACTORY_ABI = parseAbi(["function deploy(uint256,uint256) returns (address)"]);
 const ESCROW_ABI = parseAbi([
   // Payable: msg.value must equal pool.leafFeeWei(), forwarded to pool.shield.
@@ -88,6 +130,10 @@ const CHAINS: Record<string, { id: number; rpc: string; usdc: Hex; pool: Hex }> 
   elysium: { id: 99801, rpc: "https://testnet-rpc.elysium.kinetiq.xyz", usdc: "0x6A57A748771f2d499E4B499B51075feB382218A2", pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca" },
   bnb: { id: 97, rpc: "https://bsc-testnet-rpc.publicnode.com", usdc: "0x6A57A748771f2d499E4B499B51075feB382218A2", pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca" },
   celo: { id: 11142220, rpc: "https://forno.celo-sepolia.celo-testnet.org", usdc: "0x01C5C0122039549AD1493B8220cABEdD739BC44E", pool: "0x4451f9364AC7CF3f4a1791b6C613F471A969AB45" },
+  // usdc field = MockUSDG (asset 3); no legacy vault/escrow factory here,
+  // this entry exists so the generic per-asset escrow watcher can build
+  // clients for robinhood:3.
+  robinhood: { id: 46630, rpc: "https://rpc.testnet.chain.robinhood.com", usdc: "0x6A57A748771f2d499E4B499B51075feB382218A2", pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca" },
 };
 const FACTORY_ABI = parseAbi([
   "function vaultAddress(bytes32) view returns (address)",
@@ -156,13 +202,23 @@ export class ShieldAddresses {
   #busy = false;
   #stellarReady = new Set<string>();
   #receiptsFile: string;
-  #receipts: {receiver:string;chain:string;amount:string;tx:string;depositId:string|null;at:string}[] = [];
+  // assetId: 2 USDC, 3 USDG, 4 cNGN. Receipts recorded before assetId
+  // existed have no field; those sweeps were USDC-only, so reads
+  // normalise them to 2 (see receipts()).
+  #receipts: {receiver:string;chain:string;assetId?:number;amount:string;tx:string;depositId:string|null;at:string}[] = [];
+  #escrowRegistry: Record<string, EscrowChainCfg>;
+  #rpcs: Record<string, string>;
 
   constructor(opts: {
     file: string; evmPrivateKey: Hex; seed: Uint8Array; prover: ShieldRequester;
     groth16: Prover; stellarAsp?: StellarKeypair | null;
     approve: (chain: string, id: bigint, commitments: string[]) => Promise<void>;
+    escrowRegistry?: Record<string, EscrowChainCfg>;
+    /** Per-chain RPC overrides (e.g. ROBINHOOD_RPC_URL); default: CHAINS rpc. */
+    rpcs?: Record<string, string>;
   }) {
+    this.#escrowRegistry = opts.escrowRegistry ?? DEFAULT_ESCROW_REGISTRY;
+    this.#rpcs = opts.rpcs ?? {};
     this.#file = opts.file;
     this.#key = opts.evmPrivateKey;
     this.#seed = opts.seed;
@@ -194,8 +250,9 @@ export class ShieldAddresses {
     }
   }
 
-  #record(receiver:string,chain:string,amount:bigint,tx:string,depositId:bigint|null){
-    this.#receipts.push({receiver,chain,amount:amount.toString(),tx,depositId:depositId?.toString()??null,at:new Date().toISOString()});
+  #record(receiver:string,chain:string,assetId:number,amount:bigint,tx:string,depositId:bigint|null){
+    if (assetId !== 2 && assetId !== 3 && assetId !== 4) throw new Error(`shield receipt assetId must be 2, 3 or 4, got ${assetId}`);
+    this.#receipts.push({receiver,chain,assetId,amount:amount.toString(),tx,depositId:depositId?.toString()??null,at:new Date().toISOString()});
     this.#receipts=this.#receipts.slice(-500);
     writeFileSync(this.#receiptsFile, JSON.stringify(this.#receipts,null,2));
   }
@@ -209,7 +266,7 @@ export class ShieldAddresses {
     try { decodeAddress(receiver); } catch { throw new SolverError("BAD_RECEIVER","Send a valid batin receiver.",422); }
     if(!opts.serverSecretOk && !verifyShieldAuth(receiver,"receipts","",body?.auth))
       throw new SolverError("UNAUTHORIZED","Receipts need the receiver's signature.",403);
-    return { receipts: this.#receipts.filter(r=>r.receiver===receiver && (!since || r.at>=since)) };
+    return { receipts: this.#receipts.filter(r=>r.receiver===receiver && (!since || r.at>=since)).map(r=>({ ...r, assetId: r.assetId ?? 2 })) };
   }
   #save() {
     writeFileSync(this.#file, JSON.stringify([...this.#entries.values()], null, 2));
@@ -227,7 +284,8 @@ export class ShieldAddresses {
   }
 
   #clients(chainName: string) {
-    const c = CHAINS[chainName];
+    const base = CHAINS[chainName];
+    const c = this.#rpcs[chainName] ? { ...base, rpc: this.#rpcs[chainName] } : base;
     const chain = defineChain({
       id: c.id, name: chainName,
       nativeCurrency: { name: "Native", symbol: "NATIVE", decimals: 18 },
@@ -241,12 +299,26 @@ export class ShieldAddresses {
   }
 
   #escrowFor(receiver: string, slot: number): Record<string, string> {
-    const ownerPub = decodeAddress(receiver).ownerPub;
+    const decoded = decodeAddress(receiver); const ownerPub = decoded.ownerPub;
     const out: Record<string, string> = {};
     for (const [name, cfg] of Object.entries(ESCROW_FACTORIES)) {
       out[name] = escrowShieldAddress(
         { factory: cfg.factory, pool: CHAINS[name].pool, usdc: CHAINS[name].usdc, poseidon5: cfg.poseidon5 },
-        ownerPub, BigInt(slot));
+        ownerPub, decoded.viewPub, BigInt(slot));
+    }
+    return out;
+  }
+
+  /** Per-(chain, asset) fixed escrow addresses, keyed "chain:assetId". */
+  #escrowV2For(receiver: string, slot: number): Record<string, string> {
+    const decoded = decodeAddress(receiver);
+    const out: Record<string, string> = {};
+    for (const [chain, cfg] of Object.entries(this.#escrowRegistry)) {
+      for (const [assetId, a] of Object.entries(cfg.assets)) {
+        out[`${chain}:${assetId}`] = escrowShieldAddressV2(
+          { factory: a.factory, pool: cfg.pool, assetId: BigInt(assetId), token: a.token, maxFeeAbs: BigInt(a.maxFeeAbs), poseidon5: a.poseidon5 },
+          decoded.ownerPub, decoded.viewPub, BigInt(slot));
+      }
     }
     return out;
   }
@@ -347,10 +419,15 @@ export class ShieldAddresses {
     for (const slot of entry.slots)
       if (slot.status === "active" && slot.expiresAt && slot.expiresAt < now) slot.status = "expired";
     this.#save();
+    // shieldAddresses carries legacy chain keys plus "chain:assetId" keys
+    // for the fixed per-asset escrows (the app publishes those; legacy
+    // chain keys stay for watcher continuity / old-shield rescue).
+    const standing = { ...entry.vaults, ...this.#escrowV2For(receiver, entry.escrowSlot ?? 0) };
     return {
-      receiver, shieldAddresses: entry.vaults, unavailable,
-      slots: entry.slots.map(({ id, label, mode, createdAt, expiresAt, status, vaults }) =>
-        ({ id, label, mode, createdAt, expiresAt, status, shieldAddresses: vaults })),
+      receiver, shieldAddresses: standing, unavailable,
+      slots: entry.slots.map(({ id, label, mode, createdAt, expiresAt, status, vaults, escrowSlot }) =>
+        ({ id, label, mode, createdAt, expiresAt, status,
+           shieldAddresses: { ...vaults, ...(escrowSlot !== undefined ? this.#escrowV2For(receiver, escrowSlot) : {}) } })),
     };
   }
 
@@ -629,6 +706,29 @@ export class ShieldAddresses {
               }
             });
           }
+          // Fixed per-asset escrows: watch every registered (chain, asset)
+          // token balance at the receiver's derived escrow for this slot.
+          if (t.escrowSlot !== undefined) {
+            for (const [chainName, cfg] of Object.entries(this.#escrowRegistry)) {
+              for (const [assetId, a] of Object.entries(cfg.assets)) {
+                const addr = this.#escrowV2For(entry.receiver, t.escrowSlot)[`${chainName}:${assetId}`] as Hex;
+                const run = () => this.#sweepEscrowV2(chainName, Number(assetId), entry.receiver, addr, t.escrowSlot!);
+                checks.push(async (): Promise<Job | null> => {
+                  try {
+                    const { cfg: chainCfg, chain } = this.#clients(chainName);
+                    const pub = createPublicClient({ chain, transport: http(chainCfg.rpc, { timeout: 4_000, retryCount: 0 }) });
+                    const bal = await pub.readContract({
+                      address: a.token, abi: ERC20, functionName: "balanceOf", args: [addr],
+                    }) as bigint;
+                    return bal >= MIN ? { name: `${chainName}:${assetId}`, addr, run } : null;
+                  } catch (e) {
+                    console.error(`shield-address check ${chainName}:${assetId} ${addr}:`, (e as Error).message);
+                    return null;
+                  }
+                });
+              }
+            }
+          }
         }
       }
       // Bounded concurrency (RPCs rate-limit bursts) and a hard deadline:
@@ -671,7 +771,7 @@ export class ShieldAddresses {
     if (bal < MIN) return;
     const code = await pub.getCode({ address: escrow });
     if (!code || code === "0x") {
-      const ownerPub = decodeAddress(receiver).ownerPub;
+      const decoded = decodeAddress(receiver); const ownerPub = decoded.ownerPub;
       const dh = await wal.writeContract({
         address: ESCROW_FACTORIES[chainName].factory, abi: ESCROW_FACTORY_ABI,
         functionName: "deploy", args: [ownerPub, BigInt(slot)],
@@ -700,9 +800,55 @@ export class ShieldAddresses {
     if (rc.status !== "success") throw new Error(`escrow sweep reverted ${sh}`);
     const depId = this.#depositId(rc.logs, cfg.pool, proof.commitments[0]);
     console.log(`shield-address escrow swept ${amount} on ${chainName} escrow=${escrow} tx=${sh} deposit=${depId}`);
-    this.#record(receiver, chainName, amount, sh, depId);
+    this.#record(receiver, chainName, 2, amount, sh, depId);
     if (depId !== null)
       await this.#approveOrQueue(chainName, depId, proof.commitments, { address: escrow, sweptAt: Date.now() });
+  }
+
+  /** Fixed per-asset escrow sweep: permissionless, fee 0, instant shield
+   *  (no ASP approval stage). Deploys the escrow via its factory first if
+   *  needed. Proof binds (assetId, amount, receiver) via the escrow's
+   *  on-chain commitment check. */
+  async #sweepEscrowV2(chainName: string, assetId: number, receiver: string, escrow: Hex, slot: number) {
+    const reg = this.#escrowRegistry[chainName];
+    const a = reg?.assets[String(assetId)];
+    if (!reg || !a) return;
+    const { pub, wal } = this.#clients(chainName);
+    const bal = await pub.readContract({
+      address: a.token, abi: ERC20, functionName: "balanceOf", args: [escrow],
+    }) as bigint;
+    if (bal < MIN) return;
+    const code = await pub.getCode({ address: escrow });
+    if (!code || code === "0x") {
+      const decoded = decodeAddress(receiver);
+      const dh = await wal.writeContract({
+        address: a.factory, abi: ESCROW_FACTORY_V2_ABI, functionName: "deploy",
+        args: [decoded.ownerPub, decoded.viewPub[0], decoded.viewPub[1], BigInt(slot)],
+      });
+      await pub.waitForTransactionReceipt({ hash: dh });
+    }
+    const available = await pub.readContract({
+      address: escrow, abi: ESCROW_V2_ABI, functionName: "availableBalance",
+    }).then((v) => v as bigint).catch(() => bal);
+    if (available < MIN) return;
+    const amount = available > MAX ? MAX : available;
+    const leafFeeWei = await readLeafFeeWei(pub as never, reg.pool);
+    const blinding = randomField();
+    const proof = await this.#prover.prove({ chain: chainName, assetId, amount: amount.toString(), receiver }, blinding);
+    const [pr, ar, ex] = proof.callArgs as any;
+    const sh = await wal.writeContract({
+      address: escrow, abi: ESCROW_V2_ABI, functionName: "sweep",
+      args: [[pr.a, pr.b, pr.c],
+        [ar.root, ar.nullifiers, ar.commitments, ar.extAmount, ar.fee, ar.publicAssetId, ar.outputCount ?? 2n],
+        [ex.recipient, ex.relayer, ex.encryptedOutput0, ex.encryptedOutput1], blinding, 0n] as any,
+      value: shieldValue(BigInt(assetId), amount, leafFeeWei),
+    });
+    const rc = await pub.waitForTransactionReceipt({ hash: sh });
+    if (rc.status !== "success") throw new Error(`escrow v2 sweep reverted ${sh}`);
+    const depId = this.#depositId(rc.logs, reg.pool, proof.commitments[0]);
+    console.log(`shield-address escrow v2 swept ${amount} asset ${assetId} on ${chainName} escrow=${escrow} tx=${sh} firstLeaf=${depId}`);
+    this.#record(receiver, chainName, assetId, amount, sh, depId);
+    // Instant shield: no approval queue. Note is spendable immediately.
   }
 
   async #sweepOne(chainName: string, receiver: string, vault: Hex, key: string = receiver) {
@@ -731,7 +877,7 @@ export class ShieldAddresses {
     const rc = await pub.waitForTransactionReceipt({ hash: sh });
     if (rc.status !== "success") throw new Error(`sweep reverted ${sh}`);
     const depId = this.#depositId(rc.logs, cfg.pool, proof.commitments[0]);
-    console.log(`shield-address swept ${amount} on ${chainName} vault=${vault} tx=${sh} deposit=${depId}`); this.#record(receiver,chainName,amount,sh,depId);
+    console.log(`shield-address swept ${amount} on ${chainName} vault=${vault} tx=${sh} deposit=${depId}`); this.#record(receiver,chainName,2,amount,sh,depId);
     if (depId !== null) await this.#approveOrQueue(chainName, depId, proof.commitments);
   }
 
@@ -769,7 +915,7 @@ export class ShieldAddresses {
     const rc = await pub.waitForTransactionReceipt({ hash: sh });
     if (rc.status !== "success") throw new Error(`sei sweep reverted ${sh}`);
     const depId = this.#depositId(rc.logs, cfg.pool, proof.commitments[0]);
-    console.log(`shield-address swept ${amount} on sei eoa=${acct.address} tx=${sh} deposit=${depId}`); this.#record(receiver,"sei",amount,sh,depId);
+    console.log(`shield-address swept ${amount} on sei eoa=${acct.address} tx=${sh} deposit=${depId}`); this.#record(receiver,"sei",2,amount,sh,depId);
     if (depId !== null) await this.#approveOrQueue("sei", depId, proof.commitments);
   }
 
@@ -791,7 +937,7 @@ export class ShieldAddresses {
       archiveUrl: "https://batin.online/api/stellar-events/v1",
     });
     const r = await wallet.shieldTo(2n, amount, receiver);
-    console.log(`shield-address swept ${amount} on stellar acct=${kp.publicKey()} tx=${r.hash} pending=${r.pending}`); this.#record(receiver,"stellar",amount/10n,r.hash,null);
+    console.log(`shield-address swept ${amount} on stellar acct=${kp.publicKey()} tx=${r.hash} pending=${r.pending}`); this.#record(receiver,"stellar",2,amount/10n,r.hash,null);
   }
 
   #depositId(logs: readonly any[], pool: Hex, commitment: string): bigint | null {

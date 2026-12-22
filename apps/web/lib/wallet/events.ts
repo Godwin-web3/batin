@@ -8,6 +8,7 @@ const EV = [
   parseAbiItem("event DepositPending(uint256 indexed id, address indexed depositor, uint256 assetId, uint256 amount, bytes32 commitment0, bytes32 commitment1, bytes encryptedOutput0, bytes encryptedOutput1)"),
   parseAbiItem("event DepositApproved(uint256 indexed id, uint256 firstLeafIndex)"),
   parseAbiItem("event DepositRefunded(uint256 indexed id, address indexed depositor, uint256 assetId, uint256 amount)"),
+  parseAbiItem("event Shielded(address indexed depositor, uint256 indexed assetId, uint256 amount, uint256 firstLeafIndex, uint256 outputCount, bytes32 commitment0, bytes32 commitment1, bytes encryptedOutput0, bytes encryptedOutput1)"),
   parseAbiItem("event NewCommitment(bytes32 indexed commitment, uint256 indexed leafIndex, bytes encryptedOutput)"),
   parseAbiItem("event NewNullifier(bytes32 indexed nullifier)"),
 ] as const;
@@ -73,10 +74,11 @@ const ARCHIVE = "/api/events/v1";
 // Keyed by chainId:pool — Elysium (99801) and BNB (97) pools share an address.
 const ARCHIVE_POOL_BY_CHAIN: Record<string, string> = {
   "1328:0xc0a0d2e64cb30afd4128748a34c767fd5cf1598d": "sei",
-  "84532:0x8c60c3469bbe0ef30f8cd4be892b41fd4aeecb27": "base",
+  "84532:0xcbddf68bb92b75e094533de26b0e287b9fb435bf": "base",
   "99801:0x301e4ed96fa1a6c40e1d2e750c9687b0bfcf34ca": "elysium",
   "97:0x301e4ed96fa1a6c40e1d2e750c9687b0bfcf34ca": "bnb",
   "11142220:0x4451f9364ac7cf3f4a1791b6c613f471a969ab45": "celo",
+  "46630:0x301e4ed96fa1a6c40e1d2e750c9687b0bfcf34ca": "robinhood",
 };
 const archiveUrl = (pool: string, chainId?: number) => `${ARCHIVE}?pool=${ARCHIVE_POOL_BY_CHAIN[`${chainId}:${pool.toLowerCase()}`] ?? "sei"}`;
 /** Behind by more than this: one archive fetch beats hundreds of log ranges. */
@@ -92,7 +94,7 @@ function leavesOf(logs: RawLog[]): bigint[] | null {
 const h32 = (x: bigint) => ("0x" + x.toString(16).padStart(64, "0")) as Hex;
 
 /** Loads the server's copy and keeps it only if its leaves hash to a root the pool knows. */
-async function adoptArchive(client: PublicClient, address: Hex, cache: Cache): Promise<boolean> {
+async function adoptArchive(client: PublicClient, address: Hex, cache: Cache, depth = TREE_DEPTH): Promise<boolean> {
   try {
     const r = await fetch(archiveUrl(cache.pool, cache.chainId) + "&extend=1", { cache: "no-store" });
     if (!r.ok) return false;
@@ -101,7 +103,7 @@ async function adoptArchive(client: PublicClient, address: Hex, cache: Cache): P
     const merged = mergeLogs(cache.logs, a.logs);
     const leaves = leavesOf(merged);
     if (!leaves?.length) return false;
-    const known = (await client.readContract({ address, abi: BATIN_POOL_ABI, functionName: "isKnownRoot", args: [h32(fullTreeRoot(leaves, TREE_DEPTH))] })) as boolean;
+    const known = (await client.readContract({ address, abi: BATIN_POOL_ABI, functionName: "isKnownRoot", args: [h32(fullTreeRoot(leaves, depth))] })) as boolean;
     if (!known) return false;
     cache.logs = merged;
     cache.to = a.to;
@@ -132,7 +134,7 @@ export interface SyncInfo { latest: bigint; leaves: number; fetchedRanges: numbe
 /** Brings the local event cache up to the chain head (at least minBlock) and returns all pool events. */
 export async function syncPoolEvents(
   client: PublicClient, address: Hex, deployBlock: bigint, minBlock = 0n, onProgress?: (done: number, total: number) => void,
-  opts: { chunk?: bigint; archive?: boolean } = {},
+  opts: { chunk?: bigint; archive?: boolean; depth?: number } = {},
 ): Promise<{ events: PoolEvents; info: SyncInfo }> {
   // Base sync uses 10,000-block chunks (PublicNode) + the verified archive;
   // the official Base RPC's 200-block cap stalled sync when days behind.
@@ -144,7 +146,7 @@ export async function syncPoolEvents(
   for (let attempt = 0; ; attempt++) {
     let latest = await client.getBlockNumber();
     for (let i = 0; latest < minBlock && i < 40; i++) { await new Promise((r) => setTimeout(r, 500)); latest = await client.getBlockNumber(); }
-    if (useArchive && attempt === 0 && latest - BigInt(cache.to) > PRUNE_RISK) await adoptArchive(client, address, cache);
+    if (useArchive && attempt === 0 && latest - BigInt(cache.to) > PRUNE_RISK) await adoptArchive(client, address, cache, opts.depth ?? TREE_DEPTH);
     let from = BigInt(cache.to) + 1n - (attempt === 0 ? OVERLAP : 400n);
     if (from < deployBlock) from = deployBlock;
     const jobs: (() => Promise<any[]>)[] = [];
@@ -185,6 +187,7 @@ export function txIndex(pool: string): Map<string, string> {
   for (const l of c.logs) {
     if (l.e === "NewCommitment") m.set("cm:" + BigInt(l.a.commitment).toString(), l.tx);
     if (l.e === "DepositPending") m.set("dep:" + l.a.id, l.tx);
+    if (l.e === "Shielded") { m.set("dep:" + l.a.firstLeafIndex, l.tx); m.set("appr:" + l.a.firstLeafIndex, l.tx); }
     if (l.e === "DepositApproved") m.set("appr:" + l.a.id, l.tx);
     if (l.e === "DepositRefunded") m.set("ref:" + l.a.id, l.tx);
     if (l.e === "NewNullifier") m.set("nf:" + BigInt(l.a.nullifier).toString(), l.tx);
@@ -199,7 +202,7 @@ export function selfCommitments(pool: string, depositor: string | undefined, txH
   const dep = depositor?.toLowerCase();
   const txs = new Set(Array.from(txHashes, (h) => h.toLowerCase()));
   for (const l of c.logs) {
-    if (l.e === "DepositPending") {
+    if (l.e === "DepositPending" || l.e === "Shielded") {
       // The entry account, or any deposit this phone submitted (a connected wallet's
       // shield tx is in the activity log; the approve tx that inserts the notes may not be).
       const mine = (!!dep && l.a.depositor.toLowerCase() === dep) || txs.has(l.tx.toLowerCase());
@@ -227,6 +230,10 @@ function toEvents(logs: RawLog[]): PoolEvents {
     switch (l.e) {
       case "DepositPending":
         ev.deposits.push({ id: BigInt(x.id), depositor: x.depositor, assetId: BigInt(x.assetId), amount: BigInt(x.amount), c0: BigInt(x.commitment0), c1: BigInt(x.commitment1), enc0: bytesOf(x.encryptedOutput0), enc1: bytesOf(x.encryptedOutput1) });
+        break;
+      case "Shielded":
+        ev.deposits.push({ id: BigInt(x.firstLeafIndex), depositor: x.depositor, assetId: BigInt(x.assetId), amount: BigInt(x.amount), c0: BigInt(x.commitment0), c1: BigInt(x.commitment1), enc0: bytesOf(x.encryptedOutput0), enc1: bytesOf(x.encryptedOutput1), outputCount: BigInt(x.outputCount) });
+        ev.approved.push({ id: BigInt(x.firstLeafIndex), firstLeafIndex: BigInt(x.firstLeafIndex) });
         break;
       case "DepositApproved": ev.approved.push({ id: BigInt(x.id), firstLeafIndex: BigInt(x.firstLeafIndex) }); break;
       case "DepositRefunded": ev.refunded.push({ id: BigInt(x.id) }); break;

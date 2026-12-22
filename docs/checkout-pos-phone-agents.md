@@ -11,7 +11,7 @@ from Batin; lands in merchant private balance, receiver offline.
 Apps/shops link `https://batin.online/checkout?amount=2.5&name=Shop&reference=INV-1&success=https://…`
 or embed the Pay privately button (`checkoutEmbedSnippet` in @batin/sdk,
 `checkoutUrl` builder). Receiver passkey-creates claim identity if needed.
-Session API `POST /api/checkout/v1` actions: `create` {amount,reference,webhookUrl}
+Session API `POST /api/checkout/v1` actions: `create` {amount,assetId,reference,webhookUrl} (`assetId` 2 USDC default, 3 USDG, 4 cNGN; amount is in that asset)
 → {id,checkoutUrl,webhookSecret}; `status` {id,secret}; `mark_paid` {id,secret} fires
 HMAC-signed webhook (`x-batin-signature` = HMAC-SHA256 with key
 sha256hex(webhookSecret), over the raw payload). Paid-detection webhooks
@@ -27,6 +27,16 @@ lookup rate-limited. Payer enters number, gets payment link, pays privately.
 Testnet OTP shown on screen (no SMS provider yet); mainnet must send SMS and
 never return code. Operator knows mapping at registration; blinded lookup is
 mainnet hardening. Enumeration risk mitigated by rate limits, not eliminated.
+Update (Dave report track J, finding 10): the client id is an unsalted hash of
+a low-entropy number, so the server now stores only HMAC-SHA256(serverKey, id)
+(`BATIN_PHONE_HMAC_KEY`, >=32 chars; production refuses to run the directory
+without it) — a leaked store is no longer offline-enumerable. Online
+enumeration through the lookup endpoint remains rate-limited, not eliminated;
+closing it needs an OPRF/blind lookup protocol change. Rotating the key
+orphans existing entries (re-register); registration is off until SMS exists.
+Checkout return URLs (finding 9) are allowlisted: https anywhere, http only
+on loopback, batin: for native apps; javascript:/data:/credential-embedded
+URLs are refused at link creation and dropped when parsing.
 
 ## Agent payments — MCP
 Existing budgeted agent keys: per-payment + daily limits, recipient/host
@@ -51,6 +61,10 @@ no fake live claim. MoonPay/Swapped are buy-side only for Nigeria.
 - Checkout paid detection: solver records shield-sweep receipts
   (`/shield-receipts`); checkout session with receiver+amount flips to
   paid from on-chain shield deposit alone, webhook fires with tx proof.
+  Receipts and sessions both carry `assetId` and must match exactly: a
+  cNGN sweep never satisfies a USDC checkout (legacy receipts/sessions
+  without `assetId` are USDC). Merchant request links: v2/v3 are USDC,
+  v4 carries a non-USDC asset field; solver quotes sign `assetId`.
   mark_paid remains authenticated fallback.
 - Merchant dashboard (`/merchant`): today sales, pending vs paid,
   POS/checkout/request payments one list, copyable receipts, staff view

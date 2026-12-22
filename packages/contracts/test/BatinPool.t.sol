@@ -17,19 +17,10 @@ contract BatinPoolTest is PoolBase {
         assertEq(id1, 1);
         assertEq(TEST_POOL.balance, 1 ether);
         assertEq(usdc.balanceOf(TEST_POOL), 10e6);
-        assertEq(pool.pendingTotal(1), 1 ether);
-        assertEq(pool.pendingTotal(2), 10e6);
         assertEq(pool.backingTotal(1), 1 ether);
         assertEq(pool.backingTotal(2), 10e6);
-        assertEq(uint256(pool.depositState(id0)), 1, "pending");
-        assertEq(uint256(pool.depositState(999)), 0, "none");
-        assertEq(pool.nextIndex(), 0, "nothing in the tree before approval");
-
-        uint256 gApprove = _approve01();
-        assertEq(pool.nextIndex(), 2, "variable insertion: one leaf per shield");
-        assertEq(pool.pendingTotal(1), 0);
-        assertEq(pool.backingTotal(1), 1 ether, "approval keeps backing");
-        assertEq(uint256(pool.depositState(id0)), 2, "approved");
+        assertEq(pool.nextIndex(), 2, "instant shield: one leaf per shield");
+        uint256 gApprove = 0;
         assertEq(pool.currentRoot(), _step("transferUsdc").args.root, "on-chain root == TS model root");
 
         uint256 gTransferUsdc = _transact("transferUsdc", alice);
@@ -76,7 +67,7 @@ contract BatinPoolTest is PoolBase {
         // Redeploy the same pool address with a leaf fee; proofs bind pool+chain, not fee.
         deployCodeTo(
             "BatinPool.sol:BatinPool",
-            abi.encode(IJoinSplitVerifier(address(verifier)), USDC, asp, uint256(27), _caps(), uint256(1000), uint256(0)),
+            abi.encode(_params(_caps(), 1000, 0)),
             TEST_POOL
         );
         pool = BatinPool(payable(TEST_POOL));
@@ -114,111 +105,12 @@ contract BatinPoolTest is PoolBase {
         assertEq(TEST_POOL.balance, before + 1000, "fee locked in pool, never paid out");
     }
 
-    function test_batchApproveWritesOneRoot() public {
-        _shield("shieldSei", alice);
-        _shield("shieldUsdc", alice);
-        bytes32 before = pool.currentRoot();
-        vm.recordLogs();
-        _approve01();
-        Vm.Log[] memory logs = vm.getRecordedLogs();
-        uint256 rootEvents;
-        for (uint256 i; i < logs.length; ++i) {
-            if (logs[i].topics[0] == IncrementalMerkleTree.RootAdded.selector) ++rootEvents;
-        }
-        assertEq(rootEvents, 1, "one root per batch approval");
-        assertTrue(pool.isKnownRoot(before), "old roots stay valid");
-        assertTrue(pool.isKnownRoot(pool.currentRoot()));
-    }
 
     // ============================================================ ASP approval / ragequit
-    function test_onlyAspPosterApproves() public {
-        _shield("shieldSei", alice);
-        _shield("shieldUsdc", alice);
-        uint256[] memory ids = new uint256[](1);
-        bytes32[2][] memory cms = new bytes32[2][](1);
-        cms[0] = _pair("shieldSei");
-        uint256[] memory counts = new uint256[](1);
-        counts[0] = 1;
-        vm.prank(alice);
-        vm.expectRevert(BatinPool.NotAspPoster.selector);
-        pool.approve(ids, cms, counts);
-    }
 
-    function test_approveRejectsWrongCommitments() public {
-        _shield("shieldSei", alice);
-        uint256[] memory ids = new uint256[](1);
-        bytes32[2][] memory cms = new bytes32[2][](1);
-        cms[0] = _pair("shieldUsdc");
-        uint256[] memory counts = new uint256[](1);
-        counts[0] = 1;
-        vm.prank(asp);
-        vm.expectRevert(BatinPool.CommitmentsMismatch.selector);
-        pool.approve(ids, cms, counts);
-        // Right commitments, wrong count: the count is bound into the hash.
-        cms[0] = _pair("shieldSei");
-        counts[0] = 2;
-        vm.prank(asp);
-        vm.expectRevert(BatinPool.CommitmentsMismatch.selector);
-        pool.approve(ids, cms, counts);
-        counts[0] = 1;
-        vm.prank(asp);
-        vm.expectRevert(BatinPool.LengthMismatch.selector);
-        pool.approve(new uint256[](2), cms, counts);
-    }
 
-    function test_refund_depositorOnly_terminal() public {
-        (uint256 id,) = _shield("shieldUsdcRefund", alice);
-        uint256 balBefore = usdc.balanceOf(alice);
-        vm.prank(mallory);
-        vm.expectRevert(BatinPool.NotDepositor.selector);
-        pool.refund(id);
-        vm.prank(asp);
-        vm.expectRevert(BatinPool.NotDepositor.selector);
-        pool.refund(id);
 
-        vm.prank(alice);
-        uint256 g = gasleft();
-        pool.refund(id);
-        console.log("gas refund USDC         ", g - gasleft());
-        assertEq(usdc.balanceOf(alice), balBefore + 2e6);
-        assertEq(usdc.balanceOf(TEST_POOL), 0);
-        assertEq(pool.pendingTotal(2), 0);
-        assertEq(pool.backingTotal(2), 0);
-        assertEq(uint256(pool.depositState(id)), 3, "refunded");
 
-        vm.prank(alice);
-        vm.expectRevert(BatinPool.NotPending.selector);
-        pool.refund(id);
-        uint256[] memory ids = new uint256[](1);
-        ids[0] = id;
-        bytes32[2][] memory cms = new bytes32[2][](1);
-        cms[0] = _pair("shieldUsdcRefund");
-        uint256[] memory counts = new uint256[](1);
-        counts[0] = 1;
-        vm.prank(asp);
-        vm.expectRevert(BatinPool.NotPending.selector);
-        pool.approve(ids, cms, counts);
-    }
-
-    function test_refundSei() public {
-        (uint256 id,) = _shield("shieldSei", alice);
-        uint256 b = alice.balance;
-        vm.prank(alice);
-        pool.refund(id);
-        assertEq(alice.balance, b + 1 ether);
-        assertEq(TEST_POOL.balance, 0);
-    }
-
-    function test_noRefundAfterApproval_noDoubleApproval() public {
-        _shield("shieldSei", alice);
-        _shield("shieldUsdc", alice);
-        _approve01();
-        vm.prank(alice);
-        vm.expectRevert(BatinPool.NotPending.selector);
-        pool.refund(0);
-        vm.expectRevert(BatinPool.NotPending.selector);
-        _approve01();
-    }
 
     function test_shieldNullifiersAreSpent_replayRejected() public {
         _shield("shieldSei", alice);
@@ -368,7 +260,7 @@ contract BatinPoolTest is PoolBase {
     }
 
     function test_poolCap() public {
-        _deployPool([uint256(100 ether), 500e6, 10_000 ether, 5e6]);
+        _deployPool([uint256(100 ether), 5e6, 10_000 ether, 5e6]);
         Step memory s = _step("shieldUsdc");
         vm.prank(alice);
         vm.expectRevert(BatinPool.CapExceeded.selector);
@@ -381,15 +273,7 @@ contract BatinPoolTest is PoolBase {
         // Caps exactly fit the two shields below; leaf fee on.
         deployCodeTo(
             "BatinPool.sol:BatinPool",
-            abi.encode(
-                IJoinSplitVerifier(address(verifier)),
-                USDC,
-                asp,
-                uint256(27),
-                [uint256(100 ether), 500e6, 1 ether, 10e6],
-                uint256(1000),
-                uint256(0)
-            ),
+            abi.encode(_params([uint256(1 ether), 10e6, 1 ether, 10e6], 1000, 0)),
             TEST_POOL
         );
         pool = BatinPool(payable(TEST_POOL));
@@ -411,11 +295,7 @@ contract BatinPoolTest is PoolBase {
         vm.prank(alice);
         vm.expectRevert(BatinPool.CapExceeded.selector);
         pool.shield{value: 1000}(s.proof, s.args, s.ext);
-        // Refund frees backing headroom again (donations untouched).
-        vm.prank(alice);
-        pool.refund(1);
-        assertEq(pool.backingTotal(2), 0);
-        assertEq(usdc.balanceOf(TEST_POOL), 100e6, "only the donation remains");
+        assertEq(pool.backingTotal(2), 10e6);
     }
 
     // ============================================================ transfers out
@@ -436,13 +316,13 @@ contract BatinPoolTest is PoolBase {
         _transact("transferSei", alice);
         _transact("claim", alice);
         _exit("unshieldUsdc", RELAYER);
-        _shield("shieldUsdcRefund", alice); // id 2 pending
+        _shield("shieldUsdcRefund", alice); // instant shield
         vm.etch(RECIPIENT, type(ReentrantReceiver).runtimeCode);
         _exit("unshieldSei", alice);
         ReentrantReceiver rr = ReentrantReceiver(payable(RECIPIENT));
         assertFalse(rr.reentered());
         assertEq(rr.lastError(), BatinPool.Reentrancy.selector);
-        assertEq(uint256(pool.pendingTotal(2)), 2e6, "pending deposit untouched");
+        assertEq(pool.backingTotal(2), 8e6, "shielded deposit untouched");
     }
 
     function test_usdcBalanceDeltaCheck() public {
@@ -455,10 +335,12 @@ contract BatinPoolTest is PoolBase {
     }
 
     function test_noOwnerSurface() public view {
-        // The only privileged address is the ASP poster; tokens, verifier and caps are immutable.
-        assertEq(pool.aspPoster(), asp);
+        // No owner/ASP surface; tokens, verifier and caps are immutable.
+        assertEq(pool.levels(), 27);
         assertEq(address(pool.verifier()), address(verifier));
-        assertEq(pool.usdc(), USDC);
+        assertEq(pool.assetToken(2), USDC);
+        assertEq(pool.assetCount(), 2);
+        assertEq(pool.assetConfig(3).maxDeposit, 0, "USDG not allowlisted here");
         assertEq(pool.levels(), 27);
     }
 }

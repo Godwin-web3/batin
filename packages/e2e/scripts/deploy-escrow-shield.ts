@@ -1,20 +1,58 @@
-// Deploy Poseidon5 (circomlib) + EscrowShieldFactory on Batin EVM testnets.
-// TESTNET ONLY. Usage: SOLVER_WALLET_ENV=/path/solver-wallet.env CHAINS=base,celo node scripts/deploy-escrow-shield.ts
+// Deploy Poseidon5 (circomlib) + one EscrowShieldFactory per stablecoin asset
+// on Batin EVM testnets. TESTNET ONLY.
+// Preferred path is the Foundry script (pin-checks Poseidon5 codehash + test
+// vector, preflights pool.assetToken per asset):
+//   packages/contracts/script/DeployEscrowFactories.s.sol
+// This script remains for Poseidon5 creation-code generation and as a fallback:
+//   PRINT_POSEIDON5_CODE=1 node scripts/deploy-escrow-shield.ts
+//     prints circomlibjs poseidonContract.createCode(5) for
+//     POSEIDON5_CREATION_CODE in the Foundry script.
+//   SOLVER_WALLET_ENV=/path/solver-wallet.env CHAINS=base BATIN_POOL=0x... \
+//     TOKEN_ID3=0x... node scripts/deploy-escrow-shield.ts
+// Env per chain (suffix = upper-case chain name, e.g. BATIN_POOL_BASE):
+//   BATIN_POOL[_<CHAIN>]   required, the multi-asset pool just deployed
+//   TOKEN_ID2[_<CHAIN>]    asset id 2 token (default: canonical testnet USDC)
+//   TOKEN_ID3[_<CHAIN>]    asset id 3 token (MockUSDG from the pool deploy)
+//   POSEIDON5[_<CHAIN>]    optional existing Poseidon5 to reuse
+//   ESCROW_MAX_FEE_ABS     raw 6dp units, default 1000000 (1 dollar stable)
 // Prints JSON addresses; secrets never printed.
 import { readFileSync } from "node:fs";
-import { createPublicClient, createWalletClient, defineChain, http, type Hex } from "viem";
+import { createHash } from "node:crypto";
+import { createPublicClient, createWalletClient, defineChain, http, keccak256, parseAbi, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 // @ts-ignore circomlibjs ships no types
 import { poseidonContract } from "circomlibjs";
 import { TAG_COMMITMENT } from "../../sdk/src/index.ts";
 
-const CHAINS: Record<string, { id: number; rpc: string; pool: Hex; usdc: Hex; symbol: string }> = {
-  sei: { id: 1328, rpc: "https://evm-rpc-testnet.sei-apis.com", pool: "0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D", usdc: "0x4fCF1784B31630811181f670Aea7A7bEF803eaED", symbol: "SEI" },
-  base: { id: 84532, rpc: "https://base-sepolia-rpc.publicnode.com", pool: "0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27", usdc: "0x036CbD53842c5426634e7929541eC2318f3dCF7e", symbol: "ETH" },
-  elysium: { id: 99801, rpc: "https://testnet-rpc.elysium.kinetiq.xyz", pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca", usdc: "0x6A57A748771f2d499E4B499B51075feB382218A2", symbol: "HYPE" },
-  bnb: { id: 97, rpc: "https://bsc-testnet-rpc.publicnode.com", pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca", usdc: "0x6A57A748771f2d499E4B499B51075feB382218A2", symbol: "tBNB" },
-  celo: { id: 11142220, rpc: "https://forno.celo-sepolia.celo-testnet.org", pool: "0x4451f9364AC7CF3f4a1791b6C613F471A969AB45", usdc: "0x01C5C0122039549AD1493B8220cABEdD739BC44E", symbol: "CELO" },
+const poseidonCode = poseidonContract.createCode(5) as Hex;
+if (process.env.PRINT_POSEIDON5_CODE === "1") {
+  console.log(poseidonCode);
+  process.exit(0);
+}
+
+type Asset = { id: bigint; tokenEnv: string; defaultToken?: Hex };
+const CHAINS: Record<string, { id: number; rpc: string; symbol: string; assets: Asset[] }> = {
+  base: {
+    id: 84532, rpc: "https://base-sepolia-rpc.publicnode.com", symbol: "ETH",
+    assets: [
+      { id: 2n, tokenEnv: "TOKEN_ID2", defaultToken: "0x036CbD53842c5426634e7929541eC2318f3dCF7e" },
+      { id: 3n, tokenEnv: "TOKEN_ID3" },
+    ],
+  },
+  robinhood: {
+    id: 46630, rpc: "https://rpc.testnet.chain.robinhood.com", symbol: "ETH",
+    assets: [{ id: 3n, tokenEnv: "TOKEN_ID3" }],
+  },
 };
+
+function envFor(name: string, chain: string): string | undefined {
+  return process.env[`${name}_${chain.toUpperCase()}`] ?? process.env[name];
+}
+function requiredEnv(name: string, chain: string): Hex {
+  const v = envFor(name, chain);
+  if (!v || !/^0x[0-9a-fA-F]{40}$/.test(v)) throw new Error(`${chain}: set ${name}_${chain.toUpperCase()} or ${name} to an address`);
+  return v as Hex;
+}
 
 function solverKey(envFile: string): Hex {
   for (const line of readFileSync(envFile, "utf8").split("\n")) {
@@ -26,30 +64,67 @@ function solverKey(envFile: string): Hex {
 
 const account = privateKeyToAccount(solverKey(process.env.SOLVER_WALLET_ENV!));
 const factoryArtifact = JSON.parse(readFileSync(new URL("../../contracts/out/EscrowShield.sol/EscrowShieldFactory.json", import.meta.url), "utf8"));
-const poseidonCode = poseidonContract.createCode(5) as Hex;
+// Poseidon5 pin (packages/contracts/src/Poseidon5Pin.sol): refuse to deploy
+// anything but the exact circomlib Poseidon5. Creation code sha256 is
+// checked before broadcast; runtime codehash + functional vector after.
+const POSEIDON5_CREATION_SHA256 = "4e2f87a3b8dd97a052e4c383c412814dbd62af23a88a0cfedc812666bf80c040";
+const POSEIDON5_RUNTIME_CODEHASH = "0xa8ed314c126cc96256257e54ee670ade6c4158d7aa8c770eba83bafb8cd3fddf";
+const POSEIDON_12345 = 6183221330272524995739186171720101788151706631170188140075976616310159254464n;
+const creationSha = createHash("sha256").update(Buffer.from(poseidonCode.slice(2), "hex")).digest("hex");
+if (creationSha !== POSEIDON5_CREATION_SHA256) throw new Error(`poseidon5 creation code sha256 mismatch: ${creationSha}`);
+const maxFeeAbs = BigInt(process.env.ESCROW_MAX_FEE_ABS ?? "1000000");
 const wanted = (process.env.CHAINS ?? "base").split(",");
 const out: Record<string, unknown> = {};
 
 for (const name of wanted) {
   const c = CHAINS[name];
-  if (!c) throw new Error(`unknown chain ${name}`);
+  if (!c) throw new Error(`unknown chain ${name} (known: ${Object.keys(CHAINS).join(",")})`);
+  const pool = requiredEnv("BATIN_POOL", name);
   const chain = defineChain({ id: c.id, name, nativeCurrency: { name: c.symbol, symbol: c.symbol, decimals: 18 }, rpcUrls: { default: { http: [c.rpc] } }, testnet: true });
   const pub = createPublicClient({ chain, transport: http(c.rpc) });
   const wallet = createWalletClient({ chain, transport: http(c.rpc), account });
   if ((await pub.getChainId()) !== c.id) throw new Error(`${name}: wrong chain id`);
   const bal = await pub.getBalance({ address: account.address });
-  console.log(`${name}: deployer ${account.address} balance ${bal} wei`);
-  const pHash = await wallet.deployContract({ abi: poseidonContract.generateABI(5), bytecode: poseidonCode });
-  const pRc = await pub.waitForTransactionReceipt({ hash: pHash, timeout: 180_000 });
-  if (pRc.status !== "success" || !pRc.contractAddress) throw new Error(`${name}: poseidon5 deploy failed ${pHash}`);
-  console.log(`${name}: Poseidon5 ${pRc.contractAddress} tx ${pHash} gas ${pRc.gasUsed}`);
-  const fHash = await wallet.deployContract({
-    abi: factoryArtifact.abi, bytecode: factoryArtifact.bytecode.object as Hex,
-    args: [c.pool, c.usdc, pRc.contractAddress, TAG_COMMITMENT],
+  console.log(`${name}: deployer ${account.address} balance ${bal} wei, pool ${pool}`);
+
+  let poseidon5 = envFor("POSEIDON5", name) as Hex | undefined;
+  let poseidon5Tx: Hex | undefined;
+  if (!poseidon5) {
+    poseidon5Tx = await wallet.deployContract({ abi: poseidonContract.generateABI(5), bytecode: poseidonCode });
+    const pRc = await pub.waitForTransactionReceipt({ hash: poseidon5Tx, timeout: 180_000 });
+    if (pRc.status !== "success" || !pRc.contractAddress) throw new Error(`${name}: poseidon5 deploy failed ${poseidon5Tx}`);
+    poseidon5 = pRc.contractAddress;
+    console.log(`${name}: Poseidon5 ${poseidon5} tx ${poseidon5Tx} gas ${pRc.gasUsed}`);
+  } else {
+    console.log(`${name}: reusing Poseidon5 ${poseidon5} (pin-check it with the Foundry script)`);
+  }
+
+
+  // Poseidon5 pin: runtime codehash + functional vector, fresh or reused.
+  const runtime = await pub.getCode({ address: poseidon5 });
+  if (!runtime || keccak256(runtime) !== POSEIDON5_RUNTIME_CODEHASH) throw new Error(`${name}: poseidon5 runtime codehash mismatch`);
+  const vector = await pub.readContract({
+    address: poseidon5,
+    abi: parseAbi(["function poseidon(uint256[5]) pure returns (uint256)"]),
+    functionName: "poseidon", args: [[1n, 2n, 3n, 4n, 5n]],
   });
-  const fRc = await pub.waitForTransactionReceipt({ hash: fHash, timeout: 180_000 });
-  if (fRc.status !== "success" || !fRc.contractAddress) throw new Error(`${name}: factory deploy failed ${fHash}`);
-  console.log(`${name}: EscrowShieldFactory ${fRc.contractAddress} tx ${fHash} gas ${fRc.gasUsed} block ${fRc.blockNumber}`);
-  out[name] = { chainId: c.id, pool: c.pool, usdc: c.usdc, poseidon5: pRc.contractAddress, poseidon5Tx: pHash, escrowShieldFactory: fRc.contractAddress, factoryTx: fHash, deployBlock: Number(fRc.blockNumber) };
+  if (vector !== POSEIDON_12345) throw new Error(`${name}: poseidon5 functional vector mismatch: ${vector}`);
+
+  const factories: Record<string, unknown> = {};
+  for (const asset of c.assets) {
+    const token = (envFor(asset.tokenEnv, name) as Hex | undefined) ?? asset.defaultToken;
+    if (!token) throw new Error(`${name}: set ${asset.tokenEnv}_${name.toUpperCase()} or ${asset.tokenEnv} (asset id ${asset.id} token)`);
+    // 6-arg ctor: pool, assetId, token, maxFeeAbs, poseidon5, tagCommitment.
+    // The constructor reverts unless pool.assetToken(assetId) == token.
+    const fHash = await wallet.deployContract({
+      abi: factoryArtifact.abi, bytecode: factoryArtifact.bytecode.object as Hex,
+      args: [pool, asset.id, token, maxFeeAbs, poseidon5, TAG_COMMITMENT],
+    });
+    const fRc = await pub.waitForTransactionReceipt({ hash: fHash, timeout: 180_000 });
+    if (fRc.status !== "success" || !fRc.contractAddress) throw new Error(`${name}: factory id ${asset.id} deploy failed ${fHash}`);
+    console.log(`${name}: EscrowShieldFactory asset ${asset.id} token ${token} -> ${fRc.contractAddress} tx ${fHash} gas ${fRc.gasUsed} block ${fRc.blockNumber}`);
+    factories[String(asset.id)] = { token, escrowShieldFactory: fRc.contractAddress, factoryTx: fHash, deployBlock: Number(fRc.blockNumber) };
+  }
+  out[name] = { chainId: c.id, pool, poseidon5, poseidon5Tx, maxFeeAbs: String(maxFeeAbs), factories };
 }
 console.log("RESULT_JSON " + JSON.stringify(out));

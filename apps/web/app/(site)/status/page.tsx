@@ -30,7 +30,7 @@ export default async function StatusPage() {
                 <p className="label">Testnet status</p>
                 <h2>{overall === "ok" ? "Everything is working." : overall === "low" ? "Working, with a warning." : "Something needs attention."}</h2>
               </div>
-              <p>Read from Sei Atlantic-2 when you opened this page, at block {s.chain.head || "—"}. Batin also runs private pools on Base Sepolia, Stellar testnet, Elysium testnet, BNB testnet and Celo Sepolia; their health is checked in the app sync line, and this page details the Sei pool, relayer and approval service. Testnet only. Not audited. The proving key comes from a single-operator setup.</p>
+              <p>Read from Sei Atlantic-2 when you opened this page, at block {s.chain.head || "—"}. Batin also runs private pools on Base Sepolia, Stellar testnet, Elysium testnet, BNB testnet, Celo Sepolia and Robinhood Chain testnet; their health is checked in the app sync line, and this page details the Sei pool, relayer and approval service. Base and Robinhood run depth-27 pools where deposits shield instantly with no approval service (ASP); Sei and the other depth-20 pools still use the ASP below. Testnet only. Not audited. The proving key comes from a single-operator setup.</p>
             </div>
 
             <div className="stats">
@@ -44,7 +44,7 @@ export default async function StatusPage() {
                 <p className="label">Approval service (ASP)</p>
                 <Pill t={tone(s.asp.health)}>{LABEL[s.asp.health]}</Pill>
                 <p className="stat-n sm">{num(s.asp.balanceSei, 3)} <small>SEI</small></p>
-                <p>Admits deposits to the private set. On testnet it approves every valid deposit{s.asp.pending !== null ? `; ${s.asp.pending} waiting now` : ""}. {s.asp.matches ? "Its key matches the poster set in the pool." : "Its key does not match the poster set in the pool."}</p>
+                <p>Admits deposits to the Sei private set (the depth-20 pools only; Base and Robinhood need no approval). On testnet it approves every valid deposit{s.asp.pending !== null ? `; ${s.asp.pending} waiting now` : ""}. {s.asp.matches ? "Its key matches the poster set in the pool." : "Its key does not match the poster set in the pool."}</p>
               </article>
               <article className="stat">
                 <p className="label">Sei Atlantic-2</p>
@@ -59,22 +59,30 @@ export default async function StatusPage() {
               <dt>Contract</dt><dd className="mono wrap-any"><a href={addr(s.pool.address)}>{s.pool.address}</a></dd>
               <dt>Notes in the tree</dt><dd>{num(s.pool.leaves)}</dd>
               <dt>Deposits made</dt><dd>{num(s.pool.deposits)}</dd>
-              <dt>Held</dt><dd>{num(s.pool.sei)} SEI · {num(s.pool.usdc, 2)} USDC</dd>
+              <dt>Held</dt><dd>{s.pool.assets.map((x) => `${num(x.held, x.asset === 1 ? 4 : 2)} ${x.symbol}`).join(" · ")}</dd>
               <dt>Latest root</dt><dd className="mono wrap-any">{s.pool.root ?? "—"}</dd>
             </dl>
             <p className="status-note">This pool went live on {"27 Nov 2026"}. The previous pool, <a className="mono" href={addr(LEGACY_POOL.pool)}>{LEGACY_POOL.pool.slice(0, 6)}…{LEGACY_POOL.pool.slice(-4)}</a>, still holds its users&apos; funds; nothing moved. <Link href="/docs/contracts#retired-pool-until-27-nov-2026">How to withdraw from it</Link>.</p>
 
-            <h3 className="status-h">Deposit caps</h3>
-            {s.caps ? (
-              <>
-                <p className="status-note">Fixed in the pool contract when it was deployed. Nobody can raise them, including us. A deposit over a cap is refused on-chain.</p>
-                <dl className="status-kv">
-                  <dt>Per deposit</dt><dd>{num(s.caps.perDepositSei)} SEI · {num(s.caps.perDepositUsdc, 2)} USDC</dd>
-                  <dt>Whole pool</dt><dd>{num(s.caps.totalSei)} SEI · {num(s.caps.totalUsdc, 2)} USDC</dd>
-                  <dt>Used</dt><dd>{s.caps.usedSei ?? "—"}% of the SEI cap · {s.caps.usedUsdc ?? "—"}% of the USDC cap</dd>
-                </dl>
-              </>
-            ) : <p className="status-note">Couldn't read the caps from the pool just now.</p>}
+            <h3 className="status-h">Assets in the pool</h3>
+            <p className="status-note">One shared pool, one row per asset it holds. Caps are fixed in the pool contract when it was deployed; nobody can raise them, including us, and a deposit over a cap is refused on-chain. Each asset is counted in its own units — a naira asset is never added into a dollar figure.</p>
+            <dl className="status-kv">
+              {s.pool.assets.map((x) => (
+                <span key={x.asset} style={{ display: "contents" }}>
+                  <dt>{x.symbol}{x.asset === 4 ? " (naira)" : ""}</dt>
+                  <dd>
+                    Held {num(x.held, x.asset === 1 ? 4 : 2)} {x.symbol}
+                    {x.backing !== null ? <> · backing {num(x.backing, 2)} {x.symbol}</> : null}
+                    {x.perDepositCap !== null ? <> · at most {num(x.perDepositCap, x.asset === 1 ? 4 : 2)} per deposit</> : null}
+                    {x.poolCap !== null ? <> · pool cap {num(x.poolCap, x.asset === 1 ? 4 : 2)}{x.usedPct !== null ? ` (${x.usedPct}% used)` : ""}</> : null}
+                    {x.minDeposit !== null ? <> · minimum {num(x.minDeposit, 2)}</> : null}
+                    {x.token ? <> · token <a className="mono" href={addr(x.token)}>{x.token.slice(0, 6)}…{x.token.slice(-4)}</a></> : null}
+                    {x.tokenMatchesRegistry === false ? <> · <strong>warning: the pool registered a different token for this asset than Batin&apos;s registry pins — do not trust the {x.symbol} label</strong></> : null}
+                    {x.held === null && x.perDepositCap === null ? <> · couldn&apos;t read this asset from the pool just now</> : null}
+                  </dd>
+                </span>
+              ))}
+            </dl>
 
             <h3 className="status-h">Trust</h3>
             <dl className="status-kv">

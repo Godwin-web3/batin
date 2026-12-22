@@ -6,13 +6,15 @@ import { useState } from "react";
 import type { Hex } from "viem";
 import { useWallet } from "./WalletProvider";
 import { useOp } from "./op";
-import { Top, AmountField, short, haptic, Success } from "./ui";
+import { Top, AmountField, AssetSeg, short, haptic, Success } from "./ui";
 import {
   fmt, parseAmount, explain,
   depositElysium, connectInjectedElysium, publicElysiumBalances,
 } from "@/lib/wallet/engine";
 import { CAP_TEXT, capProblem } from "@/lib/wallet/caps";
 import { elysiumTxUrl } from "@/lib/config";
+import { chainAssets, chainAsset, type AssetId } from "@/lib/config";
+import { extraBalances, unlistedSymbol, unlistedNote } from "@/lib/wallet/asset-rows";
 import type { GoChain } from "./Screens";
 import { DepositCard } from "./Deposit";
 
@@ -31,6 +33,11 @@ export function ElysiumBalanceCard({ goChain }: { goChain: GoChain }) {
         <span className="amt">{w.conceal ? <span className="concealed" aria-label="hidden" /> : w.elysiumState ? fmt(bal, 2) : "…"}</span>
         <span className="sym">MockUSDC</span>
       </div>
+      {chainAssets("elysium").filter((a) => a.asset !== 2).map((a) => (w.elysiumState?.balances[String(a.asset)] ?? 0n) > 0n
+        ? <p className="tiny" key={a.asset}>Plus {w.conceal ? "•••" : fmt(w.elysiumState!.balances[String(a.asset)] ?? 0n, a.asset)} {a.symbol} private{a.asset === 4 ? " · naira, not in your dollar total" : ""}. </p> : null)}
+      {extraBalances(w.elysiumState?.balances, chainAssets("elysium").map((a) => a.asset)).map((x) => (
+        <p className="tiny" key={x.asset}>Plus {w.conceal ? "•••" : x.asset >= 1 && x.asset <= 4 ? fmt(x.amount, x.asset as AssetId) : x.amount.toString()} {unlistedSymbol(x.asset)} private · {unlistedNote(x.asset).toLowerCase()}. </p>
+      ))}
       <p className="tiny">
         {w.elysiumSyncError
           ? "Couldn't read the Elysium pool just now. Your money is safe. Tap Sync to retry."
@@ -48,9 +55,11 @@ export function ElysiumBalanceCard({ goChain }: { goChain: GoChain }) {
 export function ElysiumAddForm({ back, header }: { back: () => void; header?: React.ReactNode }) {
   const w = useWallet();
   const op = useOp();
+  const [asset, setAsset] = useState<AssetId>(2);
+  const reg = chainAsset("elysium", asset) ?? chainAssets("elysium")[0];
   const [amount, setAmount] = useState("");
   const [connected, setConnected] = useState<Hex | null>(null);
-  const [pub, setPub] = useState<{ hype: bigint; usdc: bigint } | null>(null);
+  const [pub, setPub] = useState<{ hype: bigint; usdc: bigint; byAsset: Record<number, bigint> } | null>(null);
   const [done, setDone] = useState<{ id: bigint; hash: string; from: Hex } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const hasInjected = typeof window !== "undefined" && !!(window as any).ethereum;
@@ -68,8 +77,8 @@ export function ElysiumAddForm({ back, header }: { back: () => void; header?: Re
   const start = async () => {
     setErr(null);
     let v: bigint;
-    try { v = parseAmount(amount, 2); } catch (e) { return setErr(explain(e).message); }
-    const over = capProblem(2, v);
+    try { v = parseAmount(amount, reg.asset); } catch (e) { return setErr(explain(e).message); }
+    const over = capProblem(reg.asset, v);
     if (over) return setErr(over);
     if (!w.elysiumWallet) return setErr("Wallet is locked.");
     const defs = [
@@ -77,10 +86,10 @@ export function ElysiumAddForm({ back, header }: { back: () => void; header?: Re
       { id: "allow", label: "Mint/allow MockUSDC (free testnet mint)" }, { id: "submit", label: "Submit the deposit from your wallet" },
       { id: "approve", label: "Approval (testnet service)" }, { id: "final", label: "Update your Elysium balance" },
     ];
-    const r = await op.run(defs, (rep) => depositElysium(w.elysiumWallet!, v, rep));
+    const r = await op.run(defs, (rep) => depositElysium(w.elysiumWallet!, v, rep, undefined, reg.asset));
     if (r) {
-      await w.log({ kind: "deposit", asset: 2, amount: v.toString(), hash: r.hash, note: "private Elysium balance", chain: "elysium" });
-      if (r.approvedHash) await w.log({ kind: "approval", asset: 2, amount: v.toString(), hash: r.approvedHash, note: "private Elysium balance", chain: "elysium" });
+      await w.log({ kind: "deposit", asset: reg.asset, amount: v.toString(), hash: r.hash, note: "private Elysium balance", chain: "elysium" });
+      if (r.approvedHash) await w.log({ kind: "approval", asset: reg.asset, amount: v.toString(), hash: r.approvedHash, note: "private Elysium balance", chain: "elysium" });
       w.refreshElysium();
       setDone({ id: r.id, hash: r.hash, from: r.from });
       if (w.elysiumWallet) setPub(await publicElysiumBalances(w.elysiumWallet.client, r.from).catch(() => null));
@@ -96,7 +105,7 @@ export function ElysiumAddForm({ back, header }: { back: () => void; header?: Re
       {done ? (
         <div className="result">
           <Success />
-          <p className="big">{amount} MockUSDC is now private on Elysium.</p>
+          <p className="big">{amount} {reg.symbol} is now private on Elysium.</p>
           <p className="muted">MockUSDC has no value. This is testnet practice money. The deposit itself is public: anyone can see that {short(done.from)} put {amount} MockUSDC into the Elysium pool. What you do with it from here is not, though the pool is small for now. <a href={elysiumTxUrl(done.hash)}>View the deposit</a>.</p>
           <button className="btn block" onClick={back}>Done</button>
         </div>
@@ -123,11 +132,12 @@ export function ElysiumAddForm({ back, header }: { back: () => void; header?: Re
           </>
         )}
       </div>
-      {pub ? <dl className="kv"><dt>Available HYPE (gas)</dt><dd>{fmt(pub.hype, 1, 6)}</dd><dt>Available MockUSDC</dt><dd>{fmt(pub.usdc, 2)}</dd></dl> : null}
-      <AmountField asset={2} value={amount} onChange={setAmount}
-        help={<>MockUSDC on Elysium testnet only. Not Sei or Base USDC, and it has no value. Testnet limit: {CAP_TEXT[2].deposit} per deposit. You need a little Elysium testnet HYPE for gas.</>} />
+      {pub ? <dl className="kv"><dt>Available HYPE (gas)</dt><dd>{fmt(pub.hype, 1, 6)}</dd>{chainAssets("elysium").filter((a) => a.token).map((a) => <span key={a.asset} style={{ display: "contents" }}><dt>Available {a.symbol}</dt><dd>{fmt(pub.byAsset[a.asset] ?? 0n, a.asset)}</dd></span>)}</dl> : null}
+      <AssetSeg value={reg.asset} assets={chainAssets("elysium")} onChange={(a) => { setAsset(a); setAmount(""); setErr(null); }} />
+      <AmountField asset={reg.asset} value={amount} onChange={setAmount} max={pub?.byAsset[reg.asset]}
+        help={<>MockUSDC on Elysium testnet only. Not Sei or Base USDC, and it has no value. {CAP_TEXT[reg.asset] ? <>Testnet limit: {CAP_TEXT[reg.asset]!.deposit} per deposit. </> : null} You need a little Elysium testnet HYPE for gas.</>} />
       {err ? <p className="field err" role="alert">{err}</p> : null}
-      <button className="btn block" onClick={start} disabled={!connected}>Deposit {amount || ""} MockUSDC on Elysium</button>
+      <button className="btn block" onClick={start} disabled={!connected}>Deposit {amount || ""} {reg.symbol} on Elysium</button>
       {!connected ? <p className="tiny">Manual deposit needs a connected wallet app. The deposit address above needs none.</p> : null}
     </div></div>
     </>

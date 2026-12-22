@@ -2,6 +2,11 @@
 // /prover.worker.js so the UI never freezes. Progress is reported as stages for the UI.
 import type { Prover } from "@batin/sdk";
 import manifest from "@/lib/circuit-manifest.json";
+import manifest27 from "@/lib/circuit-manifest-depth27.json";
+
+/** Proving artifacts per pool depth: legacy testnet pools are depth 20;
+ *  redeployed pools (Base Sepolia 2026-12-21) are depth 27. Never mix. */
+export const manifestForDepth = (depth: number) => (depth === 27 ? manifest27 : manifest);
 
 export type ProveProgress =
   | { stage: "load"; name: string; loaded: number; total: number; cached?: boolean }
@@ -32,21 +37,21 @@ function w(): Worker {
   return worker;
 }
 
-function call(msg: any, onProgress?: (p: ProveProgress) => void): Promise<any> {
+function call(msg: any, onProgress?: (p: ProveProgress) => void, depth = 20): Promise<any> {
   const id = ++seq;
   return new Promise((resolve, reject) => {
     waiting.set(id, { resolve, reject, onProgress });
-    w().postMessage({ ...msg, id, manifest });
+    w().postMessage({ ...msg, id, manifest: manifestForDepth(depth) });
   });
 }
 
 /** Downloads and verifies the circuit artifacts ahead of time (about 18 MB, cached after the first time). */
-export const warmProver = (onProgress?: (p: ProveProgress) => void) => call({ type: "warm" }, onProgress);
+export const warmProver = (onProgress?: (p: ProveProgress) => void, depth = 20) => call({ type: "warm" }, onProgress, depth);
 
 export let lastProveMs = 0;
-export function workerProver(onProgress?: (p: ProveProgress) => void): Prover {
+export function workerProver(onProgress?: (p: ProveProgress) => void, depth = 20): Prover {
   return async (input) => {
-    const r = await call({ type: "prove", input }, onProgress);
+    const r = await call({ type: "prove", input }, onProgress, depth);
     lastProveMs = r.ms;
     return { proof: r.proof, publicSignals: r.publicSignals };
   };

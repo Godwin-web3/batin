@@ -11,7 +11,8 @@ contract BatinNamesTest is Test {
     string json;
 
     function setUp() public {
-        names = new BatinNames();
+        deployCodeTo("BatinNames.sol:BatinNames", address(0x00000000000000000000000000000000ba710002));
+        names = BatinNames(address(0x00000000000000000000000000000000ba710002));
         json = vm.readFile("../../test-vectors/name-claim.json");
     }
 

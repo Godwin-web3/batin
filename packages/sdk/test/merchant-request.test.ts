@@ -52,3 +52,38 @@ test("merchant request v3: deposit addresses round trip, v2 stays private-only",
   assert.throws(() => merchantRequestFor(who, { evmDeposit: "0x123" }));
   assert.throws(() => merchantRequestFor(who, { stellarDeposit: "not-a-stellar-address" }));
 });
+
+test("merchant request v4: asset field round trips; v2/v3 parse as USDC", () => {
+  const evm = "0xd53802c416195560bdba2b63FfB91F657cDEC6ff";
+  for (const assetId of [3n, 4n]) {
+    const url = formatMerchantRequest(
+      merchantRequestFor(who, { assetId, amount: 1_500_000_000n, reference: "NGN-1", evmDeposit: evm }),
+      "https://batin.online",
+    );
+    assert.ok(url.startsWith("https://batin.online/r#v4."), url);
+    assert.ok(isMerchantRequest(url));
+    const back = parseMerchantRequest(url);
+    assert.equal(back.assetId, assetId);
+    assert.equal(back.amount, 1_500_000_000n);
+    assert.equal(back.evmDeposit, evm.toLowerCase());
+    // Re-formatting the parsed request is stable (canonical v4).
+    assert.equal(formatMerchantRequest(back, "https://batin.online"), url);
+  }
+  // Non-USDC without deposit addresses is still v4, never a bare v2 that an
+  // old parser would price as USDC.
+  const bare = formatMerchantRequest(merchantRequestFor(who, { assetId: 4, amount: 5_000_000n }));
+  assert.ok(bare.includes("/r#v4."));
+  assert.equal(parseMerchantRequest(bare).assetId, 4n);
+  // Legacy formats: no asset field means USDC.
+  const v2 = parseMerchantRequest(formatMerchantRequest(merchantRequestFor(who, { amount: 1n })));
+  assert.equal(v2.assetId, 2n);
+  const v3 = parseMerchantRequest(formatMerchantRequest(merchantRequestFor(who, { amount: 1n, evmDeposit: evm })));
+  assert.equal(v3.assetId, 2n);
+  // Explicit USDC still mints the legacy versions.
+  assert.ok(formatMerchantRequest(merchantRequestFor(who, { assetId: 2n })).includes("/r#v2."));
+  assert.ok(formatMerchantRequest(merchantRequestFor(who, { assetId: 2n, evmDeposit: evm })).includes("/r#v3."));
+  // Unknown / native assets are refused at mint time.
+  assert.throws(() => merchantRequestFor(who, { assetId: 1n }), /assetId/);
+  assert.throws(() => merchantRequestFor(who, { assetId: 5n }), /assetId/);
+  assert.throws(() => merchantRequestFor(who, { assetId: 0n }), /assetId/);
+});

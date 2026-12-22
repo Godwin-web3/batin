@@ -2,10 +2,12 @@
 title: Deposits and approval
 group: Concepts
 order: 13
-description: Pending deposits, the approval service, and the depositor-only refund.
+description: Instant deposits on Base and Robinhood; pending deposits, the approval service, and the depositor-only refund on the depth-20 pools.
 ---
 
-## Why deposits wait
+Base Sepolia and Robinhood Chain testnet run depth-27 pools where deposits shield **instantly** — there is no approval service (ASP) and nothing waits. This page describes the depth-20 pools (Sei, Stellar, Elysium, BNB, Celo), where deposits still wait for ASP approval.
+
+## Why deposits wait (depth-20 pools)
 
 A shielded pool that accepts anything becomes a laundering tool, and that hurts every honest user's anonymity set and legal footing. Batin borrows the approach of Privacy Pools: an **association set provider** (ASP) decides which deposits join the pool, and a depositor who is never admitted can always leave with their money ([Spec §7.2](/docs/spec#s7-2)).
 
@@ -21,7 +23,7 @@ Approved and refunded are terminal. The ASP poster can't move funds, change outp
 
 ## On testnet
 
-The testnet ASP approves every deposit. The app asks for approval right after a deposit lands: it calls the approval service with the deposit id and its two commitments, and the service checks the on-chain record before approving. A daily sweep approves anything left pending (for example, if a phone lost its connection). The testnet ASP poster is `0x0D95…6D6c`, the deployer.
+On the depth-20 pools, the testnet ASP approves every deposit. The app asks for approval right after a deposit lands: it calls the approval service with the deposit id and its two commitments, and the service checks the on-chain record before approving. A daily sweep approves anything left pending (for example, if a phone lost its connection). The testnet ASP poster is `0x0D95…6D6c`, the deployer.
 
 To try a refund, tick **Don't ask for approval yet** under testnet options when depositing, then refund from **Activity**.
 

@@ -36,9 +36,11 @@ const pub = publicClient(BNB_TESTNET.rpcUrls.default.http[0], BNB_TESTNET);
 if ((await pub.getChainId()) !== 97) throw new Error("testnet 97 only");
 const gas = { gasPrice: 100_000_000n }; // BSC testnet minimum 0.1 gwei
 const walletOf = (a: any) => createWalletClient({ account: a, chain: BNB_TESTNET, transport: http(BNB_TESTNET.rpcUrls.default.http[0]) });
-const BUILD = new URL("../../circuits/build/", import.meta.url).pathname;
+// Deployed testnet pools are depth 20 / 11-input: prove with the legacy
+// artifacts, never packages/circuits/build (depth-27 candidate).
+const BUILD = new URL("../../circuits/legacy-depth20/", import.meta.url).pathname;
 const prover = async (input: Record<string, unknown>) =>
-  snarkjs.groth16.fullProve(input, BUILD + "main_joinsplit_js/main_joinsplit.wasm", BUILD + "joinsplit_final.zkey");
+  snarkjs.groth16.fullProve(input, BUILD + "main_joinsplit.wasm", BUILD + "joinsplit_final.zkey");
 const w = new BatinWallet(deriveKeys(Buffer.from(secrets.seedHex, "hex")), {
   client: pub, prover, pool: BNB_TESTNET_DEPLOYMENT.pool, chainId: 97n,
   fromBlock: BNB_TESTNET_DEPLOYMENT.deployBlock, allowOtherPool: true,

@@ -8,7 +8,7 @@ export function TestnetStrip() {
   return (
     <div className="strip" role="note">
       <div className="wrap">
-        <span><span className="nq r" aria-hidden="true" />&nbsp; Testnet only<span className="hide-sm"> — Sei, Base, Stellar, Elysium, BNB and Celo</span>.</span>
+        <span><span className="nq r" aria-hidden="true" />&nbsp; Testnet only<span className="hide-sm"> — Sei, Base, Stellar, Elysium, BNB, Celo and Robinhood</span>.</span>
         <span>Not audited<span className="hide-sm">. Test funds only</span>.</span>
       </div>
     </div>
@@ -28,7 +28,7 @@ export function SiteHeader({ current }: { current?: "home" | "docs" | "brand" | 
           ))}
         </nav>
         <div className="head-end">
-          <span className="net-pill" title="Six testnets: Sei, Base, Stellar, Elysium, BNB and Celo. Unaudited.">Testnet</span>
+          <span className="net-pill" title="Seven testnets: Sei, Base, Stellar, Elysium, BNB, Celo and Robinhood. Unaudited.">Testnet</span>
           <Link href="/app" className="btn sm">Open app</Link>
           <SiteMenu />
         </div>
@@ -44,8 +44,8 @@ export function SiteFooter() {
         <div className="cols">
           <div className="foot-brand">
             <Wordmark className="foot-mark" />
-            <p>Send normal. Receive private. Claim anywhere. Private USDC payments on Sei, Base, Stellar, Elysium, BNB and Celo testnets, with payroll, point of sale and checkout for businesses.</p>
-            <p className="foot-warn"><span className="nq r" aria-hidden="true" />&nbsp; Testnet only. Not audited. Use test funds only. Elysium and BNB use MockUSDC.</p>
+            <p>Send normal. Receive private. Claim anywhere. Private stablecoin payments on Sei, Base, Stellar, Elysium, BNB, Celo and Robinhood testnets, with payroll, point of sale and checkout for businesses.</p>
+            <p className="foot-warn"><span className="nq r" aria-hidden="true" />&nbsp; Testnet only. Not audited. Use test funds only. Elysium and BNB use MockUSDC; Robinhood uses MockUSDG, a test token.</p>
           </div>
           <div>
             <h2>Product</h2>

@@ -22,29 +22,47 @@ export function secretMatches(presented: unknown, storedHash: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-/** Exact decimal USDC amount -> 6dp base units. No floats: "0.1" style
+/** Checkout asset ids: 2 USDC, 3 USDG, 4 cNGN (all 6dp). Absent means
+ *  USDC — sessions/receipts recorded before assetId existed were USDC-only.
+ *  Anything else is malformed, never coerced to USDC. */
+export type CheckoutAssetId = 2 | 3 | 4;
+export function parseCheckoutAssetId(v: unknown): CheckoutAssetId | null {
+  if (v === undefined || v === null) return 2;
+  if (v === 2 || v === "2") return 2;
+  if (v === 3 || v === "3") return 3;
+  if (v === 4 || v === "4") return 4;
+  return null;
+}
+
+/** Exact decimal stablecoin amount -> 6dp base units. No floats: "0.1" style
  *  rounding must never make the paid-detection threshold smaller than the
  *  amount the merchant asked for. Null when malformed or out of range. */
 export function parseCheckoutAmount(amount: unknown): bigint | null {
   if (typeof amount !== "string" || !/^\d{1,9}(\.\d{1,6})?$/.test(amount)) return null;
   const [whole, frac = ""] = amount.split(".");
   const units = BigInt(whole) * 1_000_000n + BigInt(frac.padEnd(6, "0") || "0");
-  if (units <= 0n || units > 1_000_000_000_000n) return null; // <= 1,000,000 USDC
+  if (units <= 0n || units > 1_000_000_000_000n) return null; // <= 1,000,000 units of the asset
   return units;
 }
 
 export interface ShieldReceipt {
   receiver: string; chain: string; amount: string; tx: string;
   depositId: string | null; at: string;
+  /** Asset swept into the pool (2 USDC, 3 USDG, 4 cNGN). Absent on receipts
+   *  recorded before assetId existed; those sweeps were USDC-only. */
+  assetId?: number;
 }
 
-/** First receipt that can pay this session: at/after creation, at least the
- *  asked amount, and not already claimed by another session. */
+/** First receipt that can pay this session: same asset, at/after creation,
+ *  at least the asked amount, and not already claimed by another session.
+ *  Asset must match exactly — a cNGN sweep must never satisfy a USDC
+ *  checkout (or the reverse), however large the number looks. */
 export function pickReceipt(
   receipts: readonly ShieldReceipt[], want: bigint, since: string,
-  claimedTxs: ReadonlySet<string>,
+  claimedTxs: ReadonlySet<string>, assetId: CheckoutAssetId = 2,
 ): ShieldReceipt | null {
   for (const r of receipts) {
+    if (parseCheckoutAssetId(r.assetId) !== assetId) continue;
     if (r.at < since || claimedTxs.has(r.tx)) continue;
     let amt: bigint;
     try { amt = BigInt(r.amount); } catch { continue; }

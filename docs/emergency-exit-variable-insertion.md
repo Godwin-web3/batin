@@ -1,6 +1,7 @@
 # Emergency exit + variable insertion
 
-Status: merged to main 2026-12-21 with base64 circuit artifacts for now.
+Status: merged to main 2026-12-21; artifacts are real binaries
+(depth-27 in `packages/circuits/build/`, depth-20 in `legacy-depth20/`).
 No new pool deployed. Exit UI built 2026-12-21 on branch
 `fix/phaseb-exit-ui` (preview only, not live): More / Settings / Withdraw
 → Emergency exit. It proves on-device and self-submits from the user's
@@ -160,9 +161,9 @@ separate migration. Cross-chain flows that shield on EVM are unaffected
   default on, no enforced count-2 rule for private txs, Stellar parity at
   its redeploy. Anything else that changes public inputs must land before
   the ceremony or wait for a successor pool.
-- Temporary base64 artifact encoding is unchanged (see depth-27 doc): the
-  new wasm/zkey travel as base64 parts with sha256 pins until a normal git
-  push replaces them with real binaries before merge.
+- Artifacts are real binaries with sha256 pins in prepare-assets (see
+  depth-27 doc): depth-27 wasm `02029451…`, zkey `e6067420…`; the earlier
+  base64 preview encoding is removed.
 
 ## Gas and proof time (measured, Foundry/VM)
 

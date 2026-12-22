@@ -16,7 +16,7 @@
 import { fromBE } from "../bytes.ts";
 import { ASSET_NONE, TREE_DEPTH } from "../constants.ts";
 import { dummyInput, encodeExtAmount, randomField, type SpendableNote } from "../joinsplit.ts";
-import { decodeAddress, type AccountKeys, type Address } from "../keys.ts";
+import { decodeAddress, validateAddress, type AccountKeys, type Address } from "../keys.ts";
 import { linkKeys } from "../link.ts";
 import { computeZeros, fullTreeRoot, merkleProof } from "../merkle.ts";
 import {
@@ -32,7 +32,7 @@ export { dummyInput, randomField };
 /** Accept a `batin1...` string or an { ownerPub, viewPub } object. */
 export function normalizeBatinAddress(a: string | Address): Address {
   if (typeof a === "string") return decodeAddress(a);
-  if (a && typeof a.ownerPub === "bigint" && Array.isArray(a.viewPub)) return a;
+  if (a && typeof a.ownerPub === "bigint" && Array.isArray(a.viewPub)) return validateAddress(a); // Dave #8
   throw new TypeError("address must be a batin1... string or { ownerPub, viewPub }");
 }
 
@@ -66,6 +66,12 @@ export function buildStellarJoinSplit(p: StellarJoinSplitParams): StellarJoinSpl
   const depth = p.depth ?? TREE_DEPTH;
   if (p.publicAssetId === 0n && p.inputs[0].note.amount + p.inputs[1].note.amount === 0n) {
     throw new Error("private transfer must spend a real note (dummy-only spend banned)");
+  }
+  // Shield is dummy-only (circuit-enforced in JoinSplit): extAmount > 0
+  // must not also burn a real note; shield callers account only for
+  // extAmount. Mirrors buildJoinSplit in ../joinsplit.ts.
+  if (p.extAmount > 0n && p.inputs[0].note.amount + p.inputs[1].note.amount !== 0n) {
+    throw new Error("shield must use dummy inputs only (extAmount > 0 with a real input note banned)");
   }
   const root = p.rootOverride ?? fullTreeRoot(p.leaves, depth);
   const zeros = computeZeros(depth);

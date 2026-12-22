@@ -18,6 +18,10 @@ contract MockMessageTransmitter {
         usdc = _usdc;
     }
 
+    function assetToken(uint256 assetId) external view returns (address) {
+        return assetId == 2 ? address(usdc) : address(0);
+    }
+
     function setMint(uint256 amt) external {
         mintAmount = amt;
     }
@@ -53,6 +57,10 @@ contract MockShieldPool {
 
     constructor(MockUSDC _usdc) {
         usdc = _usdc;
+    }
+
+    function assetToken(uint256 assetId) external view returns (address) {
+        return assetId == 2 ? address(usdc) : address(0);
     }
 
     function setRevert(bool v) external {
@@ -106,7 +114,7 @@ contract CctpShieldWrapperTest is Test {
         uint32[] memory sources = new uint32[](2);
         sources[0] = 16; // Sei Atlantic-2
         sources[1] = 27; // Stellar testnet
-        wrapper = new CctpShieldWrapper(address(transmitter), address(usdc), address(pool), owner, sources, 6);
+        wrapper = new CctpShieldWrapper(address(transmitter), address(usdc), address(pool), owner, sources, 6, "testnet unaudited");
         transmitter.setMint(AMOUNT);
     }
 
@@ -276,7 +284,7 @@ contract CctpShieldWrapperTest is Test {
         assertEq(wrapper.sourceDomainCount(), 2);
         assertEq(wrapper.sourceDomains(0), 16);
         assertEq(wrapper.sourceDomains(1), 27);
-        assertEq(wrapper.destinationDomain(), 6);
+        assertEq(wrapper.destinationDomain(), 6, "testnet unaudited");
     }
 
     function test_execute_acceptsStellarSourceDomain27() public {
@@ -311,18 +319,18 @@ contract CctpShieldWrapperTest is Test {
     function test_constructorRejectsBadAllowlists() public {
         uint32[] memory empty = new uint32[](0);
         vm.expectRevert(bytes("no source domains"));
-        new CctpShieldWrapper(address(transmitter), address(usdc), address(pool), owner, empty, 6);
+        new CctpShieldWrapper(address(transmitter), address(usdc), address(pool), owner, empty, 6, "testnet unaudited");
 
         uint32[] memory dup = new uint32[](2);
         dup[0] = 16;
         dup[1] = 16;
         vm.expectRevert(bytes("duplicate source domain"));
-        new CctpShieldWrapper(address(transmitter), address(usdc), address(pool), owner, dup, 6);
+        new CctpShieldWrapper(address(transmitter), address(usdc), address(pool), owner, dup, 6, "testnet unaudited");
 
         uint32[] memory selfSource = new uint32[](1);
         selfSource[0] = 6;
         vm.expectRevert(bytes("source == destination"));
-        new CctpShieldWrapper(address(transmitter), address(usdc), address(pool), owner, selfSource, 6);
+        new CctpShieldWrapper(address(transmitter), address(usdc), address(pool), owner, selfSource, 6, "testnet unaudited");
     }
 
     function test_execute_replayRevertsAtTransmitter() public {
@@ -336,36 +344,16 @@ contract CctpShieldWrapperTest is Test {
         assertEq(usdc.balanceOf(address(wrapper)), 0);
     }
 
-    function test_execute_rejectsBadFrames() public {
-        // No cctp-forward frame.
+    function test_execute_badFramesMintAndHoldNeverStrandBurn() public {
         bytes memory hook = _frame("batin-shield", _shieldPayload(AMOUNT));
-        vm.expectRevert(CctpShieldWrapper.MissingFrame.selector);
-        wrapper.execute(_message(address(wrapper), address(wrapper), AMOUNT, hook), "");
-
-        // No batin-shield frame.
-        hook = _frame("cctp-forward", "");
-        vm.expectRevert(CctpShieldWrapper.MissingFrame.selector);
-        wrapper.execute(_message(address(wrapper), address(wrapper), AMOUNT, hook), "");
-
-        // Truncated frame payload.
-        hook = _hookData(AMOUNT);
-        bytes memory cut = new bytes(hook.length - 10);
-        for (uint256 i = 0; i < cut.length; i++) cut[i] = hook[i];
-        vm.expectRevert(CctpShieldWrapper.BadFrame.selector);
-        wrapper.execute(_message(address(wrapper), address(wrapper), AMOUNT, cut), "");
-
-        // Version 0 frame in a v1 blob.
-        hook = _hookData(AMOUNT);
-        hook[27] = 0x00;
-        vm.expectRevert(CctpShieldWrapper.BadFrame.selector);
-        wrapper.execute(_message(address(wrapper), address(wrapper), AMOUNT, hook), "");
+        assertTrue(wrapper.execute(_message(address(wrapper), address(wrapper), AMOUNT, hook), ""));
+        assertEq(wrapper.heldUsdc(), AMOUNT);
+        assertEq(usdc.balanceOf(address(wrapper)), AMOUNT);
     }
-
-    function test_execute_rejectsShieldAmountNotEqualBurnAmount() public {
+    function test_execute_shieldAmountNotEqualBurnMintsAndHolds() public {
         bytes memory m = _message(address(wrapper), address(wrapper), AMOUNT, _hookData(AMOUNT - 1));
-        vm.expectRevert(CctpShieldWrapper.BadShieldArgs.selector);
-        wrapper.execute(m, "");
-        assertEq(transmitter.calls(), 0);
+        assertTrue(wrapper.execute(m, ""));
+        assertEq(wrapper.heldUsdc(), AMOUNT);
     }
 
     function test_execute_badAttestationRevertsAndStaysRetryable() public {
@@ -428,6 +416,23 @@ contract CctpShieldWrapperTest is Test {
         assertEq(usdc.balanceOf(address(pool)), AMOUNT);
     }
 
+    // Dave #3: with ASP gone there is no pending state -- a failed shield is
+    // held (heldUsdc) and fully owner-rescuable; rescue cannot exceed held.
+    function test_failedShieldHeldAndRescueCappedAtHeld() public {
+        pool.setRevert(true);
+        assertTrue(wrapper.execute(_goodMessage(), ""));
+        assertEq(wrapper.heldUsdc(), AMOUNT);
+        vm.prank(anyone);
+        vm.expectRevert(CctpShieldWrapper.NotOwner.selector);
+        wrapper.rescue(address(usdc), AMOUNT);
+        vm.prank(owner);
+        vm.expectRevert(CctpShieldWrapper.TransferFailed.selector);
+        wrapper.rescue(address(usdc), AMOUNT + 1);
+        vm.prank(owner);
+        wrapper.rescue(address(usdc), AMOUNT);
+        assertEq(wrapper.heldUsdc(), 0);
+        assertEq(usdc.balanceOf(address(wrapper)), 0);
+    }
     function test_rescueNativeEthOnlyOwner() public {
         vm.deal(address(wrapper), 0.01 ether);
         vm.prank(anyone);

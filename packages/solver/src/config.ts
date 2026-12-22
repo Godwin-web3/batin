@@ -50,9 +50,14 @@ export interface SolverConfig {
   irisUrl: string;
   /** Hard cap on the upfront forwarding fee, USDC base units. Quotes above it are refused. */
   cctpFeeCapUsdc: string;
-  /** Join-split circuit files for proving (hashes verified at startup, see src/cctp.ts). */
+  /** Legacy depth-20 circuit files (Sei/Elysium/BNB/Celo/Stellar pools). */
   circuitWasmPath: string;
   circuitZkeyPath: string;
+  /** Depth-27 circuit files for the redeployed Base Sepolia pool. */
+  baseCircuitWasmPath: string;
+  baseCircuitZkeyPath: string;
+  /** Per-asset escrow registry JSON override (chain -> assetId -> factory/token/poseidon5/maxFeeAbs/pool). */
+  escrowRegistryJson: string | null;
   /** Batin gas sponsor URL; tops up solver SEI for the unshield/burn when low. */
   sponsorUrl: string;
   relayerUrl: string;
@@ -73,6 +78,11 @@ export interface SolverConfig {
   celoRelayEnabled: boolean;
   privateCeloEnabled: boolean;
   celoRpcUrl: string;
+  /** Robinhood Chain testnet relay (ROBINHOOD_RELAY=1): gen-3 instant-shield
+   *  pool (chain 46630), MockUSDG asset 3, no ASP. Relay only — no
+   *  private-Robinhood claim mode. */
+  robinhoodRelayEnabled: boolean;
+  robinhoodRpcUrl: string;
   /** Private Stellar claiming via CCTP (PRIVATE_STELLAR=1, off by default).
    *  Needs the sdk watcher + evm payout key (Sei unshield/burn) plus separate
    *  Stellar relayer and ASP poster keys below. */
@@ -202,12 +212,17 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     evmKeyFile: env.SOLVER_EVM_KEY_FILE || null,
     seiUsdcTokenId: "2",
     privateBaseEnabled: parseBool(env.PRIVATE_BASE),
-    cctpWrapperAddress: env.CCTP_WRAPPER_ADDRESS || "0x0a69AAEe3E0eB235188A549D8bd73AF793433879",
+    cctpWrapperAddress: env.CCTP_WRAPPER_ADDRESS || "0x3aeA3E8a51e4A8724c7aC6dbAEaB12Be4e8Bdf28",
     irisUrl: env.IRIS_URL || "https://iris-api-sandbox.circle.com",
     cctpFeeCapUsdc: parseAmountEnv(env, "CCTP_FEE_CAP_USDC", "500000"), // 0.50 USDC cap
     circuitWasmPath:
-      env.CIRCUIT_WASM || path.join(solverRoot, "..", "circuits", "build", "main_joinsplit_js", "main_joinsplit.wasm"),
-    circuitZkeyPath: env.CIRCUIT_ZKEY || path.join(solverRoot, "..", "circuits", "build", "joinsplit_final.zkey"),
+      env.CIRCUIT_WASM || path.join(solverRoot, "..", "circuits", "legacy-depth20", "main_joinsplit.wasm"),
+    circuitZkeyPath: env.CIRCUIT_ZKEY || path.join(solverRoot, "..", "circuits", "legacy-depth20", "joinsplit_final.zkey"),
+    baseCircuitWasmPath:
+      env.BASE_CIRCUIT_WASM || path.join(solverRoot, "..", "circuits", "build", "main_joinsplit_js", "main_joinsplit.wasm"),
+    baseCircuitZkeyPath:
+      env.BASE_CIRCUIT_ZKEY || path.join(solverRoot, "..", "circuits", "build", "joinsplit_final.zkey"),
+    escrowRegistryJson: env.ESCROW_REGISTRY_JSON || null,
     sponsorUrl: env.SPONSOR_URL || "https://batin.online/api/sponsor/v1/gas",
     relayerUrl: env.RELAYER_URL || "https://batin.online/api/relay",
     elysiumRelayEnabled: parseBool(env.ELYSIUM_RELAY),
@@ -219,6 +234,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     celoRelayEnabled: parseBool(env.CELO_RELAY),
     privateCeloEnabled: parseBool(env.PRIVATE_CELO),
     celoRpcUrl: env.CELO_RPC_URL || "https://forno.celo-sepolia.celo-testnet.org",
+    robinhoodRelayEnabled: parseBool(env.ROBINHOOD_RELAY),
+    robinhoodRpcUrl: env.ROBINHOOD_RPC_URL || "https://rpc.testnet.chain.robinhood.com",
     privateStellarEnabled: parseBool(env.PRIVATE_STELLAR),
     stellarRpcUrl: env.STELLAR_RPC_URL || "https://soroban-testnet.stellar.org",
     stellarHorizonUrl: env.STELLAR_HORIZON_URL || "https://horizon-testnet.stellar.org",

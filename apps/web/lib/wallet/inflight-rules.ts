@@ -4,8 +4,8 @@ export interface Inflight {
   id: string;
   at: string;
   kind: "payment" | "link" | "withdraw";
-  chain: "sei" | "base" | "stellar" | "elysium" | "bnb" | "celo";
-  asset?: 1 | 2;
+  chain: "sei" | "base" | "stellar" | "elysium" | "bnb" | "celo" | "robinhood";
+  asset?: 1 | 2 | 3 | 4;
   amount: string; // base units
   to?: string;
   /** sending: this page is still waiting on it. unknown: it stopped or the page closed before an answer. */

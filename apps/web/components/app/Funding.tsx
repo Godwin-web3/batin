@@ -3,15 +3,15 @@ import { useEffect, useState } from "react";
 import { useWallet } from "./WalletProvider";
 import { useAuto } from "./AutoShield";
 import { shareText } from "./ui";
-import { DepositTracker, OldEscrowWarning, ShieldRotation, useShieldAddress } from "./Deposit";
+import { DepositTracker, OldEscrowWarning, ShieldRotation, ShieldWatch, useShieldAddress } from "./Deposit";
 import { IconCopy, IconShare, IconLock } from "./icons";
 import { fmt } from "@/lib/wallet/engine";
 import { shareBackup, loadVault } from "@/lib/wallet/vault";
 import { suggestPassphrase, passkeySecret } from "@/lib/wallet/quick";
 import { fromB64url } from "@batin/sdk";
-import { ASSETS, NETWORK, txUrl, addr } from "@/lib/config";
+import { NETWORK, txUrl, addr, chainAssets, chainAssetSymbol, type AssetId } from "@/lib/config";
 
-const sym = (a: 1 | 2) => ASSETS[a].symbol;
+const sym = (a: AssetId) => chainAssetSymbol("sei", a);
 
 
 /** The built-in funding account, shown as a normal Sei address, with what auto-deposit is doing. */
@@ -25,11 +25,18 @@ export function FundingCard({ compact, minimal, say }: { compact?: boolean; mini
   // Still registers with the watcher so arrivals at the old escrow address
   // keep being swept; the old address itself is no longer published here.
   const shieldHook = useShieldAddress("sei");
+  const tokenAssets = chainAssets("sei").filter((x) => x.token);
+  const pubLine = a.pub ? [
+    ...(a.pub.sei > 0n ? [`${fmt(a.pub.sei, 1, 3)} SEI (gas)`] : []),
+    ...tokenAssets.filter((x) => (a.pub!.byAsset[x.asset] ?? 0n) > 0n)
+      .map((x) => `${fmt(a.pub!.byAsset[x.asset], x.asset, 2)} ${x.symbol}`),
+  ].join(" and ") : "";
   return (
     <section className="fund" aria-label="Add money">
-      <div className="h-sec"><h3>{compact ? "Sei" : "Your backup address on Sei"}</h3>{a.pub && (a.pub.sei > 0n || a.pub.usdc > 0n) ? <span className="tiny">{fmt(a.pub.sei, 1, 3)} SEI and {fmt(a.pub.usdc, 2, 2)} USDC on your backup address{minimal ? ". See Settings" : ""}</span> : null}</div>
+      {tokenAssets.map((x) => <ShieldWatch key={x.asset} chain="sei" asset={x.asset} />)}
+      <div className="h-sec"><h3>{compact ? "Sei" : "Your backup address on Sei"}</h3>{pubLine ? <span className="tiny">{pubLine} on your backup address{minimal ? ". See Settings" : ""}</span> : null}</div>
       <OldEscrowWarning chainName="Sei" short={compact} />
-      <p className="muted" style={{ margin: 0 }}>For now, send USDC on Sei testnet to your backup address below, with Batin open. It stays public until Batin moves it into your private balance.{compact ? null : <> 0.5 USDC or more. Another network or token won&apos;t arrive.</>}</p>
+      <p className="muted" style={{ margin: 0 }}>For now, send {tokenAssets.map((x) => x.symbol).join(" or ")} on Sei testnet to your backup address below, with Batin open. It stays public until Batin moves it into your private balance.{compact ? null : <> Another network or token won&apos;t arrive.</>}</p>
       <p className="addr evm" data-testid="funding-address" style={{ wordBreak: "break-all" }}>{address}</p>
       <div className="row2">
         <button className="btn ghost" onClick={async () => { try { await navigator.clipboard.writeText(address); say("Address copied"); } catch { say("Copy isn't allowed here. Select the address instead."); } }}><IconCopy className="ic" /> Copy</button>
@@ -38,7 +45,7 @@ export function FundingCard({ compact, minimal, say }: { compact?: boolean; mini
       {minimal ? null : <ShieldRotation chain="sei" say={say} hook={shieldHook} />}
 
       {st.s === "moving" ? <DepositTracker chainName="Sei" amountLabel={`${fmt(st.amount, st.asset)} ${sym(st.asset)}`} stage={st.stage} detail={st.detail} progress={w.prove} /> : null}
-      {st.s === "gas" ? <DepositTracker chainName="Sei" amountLabel={`${fmt(st.amount, 2)} USDC`} stage="received" detail="No SEI for gas. The testnet sponsor is sending a little" /> : null}
+      {st.s === "gas" ? <DepositTracker chainName="Sei" amountLabel={`${fmt(st.amount, st.asset)} ${sym(st.asset)}`} stage="received" detail="No SEI for gas. The testnet sponsor is sending a little" /> : null}
       {st.s === "private" ? <DepositTracker chainName="Sei" amountLabel={`${fmt(st.amount, st.asset)} ${sym(st.asset)}`} stage="private" /> : null}
       {st.s === "private" ? (
         <div className="notice ok" role="status"><p><strong>{fmt(st.amount, st.asset)} {sym(st.asset)} is now private.</strong> <a href={txUrl(st.hash)}>View the deposit</a></p></div>
@@ -47,10 +54,8 @@ export function FundingCard({ compact, minimal, say }: { compact?: boolean; mini
       {st.s === "approval" ? (
         <div className="notice" role="status"><p><strong>{fmt(st.amount, st.asset)} {sym(st.asset)} is in the pool, waiting for approval.</strong> It&apos;s safe, and you can refund it from Activity.</p></div>
       ) : null}
-      {st.s === "small" ? (
-        <div className="notice"><p>{st.asset === 1
-          ? <>{fmt(st.have, 1, 3)} SEI is waiting here. It moves once there&apos;s {fmt(st.need, 1, 2)} SEI.</>
-          : <>{fmt(st.have, 2, 2)} USDC is waiting here. It moves from 0.5 USDC up.</>}</p></div>
+      {st.s === "small" && st.asset !== 1 ? (
+        <div className="notice"><p>{fmt(st.have, st.asset, 2)} {sym(st.asset)} is waiting here. It moves from {fmt(st.need, st.asset, 2)} {sym(st.asset)} up.</p></div>
       ) : null}
       {st.s === "stuck" ? <DepositTracker chainName="Sei" stage="error" detail={st.message} /> : null}
       {st.s === "stuck" ? (
@@ -65,7 +70,7 @@ export function FundingCard({ compact, minimal, say }: { compact?: boolean; mini
       ) : null}
       {st.s === "off" ? <p className="tiny">Automatic deposits are off (Settings).</p> : null}
       {!minimal && (st.s === "watching" || st.s === "off" || st.s === "private" || st.s === "small") ? (
-        <p className="tiny">{a.pub && (a.pub.sei > 0n || a.pub.usdc > 0n) ? "Need more test funds? " : "No test funds? "}<a href={NETWORK.faucet}>Sei faucet</a> for SEI, <a href={NETWORK.usdcFaucet}>Circle faucet</a> for USDC (pick Sei testnet). <a href={addr(address)}>Seiscan</a></p>
+        <p className="tiny">{pubLine ? "Need more test funds? " : "No test funds? "}<a href={NETWORK.faucet}>Sei faucet</a> for SEI gas, <a href={NETWORK.usdcFaucet}>Circle faucet</a> for USDC (pick Sei testnet). <a href={addr(address)}>Seiscan</a></p>
       ) : null}
     </section>
   );

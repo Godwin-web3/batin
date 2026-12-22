@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   BaseRelay, checkBaseSponsored, checkBaseUnshield, parseApproveDepositInput, checkGasDrip,
   ELYSIUM_CHAIN_ID, ELYSIUM_POOL, elysiumChain,
+  ROBINHOOD_CHAIN_ID, ROBINHOOD_POOL, ROBINHOOD_MOCK_USDG, robinhoodChain,
 } from "../src/baseRelay.ts";
 import { SolverError } from "../src/errors.ts";
 import type { ApproveOptions } from "../src/aspApprove.ts";
@@ -31,7 +32,9 @@ function sendTx(over: Record<string, unknown> = {}): any {
 
 test("relay sponsors fee-0 USDC unshields naming the solver (unchanged)", () => {
   assert.doesNotThrow(() => checkBaseSponsored(tx(), RELAYER));
-  assert.throws(() => checkBaseSponsored(tx({ publicAssetId: 1n }), RELAYER), /Only USDC/);
+  assert.throws(() => checkBaseSponsored(tx({ publicAssetId: 1n }), RELAYER), /Only stablecoin/);
+  assert.doesNotThrow(() => checkBaseSponsored(tx({ publicAssetId: 3n }), RELAYER)); // USDG
+  assert.doesNotThrow(() => checkBaseSponsored(tx({ publicAssetId: 4n }), RELAYER)); // cNGN
   assert.throws(() => checkBaseSponsored(tx({ fee: 1n }), RELAYER), /fee 0/);
   assert.throws(
     () => checkBaseSponsored(tx({ ext: { recipient: ZERO, relayer: RELAYER } }), RELAYER),
@@ -106,24 +109,30 @@ function relayWithApprove(approve: (opts: ApproveOptions) => Promise<Hex>, over 
   const calls: ApproveOptions[] = [];
   const relay = new BaseRelay({
     evmPrivateKey: TEST_KEY,
+    // ASP approval tests pin the legacy generation; Base defaults to
+    // gen-3 instant-shield (no ASP) since the 2026-12-21 redeploy.
+    generation: 1,
     approveDeposits: async (opts) => { calls.push(opts); return approve(opts); },
     ...over,
   });
   return { relay, calls };
 }
 
-test("BaseRelay defaults: Base Sepolia info with send/approve capabilities", () => {
-  const { relay } = relayWithApprove(async () => ("0x" + "ab".repeat(32)) as Hex);
+test("BaseRelay defaults: Base Sepolia gen-3 pool, instant shield, no ASP", async () => {
+  const { relay, calls } = relayWithApprove(async () => ("0x" + "ab".repeat(32)) as Hex, { generation: undefined });
   const info = relay.info();
   assert.equal(info.relayer, TEST_ADDR);
   assert.equal(info.chainId, 84532);
-  assert.equal(info.pool, "0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27");
+  assert.equal(info.pool, "0xCbdDF68bb92B75e094533de26b0e287b9fB435BF");
   assert.equal(info.fee, "0");
   assert.equal(info.publicAssetId, 2);
   assert.equal(info.testnetOnly, true);
   assert.deepEqual(info.capabilities, {
-    privateSend: true, unshield: true, aspApprove: true, shield: false, depositGas: true,
+    privateSend: true, unshield: true, aspApprove: false, shield: false, depositGas: true,
   });
+  // approveDeposit is an idempotent no-op on the instant-shield pool.
+  assert.deepEqual(await relay.approveDeposit("7", [C0, C1]), { hash: null, alreadyApproved: true, id: "7", instantShield: true, aspRequired: false });
+  assert.equal(calls.length, 0);
   assert.match(info.note, /private sends/);
   assert.match(info.note, /Shields are never sponsored/);
 });
@@ -204,4 +213,39 @@ test("checkGasDrip: gates on deposit, gas, cooldown, address", () => {
   assert.throws(() => checkGasDrip({ ...base, nativeBalance: 10n ** 15n }), /already has gas/);
   assert.throws(() => checkGasDrip({ ...base, lastDripAt: base.now - 1000 }), /already had sponsored/);
   assert.equal(checkGasDrip({ ...base, lastDripAt: base.now - 25 * 3600 * 1000 }), SOMEONE);
+});
+
+test("Robinhood instance: gen-3 MockUSDG pool, instant shield, approve reports no ASP", async () => {
+  const { relay, calls } = relayWithApprove(async () => ("0x" + "ab".repeat(32)) as Hex, {
+    chain: robinhoodChain, pool: ROBINHOOD_POOL, label: "Robinhood Chain testnet",
+    generation: 3, token: ROBINHOOD_MOCK_USDG, publicAssetId: 3, assetLabel: "MockUSDG",
+  });
+  const info = relay.info();
+  assert.equal(info.chainId, ROBINHOOD_CHAIN_ID);
+  assert.equal(info.chainId, 46630);
+  assert.equal(info.pool, "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca");
+  assert.equal(info.publicAssetId, 3);
+  assert.equal(info.token, "0x6A57A748771f2d499E4B499B51075feB382218A2");
+  assert.equal(info.generation, 3);
+  assert.equal(info.instantShield, true);
+  assert.deepEqual(info.capabilities, {
+    privateSend: true, unshield: true, aspApprove: false, shield: false, depositGas: true,
+  });
+  assert.match(info.note, /MockUSDG withdrawals/);
+  assert.match(info.note, /no ASP approval/);
+  // Approve is an instant/no-ASP report, never an ASP call.
+  assert.deepEqual(await relay.approveDeposit("7", [C0, C1]), {
+    hash: null, alreadyApproved: true, id: "7", instantShield: true, aspRequired: false,
+  });
+  assert.equal(calls.length, 0);
+  // Defaults alone (chain only) also resolve gen-3 / asset 3 / MockUSDG token.
+  const bare = new BaseRelay({ evmPrivateKey: TEST_KEY, chain: robinhoodChain, pool: ROBINHOOD_POOL });
+  assert.equal(bare.generation, 3);
+  assert.equal(bare.info().publicAssetId, 3);
+  assert.equal(bare.info().token, ROBINHOOD_MOCK_USDG);
+  // Gas-drip gate names MockUSDG, not USDC.
+  assert.throws(
+    () => checkGasDrip({ address: SOMEONE, tokenBalance: 1n, nativeBalance: 0n, dripWei: 10n ** 15n, lastDripAt: undefined, now: 1, assetLabel: "MockUSDG" }),
+    /less than 0\.5 MockUSDG/,
+  );
 });

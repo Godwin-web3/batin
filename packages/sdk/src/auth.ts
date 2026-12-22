@@ -11,7 +11,30 @@ import { B8, SUBORDER, add, eqPoint, mul, packPoint, unpackPoint, type Point } f
 import { b64url, concat, fromB64url, fromBE, toBE, utf8ToBytes } from "./bytes.ts";
 import { decodeAddress, encodeAddress } from "./keys.ts";
 
+// Domain separation: every hash input starts with a fixed protocol prefix
+// that no other view-key Schnorr use shares (tag.ts starts "batin-tag-v1",
+// name.ts starts with a 32-byte domain hash), and the caller-chosen domain is
+// length-prefixed. Before this, the challenge was H(domain || R || A || msg)
+// with a free-form domain, so signAuth(key, "batin-tag-v1", tagMessage)
+// produced a signature that verifyTag accepted, and vice versa.
+const CHALLENGE_PREFIX = utf8ToBytes("batin-auth-v1\0");
+const NONCE_PREFIX = utf8ToBytes("batin-auth-nonce-v1\0");
+const lenPrefixed = (b: Uint8Array): Uint8Array => concat(toBE(BigInt(b.length), 4), b);
+
 function hashToScalar(domain: string, R: Point, A: Point, msg: Uint8Array): bigint {
+  const e = fromBE(keccak_256(concat(
+    CHALLENGE_PREFIX, lenPrefixed(utf8ToBytes(domain)), packPoint(R), packPoint(A), lenPrefixed(msg),
+  ))) % SUBORDER;
+  return e === 0n ? 1n : e;
+}
+
+/** Pre-separation challenge, verify-only, and only for the two domains that
+ *  ever issued signatures under it (shield auth is 5-minute-lived; payslip
+ *  links are long-lived). Neither domain string can collide with the tag or
+ *  name preimages, so accepting these does not reopen cross-protocol use.
+ *  New signatures never use it. Remove once old payslips no longer matter. */
+const LEGACY_DOMAINS = new Set(["batin-shield-address-v1", "batin-payslip-v1"]);
+function legacyHashToScalar(domain: string, R: Point, A: Point, msg: Uint8Array): bigint {
   const e = fromBE(keccak_256(concat(utf8ToBytes(domain), packPoint(R), packPoint(A), msg))) % SUBORDER;
   return e === 0n ? 1n : e;
 }
@@ -19,17 +42,24 @@ function hashToScalar(domain: string, R: Point, A: Point, msg: Uint8Array): bigi
 function nonce(domain: string, viewKey: bigint, msg: Uint8Array): bigint {
   for (let i = 0; i < 8; i++) {
     const r = fromBE(keccak_256(concat(
-      utf8ToBytes(domain + "-nonce"), toBE(viewKey, 32), msg, Uint8Array.of(i),
+      NONCE_PREFIX, lenPrefixed(utf8ToBytes(domain)), toBE(viewKey, 32), lenPrefixed(msg), Uint8Array.of(i),
     ))) % SUBORDER;
     if (r !== 0n) return r;
   }
   throw new Error("auth nonce failed");
 }
 
+/** Domains owned by other protocols (tag/name) may not be used here, so a
+ *  caller can never be tricked into minting a cross-protocol signature. */
+function badDomain(domain: string): boolean {
+  return !/^[a-z0-9][a-z0-9-]{2,63}$/.test(domain)
+    || domain.startsWith("batin-tag") || domain.startsWith("batin-name");
+}
+
 /** Sign `message` under `domain` with a view key. Returns pack(R)||s, base64url. */
 export function signAuth(viewKey: bigint, domain: string, message: string): string {
   if (viewKey <= 0n || viewKey >= SUBORDER) throw new RangeError("bad view key");
-  if (!/^[a-z0-9][a-z0-9-]{2,63}$/.test(domain)) throw new TypeError("bad auth domain");
+  if (badDomain(domain)) throw new TypeError("bad auth domain");
   const msg = utf8ToBytes(message);
   const A = mul(B8, viewKey);
   const r = nonce(domain, viewKey, msg);
@@ -41,7 +71,7 @@ export function signAuth(viewKey: bigint, domain: string, message: string): stri
 
 /** Verify a signAuth signature against the view key inside a batin1 address. */
 export function verifyAuth(address: string, domain: string, message: string, sig: unknown): boolean {
-  if (typeof sig !== "string" || !/^[a-z0-9][a-z0-9-]{2,63}$/.test(domain)) return false;
+  if (typeof sig !== "string" || badDomain(domain)) return false;
   let decoded;
   try { decoded = decodeAddress(address); } catch { return false; }
   if (encodeAddress(decoded) !== address) return false;
@@ -51,8 +81,10 @@ export function verifyAuth(address: string, domain: string, message: string, sig
   const R = unpackPoint(raw.subarray(0, 32));
   const s = fromBE(raw.subarray(32));
   if (!R || s <= 0n || s >= SUBORDER) return false;
-  const e = hashToScalar(domain, R, decoded.viewPub, utf8ToBytes(message));
-  return eqPoint(mul(B8, s), add(R, mul(decoded.viewPub, e)));
+  const msg = utf8ToBytes(message);
+  if (eqPoint(mul(B8, s), add(R, mul(decoded.viewPub, hashToScalar(domain, R, decoded.viewPub, msg))))) return true;
+  if (!LEGACY_DOMAINS.has(domain)) return false;
+  return eqPoint(mul(B8, s), add(R, mul(decoded.viewPub, legacyHashToScalar(domain, R, decoded.viewPub, msg))));
 }
 
 // --- Shield-address registry authorisation ---------------------------------

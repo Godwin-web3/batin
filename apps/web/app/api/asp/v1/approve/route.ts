@@ -28,7 +28,10 @@ export async function POST(req: Request) {
     if (d.state === 2) return j(200, { code: "NotPending", state: "approved" });
     if (d.state !== 1) return j(409, { code: "NotPending", error: d.state === 3 ? "deposit was refunded" : "no such deposit" });
     // Defence in depth: the pool already refuses deposits over its cap, so this should never fire.
-    if ((d.assetId === 1 || d.assetId === 2) && d.amount > DEPOSIT_CAP[d.assetId]) return j(409, { code: "OverCap", error: "deposit is above the per-deposit cap" });
+    // Fail closed on an asset with no verified cap copy (not in the Sei registry yet).
+    const cap = DEPOSIT_CAP[d.assetId as 1 | 2 | 3 | 4];
+    if (cap === undefined) return j(409, { code: "UnknownAsset", error: "deposit names an asset this pool does not hold" });
+    if (d.amount > cap) return j(409, { code: "OverCap", error: "deposit is above the per-deposit cap" });
     if (commitmentsHash(cs[0] as Hex, cs[1] as Hex).toLowerCase() !== d.commitmentsHash.toLowerCase()) return j(400, { code: "CommitmentsMismatch", error: "commitments do not match the deposit" });
     let p = recent.get(ids);
     if (!p) {

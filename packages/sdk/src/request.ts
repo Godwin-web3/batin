@@ -50,7 +50,7 @@ export function requestFor(
   const address = typeof to === "string" ? decodeAddress(to.trim()) : to;
   const tokenId = opts.tokenId ?? 0n;
   const amount = opts.amount ?? 0n;
-  if (tokenId !== 0n && tokenId !== 1n && tokenId !== 2n) throw new TypeError("tokenId must be 0, 1 or 2");
+  if (tokenId < 0n || tokenId > 4n) throw new TypeError("tokenId must be 0 (payer chooses), 1, 2, 3 or 4");
   if (amount < 0n || amount >= AMOUNT_MAX) throw new RangeError("bad amount");
   if (amount > 0n && tokenId === 0n) throw new TypeError("an amount needs an asset");
   if (chainId < 0n || chainId > 10n ** 20n) throw new RangeError("bad chainId");
@@ -102,7 +102,7 @@ export interface PaymentAsk {
   id: string;
   at: string;
   /** 0 when the payer chooses the asset. */
-  asset: 0 | 1 | 2;
+  asset: 0 | 1 | 2 | 3 | 4;
   /** Base units. "0" when the payer chooses the amount. */
   amount: string;
   label: string;
@@ -123,12 +123,12 @@ export interface PaymentAsk {
 export interface IncomingNoteRef {
   commitment: string;
   leafIndex: number;
-  tokenId: 1 | 2;
+  tokenId: 1 | 2 | 3 | 4;
   amount: string;
 }
 
 export interface AmbiguousPayment {
-  asset: 1 | 2;
+  asset: 1 | 2 | 3 | 4;
   amount: string;
   requests: number;
   notes: number;
@@ -164,7 +164,7 @@ export function matchAsks(
 
   const groups = new Map<string, PaymentAsk[]>();
   for (const a of next) {
-    if (a.paidCommitment || (a.asset !== 1 && a.asset !== 2) || a.amount === "0") continue;
+    if (a.paidCommitment || a.asset === 0 || a.amount === "0") continue;
     const k = `${a.asset}:${a.amount}`;
     const g = groups.get(k);
     if (g) g.push(a);
@@ -174,8 +174,8 @@ export function matchAsks(
   const ambiguous: AmbiguousPayment[] = [];
   const newlyPaid: PaymentAsk[] = [];
   for (const [k, group] of groups) {
-    const asset = Number(k.slice(0, 1)) as 1 | 2;
-    const amount = k.slice(2);
+    const asset = Number(k.slice(0, k.indexOf(":"))) as 1 | 2 | 3 | 4;
+    const amount = k.slice(k.indexOf(":") + 1);
     const hits = fresh
       .filter((n) => n.tokenId === asset && n.amount === amount && group.some((a) => n.leafIndex > a.afterLeaf))
       .sort((x, y) => x.leafIndex - y.leafIndex);
@@ -196,7 +196,7 @@ export function matchAsks(
 
 // ---------------------------------------------------------------------------
 // Merchant / payment requests v2 (2026-12-16). Anyone can ask to be paid:
-// amount (USDC, 6dp), purpose, reference, expiry, bound to the receiver's
+// amount (6dp stablecoin base units), purpose, reference, expiry, bound to the receiver's
 // batin1 address (same address on every pool, so the payer can pay from any
 // chain's private balance and it lands in the receiver's private balance
 // there). Guest flow: one passkey tap creates the claim identity (the wallet
@@ -213,7 +213,12 @@ export const MERCHANT_PURPOSE_MAX = 64;
 export const MERCHANT_REF_MAX = 24;
 
 export interface MerchantRequest {
-  /** USDC base units (6dp). 0n = payer chooses. */
+  /** Asset the amount is denominated in: 2n USDC, 3n USDG, 4n cNGN.
+   *  v2/v3 links carry no asset field and parse as USDC (2n) — they were
+   *  only ever minted for USDC. Non-USDC requests are v4 (see below).
+   *  Never coerce: a cNGN amount read as USDC is a ~1500x value error. */
+  assetId: bigint;
+  /** Base units of `assetId` (6dp). 0n = payer chooses the amount. */
   amount: bigint;
   /** Unix seconds; 0 = no expiry. */
   expiry: number;
@@ -240,9 +245,13 @@ function cleanField(s: string, max: number, what: string): string {
 
 export function merchantRequestFor(
   to: Address | string,
-  opts: { amount?: bigint; expiry?: number; name?: string; purpose?: string; reference?: string; evmDeposit?: string; stellarDeposit?: string } = {},
+  opts: { assetId?: bigint | number; amount?: bigint; expiry?: number; name?: string; purpose?: string; reference?: string; evmDeposit?: string; stellarDeposit?: string } = {},
 ): MerchantRequest {
   const address = typeof to === "string" ? decodeAddress(to.trim()) : to;
+  const assetId = BigInt(opts.assetId ?? 2n);
+  if (assetId !== 2n && assetId !== 3n && assetId !== 4n) {
+    throw new TypeError("merchant request assetId must be 2 (USDC), 3 (USDG) or 4 (cNGN)");
+  }
   const amount = opts.amount ?? 0n;
   if (amount < 0n || amount >= AMOUNT_MAX) throw new RangeError("bad amount");
   const expiry = opts.expiry ?? 0;
@@ -253,7 +262,7 @@ export function merchantRequestFor(
   const stellarDeposit = opts.stellarDeposit?.trim() || undefined;
   if (stellarDeposit && !/^G[A-Z2-7]{55}$/.test(stellarDeposit)) throw new TypeError("bad stellar deposit address");
   return {
-    amount, expiry, address,
+    assetId, amount, expiry, address,
     name: cleanField(opts.name ?? "", MERCHANT_NAME_MAX, "name"),
     purpose: cleanField(opts.purpose ?? "", MERCHANT_PURPOSE_MAX, "purpose"),
     reference: cleanField(opts.reference ?? "", MERCHANT_REF_MAX, "reference"),
@@ -270,22 +279,28 @@ export function formatMerchantRequest(r: MerchantRequest, origin = DEFAULT_LINK_
     Uint8Array.of(name.length), name, Uint8Array.of(purpose.length), purpose,
     Uint8Array.of(ref.length), ref,
   );
-  if (!c.evmDeposit && !c.stellarDeposit) {
+  if (c.assetId === 2n && !c.evmDeposit && !c.stellarDeposit) {
     return `${origin.replace(/\/$/, "")}/r#v2.${b64url(head)}`;
   }
-  // v3 = v2 payload || evmDeposit 20B (zero = none) || stellarLen 1B stellar
+  // v3 = v2 payload || evmDeposit 20B (zero = none) || stellarLen 1B stellar.
+  // The deposit addresses are USDC-only rails, so v3 is USDC by definition.
+  // v4 = v3 payload || assetId 1B, minted only for non-USDC (3 USDG / 4 cNGN)
+  // so old parsers reject it instead of silently pricing it as USDC. The
+  // deposit fields still ride along (zero/empty when absent) to keep one
+  // payload shape; payers must not use them for a non-USDC request.
   const evm = c.evmDeposit
     ? Uint8Array.from(c.evmDeposit.slice(2).match(/../g)!.map((h) => parseInt(h, 16)))
     : new Uint8Array(20);
   const stellar = utf8ToBytes(c.stellarDeposit ?? "");
   const payload = concat(head, evm, Uint8Array.of(stellar.length), stellar);
-  return `${origin.replace(/\/$/, "")}/r#v3.${b64url(payload)}`;
+  if (c.assetId === 2n) return `${origin.replace(/\/$/, "")}/r#v3.${b64url(payload)}`;
+  return `${origin.replace(/\/$/, "")}/r#v4.${b64url(concat(payload, Uint8Array.of(Number(c.assetId))))}`;
 }
 
 export function parseMerchantRequest(url: string): MerchantRequest {
   const frag = url.includes("#") ? url.slice(url.indexOf("#") + 1) : url;
-  const m = /^v([23])\.([A-Za-z0-9_-]{110,460})$/.exec(frag);
-  if (!m) throw new TypeError("not a v2/v3 Batin payment request");
+  const m = /^v([234])\.([A-Za-z0-9_-]{110,460})$/.exec(frag);
+  if (!m) throw new TypeError("not a v2/v3/v4 Batin payment request");
   const version = Number(m[1]);
   const p = fromB64url(m[2]);
   if (p.length < 85) throw new TypeError("bad request payload");
@@ -309,14 +324,24 @@ export function parseMerchantRequest(url: string): MerchantRequest {
   const name = field(MERCHANT_NAME_MAX), purpose = field(MERCHANT_PURPOSE_MAX), reference = field(MERCHANT_REF_MAX);
   let evmDeposit: string | undefined;
   let stellarDeposit: string | undefined;
-  if (version === 3) {
+  // v2/v3 have no asset field: USDC. v4 appends assetId 1B after the v3 body.
+  let assetId = 2n;
+  if (version >= 3) {
     if (i + 21 > p.length) throw new TypeError("bad request payload");
     const evm = p.subarray(i, i + 20); i += 20;
     if (evm.some((b) => b !== 0)) evmDeposit = "0x" + [...evm].map((b) => b.toString(16).padStart(2, "0")).join("");
     stellarDeposit = field(56) || undefined;
   }
+  if (version === 4) {
+    if (i + 1 !== p.length) throw new TypeError("bad request payload");
+    assetId = BigInt(p[i++]);
+    // Canonical v4 is non-USDC only (USDC mints v2/v3); anything else is a
+    // tampered or unknown asset and must not be priced as a known one.
+    if (assetId !== 3n && assetId !== 4n) throw new TypeError("bad merchant request asset");
+  }
   if (i !== p.length) throw new TypeError("bad request payload");
   const r = merchantRequestFor(address, {
+    assetId,
     amount: fromBE(p.subarray(0, 12)), expiry: Number(fromBE(p.subarray(12, 18))),
     name, purpose, reference, evmDeposit, stellarDeposit,
   });
@@ -326,7 +351,7 @@ export function parseMerchantRequest(url: string): MerchantRequest {
 
 export function isMerchantRequest(url: string): boolean {
   const frag = url.includes("#") ? url.slice(url.indexOf("#") + 1) : url;
-  return frag.startsWith("v2.") || frag.startsWith("v3.");
+  return frag.startsWith("v2.") || frag.startsWith("v3.") || frag.startsWith("v4.");
 }
 
 export function merchantRequestExpired(r: MerchantRequest, nowSec = Math.floor(Date.now() / 1000)): boolean {

@@ -168,7 +168,7 @@ checkout, handle, phone, names, passkey-backup, activity-sync, events,
 stellar-events, x402) for auth, rate limits, input validation, webhook
 HMAC, OTP handling, and error leakage. Build integrity: reproducible
 build/published hashes per D11, dependency audit, `prepare-assets.mjs`
-artifact handling with base64 paths removed.
+artifact handling (real binaries, hash-pinned, no decode paths).
 
 ### B3. Solver (`packages/solver/src/`)
 

@@ -6,7 +6,7 @@ import { readAmount } from "./amount-text.ts";
 
 export const PAYROLL_CAP = 40;
 
-export type PayrollChain = "sei" | "base" | "stellar" | "elysium" | "bnb" | "celo";
+export type PayrollChain = "sei" | "base" | "stellar" | "elysium" | "bnb" | "celo" | "robinhood";
 export type RecipientKind = "address" | "handle" | "phone" | "link";
 
 /** How an employee is reached. Blank = claim link (no wallet needed first). */
@@ -55,7 +55,7 @@ export interface StoredLine {
 export interface PayrollRun {
   id: string;
   at: string;
-  asset: 1 | 2;
+  asset: 1 | 2 | 3 | 4;
   chain?: PayrollChain;
   employer?: string;
   period?: string;
@@ -65,7 +65,7 @@ export interface PayrollRun {
 
 export interface PayrollBook {
   draft: string;
-  asset: 1 | 2;
+  asset: 1 | 2 | 3 | 4;
   chain?: PayrollChain;
   employer?: string;
   period?: string;

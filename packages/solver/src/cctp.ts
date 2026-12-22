@@ -73,11 +73,13 @@ export const SEI_USDC = DEPLOYMENT.usdc;
 export const BASE_USDC = BASE_SEPOLIA_DEPLOYMENT.usdc;
 export const BASE_POOL = BASE_SEPOLIA_DEPLOYMENT.pool;
 
-/** sha256 of the join-split circuit files the web app serves (apps/web/public/circuit/
- *  joinsplit-e6b020ae70bc.wasm, joinsplit-a1a6e0bc0bea.zkey); packages/circuits/build
- *  files hash identically. Refuse to prove with anything else. */
+/** sha256 pins: legacy depth-20 circuit (Sei pool) and depth-27
+ *  shield-dummy-only circuit (redeployed Base Sepolia pool, packages/
+ *  circuits/build). Refuse to prove with anything else. */
 export const CIRCUIT_WASM_SHA256 = "e6b020ae70bc3a12c5ec70653ef1f08f43b9d441d263fd39203d75d3c8770ee4";
 export const CIRCUIT_ZKEY_SHA256 = "a1a6e0bc0bea479075095c831d6eb08c01f0f7477ca14a2e0df55c1448f74d4a";
+export const BASE_CIRCUIT_WASM_SHA256 = "7c26260c970cf3f33cfdf66965ce172d0741ac68d779d6d24a8af7df1e387618";
+export const BASE_CIRCUIT_ZKEY_SHA256 = "150be03d53c9420ad632aaf8bf251d7bfc8f9b68bf6e72329d88ea8660a7faab";
 
 const ERC20_ABI = parseAbi([
   "function balanceOf(address) view returns (uint256)",
@@ -98,8 +100,8 @@ export const WRAPPER_ABI = parseAbi([
   "event MintedZero(int256 shieldAmount)",
 ]);
 
-const DEPOSIT_PENDING_ABI = parseAbi([
-  "event DepositPending(uint256 indexed id, address indexed depositor, uint256 assetId, uint256 amount, bytes32 commitment0, bytes32 commitment1, bytes encryptedOutput0, bytes encryptedOutput1)",
+const SHIELDED_ABI = parseAbi([
+  "event Shielded(address indexed depositor, uint256 indexed assetId, uint256 amount, uint256 firstLeafIndex, uint256 outputCount, bytes32 commitment0, bytes32 commitment1, bytes encryptedOutput0, bytes encryptedOutput1)",
 ]);
 
 export type FetchFn = (url: string, init?: {
@@ -146,7 +148,7 @@ export function parseHookFrames(hookData: Uint8Array): { name: string; version: 
 }
 
 const SHIELD_PAYLOAD_PARAMS = parseAbiParameters(
-  "(uint256[2],uint256[2][2],uint256[2]),(bytes32,bytes32[2],bytes32[2],int256,uint256,uint256),(address,address,bytes,bytes)",
+  "(uint256[2],uint256[2][2],uint256[2]),(bytes32,bytes32[2],bytes32[2],int256,uint256,uint256,uint256),(address,address,bytes,bytes)",
 );
 
 /** abi.encode(BatinPool.Proof, BatinPool.TxArgs, BatinPool.ExtData) for a proved shield —
@@ -155,7 +157,8 @@ export function shieldPayloadFromProvedTx(tx: ProvedTx): Hex {
   return encodeAbiParameters(SHIELD_PAYLOAD_PARAMS, [
     [tx.proof.a, tx.proof.b, tx.proof.c],
     [h32(tx.publicSignals[0]), tx.nullifiers.map(h32) as [Hex, Hex],
-      tx.commitments.map(h32) as [Hex, Hex], tx.extAmount, tx.fee, tx.publicAssetId],
+      tx.commitments.map(h32) as [Hex, Hex], tx.extAmount, tx.fee, tx.publicAssetId,
+      BigInt(tx.outputCount ?? 2)],
     [tx.ext.recipient as Hex, tx.ext.relayer as Hex, tx.ext.encryptedOutput0Hex, tx.ext.encryptedOutput1Hex],
   ] as any);
 }
@@ -261,10 +264,12 @@ export async function fetchIrisMessage(opts: {
 /** snarkjs prover over the circuit build files, hash-pinned to the web-served files.
  *  snarkjs is a solver dependency (same version as @batin/e2e); the SDK itself stays
  *  snarkjs-free and takes this as its injected Prover. */
-export function createSnarkjsProver(opts: { wasmPath: string; zkeyPath: string }): Prover {
+export function createSnarkjsProver(opts: {
+  wasmPath: string; zkeyPath: string; wasmSha256?: string; zkeySha256?: string;
+}): Prover {
   for (const [path, want, label] of [
-    [opts.wasmPath, CIRCUIT_WASM_SHA256, "wasm"],
-    [opts.zkeyPath, CIRCUIT_ZKEY_SHA256, "zkey"],
+    [opts.wasmPath, opts.wasmSha256 ?? CIRCUIT_WASM_SHA256, "wasm"],
+    [opts.zkeyPath, opts.zkeySha256 ?? CIRCUIT_ZKEY_SHA256, "zkey"],
   ] as const) {
     const got = createHash("sha256").update(readFileSync(path)).digest("hex");
     if (got !== want) {
@@ -295,7 +300,10 @@ export interface CctpExecutorOptions {
   /** Batin relayer; only used for the low-SEI-gas unshield fallback (min fee applies). */
   relayerUrl: string;
   feeCapUsdc: string;
+  /** Depth-27 prover for the Base pool shield. */
   prover: Prover;
+  /** Legacy depth-20 prover for the Sei unshield. Defaults to prover (tests). */
+  seiProver?: Prover;
   fetchFn?: FetchFn;
   pollMs?: number;
   /** How long to wait for Circle forwarding before self-relaying execute(). */
@@ -343,7 +351,7 @@ export class CctpPrivateBaseExecutor implements PrivateBaseAdapter {
 
   async #seiWallet(keys: ReturnType<typeof invoiceKeys>): Promise<BatinWallet> {
     this.#seiCache ??= (await PoolEventCache.loadArchive(this.#sei()).catch(() => null)) ?? new PoolEventCache();
-    return new BatinWallet(keys, { client: this.#sei(), prover: this.#o.prover, cache: this.#seiCache });
+    return new BatinWallet(keys, { client: this.#sei(), prover: this.#o.seiProver ?? this.#o.prover, cache: this.#seiCache });
   }
 
   #baseWallet(keys: ReturnType<typeof invoiceKeys>): BatinWallet {
@@ -352,7 +360,8 @@ export class CctpPrivateBaseExecutor implements PrivateBaseAdapter {
       client: this.#base(), prover: this.#o.prover, cache: this.#baseCache,
       pool: BASE_POOL, chainId: BASE_SEPOLIA_DEPLOYMENT.chainId,
       fromBlock: BASE_SEPOLIA_DEPLOYMENT.deployBlock, allowOtherPool: true,
-      useArchive: false, logChunk: 200n, // Base Sepolia public RPC caps eth_getLogs at 200 blocks
+      depth: 27, variableOutputs: true,
+      useArchive: false, logChunk: 2000n,
     });
   }
 
@@ -707,7 +716,7 @@ export class CctpPrivateBaseExecutor implements PrivateBaseAdapter {
     for (let hi = head; hi >= from; hi -= 200n) {
       const lo = hi - 199n > from ? hi - 199n : from;
       const logs = await base.getLogs({
-        address: BASE_POOL, event: DEPOSIT_PENDING_ABI[0], fromBlock: lo, toBlock: hi,
+        address: BASE_POOL, event: SHIELDED_ABI[0], fromBlock: lo, toBlock: hi,
       }).catch(() => []);
       for (const log of logs as any[]) {
         if (
@@ -715,7 +724,7 @@ export class CctpPrivateBaseExecutor implements PrivateBaseAdapter {
           String(log.args.commitment0).toLowerCase() === state.commitments[0].toLowerCase() &&
           String(log.args.commitment1).toLowerCase() === state.commitments[1].toLowerCase()
         ) {
-          return { id: log.args.id as bigint, txHash: log.transactionHash as Hex };
+          return { id: log.args.firstLeafIndex as bigint, txHash: log.transactionHash as Hex };
         }
       }
       if (lo === from) break;
@@ -762,19 +771,11 @@ export class CctpPrivateBaseExecutor implements PrivateBaseAdapter {
   }
 
   async #approve(quote: Quote, state: CctpState, patch: (p: StagePatch) => void): Promise<void> {
+    // Instant-shield pool (2026-12-21 redeploy): leaves inserted in the
+    // wrapper shield tx; there is no ASP approval stage on Base anymore.
     if (state.stage === "approved") return;
-    if (!state.depositId || !state.commitments) throw new Error(`no Base deposit to approve for quote ${quote.id}`);
-    const approve = this.#o.approveDeposits ?? approveBaseSepoliaDeposits;
-    try {
-      const hash = await approve({
-        pool: BASE_POOL, privateKey: this.#o.evmPrivateKey, rpcUrl: this.#o.baseRpcUrl,
-        items: [{ id: BigInt(state.depositId), c0: state.commitments[0] as Hex, c1: state.commitments[1] as Hex }],
-      });
-      this.#o.log(`cctp ${quote.id}: ASP approved Base deposit ${state.depositId} (${hash})`);
-    } catch (err) {
-      if (!/AlreadyApproved/.test((err as Error).message)) throw err;
-      this.#o.log(`cctp ${quote.id}: Base deposit ${state.depositId} already approved`);
-    }
+    if (!state.depositId || !state.commitments) throw new Error(`no Base shield to confirm for quote ${quote.id}`);
+    this.#o.log(`cctp ${quote.id}: Base shield instant, firstLeafIndex ${state.depositId}`);
     patch({ stage: "approved" });
   }
 }

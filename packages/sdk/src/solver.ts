@@ -137,6 +137,10 @@ export type SolverCeloState = SolverElysiumState;
 export interface SolverQuote {
   id: string;
   status: SolverQuoteStatus;
+  /** Asset the quote is denominated in: 2n USDC, 3n USDG, 4n cNGN. Part of
+   *  the solver's signed quote fields. Absent on pre-assetId quotes, which
+   *  parse as USDC. Amounts below are base units of this asset. */
+  assetId: bigint;
   mode: SolverQuoteMode;
   chainId: number;
   /** Public mode: destination EVM address. Private-base: receiver batin1 address. */
@@ -300,9 +304,44 @@ function quoteOf(j: any): SolverQuote {
   if (typeof j.batinAddress !== "string" || !j.batinAddress.startsWith("batin1")) throw bad("batinAddress");
   // A quote whose receiving address does not decode must never be claimed into.
   try { decodeAddress(j.batinAddress); } catch { throw bad("batinAddress checksum"); }
+  // assetId: absent = legacy USDC quote. Present must be a known stablecoin
+  // id; anything else is a bad response, never folded into USDC.
+  const assetId = j.assetId === undefined || j.assetId === null ? ASSET_USDC
+    : (j.assetId === 2 || j.assetId === "2") ? 2n
+    : (j.assetId === 3 || j.assetId === "3") ? 3n
+    : (j.assetId === 4 || j.assetId === "4") ? 4n
+    : (() => { throw bad("quote assetId"); })();
+  // Money invariants, checked client-side: the solver (or a MITM/proxy in
+  // front of it) must not be able to quote terms where the fee and payout do
+  // not add up to the amount being claimed, or a payout of zero. The UI
+  // shows fee/payout from these fields and the claim sends the full amount,
+  // so inconsistent terms are refused before either happens.
+  const amount = amountOf(j.amount, "amount");
+  const fee = amountOf(j.fee, "fee");
+  const payoutAmount = amountOf(j.payoutAmount, "payoutAmount");
+  if (amount <= 0n) throw bad("amount not positive");
+  if (fee > amount || payoutAmount <= 0n || fee + payoutAmount !== amount) {
+    throw bad("fee + payoutAmount != amount");
+  }
+  if (typeof j.expiresAt !== "string" || !Number.isFinite(Date.parse(j.expiresAt))) {
+    throw bad("expiresAt");
+  }
+  const payoutAmount7 = j.payoutAmount7 === null || j.payoutAmount7 === undefined
+    ? (typeof j.stellar?.payoutAmount7 === "string" ? amountOf(j.stellar.payoutAmount7, "payoutAmount7") : null)
+    : amountOf(j.payoutAmount7, "payoutAmount7");
+  // 7-decimal Stellar payout must be the same money as the 6-decimal payout.
+  if (payoutAmount7 !== null && payoutAmount7 !== payoutAmount * 10n) {
+    throw bad("payoutAmount7 != payoutAmount * 10");
+  }
+  const commitment0 = typeof j.commitment0 === "string" ? j.commitment0
+    : (typeof j.stellar?.commitment0 === "string" ? j.stellar.commitment0 : null);
+  if (commitment0 !== null && commitment0 !== "" && !/^0x[0-9a-fA-F]{64}$/.test(commitment0)) {
+    throw bad("commitment0 shape");
+  }
   return {
     id: j.id,
     status: j.status,
+    assetId,
     mode,
     chainId: j.chainId,
     destinationAddress: j.destinationAddress,
@@ -314,15 +353,12 @@ function quoteOf(j: any): SolverQuote {
     elysium: elysiumOf(j.elysium),
     bnb: elysiumOf(j.bnb),
     celo: elysiumOf(j.celo),
-    payoutAmount7: j.payoutAmount7 === null || j.payoutAmount7 === undefined
-      ? (typeof j.stellar?.payoutAmount7 === "string" ? amountOf(j.stellar.payoutAmount7, "payoutAmount7") : null)
-      : amountOf(j.payoutAmount7, "payoutAmount7"),
-    commitment0: typeof j.commitment0 === "string" ? j.commitment0
-      : (typeof j.stellar?.commitment0 === "string" ? j.stellar.commitment0 : null),
+    payoutAmount7,
+    commitment0,
     trustDisclosure: typeof j.trustDisclosure === "string" ? j.trustDisclosure : null,
-    amount: amountOf(j.amount, "amount"),
-    fee: amountOf(j.fee, "fee"),
-    payoutAmount: amountOf(j.payoutAmount, "payoutAmount"),
+    amount,
+    fee,
+    payoutAmount,
     batinAddress: j.batinAddress,
     expiresAt: typeof j.expiresAt === "string" ? j.expiresAt : "",
     createdAt: typeof j.createdAt === "string" ? j.createdAt : "",
@@ -385,6 +421,10 @@ export interface SolverClientOptions {
 }
 
 export interface CreateQuoteRequest {
+  /** Asset to quote: 2n USDC (default), 3n USDG, 4n cNGN. Sent explicitly
+   *  and checked against the returned quote — a solver that silently
+   *  re-denominates the quote is refused. */
+  assetId?: bigint | number;
   /** EVM destination chain. Private-stellar: 0 (or omit via createPrivateStellarQuote). */
   chainId: number;
   /** Public mode: destination EVM address. */
@@ -472,19 +512,31 @@ export class SolverClient {
       throw new TypeError("destinationAddress must be an EVM address (0x followed by 40 hex characters)");
     }
     if (req.amount <= 0n) throw new TypeError("amount must be above zero");
+    const assetId = BigInt(req.assetId ?? ASSET_USDC);
+    if (assetId !== 2n && assetId !== 3n && assetId !== 4n) {
+      throw new TypeError("assetId must be 2 (USDC), 3 (USDG) or 4 (cNGN)");
+    }
     const headers: Record<string, string> = { "content-type": "application/json" };
     if (req.idempotencyKey) headers["idempotency-key"] = req.idempotencyKey;
     const body = await this.request("/quotes", {
       method: "POST",
       headers,
       body: JSON.stringify(mode === "public"
-        ? { chainId: req.chainId, destinationAddress: req.destinationAddress, amount: req.amount.toString() }
-        : { chainId: req.chainId, mode, batinAddress: req.batinAddress, amount: req.amount.toString() }),
+        ? { chainId: req.chainId, assetId: Number(assetId), destinationAddress: req.destinationAddress, amount: req.amount.toString() }
+        : { chainId: req.chainId, assetId: Number(assetId), mode, batinAddress: req.batinAddress, amount: req.amount.toString() }),
       signal,
     });
     const quote = quoteOf(body?.quote ?? body);
+    if (quote.assetId !== assetId) throw bad("quote assetId mismatch");
     if (quote.mode !== mode) throw bad("quote mode mismatch");
+    // The quote must be for exactly what was asked: same chain, same amount,
+    // same destination. Anything else is a solver/proxy substitution.
+    if (quote.chainId !== req.chainId) throw bad("quote chainId mismatch");
+    if (quote.amount !== req.amount) throw bad("quote amount mismatch");
     if (mode !== "public" && quote.destinationAddress !== req.batinAddress) throw bad("quote destination mismatch");
+    if (mode === "public" && quote.destinationAddress.toLowerCase() !== req.destinationAddress!.toLowerCase()) {
+      throw bad("quote destination mismatch");
+    }
     return quote;
   }
 
@@ -634,11 +686,21 @@ export async function claimLinkToSolver(
   relayer: string = ZERO_ADDRESS,
 ): Promise<SolverClaimResult> {
   const link = typeof urlOrLink === "string" ? parseLink(urlOrLink) : urlOrLink;
-  if (link.tokenId !== ASSET_USDC) {
-    throw new SolverError("Only USDC links can be claimed through the solver. Claim this link into your Sei balance instead.", { code: "unsupported_asset" });
+  // Hand-built/legacy quote objects may lack assetId: those are USDC.
+  const quoteAssetId = quote.assetId ?? ASSET_USDC;
+  if (link.tokenId !== quoteAssetId) {
+    throw new SolverError("This link's asset does not match the quote's asset. Ask for a fresh quote for this asset, or claim the link into your Sei balance instead.", { code: "unsupported_asset" });
+  }
+  if (quoteAssetId !== ASSET_USDC) {
+    throw new SolverError("Only USDC quotes can be claimed through the solver for now. Claim this link into your Sei balance instead.", { code: "unsupported_asset" });
   }
   if (quote.amount !== link.amount) {
     throw new SolverError("This quote is for a different amount than the link. Ask for a fresh quote.", { code: "quote_amount_mismatch" });
+  }
+  // Re-check the money invariants at claim time too: a quote object can reach
+  // here without passing through quoteOf (restored state, hand-built).
+  if (quote.payoutAmount <= 0n || quote.fee < 0n || quote.fee + quote.payoutAmount !== quote.amount) {
+    throw new SolverError("This quote's fee and payout do not add up to the link amount. Ask for a fresh quote.", { code: "quote_terms_invalid", quote });
   }
   if (isSolverQuoteExpired(quote)) {
     throw new SolverError("This quote has expired. Ask for a fresh quote before claiming.", { code: "quote_expired", quote });

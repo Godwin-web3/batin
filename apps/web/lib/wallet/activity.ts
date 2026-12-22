@@ -6,13 +6,13 @@ import { randomBytes, b64url, fromB64url } from "@batin/sdk";
 export interface Activity {
   at: string;
   kind: "deposit" | "approval" | "payment" | "link" | "claim" | "withdraw" | "refund" | "combine" | "reclaim" | "received";
-  asset?: 1 | 2;
+  asset?: 1 | 2 | 3 | 4;
   amount?: string; // base units
   hash?: string;
   to?: string;
   note?: string;
   /** Which pool the hash is on. Absent means Sei (every entry before Base). */
-  chain?: "sei" | "base" | "stellar" | "elysium" | "bnb" | "celo";
+  chain?: "sei" | "base" | "stellar" | "elysium" | "bnb" | "celo" | "robinhood";
   /** Bearer claim URL for links whose note can't be rescanned (Stellar). Encrypted at rest with the log. */
   link?: string;
 }
@@ -69,7 +69,7 @@ export function backfillDepositEntries(
     const spare = unmarked.get(k) ?? 0;
     if (spare > 0) { unmarked.set(k, spare - 1); continue; }
     out.push({
-      at: now, kind: "deposit", asset: Number(d.assetId) as 1 | 2,
+      at: now, kind: "deposit", asset: Number(d.assetId) as 1 | 2 | 3 | 4,
       amount: d.amount.toString(), chain, note: marker,
     });
   }

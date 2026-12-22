@@ -93,7 +93,7 @@ contract EmergencyExitTest is PoolBase {
     function test_exit_noLeafFee_evenOnLeafFeePool_andMsgValueRejected() public {
         deployCodeTo(
             "BatinPool.sol:BatinPool",
-            abi.encode(IJoinSplitVerifier(address(verifier)), USDC, asp, uint256(27), _caps(), uint256(1000), uint256(0)),
+            abi.encode(_params(_caps(), 1000, 0)),
             TEST_POOL
         );
         pool = BatinPool(payable(TEST_POOL));
@@ -157,33 +157,14 @@ contract EmergencyExitTest is PoolBase {
     function _fullPool() internal returns (BatinPool p, MockUSDC u) {
         u = new MockUSDC();
         // Depth 2: capacity 4 leaves. Leaf fee on, to prove exit ignores it.
-        p = new BatinPool(
-            IJoinSplitVerifier(address(new AcceptAllVerifier())),
-            address(u),
-            asp,
-            2,
-            [uint256(100 ether), 500e6, 10_000 ether, 25_000e6],
-            1000,
-            0
-        );
+        p = new BatinPool(_poolParams(IJoinSplitVerifier(address(new AcceptAllVerifier())), address(u), 2, _defaultCaps(), 1000, 0));
         u.mint(alice, 1_000e6);
         vm.prank(alice);
         u.approve(address(p), type(uint256).max);
         vm.deal(alice, 1 ether);
         BatinPool.Proof memory proof;
         // Two shields (count 1 each) + one count-2 transfer fill the tree.
-        uint256[] memory ids = new uint256[](2);
-        bytes32[2][] memory cms = new bytes32[2][](2);
-        uint256[] memory counts = new uint256[](2);
-        for (uint256 i; i < 2; ++i) {
-            BatinPool.TxArgs memory a = _mockArgs(p, 2, 10e6, 0, 1);
-            vm.prank(alice);
-            ids[i] = p.shield{value: 1000}(proof, a, _mockExt(address(0), address(0))); // shield leaf fee
-            cms[i] = a.commitments;
-            counts[i] = 1;
-        }
-        vm.prank(asp);
-        p.approve(ids, cms, counts);
+        for (uint256 i; i < 2; ++i) { BatinPool.TxArgs memory a = _mockArgs(p, 2, 10e6, 0, 1); vm.prank(alice); p.shield{value: 1000}(proof, a, _mockExt(address(0), address(0))); }
         assertEq(p.nextIndex(), 2);
         BatinPool.TxArgs memory t = _mockArgs(p, 0, 0, 0, 2);
         vm.prank(alice);
@@ -209,22 +190,10 @@ contract EmergencyExitTest is PoolBase {
 
     function _fullTreePendingRefund(BatinPool p) internal {
         BatinPool.Proof memory proof;
-        // Shield approval also cannot insert into a full tree...
         BatinPool.TxArgs memory sh = _mockArgs(p, 2, 1e6, 0, 1);
         vm.prank(alice);
-        uint256 pendingId = p.shield{value: 1000}(proof, sh, _mockExt(address(0), address(0)));
-        uint256[] memory ids1 = new uint256[](1);
-        ids1[0] = pendingId;
-        bytes32[2][] memory cms1 = new bytes32[2][](1);
-        cms1[0] = sh.commitments;
-        uint256[] memory counts1 = new uint256[](1);
-        counts1[0] = 1;
-        vm.prank(asp);
         vm.expectRevert(IncrementalMerkleTree.TreeFull.selector);
-        p.approve(ids1, cms1, counts1);
-        // ...but that pending deposit can still ragequit-refund.
-        vm.prank(alice);
-        p.refund(pendingId);
+        p.shield{value: 1000}(proof, sh, _mockExt(address(0), address(0)));
     }
 
     function _fullTreeExits(BatinPool p, MockUSDC u) internal {
@@ -248,15 +217,7 @@ contract EmergencyExitTest is PoolBase {
 
     function test_variableInsertion_paritySequence() public {
         MockUSDC u = new MockUSDC();
-        BatinPool p = new BatinPool(
-            IJoinSplitVerifier(address(new AcceptAllVerifier())),
-            address(u),
-            asp,
-            6,
-            [uint256(100 ether), 500e6, 10_000 ether, 25_000e6],
-            0,
-            0
-        );
+        BatinPool p = new BatinPool(_poolParams(IJoinSplitVerifier(address(new AcceptAllVerifier())), address(u), 6, _defaultCaps(), 0, 0));
         BatinPool.Proof memory proof;
         uint256[6] memory seq = [uint256(1), 2, 1, 2, 2, 1];
         uint256 expect;

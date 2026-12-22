@@ -57,6 +57,10 @@ function canonicalQuoteFields(q: Quote): string {
   return JSON.stringify({
     id: q.id,
     mode: q.mode ?? "public",
+    // assetId is signed whenever present (every new quote). Legacy quotes
+    // persisted without it keep verifying against their original field set;
+    // adding/flipping/deleting assetId on any quote breaks the signature.
+    ...(q.assetId !== undefined ? { assetId: q.assetId } : {}),
     chainId: q.chainId,
     destinationAddress: q.destinationAddress,
     amountIn: q.amountIn,
@@ -186,6 +190,9 @@ export class Solver {
     chainId: number;
     destinationAddress?: string;
     amount: string;
+    /** 2 USDC (default), 3 USDG, 4 cNGN. Only USDC routes exist today;
+     *  other assets are refused plainly, never silently quoted as USDC. */
+    assetId?: number;
     mode?: QuoteMode;
     /** Private modes: receiver batin1 address (no EVM address needed). */
     batinAddress?: string;
@@ -195,6 +202,17 @@ export class Solver {
   }): Promise<Quote> {
     this.sweepExpired();
     const { amount } = input;
+    const assetId = input.assetId ?? 2;
+    if (assetId !== 2 && assetId !== 3 && assetId !== 4) {
+      throw new SolverError("BAD_ASSET", `Unknown assetId: ${String(input.assetId)} (2 USDC, 3 USDG, 4 cNGN).`);
+    }
+    if (assetId !== 2) {
+      throw new SolverError(
+        "UNSUPPORTED_ASSET",
+        "Solver quotes are USDC-only for now. This asset was not quoted as USDC; claim it into your own balance instead.",
+        422,
+      );
+    }
     const mode: QuoteMode = input.mode ?? "public";
     if (mode !== "public" && mode !== "private-base" && mode !== "private-stellar" && mode !== "private-elysium" && mode !== "private-bnb" && mode !== "private-celo") {
       throw new SolverError("BAD_MODE", `Unknown quote mode: ${String(input.mode)}`);
@@ -209,6 +227,7 @@ export class Solver {
         .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
       if (existing && existing.status !== "expired" && existing.status !== "failed") {
         const sameParams =
+          (existing.assetId ?? 2) === assetId &&
           (existing.mode ?? "public") === mode &&
           existing.chainId === chainId &&
           existing.amountIn === String(amount) &&
@@ -433,6 +452,7 @@ export class Solver {
     const quote: Quote = {
       id: quoteId,
       status: "quoted",
+      assetId,
       mode,
       chainId,
       chainName: mode === "private-stellar" ? "Stellar Testnet" : chain!.name,
@@ -522,15 +542,18 @@ export class Solver {
       this.ledger.save();
       throw new SolverError("CLAIM_AMOUNT_MISMATCH", quote.lastError, 409);
     }
-    // USDC in the Batin pool is asset/token id 2 (SDK ASSET_USDC). The mock
-    // watcher reports the string "USDC"; the real watcher reports "2".
+    // The claimed note's token id must equal the quote's signed assetId
+    // (legacy quotes without assetId are USDC, id 2). The mock watcher
+    // reports the string "USDC"; the real watcher reports the numeric id.
+    // A cNGN note must never settle a USDC quote, however large it is.
+    const quoteAssetId = quote.assetId ?? 2;
     if (
       tokenId !== undefined &&
-      String(tokenId) !== "USDC" &&
-      String(tokenId) !== String(this.config.seiUsdcTokenId ?? "2")
+      !(quoteAssetId === 2 && String(tokenId) === "USDC") &&
+      String(tokenId) !== String(quoteAssetId)
     ) {
       this.#transition(quote, "failed");
-      quote.lastError = `Sei claim token ${tokenId} is not USDC.`;
+      quote.lastError = `Sei claim token ${tokenId} does not match quoted assetId ${quoteAssetId}.`;
       this.#releaseReservation(quote);
       this.ledger.save();
       throw new SolverError("CLAIM_TOKEN_MISMATCH", quote.lastError, 409);
@@ -879,12 +902,14 @@ export function publicQuote(quote: Quote | null): Record<string, unknown> | null
   const chain = chainById(quote.chainId);
   const mode = quote.mode ?? "public";
   const isStellar = mode === "private-stellar";
+  const assetId = quote.assetId ?? 2;
   return {
     ...rest,
     mode,
+    assetId,
     destinationBatinAddress: mode === "public" ? null : quote.destinationAddress,
     amount: quote.amountIn,
-    asset: "USDC",
+    asset: assetId === 3 ? "USDG" : assetId === 4 ? "cNGN" : "USDC",
     batinAddress: quote.batinReceivingAddress,
     // Private-Stellar convenience fields for the web adapter (7-dec payout,
     // note commitment, stage) — the full stellar state rides along too.

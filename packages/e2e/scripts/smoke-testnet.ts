@@ -14,7 +14,7 @@ import {
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { poolFlow, STEP_ORDER, type Step } from "../src/pool-flow.ts";
-import { prove, shutdown, type ProvedStep } from "../src/prove.ts";
+import { prove, shutdown, LEGACY_WASM, LEGACY_ZKEY, type ProvedStep } from "../src/prove.ts";
 
 const RPC = "https://evm-rpc-testnet.sei-apis.com";
 const USDC = "0x4fCF1784B31630811181f670Aea7A7bEF803eaED" as const;
@@ -49,7 +49,7 @@ const steps = poolFlow({
 
 console.log("proving", STEP_ORDER.length, "steps against pool", POOL);
 const proved: Record<string, ProvedStep> = {};
-for (const n of STEP_ORDER) proved[n] = await prove(steps[n]);
+for (const n of STEP_ORDER) proved[n] = await prove(steps[n], { wasm: LEGACY_WASM, zkey: LEGACY_ZKEY }); // deployed pool: depth 20
 await shutdown();
 
 const callArgs = (p: ProvedStep) => [
