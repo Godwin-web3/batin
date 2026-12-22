@@ -1,0 +1,40 @@
+{
+  "note": "Real circuit binaries in-repo, hash-pinned in apps/web/scripts/prepare-assets.mjs. Testnet single-party setups, NOT FOR PRODUCTION. Ceremony set will replace depth27 with a signed manifest (docs/ceremony/manifest.template.json).",
+  "depth27": {
+    "circuit": "JoinSplit(27)",
+    "constraints": 16006,
+    "publicInputs": 12,
+    "wasm": {
+      "path": "packages/circuits/build/main_joinsplit_js/main_joinsplit.wasm",
+      "bytes": 3203865,
+      "sha256": "7c26260c970cf3f33cfdf66965ce172d0741ac68d779d6d24a8af7df1e387618"
+    },
+    "zkey": {
+      "path": "packages/circuits/build/joinsplit_final.zkey",
+      "bytes": 10590769,
+      "sha256": "150be03d53c9420ad632aaf8bf251d7bfc8f9b68bf6e72329d88ea8660a7faab"
+    },
+    "verificationKey": {
+      "path": "packages/circuits/build/verification_key.json",
+      "bytes": 4939,
+      "sha256": "54581e81aa38fc5da768fc68953e5cc14d784205dbce75aeff5f58afd52efc9b"
+    }
+  },
+  "legacyDepth20": {
+    "wasm": {
+      "path": "packages/circuits/legacy-depth20/main_joinsplit.wasm",
+      "bytes": 3189296,
+      "sha256": "e6b020ae70bc3a12c5ec70653ef1f08f43b9d441d263fd39203d75d3c8770ee4"
+    },
+    "zkey": {
+      "path": "packages/circuits/legacy-depth20/joinsplit_final.zkey",
+      "bytes": 8896725,
+      "sha256": "a1a6e0bc0bea479075095c831d6eb08c01f0f7477ca14a2e0df55c1448f74d4a"
+    },
+    "verificationKey": {
+      "path": "packages/circuits/legacy-depth20/verification_key.json",
+      "bytes": 4759,
+      "sha256": "90baed00289af0969c8db73fab6f2e0ccd82e0bbc2ddc6da83889aca2df53724"
+    }
+  }
+}

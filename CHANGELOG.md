@@ -2,6 +2,16 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-22 — Base64 circuit artifacts removed
+
+Depth-27 wasm/zkey are real binaries in `packages/circuits/build/`
+(sha256 7c26260c… / 150be03d…), legacy depth-20 binaries restored under
+`legacy-depth20/`, hashes recorded in
+`packages/circuits/artifact-manifest.json`. The snapshot-push base64
+parts (`depth27-artifacts/*.b64`) and the prepare-assets decode fallback
+are deleted; CI now fails if a `.b64` file or decode fallback returns.
+Testnet single-party setup unchanged; ceremony set still to come.
+
 ## 2026-12-22 (preview) — Unnoticeable-gas model
 
 Private sends and claims are free for the receiver on every sponsored
