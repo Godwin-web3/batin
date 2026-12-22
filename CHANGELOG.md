@@ -2,6 +2,19 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-22 — Zero-cost serverless relay (no tunnel/VPS)
+
+Per-chain EVM relay sponsor (Base/Elysium/BNB/Celo/Robinhood
+info|transact|approve|gas) now runs inside Vercel functions
+(`apps/web/lib/server/serverless-relay.ts`, same `BaseRelay` class,
+proof-bound fees, 200 sponsored/day + 25 drips/day caps per instance,
+per-client rate limit) with split role keys from env
+(`BATIN_SOLVER_RELAY_KEY` / `BATIN_SOLVER_ASP_KEY`, legacy fallback).
+`/api/solver/health` answers serverless. Cross-chain quotes,
+shield-address watching and Stellar relay remain optional
+solver-process services proxied only when `SOLVER_URL` is set.
+Web tests 85/85, typecheck clean.
+
 ## 2026-12-22 (preview) — Unnoticeable-gas model
 
 Private sends and claims are free for the receiver on every sponsored
