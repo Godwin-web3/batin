@@ -42,10 +42,11 @@ import { ShieldRequester } from "../../../../packages/solver/src/shieldRequest.t
 import { SolverError } from "../../../../packages/solver/src/errors.ts";
 import { serverlessRelay } from "./serverless-relay.ts";
 import {
-  readState, mutateState, acquireLease, releaseLease, solverStateConfigured,
+  readState, mutateState, acquireLeaseFenced, renewLease, assertLease,
+  releaseLease, solverStateConfigured,
 } from "./solver-state.ts";
 import {
-  emptyShieldState, normalizeShieldState, mergeShieldState, shieldStateEqual,
+  emptyShieldState, emptyShieldMeta, normalizeShieldState, mergeShieldState, shieldStateEqual,
   parseHexKey, parseSeedHex, secretEqual, tickDue, type ShieldStateDoc,
 } from "./serverless-shield-core.ts";
 
@@ -171,11 +172,13 @@ async function hydrate(cfg: ShieldConfig, origin: string): Promise<Hydrated> {
   fs.writeFileSync(file, JSON.stringify(base.entries), { mode: 0o600 });
   fs.writeFileSync(path.join(dir, "shield-pending-approvals.json"), JSON.stringify(base.pending), { mode: 0o600 });
   fs.writeFileSync(path.join(dir, "shield-receipts.json"), JSON.stringify(base.receipts), { mode: 0o600 });
+  fs.writeFileSync(path.join(dir, "shield-meta.json"), JSON.stringify(base.meta ?? emptyShieldMeta()), { mode: 0o600 });
 
   const snapshot = (): ShieldStateDoc => normalizeShieldState({
     entries: JSON.parse(fs.readFileSync(file, "utf8")),
     pending: JSON.parse(fs.readFileSync(path.join(dir, "shield-pending-approvals.json"), "utf8")),
     receipts: JSON.parse(fs.readFileSync(path.join(dir, "shield-receipts.json"), "utf8")),
+    meta: JSON.parse(fs.readFileSync(path.join(dir, "shield-meta.json"), "utf8")),
   });
 
   // Incremental persist: ShieldAddresses notifies after every file
@@ -226,6 +229,8 @@ async function hydrate(cfg: ShieldConfig, origin: string): Promise<Hydrated> {
     escrowRegistry: cfg.escrowRegistry,
     rpcs: { robinhood: cfg.rpcs.robinhood },
     onStateChange: schedule,
+    // Sweep intent durable before the sweep tx (H5 fencing/intent).
+    onSweepIntent: async () => { await flush(); },
     approve: async (chainName, id, commitments) => {
       if (chainName === "sei") {
         // Same gate as the solver used, but this deployment's own ASP
@@ -258,12 +263,21 @@ async function hydrate(cfg: ShieldConfig, origin: string): Promise<Hydrated> {
 export async function registerShieldAddress(body: unknown, origin: string) {
   const cfg = config();
   if (!cfg) return null;
+  // Lease serialises registration-budget spends against sweep ticks.
+  const lease = await acquireLeaseFenced(LEASE_NAME, 30_000);
+  if (!lease) throw new SolverError("SHIELD_BUSY", "Shield registry is busy. Retry in a few seconds.", 503);
   const h = await hydrate(cfg, origin);
   try {
     const out = await h.svc.register(body);
+    if (!(await assertLease(LEASE_NAME, lease.owner, lease.fence))) {
+      throw new SolverError("LEASE_LOST", "Shield registry lease lost; retry registration.", 503);
+    }
     await h.flush(); // not durable = not registered; client re-signs + retries
     return out;
-  } finally { h.cleanup(); }
+  } finally {
+    h.cleanup();
+    await releaseLease(LEASE_NAME, lease.owner, lease.fence);
+  }
 }
 
 export async function shieldReceipts(
@@ -316,10 +330,17 @@ export async function runShieldTick(opts: {
   if (!(await claimTick(minInterval, opts.kind === "cron"))) {
     return { ok: true, skipped: "throttled", durationMs: Date.now() - started };
   }
-  // Lease TTL covers the bounded cycle plus persist; expiry is the
-  // backstop if the function is killed holding it.
-  const lease = await acquireLease(LEASE_NAME, 75_000);
+  // Fenced lease with renewal (H1/H5): a holder that outlives its TTL
+  // renews; a lost lease stops new sweep jobs via shouldStop.
+  const lease = await acquireLeaseFenced(LEASE_NAME, 30_000);
   if (!lease) return { ok: true, skipped: "lease", durationMs: Date.now() - started };
+  let leaseLost = false;
+  const renewTimer = setInterval(() => {
+    renewLease(LEASE_NAME, lease.owner, lease.fence, 30_000)
+      .then((ok) => { if (!ok) leaseLost = true; })
+      .catch(() => { leaseLost = true; });
+  }, 10_000);
+  renewTimer.unref?.();
   const h = await hydrate(cfg, opts.origin);
   try {
     const stats = await h.svc.sweepAll({
@@ -328,6 +349,7 @@ export async function runShieldTick(opts: {
       budgetMs: opts.kind === "cron" ? 35_000 : 30_000,
       maxJobs: opts.kind === "cron" ? 4 : opts.kind === "nudge" ? 3 : 2,
       maxPending: 4,
+      shouldStop: () => leaseLost,
     });
     await h.flush();
     const stored = await readState<ShieldStateDoc>(STATE_NAME).catch(() => null);
@@ -337,8 +359,9 @@ export async function runShieldTick(opts: {
       durationMs: Date.now() - started,
     };
   } finally {
+    clearInterval(renewTimer);
     h.cleanup();
-    await releaseLease(LEASE_NAME, lease);
+    await releaseLease(LEASE_NAME, lease.owner, lease.fence);
   }
 }
 

@@ -24,6 +24,18 @@ export interface SolverConfig {
   maxClaim: string;
   quoteTtlSeconds: number;
   rateLimitPerMinute: number;
+  /** Anti-grief reservation caps (H3): concurrent active quotes and
+   *  reserved USDC per hashed client key, plus a global active cap. */
+  maxActiveQuotesPerClient: number;
+  maxActiveQuotesGlobal: number;
+  maxReservedPerClientUsdc: string;
+  /** Durable creation budget per fixed window (H3). */
+  creationBudgetWindowSeconds: number;
+  creationBudgetGlobal: number;
+  creationBudgetPerClient: number;
+  /** Terminal-quote retention for pruning (H3). */
+  terminalQuoteRetentionSeconds: number;
+  maxTerminalQuotes: number;
   workerIntervalMs: number;
   inventory: Record<string, string>;
   inventoryConfigured: Record<string, boolean>;
@@ -200,7 +212,17 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     feeMin: parseAmountEnv(env, "FEE_MIN_USDC", "100000"),
     minClaim: parseAmountEnv(env, "MIN_CLAIM_USDC", "1000000"), // 1 USDC
     maxClaim: parseAmountEnv(env, "MAX_CLAIM_USDC", "500000000"), // 500 USDC
-    quoteTtlSeconds: parseIntEnv(env, "QUOTE_TTL_SECONDS", 600),
+    // Shorter reservation hold (H3): 3 minutes to claim into the one-time
+    // address. A 10-minute hold let one free quote lock all live inventory.
+    quoteTtlSeconds: parseIntEnv(env, "QUOTE_TTL_SECONDS", 180),
+    maxActiveQuotesPerClient: parseIntEnv(env, "MAX_ACTIVE_QUOTES_PER_CLIENT", 3),
+    maxActiveQuotesGlobal: parseIntEnv(env, "MAX_ACTIVE_QUOTES_GLOBAL", 100),
+    maxReservedPerClientUsdc: parseAmountEnv(env, "MAX_RESERVED_PER_CLIENT_USDC", "100000000"), // 100 USDC (beta per-user cap)
+    creationBudgetWindowSeconds: parseIntEnv(env, "QUOTE_CREATION_WINDOW_SECONDS", 3600),
+    creationBudgetGlobal: parseIntEnv(env, "QUOTE_CREATION_BUDGET_GLOBAL", 120),
+    creationBudgetPerClient: parseIntEnv(env, "QUOTE_CREATION_BUDGET_PER_CLIENT", 12),
+    terminalQuoteRetentionSeconds: parseIntEnv(env, "TERMINAL_QUOTE_RETENTION_SECONDS", 604800),
+    maxTerminalQuotes: parseIntEnv(env, "MAX_TERMINAL_QUOTES", 500),
     rateLimitPerMinute: parseIntEnv(env, "RATE_LIMIT_PER_MINUTE", 20),
     workerIntervalMs: parseIntEnv(env, "WORKER_INTERVAL_MS", 5000),
     inventory,

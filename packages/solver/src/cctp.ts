@@ -109,6 +109,18 @@ export type FetchFn = (url: string, init?: {
 }) => Promise<{ ok: boolean; status: number; json(): Promise<any>; text(): Promise<string> }>;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Deterministic burn idempotency key (H1): binds quote, payout,
+ *  destination and the exact shield commitments. Persisted with the
+ *  burn intent; reconciliation and any re-send reuse it + the nonce. */
+export function burnIdempotencyKey(
+  quote: { id: string; payoutAmount: string; destinationAddress: string },
+  commitments: readonly string[],
+): string {
+  return createHash("sha256")
+    .update([quote.id, quote.payoutAmount, quote.destinationAddress, ...commitments].join("|"))
+    .digest("hex");
+}
 const h32 = (x: bigint): Hex => ("0x" + x.toString(16).padStart(64, "0")) as Hex;
 export const addressToBytes32 = (a: string): Hex =>
   ("0x" + a.toLowerCase().replace(/^0x/, "").padStart(64, "0")) as Hex;
@@ -422,18 +434,30 @@ export class CctpPrivateBaseExecutor implements PrivateBaseAdapter {
     const state: CctpState = quote.cctp ?? {
       stage: "quoted", unshieldTxHash: null, burnTxHash: null, forwardTxHash: null,
       selfRelayed: false, depositId: null, commitments: null, feePaid: null,
+      intent: null, unshieldNonce: null, burnNonce: null, forwardNonce: null,
+      burnIdempotencyKey: null, intentBlock: null,
     };
     const patch = async (p: StagePatch): Promise<void> => { Object.assign(state, p); await onStage(p); };
     const me = invoiceKeys(this.#o.seed, quote.invoiceRef ?? quoteRef(quote.id));
     let movedMoney = Boolean(state.unshieldTxHash || state.burnTxHash);
     try {
+      // Intent-without-hash reconciliation (H1) before anything re-sends.
+      await this.#reconcileIntent(quote, state, patch);
+      movedMoney = Boolean(state.unshieldTxHash || state.burnTxHash);
       if (state.burnTxHash) {
         // A recorded burn that reverted on-chain (e.g. out of gas) moved nothing:
         // clear it and re-burn instead of waiting forever for a shield.
         const rc = await this.#sei().getTransactionReceipt({ hash: state.burnTxHash as Hex }).catch(() => null);
         if (rc && rc.status !== "success") {
           this.#o.log(`cctp ${quote.id}: recorded burn ${state.burnTxHash} reverted; re-burning`);
-          await patch({ stage: "unshielded", burnTxHash: null, feePaid: null });
+          // Reverted burn consumed its nonce; next burn takes a fresh one.
+          await patch({ stage: "unshielded", burnTxHash: null, feePaid: null, intent: null, burnNonce: null });
+        } else if (rc && rc.status === "success") {
+          // Chain + Iris reconciliation for a recorded burn (H1).
+          const iris = await fetchIrisMessage({
+            irisUrl: this.#o.irisUrl, burnTxHash: state.burnTxHash, fetchFn: this.#o.fetchFn,
+          }).catch(() => null);
+          this.#o.log(`cctp ${quote.id}: burn ${state.burnTxHash} confirmed; Iris status ${iris?.status ?? "unknown"} forward ${iris?.forwardState ?? "unknown"}`);
         }
       }
       if (!state.burnTxHash) {
@@ -452,6 +476,75 @@ export class CctpPrivateBaseExecutor implements PrivateBaseAdapter {
       if (!movedMoney && !state.unshieldTxHash && !state.burnTxHash) e.definiteFailure = true;
       throw e;
     }
+  }
+
+
+  /** Reconcile an intent-without-hash money step by deterministic nonce
+   *  (H1). Outcomes: adopt the landed tx hash; prove the nonce is still
+   *  unused (safe to re-send reusing the SAME nonce, so only one tx can
+   *  ever land); or park (nonce consumed by an unfindable tx / no nonce
+   *  recorded for a direct send). Never blind re-sends. */
+  async #reconcileIntent(
+    quote: Quote, state: CctpState, patch: (p: StagePatch) => Promise<void>,
+  ): Promise<void> {
+    const stage = state.intent?.stage;
+    if (!stage) return;
+    const spec = stage === "unshielding"
+      ? { hash: state.unshieldTxHash, nonce: state.unshieldNonce, client: this.#sei(), hashField: "unshieldTxHash" as const }
+      : stage === "burning"
+        ? { hash: state.burnTxHash, nonce: state.burnNonce, client: this.#sei(), hashField: "burnTxHash" as const }
+        : stage === "forwarding"
+          ? { hash: state.forwardTxHash, nonce: state.forwardNonce, client: this.#base(), hashField: "forwardTxHash" as const }
+          : null;
+    if (!spec || spec.hash) {
+      if (spec?.hash) await patch({ intent: null });
+      return;
+    }
+    if (spec.nonce === null || spec.nonce === undefined) {
+      // Relayer-submitted unshield: the note nullifier is the guard; the
+      // unshield step itself checks spent-note + balance before re-acting.
+      if (stage === "unshielding") { await patch({ intent: null }); return; }
+      throw new Error(
+        `private-Base ${stage} intent with no tx hash and no nonce for quote ${quote.id}; parked for manual reconciliation`,
+      );
+    }
+    const client = spec.client as PublicClient;
+    const head = await client.getBlockNumber();
+    const from = state.intentBlock ? BigInt(state.intentBlock) : (head > 2000n ? head - 2000n : 0n);
+    const scanFrom = head - from > 5000n ? head - 5000n : from;
+    for (let start = scanFrom; start <= head; start += 20n) {
+      const blocks = await Promise.all(
+        Array.from({ length: 20 }, (_, i) => start + BigInt(i))
+          .filter((n) => n <= head)
+          .map((n) => client.getBlock({ blockNumber: n, includeTransactions: true }).catch(() => null)),
+      );
+      for (const block of blocks) {
+        for (const tx of (block?.transactions ?? []) as any[]) {
+          if (typeof tx === "object" && tx.from?.toLowerCase() === this.#account.address.toLowerCase()
+            && Number(tx.nonce) === spec.nonce) {
+            this.#o.log(`cctp ${quote.id}: reconciled ${stage} intent to landed tx ${tx.hash} (nonce ${spec.nonce})`);
+            await patch({ [spec.hashField]: tx.hash, intent: null } as StagePatch);
+            if (stage === "burning") {
+              const iris = await fetchIrisMessage({
+                irisUrl: this.#o.irisUrl, burnTxHash: tx.hash, fetchFn: this.#o.fetchFn,
+              }).catch(() => null);
+              this.#o.log(`cctp ${quote.id}: Iris for reconciled burn: ${iris?.status ?? "unknown"}`);
+            }
+            return;
+          }
+        }
+      }
+    }
+    const count = await client.getTransactionCount({ address: this.#account.address });
+    if (count <= spec.nonce) {
+      // Nonce unused: the send never landed. Re-send reusing this nonce.
+      this.#o.log(`cctp ${quote.id}: ${stage} nonce ${spec.nonce} unused on-chain; safe to re-send with same nonce`);
+      await patch({ intent: null });
+      return;
+    }
+    throw new Error(
+      `private-Base ${stage} intent for quote ${quote.id}: nonce ${spec.nonce} consumed but tx not found in scan range; parked for manual reconciliation (not re-sent)`,
+    );
   }
 
   async #unshield(
@@ -479,7 +572,11 @@ export class CctpPrivateBaseExecutor implements PrivateBaseAdapter {
       }
       throw new Error(`one-time note of ${amountIn} USDC not found unspent on Sei for quote ${quote.id}`);
     }
-    await patch({ stage: "unshielding" });
+    await patch({
+      stage: "unshielding",
+      intent: { stage: "unshielding", at: new Date().toISOString() },
+      intentBlock: (await sei.getBlockNumber().catch(() => 0n)).toString(),
+    });
     const before = await balanceOf();
     const seiBal = await sei.getBalance({ address: this.#account.address });
     let hash: Hex | null = null;
@@ -500,7 +597,10 @@ export class CctpPrivateBaseExecutor implements PrivateBaseAdapter {
       const gas = await sei.estimateContractGas({ ...(request as any), account: this.#account });
       const feeParams = await this.#seiFeeParams((gas * 115n) / 100n);
       if (feeParams.gas * feeParams.maxFeePerGas + leafFeeWei <= seiBal) {
-        hash = await w.writeContract({ ...request, ...feeParams } as any);
+        const nonce = state.unshieldNonce
+          ?? await sei.getTransactionCount({ address: this.#account.address });
+        await patch({ unshieldNonce: nonce });
+        hash = await w.writeContract({ ...request, ...feeParams, nonce } as any);
       } else {
         this.#o.log(`cctp ${quote.id}: direct unshield gas estimate exceeds SEI float ${seiBal}; using relayer fallback`);
       }
@@ -526,7 +626,7 @@ export class CctpPrivateBaseExecutor implements PrivateBaseAdapter {
       ({ hash } = await relayerSubmitter(this.#o.relayerUrl)(tx));
       this.#o.log(`cctp ${quote.id}: relayer unshield fallback, fee ${minFee}`);
     }
-    await patch({ unshieldTxHash: hash });
+    await patch({ unshieldTxHash: hash, intent: null });
     const rc = await sei.waitForTransactionReceipt({ hash, timeout: this.#o.receiptTimeoutMs ?? 180_000 });
     if (rc.status !== "success") throw new Error(`Sei unshield reverted: ${hash}`);
     const after = await balanceOf();
@@ -569,7 +669,14 @@ export class CctpPrivateBaseExecutor implements PrivateBaseAdapter {
       const rc = await sei.waitForTransactionReceipt({ hash: h, timeout: this.#o.receiptTimeoutMs ?? 180_000 });
       if (rc.status !== "success") throw new Error(`Sei USDC approve reverted: ${h}`);
     }
-    await patch({ stage: "burning", commitments });
+    const burnNonce = state.burnNonce
+      ?? await sei.getTransactionCount({ address: this.#account.address });
+    await patch({
+      stage: "burning", commitments, burnNonce,
+      burnIdempotencyKey: burnIdempotencyKey(quote, commitments),
+      intent: { stage: "burning", at: new Date().toISOString() },
+      intentBlock: (await sei.getBlockNumber().catch(() => 0n)).toString(),
+    });
     // Fresh signed quote per attempt: quotes expire in ~1-2 minutes and a bare revert
     // (expiry or RPC lag on the allowance) must not burn the whole window. Preflight is
     // a raw eth_call: simulateContract/estimateGas against this RPC hang on this call.
@@ -597,6 +704,7 @@ export class CctpPrivateBaseExecutor implements PrivateBaseAdapter {
         hash = await wallet.writeContract({
           address: TOKEN_MESSENGER_WITH_FEES, abi: TOKEN_MESSENGER_WITH_FEES_ABI,
           functionName: "depositForBurnWithHookAndFees", args: args as any,
+          nonce: burnNonce, // deterministic: retries/re-sends reuse it (H1)
           ...(await this.#seiFeeParams(1_220_000n)), // actual burn ~1.146M gas; cap tight so the sponsor-sized float covers gas*maxFee upfront
         } as any);
         break;
@@ -606,7 +714,7 @@ export class CctpPrivateBaseExecutor implements PrivateBaseAdapter {
         await sleep(2000);
       }
     }
-    await patch({ stage: "burned", burnTxHash: hash, feePaid: quoted.fee.toString() });
+    await patch({ stage: "burned", burnTxHash: hash, feePaid: quoted.fee.toString(), intent: null });
     const rc = await sei.waitForTransactionReceipt({ hash, timeout: this.#o.receiptTimeoutMs ?? 180_000 });
     if (rc.status !== "success") throw new Error(`CCTP burn reverted: ${hash}`);
     this.#o.log(
@@ -685,9 +793,17 @@ export class CctpPrivateBaseExecutor implements PrivateBaseAdapter {
         this.#o.log(
           `cctp ${quote.id}: forwarding ${forwardingFailed ? "FAILED" : "timed out"}; self-relaying wrapper.execute`,
         );
-        const hash = await this.#selfRelay(iris!.message!, iris!.attestation!);
+        const base = this.#base();
+        const forwardNonce = state.forwardNonce
+          ?? await base.getTransactionCount({ address: this.#account.address });
+        await patch({
+          forwardNonce,
+          intent: { stage: "forwarding", at: new Date().toISOString() },
+          intentBlock: (await base.getBlockNumber().catch(() => 0n)).toString(),
+        });
+        const hash = await this.#selfRelay(iris!.message!, iris!.attestation!, forwardNonce);
         selfRelayed = true;
-        await patch({ forwardTxHash: hash, selfRelayed: true });
+        await patch({ forwardTxHash: hash, selfRelayed: true, intent: null });
         continue; // loop back and confirm the deposit landed
       }
       if (Date.now() > deadline && !attested) {
@@ -738,14 +854,15 @@ export class CctpPrivateBaseExecutor implements PrivateBaseAdapter {
 
   /** Self-relay fallback: solver calls wrapper.execute itself. Atomic mint+shield inside
    *  the wrapper; solver pays Base gas, never holds the USDC. */
-  async #selfRelay(message: Hex, attestation: Hex): Promise<Hex> {
+  async #selfRelay(message: Hex, attestation: Hex, nonce?: number): Promise<Hex> {
     const base = this.#base();
     const wallet = createWalletClient({ account: this.#account, chain: baseSepoliaChain, transport: http(this.#o.baseRpcUrl) });
     const { request } = await base.simulateContract({
       address: this.#o.wrapper as Hex, abi: WRAPPER_ABI, functionName: "execute",
       args: [message, attestation], account: this.#account,
     });
-    const hash = await wallet.writeContract(request);
+    const hash = await wallet.writeContract(
+      (nonce === undefined ? request : { ...request, nonce }) as never);
     const rc = await base.waitForTransactionReceipt({ hash, timeout: this.#o.receiptTimeoutMs ?? 180_000 });
     if (rc.status !== "success") throw new Error(`wrapper.execute self-relay reverted: ${hash}`);
     for (const log of rc.logs) {
@@ -796,7 +913,7 @@ export class MockPrivateBaseAdapter implements PrivateBaseAdapter {
 
   async execute(quote: Quote, onStage: (patch: StagePatch) => void | Promise<void>): Promise<{ txHash: string }> {
     await onStage({
-      stage: "approved", selfRelayed: false, depositId: "0",
+      stage: "approved", selfRelayed: false, depositId: "0", intent: null,
       forwardTxHash: "0x" + "00".repeat(32), feePaid: quote.fee,
     });
     return { txHash: "0x" + "00".repeat(32) };

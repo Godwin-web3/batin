@@ -51,6 +51,7 @@ function emptyLedger(): LedgerData {
     inventory: {},
     quotes: {},
     watcher: { cursorBlock: null, seenCommitments: [], seenNullifiers: [] },
+    creationBudget: { windowStart: 0, count: 0, perClient: {} },
   };
 }
 
@@ -63,6 +64,8 @@ function normalise(data: LedgerData, where: string): LedgerData {
   data.watcher.seenCommitments ??= [];
   data.watcher.seenNullifiers ??= [];
   data.watcher.cursorBlock ??= null;
+  data.creationBudget ??= { windowStart: 0, count: 0, perClient: {} };
+  data.creationBudget.perClient ??= {};
   return data;
 }
 

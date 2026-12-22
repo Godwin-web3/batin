@@ -2,6 +2,29 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-22 (branch fix/solver-money-audit-2026-12-22, not deployed) — Solver money audit Slice A
+
+Own-audit H1/H3/H4/H5 + solver mediums, base main 7077586, circuit
+unchanged. Lease renewal + fencing token checked on every durable
+persist/money step (quotes + shield sweep); private-Base
+intent-without-hash parks and reconciles by deterministic nonce +
+chain scan + Iris before any re-send, burn carries a deterministic
+idempotency key and reuses its nonce. Quote creation validates before
+the lease, per-client/global active + reservation caps, durable
+creation budget in the ledger, 180s default reservation hold, terminal
+quotes pruned. Durable signed reservations for public +
+private-elysium/bnb/celo with on-chain inventory reconciliation
+(deficit blocks quotes) and automatic Sei refund of unpayable
+claim-seen quotes. Shield registry: registration budgets, fair sweep
+cursor, empty-entry backoff, signed deletion (merge-aware),
+sweep intent persisted before the sweep tx, per-receiver receipts.
+Durable sponsor budgets (Sei sponsor/relay, per-chain relays) in
+signed CAS state; solver state docs HMAC-signed when a secret is set,
+file state fail-closed in production, preview state needs explicit
+separate-project acknowledgement; payout re-verifies the Sei claim
+on-chain. Tests: solver 125/125, web lib/server 46/46. Branch only:
+not merged, not deployed. See docs/security/solver-money-audit-2026-12-22.md.
+
 ## 2026-12-22 (branch feat/serverless-stellar, not deployed) — Serverless Stellar relay
 
 `/api/solver/stellar-relay/info|transact|approve` now runs inside Vercel

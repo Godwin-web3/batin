@@ -66,6 +66,7 @@ import { MockPrivateBnbAdapter, PrivateBnbExecutor } from "./privateBnb.ts";
 import { MockPrivateCeloAdapter, PrivateCeloExecutor } from "./privateCelo.ts";
 import { ShieldRequester } from "./shieldRequest.ts";
 import { ShieldAddresses, parseEscrowRegistry } from "./shieldAddress.ts";
+import { MockRefundAdapter, SeiRefundExecutor } from "./refund.ts";
 import path from "node:path";
 
 function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
@@ -285,6 +286,7 @@ export function createSolverServer(opts: {
           idempotencyKey:
             (req.headers["idempotency-key"] as string | undefined) ??
             (body.idempotencyKey as string | undefined) ?? null,
+          clientKey: clientIp(req),
         });
         return sendJson(res, 201, { quote: publicQuote(quote) });
       }
@@ -611,8 +613,16 @@ export async function buildSolver(config: SolverConfig): Promise<Solver> {
     }
   }
 
+  const refundAdapter = config.demoMode ? new MockRefundAdapter()
+    : (() => { try { return new SeiRefundExecutor({
+    seed: loadSolverSeed(config),
+    evmPrivateKey: (() => { try { return loadRoleKey(config.keys, "cctp"); } catch { return null; } })(),
+    seiRpcUrl: config.seiRpcUrl,
+    relayerUrl: config.relayerUrl,
+    prover: createSnarkjsProver({ wasmPath: config.circuitWasmPath, zkeyPath: config.circuitZkeyPath }),
+  }); } catch { return null; } })();
   const solver = new Solver({
-    config, payoutAdapter, seiWatcher, privateBaseAdapter, privateStellarAdapter, privateElysiumAdapter, privateBnbAdapter, privateCeloAdapter, ledger,
+    config, payoutAdapter, seiWatcher, privateBaseAdapter, privateStellarAdapter, privateElysiumAdapter, privateBnbAdapter, privateCeloAdapter, refundAdapter, ledger,
   });
   await solver.recover();
   return solver;

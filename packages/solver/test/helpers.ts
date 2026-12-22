@@ -26,6 +26,14 @@ export function makeConfig(overrides: Partial<SolverConfig> = {}): SolverConfig 
     maxClaim: "500000000", // 500 USDC
     quoteTtlSeconds: 600,
     rateLimitPerMinute: 1000,
+    maxActiveQuotesPerClient: 3,
+    maxActiveQuotesGlobal: 100,
+    maxReservedPerClientUsdc: "100000000",
+    creationBudgetWindowSeconds: 3600,
+    creationBudgetGlobal: 120,
+    creationBudgetPerClient: 12,
+    terminalQuoteRetentionSeconds: 604800,
+    maxTerminalQuotes: 500,
     workerIntervalMs: 0,
     inventory: { "84532": "10000000000" }, // 10,000 USDC on Base Sepolia
     inventoryConfigured: { "84532": true },

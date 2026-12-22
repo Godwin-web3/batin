@@ -18,6 +18,7 @@ import {
   ELYSIUM_POOL, BNB_POOL, CELO_POOL, ROBINHOOD_POOL, ROBINHOOD_MOCK_USDG,
 } from "../../../../packages/solver/src/baseRelay.ts";
 import { SolverError } from "../../../../packages/solver/src/errors.ts";
+import { reserveDurableBudget, releaseDurableBudget } from "./durable-budget.ts";
 
 export { SolverError };
 
@@ -41,25 +42,29 @@ function relays(): Record<string, BaseRelay> | null {
   if (!relayPrivateKey) return (g.__batinServerlessRelays = null);
   const aspPrivateKey = keyFromEnv("BATIN_SOLVER_ASP_KEY", "SOLVER_ASP_KEY", "SOLVER_EVM_PRIVATE_KEY") ?? undefined;
   const rpc = (name: string, fallback: string) => process.env[name]?.trim() || fallback;
+  const budgetStore = {
+    reserve: reserveDurableBudget,
+    release: releaseDurableBudget,
+  };
   g.__batinServerlessRelays = {
     "base-relay": new BaseRelay({
-      relayPrivateKey,
+      relayPrivateKey, budgetStore,
       baseRpcUrl: rpc("BASE_SEPOLIA_RPC_URL", "https://base-sepolia-rpc.publicnode.com"),
     }),
     "elysium-relay": new BaseRelay({
-      relayPrivateKey, aspPrivateKey, chain: elysiumChain, pool: ELYSIUM_POOL,
+      relayPrivateKey, aspPrivateKey, budgetStore, chain: elysiumChain, pool: ELYSIUM_POOL,
       rpcUrl: rpc("ELYSIUM_RPC_URL", "https://testnet-rpc.elysium.kinetiq.xyz"), label: "Elysium testnet",
     }),
     "bnb-relay": new BaseRelay({
-      relayPrivateKey, aspPrivateKey, chain: bnbChain, pool: BNB_POOL,
+      relayPrivateKey, aspPrivateKey, budgetStore, chain: bnbChain, pool: BNB_POOL,
       rpcUrl: rpc("BNB_RPC_URL", "https://bsc-testnet-rpc.publicnode.com"), label: "BNB Smart Chain testnet",
     }),
     "celo-relay": new BaseRelay({
-      relayPrivateKey, aspPrivateKey, chain: celoChain, pool: CELO_POOL,
+      relayPrivateKey, aspPrivateKey, budgetStore, chain: celoChain, pool: CELO_POOL,
       rpcUrl: rpc("CELO_RPC_URL", "https://forno.celo-sepolia.celo-testnet.org"), label: "Celo Sepolia testnet",
     }),
     "robinhood-relay": new BaseRelay({
-      relayPrivateKey, chain: robinhoodChain, pool: ROBINHOOD_POOL,
+      relayPrivateKey, budgetStore, chain: robinhoodChain, pool: ROBINHOOD_POOL,
       rpcUrl: rpc("ROBINHOOD_RPC_URL", "https://rpc.testnet.chain.robinhood.com"),
       label: "Robinhood Chain testnet", generation: 3, token: ROBINHOOD_MOCK_USDG,
       publicAssetId: 3, assetLabel: "MockUSDG",

@@ -235,7 +235,7 @@ async function proxy(req: Request, ctx: { params: Promise<{ path: string[] }> })
           if (idem !== null && (idem.length === 0 || idem.length > 128)) {
             return json({ code: "BAD_IDEMPOTENCY_KEY", error: "Idempotency-Key must be 1-128 characters." }, 400);
           }
-          const quote = await createServerlessQuote(body, idem, quotesOrigin);
+          const quote = await createServerlessQuote(body, idem, quotesOrigin, clientKey(req));
           after(() => opportunisticTick(quotesOrigin));
           return json({ quote: publicQuote(quote) }, 201);
         }
