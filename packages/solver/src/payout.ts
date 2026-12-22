@@ -71,6 +71,7 @@ export class MockPayoutAdapter implements PayoutAdapter {
     return { txHash };
   }
 
+
   async getTxStatus(chainId: number, txHash: string): Promise<TxStatus> {
     for (const payment of this.payments.values()) {
       if (payment.txHash === txHash && payment.chainId === chainId) return "confirmed";
@@ -173,6 +174,12 @@ export class EvmPayoutAdapter implements PayoutAdapter {
     const data = BALANCE_OF_SELECTOR + address.toLowerCase().replace(/^0x/, "").padStart(64, "0");
     const result = (await this.#rpc(chainId, "eth_call", [{ to: chain.usdcAddress, data }, "latest"])) as string;
     return BigInt(result);
+  }
+
+  /** Live payout-wallet USDC balance for inventory reconciliation (H4). */
+  async inventoryBalance(chainId: number): Promise<bigint> {
+    if (!this.signer.address) throw new PayoutError("Payout signer has no address; cannot reconcile inventory.");
+    return this.getUsdcBalance(chainId, this.signer.address);
   }
 
   async getTxStatus(chainId: number, txHash: string): Promise<TxStatus> {

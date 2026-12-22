@@ -36,3 +36,16 @@ export function stellarRelay(): StellarRelay | null {
 export function stellarRelayConfigured(): boolean {
   return stellarRelay() !== null;
 }
+
+/** Public Stellar role addresses for health (relayer != ASP is enforced
+ *  in serverless-stellar-core; same-account config never builds). */
+export function stellarKeyRoles(): { relayer: string | null; aspPoster: string | null; separated: boolean } {
+  const relay = stellarRelay();
+  if (!relay) return { relayer: null, aspPoster: null, separated: false };
+  const info = relay.info();
+  return {
+    relayer: info.relayer,
+    aspPoster: info.aspPoster,
+    separated: info.relayer !== info.aspPoster,
+  };
+}

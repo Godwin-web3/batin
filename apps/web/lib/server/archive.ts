@@ -6,11 +6,20 @@
 //  - every nullifier must be spent on-chain; every deposit must match its on-chain record.
 // Anyone may contribute a longer verified copy (a phone that synced before pruning has one); the
 // daily cron extends it from the RPC while the newest blocks are still there.
+//
+// Audit H7: contributions are hints. They are size-bounded/shape-validated
+// before any allocation (a huge leafIndex must not DoS verify), a
+// contribution that conflicts with the stored copy is rejected (never
+// first-write-wins over it), and RPC extend is authoritative on its
+// overlap window (poisoned stored logs RPC does not report are removed).
+// Ciphertexts of brand-new leaves still cannot be verified server-side;
+// clients treat the archive as a hint and RPC-check the overlap.
 import "server-only";
 import { put, list } from "@vercel/blob";
 import { createPublicClient, http, encodeAbiParameters, keccak256, parseAbiItem, type Hex, type PublicClient } from "viem";
 import { ATLANTIC_2, BASE_SEPOLIA, ELYSIUM_TESTNET, BNB_TESTNET, ROBINHOOD_TESTNET, BATIN_POOL_ABI, fullTreeRoot, TREE_DEPTH } from "@batin/sdk";
 import { CONTRACTS, NETWORK, BASE_CONTRACTS, BASE_NETWORK, ELYSIUM_CONTRACTS, ELYSIUM_NETWORK, BNB_CONTRACTS, BNB_NETWORK, CELO_CONTRACTS, CELO_NETWORK, CELO_SEPOLIA, ROBINHOOD_CONTRACTS, ROBINHOOD_NETWORK } from "@/lib/config";
+import { applyRpcWindow, leavesOfLogs, mergeHintLogs, validateLogs } from "@/lib/wallet/event-logs";
 
 export interface RawLog { k: string; b: number; i: number; e: string; a: Record<string, string>; tx: string }
 export interface Archive { v: 1; pool: string; to: number; logs: RawLog[] }
@@ -48,7 +57,6 @@ const EV = [
   parseAbiItem("event NewCommitment(bytes32 indexed commitment, uint256 indexed leafIndex, bytes encryptedOutput)"),
   parseAbiItem("event NewNullifier(bytes32 indexed nullifier)"),
 ] as const;
-const NAMES = new Set(["DepositPending", "DepositApproved", "DepositRefunded", "Shielded", "NewCommitment", "NewNullifier"]);
 
 export const archiveConfigured = () => !!process.env.BLOB_READ_WRITE_TOKEN;
 const g = globalThis as any;
@@ -62,7 +70,13 @@ export async function readArchive(k: ArchivePool = "sei"): Promise<Archive | nul
     const { blobs } = await list({ prefix: pathFor(k), limit: 1 });
     if (blobs[0]) {
       const r = await fetch(blobs[0].url + "?t=" + Date.now(), { cache: "no-store" });
-      if (r.ok) a = (await r.json()) as Archive;
+      if (r.ok) {
+        const raw = (await r.json()) as Archive;
+        // Never serve a stored copy that fails bounds/shape/conflict
+        // validation; a poisoned blob is treated as no archive (H7).
+        const logs = raw?.v === 1 && Number.isInteger(raw.to) ? validateLogs(raw.logs, { maxBlock: raw.to }) : null;
+        a = logs ? { ...raw, logs } : null;
+      }
     }
   } catch { a = null; }
   (g.__batinArchives ??= {})[k] = { at: Date.now(), a };
@@ -75,10 +89,7 @@ async function writeArchive(k: ArchivePool, a: Archive) {
 }
 
 export function leavesOf(logs: RawLog[]): bigint[] | null {
-  const leaves: bigint[] = [];
-  for (const l of logs) if (l.e === "NewCommitment") leaves[Number(l.a.leafIndex)] = BigInt(l.a.commitment);
-  for (let i = 0; i < leaves.length; i++) if (leaves[i] === undefined) return null;
-  return leaves;
+  return leavesOfLogs(logs);
 }
 
 export const meta = (a: Archive | null) => ({ to: a?.to ?? null, leaves: a ? leavesOf(a.logs)?.length ?? 0 : 0 });
@@ -86,12 +97,11 @@ export const meta = (a: Archive | null) => ({ to: a?.to ?? null, leaves: a ? lea
 const h32 = (x: bigint) => ("0x" + x.toString(16).padStart(64, "0")) as Hex;
 
 /** Shape check plus on-chain checks. Returns a reason when the copy is refused. */
-export async function verifyLogs(logs: RawLog[], k: ArchivePool = "sei"): Promise<string | null> {
-  if (!Array.isArray(logs) || logs.length > 50_000) return "bad logs";
-  for (const l of logs) {
-    if (!l || typeof l.k !== "string" || !Number.isInteger(l.b) || !Number.isInteger(l.i) || !NAMES.has(l.e) || typeof l.a !== "object" || !/^0x[0-9a-fA-F]{64}$/.test(l.tx)) return "bad log shape";
-    if (l.b < ARCHIVE_POOLS[k].deployBlock) return "log before the pool existed";
-  }
+export async function verifyLogs(rawLogs: RawLog[], k: ArchivePool = "sei"): Promise<string | null> {
+  // Bounds/shape/conflicts first: no allocation from unvalidated hints,
+  // and a self-conflicting copy is refused, never first-write-wins (H7).
+  const logs = validateLogs(rawLogs, { minBlock: ARCHIVE_POOLS[k].deployBlock });
+  if (!logs) return "bad, oversized or conflicting logs";
   const leaves = leavesOf(logs);
   if (!leaves || !leaves.length) return "leaves are not contiguous from 0";
   const c = poolClient(k);
@@ -109,7 +119,7 @@ export async function verifyLogs(logs: RawLog[], k: ArchivePool = "sei"): Promis
       const p = ls.find((l) => l.e === "DepositPending");
       if (p) {
         const hash = keccak256(encodeAbiParameters([{ type: "bytes32" }, { type: "bytes32" }], [h32(BigInt(p.a.commitment0)), h32(BigInt(p.a.commitment1))]));
-        if (hash.toLowerCase() !== String(arr[0]).toLowerCase() || BigInt(p.a.amount) !== BigInt(arr[4]) || BigInt(p.a.assetId) !== BigInt(arr[2])) return "a deposit doesn't match the chain";
+        if (hash.toLowerCase() !== String(arr[0]).toLowerCase() || BigInt(p.a.amount) !== BigInt(arr[4]) || BigInt(p.a.assetId) !== BigInt(arr[2]) || p.a.depositor.toLowerCase() !== String(arr[1]).toLowerCase()) return "a deposit doesn't match the chain";
       }
       const state = Number(arr[3]);
       if (ls.some((l) => l.e === "DepositApproved") && state !== 2) return "a deposit isn't approved on-chain";
@@ -125,25 +135,26 @@ export async function verifyLogs(logs: RawLog[], k: ArchivePool = "sei"): Promis
   return null;
 }
 
-function mergeLogs(a: RawLog[], b: RawLog[]): RawLog[] {
-  const seen = new Map<string, RawLog>();
-  for (const l of [...a, ...b]) if (!seen.has(l.k)) seen.set(l.k, l);
-  return [...seen.values()].sort((x, y) => x.b - y.b || x.i - y.i);
-}
-
 /** Accepts a contributed copy if it verifies and holds more leaves than the archive. */
 export async function contribute(body: unknown, k: ArchivePool = "sei"): Promise<{ ok: boolean; reason?: string; leaves?: number }> {
   if (!archiveConfigured()) return { ok: false, reason: "archive not configured" };
   const b = body as Archive;
   if (!b || b.v !== 1 || String(b.pool).toLowerCase() !== ARCHIVE_POOLS[k].pool.toLowerCase() || !Number.isInteger(b.to)) return { ok: false, reason: "not an event copy for this pool" };
+  const contributed = validateLogs(b.logs, { minBlock: ARCHIVE_POOLS[k].deployBlock, maxBlock: b.to });
+  if (!contributed) return { ok: false, reason: "bad, oversized or conflicting logs" };
+  const head = Number(await poolClient(k).getBlockNumber().catch(() => -1n));
+  if (head < 0 || b.to > head + 10_000) return { ok: false, reason: "contributed copy claims blocks beyond the chain head" };
   const cur = await readArchive(k);
   const curLeaves = cur ? leavesOf(cur.logs)?.length ?? 0 : 0;
-  const merged = mergeLogs(cur?.logs ?? [], b.logs);
+  // A contribution conflicting with the stored copy is rejected outright:
+  // it must never overwrite stored history first-write-wins (H7).
+  const merged = mergeHintLogs(cur?.logs ?? [], contributed);
+  if (!merged) return { ok: false, reason: "contributed copy conflicts with the stored archive" };
   const n = leavesOf(merged)?.length ?? 0;
   if (n <= curLeaves && cur && b.to <= cur.to) return { ok: true, leaves: curLeaves };
   const why = await verifyLogs(merged, k);
   if (why) return { ok: false, reason: why };
-  await writeArchive(k, { v: 1, pool: ARCHIVE_POOLS[k].pool.toLowerCase(), to: Math.max(b.to, cur?.to ?? 0), logs: merged });
+  await writeArchive(k, { v: 1, pool: ARCHIVE_POOLS[k].pool.toLowerCase(), to: Math.min(Math.max(b.to, cur?.to ?? 0), head), logs: merged });
   return { ok: true, leaves: n };
 }
 
@@ -191,11 +202,16 @@ export function extendFromRpc(maxRanges = 2000, k: ArchivePool = "sei"): Promise
     }
     const coveredTo = starts.length ? starts[starts.length - 1] + cfg.chunk - 1n : a - 1n;
     const to = Number(coveredTo > head ? head : coveredTo);
-    const merged = mergeLogs(cur?.logs ?? [], fresh);
-    const leaves = leavesOf(merged);
+    // RPC authoritative on the overlap window: stored logs in [a, to]
+    // that RPC does not report (or reports differently) are removed, so a
+    // poisoned stored archive is corrected, not preserved (H7). If the
+    // correction would leave a leaf gap, refuse to write a truncated
+    // archive and surface it instead.
+    const applied = applyRpcWindow(cur?.logs ?? [], fresh, Number(a), to);
+    const leaves = leavesOf(applied.logs);
     if (!leaves) return { ok: false, reason: "gap in leaves: the RPC no longer has the blocks after the archive's end" };
-    await writeArchive(k, { v: 1, pool: cfg.pool.toLowerCase(), to, logs: merged });
-    return { ok: true, to, leaves: leaves.length };
+    await writeArchive(k, { v: 1, pool: cfg.pool.toLowerCase(), to, logs: applied.logs });
+    return { ok: true, to, leaves: leaves.length, ...(applied.conflict ? { correctedConflict: true } : {}) };
   })().finally(() => extending.delete(k));
   extending.set(k, job);
   return job;

@@ -8,6 +8,7 @@ import { Top } from "./ui";
 import { makeClient } from "@/lib/wallet/engine";
 import { units, statementCsv, type StatementRow } from "@/lib/wallet/records";
 import { addr, CONTRACTS } from "@/lib/config";
+import { addressFingerprint } from "@/lib/wallet/redirection";
 
 const SYM: Record<string, string> = { "2": "USDC", "3": "MockUSDG" }; // native SEI (asset 1) is gas only, never shown as a balance
 
@@ -23,7 +24,9 @@ export function Viewer() {
   };
   useEffect(() => {
     const h = location.hash.slice(1);
-    if (h) load(h);
+    // Strip the fragment once read: a disclosure names payments and must
+    // not sit in history or be re-shared from the address bar.
+    if (h) { history.replaceState(history.state, "", location.pathname); load(h); }
   }, []);
   useEffect(() => {
     if (!d) return;
@@ -77,6 +80,7 @@ export function Viewer() {
             <h2>{d.from === d.to ? d.from : `${d.from} to ${d.to}`}</h2>
             <dl className="kv">
               <dt>Address</dt><dd className="mono" style={{ wordBreak: "break-all", fontSize: "0.8125rem" }}>{d.address}</dd>
+              <dt>Fingerprint</dt><dd className="mono">{(() => { try { return addressFingerprint(d.address); } catch { return "—"; } })()}</dd>
               <dt>Payments</dt><dd>{d.notes.length}</dd>
               {Object.entries(totals).map(([k, v]) => <Fragment key={k}><dt>Verified {SYM[k]}</dt><dd>{units(v, Number(k))}</dd></Fragment>)}
               <dt>Pool</dt><dd><a href={addr(CONTRACTS.pool)}>Sei Atlantic-2 testnet</a></dd>

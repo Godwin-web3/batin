@@ -22,6 +22,10 @@ import { SolverError } from "../../../../packages/solver/src/errors.ts";
 import type {
   LedgerData, Quote, QuoteMode, SeiWatcher,
 } from "../../../../packages/solver/src/types.ts";
+import {
+  resolveRoleKey, duplicateRoleProblems, isProductionEnv, keyRolesHealth,
+  seedSeparationHealth, type KeyRolesHealth,
+} from "./key-separation-core.ts";
 
 export { SolverError, publicQuote };
 export type { Quote, QuoteMode, SolverConfig };
@@ -45,6 +49,8 @@ export interface QuotesEnvPlan {
   modes: Record<QuoteModeName, ModeGate>;
   /** Chains with INVENTORY_<chainId> set (public payout enablement). */
   inventoryChains: number[];
+  /** Public role addresses + separation problems (health). */
+  keyRoles: KeyRolesHealth;
 }
 
 const ROLE_ENV: Record<string, [string, string]> = {
@@ -59,6 +65,9 @@ const ROLE_ENV: Record<string, [string, string]> = {
 const PASSTHROUGH = [
   "FEE_BPS", "FEE_MIN_USDC", "MIN_CLAIM_USDC", "MAX_CLAIM_USDC",
   "QUOTE_TTL_SECONDS", "RATE_LIMIT_PER_MINUTE", "SEI_RPC_URL",
+  "MAX_ACTIVE_QUOTES_PER_CLIENT", "MAX_ACTIVE_QUOTES_GLOBAL", "MAX_RESERVED_PER_CLIENT_USDC",
+  "QUOTE_CREATION_WINDOW_SECONDS", "QUOTE_CREATION_BUDGET_GLOBAL", "QUOTE_CREATION_BUDGET_PER_CLIENT",
+  "TERMINAL_QUOTE_RETENTION_SECONDS", "MAX_TERMINAL_QUOTES",
   "PRIVATE_BASE", "PRIVATE_STELLAR", "PRIVATE_ELYSIUM", "PRIVATE_BNB", "PRIVATE_CELO",
   "CCTP_WRAPPER_ADDRESS", "CCTP_FEE_CAP_USDC", "IRIS_URL", "SPONSOR_URL", "RELAYER_URL",
   "ELYSIUM_RPC_URL", "BNB_RPC_URL", "CELO_RPC_URL",
@@ -103,11 +112,40 @@ export function planQuotesEnv(
   configEnv.WORKER_INTERVAL_MS = "0";
   configEnv.SOLVER_SEED_FILE = undefined;
 
-  const legacy = Boolean(env.SOLVER_EVM_PRIVATE_KEY);
+  const production = isProductionEnv(env);
+  // Production fail-closed (audit H2): legacy shared key satisfies no
+  // role, duplicate role addresses disable quotes, seed reuse disables
+  // quotes. Outside production the migration fallback is unchanged.
+  const legacy = Boolean(env.SOLVER_EVM_PRIVATE_KEY) && !production;
+  if (production) {
+    configEnv.SOLVER_EVM_PRIVATE_KEY = undefined;
+    configEnv.SOLVER_REQUIRE_SPLIT_KEYS = "1";
+    configEnv.BATIN_ENV = "production";
+    // Custody/prover seeds pass through for separation checking in the
+    // solver config; quotes themselves only load the quote seed.
+    configEnv.SOLVER_CUSTODY_SEED_HEX =
+      env.BATIN_SOLVER_CUSTODY_SEED_HEX || env.SOLVER_CUSTODY_SEED_HEX || undefined;
+    configEnv.SOLVER_PROVER_SEED_HEX =
+      env.BATIN_SOLVER_PROVER_SEED_HEX || env.SOLVER_PROVER_SEED_HEX || undefined;
+    configEnv.SOLVER_CUSTODY_SEED_LEGACY_HEX =
+      env.BATIN_SOLVER_CUSTODY_SEED_LEGACY_HEX || env.SOLVER_CUSTODY_SEED_LEGACY_HEX || undefined;
+  }
+  const resolvedRoles: Record<string, ReturnType<typeof resolveRoleKey>> = {};
+  for (const [role, [batinName, solverName]] of Object.entries(ROLE_ENV)) {
+    resolvedRoles[role] = resolveRoleKey(env, [batinName, solverName], []);
+  }
+  resolvedRoles.sweeper = resolveRoleKey(
+    env, ["BATIN_SOLVER_SWEEPER_KEY", "SOLVER_SWEEPER_PRIVATE_KEY"], []);
+  const duplicateProblems = production ? duplicateRoleProblems(resolvedRoles) : [];
+  const seedProblems = production
+    ? seedSeparationHealth(env).problems.filter((p) => p.includes("equals"))
+    : [];
   const coreMissing: string[] = [];
   if (!configEnv.SOLVER_HMAC_SECRET) coreMissing.push("SOLVER_HMAC_SECRET");
   if (!configEnv.SOLVER_SEED_HEX) coreMissing.push("BATIN_SOLVER_SEED_HEX");
   if (!roleKey.payout && !legacy) coreMissing.push("BATIN_SOLVER_PAYOUT_KEY");
+  for (const p of duplicateProblems) coreMissing.push(`split keys: ${p.problem}`);
+  for (const p of seedProblems) coreMissing.push(`seed separation: ${p}`);
   if (!opts.stateConfigured) {
     coreMissing.push("BATIN_SOLVER_STATE_BLOB_TOKEN (or BATIN_BACKUP_BLOB_TOKEN / BLOB_READ_WRITE_TOKEN)");
   }
@@ -134,6 +172,7 @@ export function planQuotesEnv(
     coreMissing,
     configured,
     inventoryChains,
+    keyRoles: keyRolesHealth(env),
     modes: {
       public: configured
         ? { enabled: true, reason: null }
@@ -157,12 +196,15 @@ export function loadQuotesConfig(plan: QuotesEnvPlan): SolverConfig {
 
 // ------------------------------------------------------------------- store
 
+export interface LeaseHandle { owner: string; fence: number; expiresAt: number }
 export interface QuotesStateStore {
   read(): Promise<{ data: LedgerData; etag: string } | null>;
   /** CAS write. etag undefined = create-only. Throws on conflict. */
   write(data: LedgerData, etag?: string): Promise<string>;
-  acquireLease(ttlMs: number): Promise<string | null>;
-  releaseLease(owner: string): Promise<void>;
+  acquireLease(ttlMs: number): Promise<string | LeaseHandle | null>;
+  releaseLease(owner: string, fence?: number): Promise<void>;
+  renewLease?(owner: string, fence: number, ttlMs: number): Promise<boolean>;
+  assertLease?(owner: string, fence: number): Promise<boolean>;
 }
 
 export interface QuotesRuntime {
@@ -202,6 +244,7 @@ export interface CreateQuoteInput {
   mode?: QuoteMode;
   batinAddress?: string;
   idempotencyKey?: string | null;
+  clientKey?: string | null;
 }
 
 export class QuotesService {
@@ -220,31 +263,68 @@ export class QuotesService {
     this.#store = deps.store;
     this.#config = deps.config;
     this.#makeRuntime = deps.makeRuntime;
-    // Lease outlives the longest tick budget + function kill window, so a
-    // second writer can never start while a payout may still be running.
-    this.#leaseTtlMs = deps.leaseTtlMs ?? 75_000;
+    // Lease is renewed while held and fenced on every persist (H1);
+    // TTL only bounds how long a killed holder blocks takeover.
+    this.#leaseTtlMs = deps.leaseTtlMs ?? 30_000;
   }
 
-  async #hydrate(readOnly = false): Promise<{ ledger: Ledger; runtime: QuotesRuntime }> {
+  async #hydrate(
+    readOnly = false, guard?: () => Promise<void>,
+  ): Promise<{ ledger: Ledger; runtime: QuotesRuntime }> {
     const doc = await this.#store.read();
     let etag = doc?.etag;
     const ledger = new Ledger("serverless://quotes-ledger", this.#config.inventory, {
       data: doc?.data ?? null,
       readOnly,
       persist: async (snapshot) => {
+        // Fencing check on EVERY durable write: intent/paying/hash
+        // persists gate the next money step, so a lost lease stops the
+        // holder before it can send again (H1).
+        if (guard) await guard();
         etag = await this.#store.write(snapshot, etag);
       },
     });
     return { ledger, runtime: this.#makeRuntime(ledger) };
   }
 
-  async #acquire(waitMs: number): Promise<string | null> {
+  async #acquire(waitMs: number): Promise<LeaseHandle | null> {
     const deadline = Date.now() + waitMs;
     for (;;) {
-      const owner = await this.#store.acquireLease(this.#leaseTtlMs);
-      if (owner) return owner;
+      const got = await this.#store.acquireLease(this.#leaseTtlMs);
+      if (got) {
+        return typeof got === "string"
+          ? { owner: got, fence: 0, expiresAt: Date.now() + this.#leaseTtlMs } : got;
+      }
       if (Date.now() >= deadline) return null;
       await sleep(250);
+    }
+  }
+
+  /** Run fn under a renewed, fenced lease. Renewal failure marks the
+   *  lease lost; the guard then throws before the next persist/money
+   *  step. Returns fn's result; always releases. */
+  async #withLease<T>(lease: LeaseHandle, fn: (guard: () => Promise<void>) => Promise<T>): Promise<T> {
+    let lost = false;
+    const renewMs = Math.max(1_000, Math.floor(this.#leaseTtlMs / 3));
+    const timer = this.#store.renewLease ? setInterval(() => {
+      this.#store.renewLease!(lease.owner, lease.fence, this.#leaseTtlMs)
+        .then((ok) => { if (!ok) lost = true; })
+        .catch(() => { lost = true; });
+    }, renewMs) : null;
+    timer?.unref?.();
+    const guard = async () => {
+      if (lost) throw new SolverError("LEASE_LOST", "Solver writer lease lost; stopping before the next money step.", 503);
+      if (this.#store.assertLease
+        && !(await this.#store.assertLease(lease.owner, lease.fence))) {
+        lost = true;
+        throw new SolverError("LEASE_LOST", "Solver writer lease lost (fence moved on); stopping before the next money step.", 503);
+      }
+    };
+    try {
+      return await fn(guard);
+    } finally {
+      if (timer) clearInterval(timer);
+      await this.#store.releaseLease(lease.owner, lease.fence).catch(() => {});
     }
   }
 
@@ -255,18 +335,21 @@ export class QuotesService {
    * Idempotency-Key replay is handled by the Solver state machine.
    */
   async createQuote(input: CreateQuoteInput, opts: { waitMs?: number } = {}): Promise<Quote> {
-    const owner = await this.#acquire(opts.waitMs ?? 25_000);
-    if (!owner) {
+    // Validate BEFORE the lease (H3): bad requests never starve ticks.
+    const pre = await this.#hydrate(true);
+    pre.runtime.solver.validateQuoteInput(input);
+    const lease = await this.#acquire(opts.waitMs ?? 25_000);
+    if (!lease) {
       throw new SolverError(
         "QUOTES_BUSY",
         "The solver is busy settling another claim. Retry in a few seconds (same Idempotency-Key is safe).",
         503,
       );
     }
-    try {
+    return this.#withLease(lease, async (guard) => {
       for (let attempt = 0; ; attempt++) {
         try {
-          const { ledger, runtime } = await this.#hydrate();
+          const { ledger, runtime } = await this.#hydrate(false, guard);
           const quote = await runtime.solver.createQuote(input);
           await ledger.persist();
           return quote;
@@ -275,9 +358,7 @@ export class QuotesService {
           throw err;
         }
       }
-    } finally {
-      await this.#store.releaseLease(owner).catch(() => {});
-    }
+    });
   }
 
   /** Read one quote. With tickBudgetMs, first drives a bounded tick so a
@@ -331,14 +412,15 @@ export class QuotesService {
       remaining: { quoted: 0, claimSeen: 0, paying: 0 },
       durationMs: 0, error: null,
     };
-    const owner = await this.#acquire(opts.waitMs ?? 0);
-    if (!owner) {
+    const lease = await this.#acquire(opts.waitMs ?? 0);
+    if (!lease) {
       summary.reason = "lease-busy";
       summary.durationMs = Date.now() - started;
       return summary;
     }
     try {
-      const { ledger, runtime } = await this.#hydrate();
+      await this.#withLease(lease, async (guard) => {
+      const { ledger, runtime } = await this.#hydrate(false, guard);
       const solver = runtime.solver;
       const before = countByStatus(ledger.data);
       // Reconcile paying + register quoted watchers; payouts are driven
@@ -377,13 +459,13 @@ export class QuotesService {
       summary.remaining = {
         quoted: after.quoted, claimSeen: after.claim_seen, paying: after.paying,
       };
+      });
     } catch (err) {
       summary.error = isConflict(err)
         ? "state-conflict: another writer won; tick aborted without acting on stale state"
         : String((err as Error)?.message ?? err).slice(0, 300);
       summary.reason = isConflict(err) ? "state-conflict" : "error";
     } finally {
-      await this.#store.releaseLease(owner).catch(() => {});
       summary.durationMs = Date.now() - started;
       if (summary.ran || summary.error) this.lastTick = summary;
     }

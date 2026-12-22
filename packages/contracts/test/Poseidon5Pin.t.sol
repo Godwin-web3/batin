@@ -51,7 +51,7 @@ contract Poseidon5PinTest is Test {
         MockPool pool = new MockPool(token);
         MockPoseidon5 mock = new MockPoseidon5();
         vm.expectRevert(Poseidon5Pin.BadPoseidon5.selector);
-        new EscrowShieldFactory(address(pool), 2, address(token), 1_000_000, address(mock), 12345);
+        new EscrowShieldFactory(address(pool), 2, address(token), 1_000_000, address(mock));
     }
 
     function test_factoryAcceptsPinnedPoseidon() public {
@@ -59,7 +59,7 @@ contract Poseidon5PinTest is Test {
         MockPool pool = new MockPool(token);
         address poseidon5 = Poseidon5Fixture.deploy();
         EscrowShieldFactory factory =
-            new EscrowShieldFactory(address(pool), 2, address(token), 1_000_000, poseidon5, 12345);
+            new EscrowShieldFactory(address(pool), 2, address(token), 1_000_000, poseidon5);
         assertEq(factory.poseidon5(), poseidon5);
     }
 

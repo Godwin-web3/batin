@@ -11,6 +11,7 @@ import { SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED
 import { getStellarAdapter, usdc6ToStellar7 } from "@/lib/wallet/stellar-adapter";
 import type { ChainChoice } from "./Screens";
 import { DENOMINATIONS, EXPIRY_DAYS, expiryText, noteSerial } from "@/lib/wallet/qrcash";
+import { classifyPayUrl } from "@/lib/wallet/redirection";
 
 /**
  * QR cash: print money. Creates a normal claim link from the private Sei
@@ -31,6 +32,7 @@ export function QrCash({ back }: { back: () => void }) {
   const [paste, setPaste] = useState("");
   const [scanErr, setScanErr] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
+  const [external, setExternal] = useState<{ url: string; origin: string } | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [note, setNote] = useState<{ url: string; hash: string; denom: number; days: number; qr: string } | null>(null);
   const spendable: Record<ChainChoice, bigint> = {
@@ -120,10 +122,14 @@ export function QrCash({ back }: { back: () => void }) {
 
 
   const openClaim = (raw: string) => {
+    // Known Batin claim routes open in-app. Anything else — including a
+    // Batin-looking path on a foreign origin — is external and needs an
+    // explicit origin confirmation; a scanned QR must not silently
+    // navigate this wallet to an arbitrary site.
     const s = raw.trim();
-    const m = s.match(/(\/(?:c|claim)[^\s]*#[^\s]+)/);
-    if (m) { location.href = m[1]; return; }
-    if (/^https?:\/\//.test(s)) { location.href = s; return; }
+    const c = classifyPayUrl(s, location.origin);
+    if (c.kind === "batin" && /^\/(c|claim)(\/|$)/.test(c.path)) { location.href = c.path; return; }
+    if (c.kind === "external") { setExternal({ url: c.url, origin: c.origin }); setScanErr(null); return; }
     setScanErr("That doesn't look like a Batin note or claim link. Paste the full link from the note.");
   };
   const scan = async () => {
@@ -194,6 +200,14 @@ export function QrCash({ back }: { back: () => void }) {
           <p className="scan-hint">{scanning ? "Point at the note's QR code" : "Your camera opens here"}</p>
         </div>
         <button className="btn block" onClick={scan} disabled={scanning}>{scanning ? "Scanning…" : "Scan a note"}</button>
+        {external ? (
+          <div className="notice" role="alert"><p><strong>That QR code leaves Batin.</strong></p>
+            <p className="tiny">It points to <span className="mono">{external.origin}</span>, which is not Batin. A claim page there is not a Batin claim and can ask for anything. Only open it if you trust that site.</p>
+            <div className="row2">
+              <button className="btn ghost" type="button" onClick={() => setExternal(null)}>Stay in Batin</button>
+              <button className="btn" type="button" onClick={() => { location.href = external.url; }}>Open {external.origin}</button>
+            </div></div>
+        ) : null}
         {scanErr ? <p className="field err" role="alert">{scanErr}</p> : null}
         <details className="paste-alt">
           <summary>Paste the claim link instead</summary>

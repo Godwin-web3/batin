@@ -21,7 +21,8 @@ import { ElysiumBalanceCard } from "../Elysium";
 import { BNBBalanceCard } from "../Bnb";
 import { CeloBalanceCard } from "../Celo";
 import type { Activity } from "@/lib/wallet/activity";
-import { merchantRequestFor, formatMerchantRequest, phoneLookupId } from "@batin/sdk";
+import { merchantRequestFor, formatMerchantRequest, phoneLookupId, verifyHandleRecord, verifyPhoneRecord, normalizePhone } from "@batin/sdk";
+import { checkDirectoryRecord, confirmPin, directoryWarning, classifyPayUrl } from "@/lib/wallet/redirection";
 import { CHAIN_NAME, chainAvailable, SyncLine, when } from "./shared";
 import type { View, Go, ChainChoice, GoChain, AssetRow } from "./shared";
 import { Receive } from "./Receive";
@@ -246,7 +247,8 @@ export function PayHome({ go, payTo, payLink }: { go: Go; payTo: (to: string) =>
   const [input, setInput] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [found, setFound] = useState<{ name: string; url: string } | null>(null);
+  const [found, setFound] = useState<{ name: string; url: string; fingerprint: string; verified: boolean; warning: string | null; pinKind: "handle" | "phone"; pinKey: string; address: string } | null>(null);
+  const [external, setExternal] = useState<{ url: string; origin: string } | null>(null);
   const recent = [...new Map(w.activity.filter((a) => a.to).map((a) => [a.to!, a])).values()].slice(0, 5);
 
   const lookup = async (path: string, body: unknown) => {
@@ -259,13 +261,23 @@ export function PayHome({ go, payTo, payLink }: { go: Go; payTo: (to: string) =>
     const v = input.trim();
     setErr(null); setFound(null);
     if (!v) return setErr("Type an @name or a Batin address.");
-    if (/^https?:\/\//i.test(v)) { location.assign(v); return; }
+    if (/^https?:\/\//i.test(v)) {
+      const c = classifyPayUrl(v, location.origin);
+      if (c.kind === "batin") { location.assign(c.path); return; }
+      if (c.kind === "external") { setExternal({ url: c.url, origin: c.origin }); return; }
+      return setErr("That link doesn't look usable. Paste a Batin payment link, @name or address.");
+    }
     if (v.startsWith("$")) {
       setBusy(true);
       try {
         const j = await lookup("/api/handle/v1", { action: "lookup", handle: v.slice(1) });
+        const check = checkDirectoryRecord("handle", j.handle, j.address,
+          () => verifyHandleRecord(j.handle, j.displayName, j.address, j.sig));
         const req = merchantRequestFor(j.address, { name: j.displayName, purpose: `Payment to $${j.handle}` });
-        setFound({ name: `${j.displayName} ($${j.handle})`, url: formatMerchantRequest(req, location.origin) });
+        setFound({ name: `${j.displayName} ($${j.handle})`, url: formatMerchantRequest(req, location.origin),
+          fingerprint: check.fingerprint, verified: check.verified,
+          warning: directoryWarning(check.verified, check.pin),
+          pinKind: "handle", pinKey: j.handle, address: j.address });
       } catch (e) { setErr(explain(e).message); } finally { setBusy(false); }
       return;
     }
@@ -274,8 +286,13 @@ export function PayHome({ go, payTo, payLink }: { go: Go; payTo: (to: string) =>
       try {
         const id = await phoneLookupId(v);
         const j = await lookup("/api/phone/v1", { action: "lookup", id });
+        const check = checkDirectoryRecord("phone", normalizePhone(v), j.address,
+          () => verifyPhoneRecord(id, j.address, j.sig));
         const req = merchantRequestFor(j.address, { purpose: "Phone payment" });
-        setFound({ name: v, url: formatMerchantRequest(req, location.origin) });
+        setFound({ name: v, url: formatMerchantRequest(req, location.origin),
+          fingerprint: check.fingerprint, verified: check.verified,
+          warning: directoryWarning(check.verified, check.pin),
+          pinKind: "phone", pinKey: normalizePhone(v), address: j.address });
       } catch (e) { setErr(explain(e).message); } finally { setBusy(false); }
       return;
     }
@@ -293,10 +310,18 @@ export function PayHome({ go, payTo, payLink }: { go: Go; payTo: (to: string) =>
             onKeyDown={(e) => { if (e.key === "Enter") void submit(); }} />
         </div>
         {err ? <p className="field err" role="alert">{err}</p> : null}
-        {found ? (
+        {external ? (
+          <div className="notice" role="alert"><p><strong>This link leaves Batin.</strong></p>
+            <p className="tiny">It goes to <span className="mono">{external.origin}</span>, which is not Batin. A payment page there can ask for anything. Only continue if you trust that site.</p>
+            <div className="row2">
+              <button className="btn ghost" type="button" onClick={() => setExternal(null)}>Stay in Batin</button>
+              <button className="btn" type="button" onClick={() => location.assign(external.url)}>Open {external.origin}</button>
+            </div></div>
+        ) : found ? (
           <div className="notice"><p>Pay <strong>{found.name}</strong>?</p>
-            <p className="tiny">Check it&apos;s the right person.</p>
-            <button className="btn block" type="button" onClick={() => location.assign(found.url)}>Yes, pay {found.name}</button></div>
+            <p className="tiny">Fingerprint <span className="mono">{found.fingerprint}</span>{found.verified ? " · signature checked on this device" : " · unsigned record"}</p>
+            {found.warning ? <p className="field err" role="alert">{found.warning}</p> : <p className="tiny">Check it&apos;s the right person.</p>}
+            <button className="btn block" type="button" onClick={() => { confirmPin(found.pinKind, found.pinKey, found.address); location.assign(found.url); }}>Yes, pay {found.name}</button></div>
         ) : <button className="btn block" type="button" onClick={() => void submit()} disabled={busy}>{busy ? "Looking up…" : "Continue"}</button>}
         <button className="btn ghost block" type="button" onClick={() => go("cash")}><IconScan width={18} height={18} /> Scan QR code</button>
         {recent.length ? (<>

@@ -92,3 +92,85 @@ test("rolesInUse reflects enabled features, demo uses none", () => {
   });
   assert.deepEqual(new Set(rolesInUse(cfg)), new Set(["payout", "cctp", "relay", "asp", "inventory", "sweeper"]));
 });
+
+import { isProductionEnv } from "../src/keys.ts";
+import { loadSeedConfig, resolveSeeds } from "../src/seeds.ts";
+import { deriveShieldOperatorAddress } from "../src/shieldAddress.ts";
+
+test("production detection: preview is not production, explicit env wins", () => {
+  assert.equal(isProductionEnv({ VERCEL_ENV: "production", NODE_ENV: "production" }), true);
+  assert.equal(isProductionEnv({ VERCEL_ENV: "preview", NODE_ENV: "production" }), false);
+  assert.equal(isProductionEnv({ NODE_ENV: "production" }), true);
+  assert.equal(isProductionEnv({ NODE_ENV: "development" }), false);
+  assert.equal(isProductionEnv({ BATIN_ENV: "production", VERCEL_ENV: "preview" }), true);
+  assert.equal(isProductionEnv({ BATIN_ENV: "staging", NODE_ENV: "production" }), false);
+});
+
+test("production forces split keys: legacy present or opt-out refuses startup", () => {
+  assert.throws(
+    () => loadKeyConfig({ NODE_ENV: "production", SOLVER_EVM_PRIVATE_KEY: LEGACY }),
+    /legacy shared SOLVER_EVM/,
+  );
+  assert.throws(
+    () => loadKeyConfig({ VERCEL_ENV: "production", SOLVER_REQUIRE_SPLIT_KEYS: "0", SOLVER_PAYOUT_PRIVATE_KEY: PAYOUT }),
+    /SOLVER_REQUIRE_SPLIT_KEYS=0 in production/,
+  );
+  const keys = loadKeyConfig({ NODE_ENV: "production", SOLVER_PAYOUT_PRIVATE_KEY: PAYOUT });
+  assert.equal(keys.production, true);
+  assert.equal(keys.requireSplitKeys, true);
+  assert.equal(loadRoleKey(keys, "payout"), PAYOUT);
+  assert.throws(() => loadRoleKey(keys, "relay"), /Production:/);
+  // Preview keeps the migration fallback.
+  const preview = loadKeyConfig({ VERCEL_ENV: "preview", NODE_ENV: "production", SOLVER_EVM_PRIVATE_KEY: LEGACY });
+  assert.equal(preview.production, false);
+  assert.equal(loadRoleKey(preview, "relay"), LEGACY);
+});
+
+const SEED = (b: string) => b.repeat(32);
+
+test("seed separation: production requires distinct quote/custody/prover", () => {
+  const prod = (env: Record<string, string>) => loadSeedConfig({ NODE_ENV: "production", ...env });
+  assert.throws(
+    () => resolveSeeds(prod({ SOLVER_SEED_HEX: SEED("11") }), ["quote", "custody", "prover"]),
+    /custody seed is not set/,
+  );
+  assert.throws(
+    () => resolveSeeds(prod({
+      SOLVER_SEED_HEX: SEED("11"), SOLVER_CUSTODY_SEED_HEX: SEED("11"), SOLVER_PROVER_SEED_HEX: SEED("33"),
+    }), ["quote", "custody", "prover"]),
+    /quote seed equals custody seed/,
+  );
+  const ok = resolveSeeds(prod({
+    SOLVER_SEED_HEX: SEED("11"), SOLVER_CUSTODY_SEED_HEX: SEED("22"), SOLVER_PROVER_SEED_HEX: SEED("33"),
+    SOLVER_CUSTODY_SEED_LEGACY_HEX: SEED("44"),
+  }), ["quote", "custody", "prover"]);
+  assert.equal(ok.separated, true);
+  assert.ok(ok.legacyCustody);
+  // Legacy custody equal to current custody is also refused in production.
+  assert.throws(
+    () => resolveSeeds(prod({
+      SOLVER_SEED_HEX: SEED("11"), SOLVER_CUSTODY_SEED_HEX: SEED("22"), SOLVER_PROVER_SEED_HEX: SEED("33"),
+      SOLVER_CUSTODY_SEED_LEGACY_HEX: SEED("22"),
+    }), ["quote", "custody", "prover"]),
+    /equals legacyCustody seed/,
+  );
+  // Non-production fallback still works (migration).
+  const dev = resolveSeeds(loadSeedConfig({ SOLVER_SEED_HEX: SEED("11") }), ["quote", "custody", "prover"]);
+  assert.equal(dev.separated, false);
+});
+
+test("custody seed rotation changes Sei/Stellar operator addresses", () => {
+  const a = new Uint8Array(Buffer.from(SEED("22"), "hex"));
+  const b = new Uint8Array(Buffer.from(SEED("44"), "hex"));
+  const receiver = "batin1example";
+  assert.notEqual(
+    deriveShieldOperatorAddress(a, "sei", receiver),
+    deriveShieldOperatorAddress(b, "sei", receiver),
+  );
+  assert.notEqual(
+    deriveShieldOperatorAddress(a, "stellar", receiver),
+    deriveShieldOperatorAddress(b, "stellar", receiver),
+  );
+  // Deterministic per seed.
+  assert.equal(deriveShieldOperatorAddress(a, "sei", receiver), deriveShieldOperatorAddress(a, "sei", receiver));
+});

@@ -11,12 +11,18 @@ import {Poseidon5Pin} from "./Poseidon5Pin.sol";
 ///         (commitment checked on-chain). Pool shield inserts instantly
 ///         (no ASP), so the sweeper fee is paid at sweep time: there is no
 ///         pending/refund loop to farm.
-/// @dev Escape hatch: if the pool can no longer accept shields of this asset
-///      (deposit sunset passed, or this asset's pool cap full), the
-///      receiver's viewing key can sign an escape of the full balance to a
-///      named EVM address (e.g. a successor pool's escrow). Without this,
-///      tokens arriving at an old shield address after sunset would trap
-///      forever.
+/// @dev Escape hatch: if the pool can no longer accept a shield of this
+///      asset from this escrow, the receiver's viewing key can sign an
+///      escape of the full balance to a named EVM address (e.g. a
+///      successor pool's escrow). Escape opens when ANY of: deposit sunset
+///      passed; this asset's pool cap full; cap headroom below the pool's
+///      minDeposit (a min shield no longer fits, audit 2026-12-22); or
+///      this escrow's balance below minDeposit (dust that can never be
+///      swept into the pool). Without this, tokens arriving at an old
+///      shield address after sunset -- or dust under the minimum -- would
+///      trap forever. The viewing key is therefore an escape authority,
+///      not a read-only key: it must never be shared/exported (see
+///      docs/security/view-key-authority.md).
 /// @dev Sweeper-fee anti-split: the absolute cap is per rolling 24h window
 ///      per escrow, not per sweep -- otherwise splitting one large balance
 ///      into many sweeps multiplies the intended maxFeeAbs into 2% of the
@@ -133,15 +139,31 @@ contract EscrowShield {
         emit Swept(msg.sender, net, fee, firstLeafIndex, blinding);
     }
 
-    /// @notice Receiver-signed escape, only when the pool cannot take shields
-    ///         (sunset passed or this asset's cap full). Signature: BabyJubJub Schnorr
-    ///         by the viewing key over label||chainid||this||to||nonce||R.
-    function escape(address to, uint256 sigRx, uint256 sigRy, uint256 sigS) external {
+    /// @notice True when escape() is open: the pool cannot accept a shield
+    ///         from this escrow (sunset, cap full, cap headroom below the
+    ///         pool minDeposit, or this balance below minDeposit). Clients
+    ///         and the watcher read this instead of re-deriving the rule.
+    function escapeOpen() public view returns (bool) {
         uint256 closeAt = IBatinPoolShield(pool).depositsCloseAt();
-        bool closed = closeAt != 0 && block.timestamp >= closeAt;
-        (,,, uint256 poolCap,) = IBatinPoolShield(pool).assetConfig(assetId);
-        bool capFull = poolCap != 0 && IBatinPoolShield(pool).backingTotal(assetId) >= poolCap;
-        if (!closed && !capFull) revert PoolStillOpen();
+        if (closeAt != 0 && block.timestamp >= closeAt) return true;
+        (,,, uint256 poolCap, uint256 minDeposit) = IBatinPoolShield(pool).assetConfig(assetId);
+        uint256 backing = IBatinPoolShield(pool).backingTotal(assetId);
+        if (poolCap != 0 && backing >= poolCap) return true;
+        if (minDeposit == 0) return false;
+        // Headroom below one minimum shield: even a minDeposit sweep would
+        // revert CapExceeded, so the balance is trapped without escape.
+        if (poolCap != 0 && poolCap - backing < minDeposit) return true;
+        // Dust under the minimum can never be swept (pool rejects
+        // amount < minDeposit); let the receiver recover it any time.
+        if (availableBalance() < minDeposit) return true;
+        return false;
+    }
+
+    /// @notice Receiver-signed escape, only when escapeOpen(). Signature:
+    ///         BabyJubJub Schnorr by the viewing key over
+    ///         label||chainid||this||to||nonce||R.
+    function escape(address to, uint256 sigRx, uint256 sigRy, uint256 sigS) external {
+        if (!escapeOpen()) revert PoolStillOpen();
         if (to == address(0)) revert BadSignature();
         uint256 nonce = escapeNonce;
         if (!_sig(to, nonce, sigRx, sigRy, sigS)) revert BadSignature();
@@ -174,11 +196,17 @@ contract EscrowShieldFactory {
     ///         hardcoded cap would price cNGN sweeps at one naira.
     uint256 public immutable maxFeeAbs;
     address public immutable poseidon5;
+    /// @notice Note-commitment domain tag, derived in-constructor exactly
+    ///         as packages/sdk deriveTag("sei-private-pay/v1/commitment")
+    ///         (keccak256(label) mod BN254 r). Never a deployer-supplied
+    ///         parameter: a wrong tag would make every sweep commitment
+    ///         unspendable, so there is no env var left to typo (audit
+    ///         2026-12-22 H10). The label is a frozen protocol identifier.
     uint256 public immutable tagCommitment;
     event EscrowDeployed(uint256 indexed ownerPub, uint256 slot, address escrow);
     error BadConstructor();
 
-    constructor(address _pool, uint256 _assetId, address _token, uint256 _maxFeeAbs, address _poseidon5, uint256 _tagCommitment) {
+    constructor(address _pool, uint256 _assetId, address _token, uint256 _maxFeeAbs, address _poseidon5) {
         if (_pool == address(0) || _token == address(0) || _poseidon5 == address(0)) revert BadConstructor();
         // Native (id 1) has no escrow; id 0 is the private-transfer sentinel.
         if (_assetId < 2 || _assetId > 255) revert BadConstructor();
@@ -190,7 +218,9 @@ contract EscrowShieldFactory {
         // the factory is the enforcement point (see Poseidon5Pin).
         Poseidon5Pin.requirePinned(_poseidon5);
         if (IBatinPoolShield(_pool).assetToken(_assetId) != _token) revert BadConstructor();
-        pool = _pool; assetId = _assetId; token = _token; maxFeeAbs = _maxFeeAbs; poseidon5 = _poseidon5; tagCommitment = _tagCommitment;
+        pool = _pool; assetId = _assetId; token = _token; maxFeeAbs = _maxFeeAbs; poseidon5 = _poseidon5;
+        tagCommitment = uint256(keccak256(bytes("sei-private-pay/v1/commitment")))
+            % 21888242871839275222246405745257275088548364400416034343698204186575808495617;
     }
 
     function saltFor(uint256 ownerPub, uint256 viewX, uint256 viewY, uint256 slot) public pure returns (bytes32) {

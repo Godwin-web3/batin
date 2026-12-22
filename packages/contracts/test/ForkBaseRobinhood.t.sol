@@ -33,7 +33,7 @@ contract ForkBaseRobinhoodTest is Test {
     // script/DeployMainnet.s.sol. Keep all three in sync.
     address constant BASE_USDC = 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913;
     address constant ROBINHOOD_USDG = 0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168;
-    uint256 constant TAG = 12345; // shape only; real tag comes from env at deploy
+    // Tag is derived by the factory constructor; no deployer-supplied value.
 
     function test_forkBase_mainnetDeployShape() public {
         string memory rpc = vm.envOr("BASE_RPC_URL", string(""));
@@ -75,7 +75,7 @@ contract ForkBaseRobinhoodTest is Test {
         assertTrue(pool.currentRoot() != bytes32(0), "empty-tree root");
 
         EscrowShieldFactory factory =
-            new EscrowShieldFactory(address(pool), assetId, token, 1e6, poseidon5, TAG);
+            new EscrowShieldFactory(address(pool), assetId, token, 1e6, poseidon5);
         assertEq(factory.poseidon5(), poseidon5);
         assertEq(factory.assetId(), assetId);
 

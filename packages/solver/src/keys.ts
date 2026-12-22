@@ -27,10 +27,14 @@
 // stay separate; they are not EVM keys and never share material with these.
 //
 // Migration: SOLVER_EVM_PRIVATE_KEY / SOLVER_EVM_KEY_FILE remain as a legacy
-// fallback for every role so the current deployment keeps running unchanged,
-// with a loud warning per role that falls back. Set
-// SOLVER_REQUIRE_SPLIT_KEYS=1 to refuse startup unless every role in use has
-// its own key AND all role addresses are distinct (mainnet gate).
+// fallback for every role OUTSIDE production, with a loud warning per role
+// that falls back. In production (audit 2026-12-22 H2) split keys are
+// fail-closed and not opt-in: requireSplitKeys is forced on, the legacy
+// shared key must not be present at all, and SOLVER_REQUIRE_SPLIT_KEYS=0
+// is refused. "Production" = BATIN_ENV/SOLVER_ENV=production, or
+// VERCEL_ENV=production, or (no Vercel env) NODE_ENV=production. Preview
+// deployments (VERCEL_ENV=preview, NODE_ENV=production) are NOT production
+// for this gate, so previews keep the migration fallback.
 
 import { readFileSync, statSync } from "node:fs";
 import type { Hex } from "viem";
@@ -47,10 +51,12 @@ export interface RoleKeySource {
 }
 
 export interface SolverKeyConfig {
-  /** Legacy single key: fallback for every role during migration. */
+  /** Legacy single key: fallback for every role during migration (non-prod only). */
   legacy: RoleKeySource;
   roles: Record<KeyRole, RoleKeySource>;
   requireSplitKeys: boolean;
+  /** Production deployment: split keys forced, legacy key refused. */
+  production: boolean;
   /** Public address of the cold rescue owner. No key material, ever. */
   rescueAddress: string | null;
 }
@@ -63,6 +69,16 @@ const ENV_PREFIX: Record<KeyRole, string> = {
   sweeper: "SOLVER_SWEEPER",
   inventory: "SOLVER_INVENTORY",
 };
+
+/** Production detection shared by solver + serverless modules. Explicit
+ *  BATIN_ENV/SOLVER_ENV wins; then VERCEL_ENV (preview != production even
+ *  though NODE_ENV=production there); then NODE_ENV. */
+export function isProductionEnv(env: Record<string, string | undefined>): boolean {
+  const explicit = (env.BATIN_ENV || env.SOLVER_ENV || "").toLowerCase();
+  if (explicit) return explicit === "production";
+  if (env.VERCEL_ENV) return env.VERCEL_ENV.toLowerCase() === "production";
+  return (env.NODE_ENV || "").toLowerCase() === "production";
+}
 
 export function loadKeyConfig(env: Record<string, string | undefined>): SolverKeyConfig {
   const src = (prefix: string): RoleKeySource => ({
@@ -82,10 +98,30 @@ export function loadKeyConfig(env: Record<string, string | undefined>): SolverKe
       "Keep it cold/offline and set only SOLVER_RESCUE_ADDRESS here.",
     );
   }
+  const production = isProductionEnv(env);
+  const splitEnv = env.SOLVER_REQUIRE_SPLIT_KEYS?.toLowerCase();
+  const splitRequested = splitEnv === "1" || splitEnv === "true";
+  const legacy = src("SOLVER_EVM");
+  if (production) {
+    if (splitEnv === "0" || splitEnv === "false") {
+      throw new Error(
+        "Refusing to start: SOLVER_REQUIRE_SPLIT_KEYS=0 in production. " +
+        "Split role keys are fail-closed in production (docs/solver-key-separation.md).",
+      );
+    }
+    if (legacy.privateKey || legacy.keyFile) {
+      throw new Error(
+        "Refusing to start: legacy shared SOLVER_EVM_* key present in production. " +
+        "Remove it and set one key per role (SOLVER_<ROLE>_KEY_FILE); the shared key " +
+        "must not fill any role in production.",
+      );
+    }
+  }
   return {
-    legacy: src("SOLVER_EVM"),
+    legacy,
     roles,
-    requireSplitKeys: env.SOLVER_REQUIRE_SPLIT_KEYS === "1" || env.SOLVER_REQUIRE_SPLIT_KEYS?.toLowerCase() === "true",
+    requireSplitKeys: production || splitRequested,
+    production,
     rescueAddress,
   };
 }
@@ -123,8 +159,9 @@ export function loadRoleKey(keys: SolverKeyConfig, role: KeyRole): Hex {
   if (own) return own;
   if (keys.requireSplitKeys) {
     throw new Error(
-      `SOLVER_REQUIRE_SPLIT_KEYS=1 but ${ENV_PREFIX[role]}_KEY_FILE / ${ENV_PREFIX[role]}_PRIVATE_KEY is not set. ` +
-      `The legacy SOLVER_EVM_* fallback is refused in split mode.`,
+      `${keys.production ? "Production" : "SOLVER_REQUIRE_SPLIT_KEYS=1"}: ` +
+      `${ENV_PREFIX[role]}_KEY_FILE / ${ENV_PREFIX[role]}_PRIVATE_KEY is not set for the ${role} role. ` +
+      `The legacy SOLVER_EVM_* fallback is refused in split/production mode.`,
     );
   }
   const legacy = readKey(keys.legacy, "SOLVER_EVM_*");

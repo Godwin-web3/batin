@@ -25,11 +25,20 @@
 //    pools) to the root in the latest root_added event whose next_index equals
 //    the leaf count. An archive that fails this is refused, never served as
 //    good and never extended over.
+//  - Audit H7: the archive is a HINT. Inputs are size-bounded before any
+//    allocation (event count, leafIndex/next_index, topic/value strings);
+//    RPC is authoritative on the overlap tail — an archived event inside
+//    the re-read window that RPC does not report, or reports differently,
+//    drops the whole archive and resyncs from RPC, failing closed when
+//    retention makes that impossible. Self-consistency is NOT on-chain
+//    truth: the wallet must still verify the computed root against the
+//    pool (current_root/is_known_root) and refuses to sync from an
+//    archive without a view source to do so.
 //
 // TESTNET ONLY, like the rest of Batin today. The events are public chain data;
 // nothing here holds keys or plaintext notes.
 import { fullTreeRoot } from "../merkle.ts";
-import { TREE_DEPTH } from "../constants.ts";
+import { MAX_ARCHIVE_EVENTS, MAX_POOL_LEAVES, TREE_DEPTH } from "../constants.ts";
 
 export const STELLAR_TESTNET_NETWORK = "stellar-testnet";
 export const STELLAR_TESTNET_POOL = "CBS5ID4Y7X4GMMDOBPVRWV7AYHMALE5ZJ7ZIP75S4WQUO5BZYD4CP6K5";
@@ -212,6 +221,9 @@ export function commitmentOf(ev: RawStellarEvent): { commitment: bigint; leafInd
   const cm = topicScVal(ev, 1);
   const idx = topicScVal(ev, 2);
   if (!cm?.bytes || cm.bytes.length !== 32 || idx?.int === undefined) return null;
+  // Bound before anyone allocates leaves[leafIndex] (H7 sync DoS).
+  if (idx.int < 0n || idx.int >= BigInt(MAX_POOL_LEAVES))
+    throw new Error(`leaf index ${idx.int} out of bounds: refusing (archive bound)`);
   return { commitment: bytesToBigInt(cm.bytes), leafIndex: Number(idx.int) };
 }
 
@@ -240,8 +252,11 @@ export function rootAddedOf(ev: RawStellarEvent): { root: bigint; nextIndex: num
           key.bytes &&
           new TextDecoder().decode(key.bytes) === "next_index" &&
           val.int !== undefined
-        )
+        ) {
+          if (val.int < 0n || val.int > BigInt(MAX_POOL_LEAVES))
+            throw new Error(`root next_index ${val.int} out of bounds: refusing (archive bound)`);
           nextIndex = Number(val.int);
+        }
       }
     }
   }
@@ -270,6 +285,8 @@ export function mergeStellarEvents(
   existing: readonly RawStellarEvent[],
   fresh: readonly RawStellarEvent[],
 ): { events: RawStellarEvent[]; added: number } {
+  if (existing.length + fresh.length > 2 * MAX_ARCHIVE_EVENTS)
+    throw new Error("event set too large: refusing (archive bound)");
   const seen = new Map<string, string>();
   const out: RawStellarEvent[] = [];
   let added = 0;
@@ -299,6 +316,8 @@ export function mergeStellarEvents(
  *  conflicting leaf; root mismatch is reported (rootMatches=false), and the
  *  callers that persist/serve decide to refuse on it. */
 export function stellarArchiveIntegrity(events: readonly RawStellarEvent[]): StellarArchiveIntegrity {
+  if (events.length > MAX_ARCHIVE_EVENTS)
+    throw new Error(`event set too large (${events.length} > ${MAX_ARCHIVE_EVENTS}): refusing (archive bound)`);
   const countsByType: Record<string, number> = {};
   const leaves: (bigint | undefined)[] = [];
   let lastRoot: { root: bigint; nextIndex: number | null } | null = null;
@@ -359,26 +378,28 @@ function assertIntegrityOk(integrity: StellarArchiveIntegrity, what: string): vo
 export function parseStellarArchive(raw: unknown, cfg: StellarArchiveConfig = {}): StellarArchive {
   const { network, pool, deployLedger } = resolveCfg(cfg);
   const a = raw as StellarArchive;
-  if (!a || a.v !== 1 || !Array.isArray(a.events)) throw new Error("not a Batin Stellar event archive");
+  if (!a || a.v !== 1 || !Array.isArray(a.events) || a.events.length > MAX_ARCHIVE_EVENTS)
+    throw new Error("not a Batin Stellar event archive (or over the archive bound)");
   if (a.network !== network) throw new Error(`archive is for ${a.network}, not ${network}`);
   if (a.pool !== pool) throw new Error(`archive is for pool ${a.pool}, not ${pool}`);
   if (a.deployLedger !== deployLedger || a.fromLedger !== deployLedger)
     throw new Error("archive does not start at the pool deploy ledger");
-  if (!Number.isInteger(a.toLedger) || a.toLedger < deployLedger)
-    throw new Error("archive toLedger is invalid");
+  if (!Number.isInteger(a.toLedger) || a.toLedger < deployLedger || a.toLedger - deployLedger > 20_000_000)
+    throw new Error("archive toLedger is invalid (archive bound)");
   for (const ev of a.events) {
     if (
       !ev ||
-      typeof ev.id !== "string" ||
+      typeof ev.id !== "string" || ev.id.length > 64 ||
       !Number.isInteger(ev.ledger) ||
       ev.ledger < deployLedger ||
       ev.ledger > a.toLedger ||
       ev.contractId !== pool ||
-      typeof ev.txHash !== "string" ||
-      !Array.isArray(ev.topic) ||
-      typeof ev.value !== "string"
+      typeof ev.txHash !== "string" || ev.txHash.length > 128 ||
+      !Array.isArray(ev.topic) || ev.topic.length > 8 ||
+      ev.topic.some((t) => typeof t !== "string" || t.length > 8192) ||
+      typeof ev.value !== "string" || ev.value.length > 16384
     )
-      throw new Error("archive contains a malformed event");
+      throw new Error("archive contains a malformed or oversized event (archive bound)");
   }
   // Recompute, never trust the stored integrity block.
   const integrity = stellarArchiveIntegrity(a.events);
@@ -493,6 +514,7 @@ export async function extendStellarArchive(
     ? Math.max(deployLedger, existing.toLedger - overlap)
     : deployLedger;
   let fetched: FetchStellarEventsResult;
+  let fetchedFrom = resumeFrom;
   try {
     fetched = await fetchRawStellarPoolEvents({ ...cfg, fromLedger: resumeFrom });
   } catch (e) {
@@ -503,6 +525,7 @@ export async function extendStellarArchive(
       existing &&
       e.oldestLedger <= existing.toLedger + 1
     ) {
+      fetchedFrom = e.oldestLedger;
       fetched = await fetchRawStellarPoolEvents({ ...cfg, fromLedger: e.oldestLedger });
     } else if (e instanceof StellarEventRetentionError && existing) {
       throw new Error(
@@ -519,6 +542,19 @@ export async function extendStellarArchive(
   // are kept rather than clobbered (single scheduled writer is still assumed).
   const rereadRaw = await store.read();
   const base = rereadRaw ? parseStellarArchive(rereadRaw, cfg) : existing;
+  // RPC authoritative on the overlap: an archived event in the fetched
+  // window that RPC does not report means the stored archive is poisoned
+  // or reorged — refuse to extend over it (operator must restore/drop it)
+  // instead of persisting the fake event forever (H7).
+  if (base) {
+    const rpcKeys = new Set(fetched.events.map(stellarEventKey));
+    const absent = base.events.find(
+      (ev) => ev.ledger >= fetchedFrom && ev.ledger <= fetched.latestLedger && !rpcKeys.has(stellarEventKey(ev)));
+    if (absent)
+      throw new Error(
+        `stored Stellar archive conflicts with RPC: event ${stellarEventKey(absent)} ` +
+          `at ledger ${absent.ledger} is not on RPC; refusing to extend a poisoned archive`);
+  }
   const merged = mergeStellarEvents(base?.events ?? [], fetched.events);
   const toLedger = Math.max(base?.toLedger ?? deployLedger, fetched.latestLedger);
   const integrity = stellarArchiveIntegrity(merged.events);
@@ -585,18 +621,24 @@ export async function syncStellarPoolEvents(
   if (!archive && cfg.archiveUrl) {
     try {
       const res = await resolveCfg(cfg).fetchFn(cfg.archiveUrl, { cache: "no-store" } as RequestInit);
-      if (res.ok) archive = parseStellarArchive(await res.json(), cfg);
+      if (res.ok) {
+        const body = await res.text();
+        // Oversized hint = dropped hint; RPC-only fallback decides below.
+        if (body.length <= 48 * 1024 * 1024) archive = parseStellarArchive(JSON.parse(body), cfg);
+      }
     } catch {
       archive = null; // RPC-only fallback below decides if that is survivable.
     }
   }
 
   const tailFrom = archive ? Math.max(deployLedger, archive.toLedger - overlap) : deployLedger;
+  let fetchedFrom = tailFrom;
   let tail: FetchStellarEventsResult;
   try {
     tail = await fetchRawStellarPoolEvents({ ...cfg, fromLedger: tailFrom });
   } catch (e) {
     if (e instanceof StellarEventRetentionError && archive && e.oldestLedger <= archive.toLedger + 1) {
+      fetchedFrom = e.oldestLedger;
       tail = await fetchRawStellarPoolEvents({ ...cfg, fromLedger: e.oldestLedger });
     } else if (e instanceof StellarEventRetentionError && archive) {
       throw new Error(
@@ -608,11 +650,46 @@ export async function syncStellarPoolEvents(
     }
   }
 
-  const merged = mergeStellarEvents(archive?.events ?? [], tail.events);
-  const integrity = stellarArchiveIntegrity(merged.events);
+  // RPC is authoritative on the overlap window [fetchedFrom, latestLedger]:
+  // an archived event inside it that RPC does not report (fake insertion /
+  // reorg), or reports with different bytes, means the archive hint lied.
+  // Drop the whole archive and resync from RPC alone; if retention no
+  // longer covers the deploy ledger, fail closed instead of serving the
+  // conflicted history (H7).
+  let conflict: string | null = null;
+  if (archive) {
+    const rpcKeys = new Set(tail.events.map(stellarEventKey));
+    const absent = archive.events.find(
+      (ev) => ev.ledger >= fetchedFrom && ev.ledger <= tail.latestLedger && !rpcKeys.has(stellarEventKey(ev)));
+    if (absent) conflict = `archived event ${stellarEventKey(absent)} at ledger ${absent.ledger} is not on RPC`;
+  }
+  let merged: { events: RawStellarEvent[]; added: number } | null = null;
+  if (!conflict) {
+    try {
+      merged = mergeStellarEvents(archive?.events ?? [], tail.events);
+    } catch (e) {
+      if (!/conflicting copies of Stellar event/.test(String((e as Error)?.message ?? e))) throw e;
+      conflict = String((e as Error).message);
+    }
+  }
+  if (conflict) {
+    let full: FetchStellarEventsResult;
+    try {
+      full = await fetchRawStellarPoolEvents({ ...cfg, fromLedger: deployLedger });
+    } catch (e) {
+      throw new Error(
+        `Stellar archive conflict (${conflict}); archive dropped, but RPC retention ` +
+          `no longer covers the deploy ledger, so no trustworthy history is available — refusing to sync`,
+      );
+    }
+    merged = mergeStellarEvents([], full.events);
+    tail = full;
+    archive = null;
+  }
+  const integrity = stellarArchiveIntegrity(merged!.events);
   assertIntegrityOk(integrity, "synced events");
   return {
-    events: merged.events,
+    events: merged!.events,
     fromLedger: deployLedger,
     toLedger: Math.max(archive?.toLedger ?? deployLedger, tail.latestLedger),
     latestLedger: tail.latestLedger,

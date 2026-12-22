@@ -12,6 +12,7 @@ import { fmt } from "@/lib/wallet/engine";
 import { fmtStellar } from "@/lib/wallet/stellar-adapter";
 import { decodeAddress, escrowShieldAddress, escrowShieldAddressV2 } from "@batin/sdk";
 import { CONTRACTS, BASE_CONTRACTS, ELYSIUM_CONTRACTS, BNB_CONTRACTS, CELO_CONTRACTS, ROBINHOOD_CONTRACTS, chainAssets, chainAsset, chainAssetSymbol, type AssetId, type ChainKey } from "@/lib/config";
+import { bindShieldAddress, checkPin, confirmPin } from "@/lib/wallet/redirection";
 
 /** Old single-asset escrow factories (USDC only, paused — see
  *  OldEscrowWarning). Kept so the watcher keeps sweeping arrivals at old
@@ -66,14 +67,46 @@ const tokenList = (chain: ChainKey): string => chainAssets(chain).filter((a) => 
  *  shows instantly and survives reloads. */
 const SHIELD_CACHE = "batin.v1.shield-addresses";
 export type ShieldSlot = { id: string; label: string; mode: string; expiresAt: string | null; status: string; shieldAddresses: Record<string, string> };
-export function useShieldAddress(chain: DepositChain | "sei", asset: AssetId = 2): { shield: string | null; slots: ShieldSlot[]; error: string | null; retry: () => void; act: (body: Record<string, unknown>) => Promise<string | null> } {
+export function useShieldAddress(chain: DepositChain | "sei", asset: AssetId = 2): { shield: string | null; slots: ShieldSlot[]; error: string | null; warning: string | null; acceptNew: () => void; retry: () => void; act: (body: Record<string, unknown>) => Promise<string | null> } {
   const slotKey = `${chain}:${asset}`;
   const w = useWallet();
   const [shield, setShield] = useState<string | null>(null);
   const [slots, setSlots] = useState<ShieldSlot[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
+  const [pendingNew, setPendingNew] = useState<string | null>(null);
   const receiver = w.address;
   const [attempt, setAttempt] = useState(0);
+
+  // Binding (audit Slice B): an EVM shield address is derived on this
+  // device from the receiver; a solver-returned address that differs is
+  // ignored and warned about, never shown. Stellar cannot be derived, so
+  // it is pinned first-seen; a change keeps showing the old address until
+  // the user explicitly accepts the new one.
+  const bind = (solverReturned: string | null) => {
+    if (!receiver) return;
+    const derived = derivedEscrowAddress(chain, receiver, asset);
+    const pin = solverReturned && !derived ? checkPin("shield", `${receiver}:${slotKey}`, solverReturned) : null;
+    const bound = bindShieldAddress(derived, solverReturned, pin);
+    if (bound.address) setShield(bound.address);
+    setWarning(bound.warning);
+    if (bound.trust === "changed" && solverReturned) setPendingNew(solverReturned);
+    else {
+      setPendingNew(null);
+      if (solverReturned && !derived && bound.address === solverReturned) {
+        confirmPin("shield", `${receiver}:${slotKey}`, solverReturned);
+      }
+    }
+    if (bound.address) setError(null);
+  };
+  const acceptNew = () => {
+    if (!receiver || !pendingNew) return;
+    confirmPin("shield", `${receiver}:${slotKey}`, pendingNew);
+    setShield(pendingNew);
+    setPendingNew(null);
+    setWarning(null);
+  };
+
   useEffect(() => {
     if (!receiver) return;
     const derived = derivedEscrowAddress(chain, receiver, asset);
@@ -81,14 +114,12 @@ export function useShieldAddress(chain: DepositChain | "sei", asset: AssetId = 2
     try {
       const c = JSON.parse(localStorage.getItem(SHIELD_CACHE) ?? "{}");
       const cached = c.vaults?.[slotKey] ?? (asset === 2 ? c.vaults?.[chain] : undefined);
-      if (!derived && c.receiver === receiver && cached) setShield(cached);
+      // Cache is untrusted storage: only ever show it through the binding.
+      if (!derived && c.receiver === receiver && cached) bind(cached);
     } catch {}
     let live = true;
     let auth: unknown;
     try { auth = w.signShield("standing"); } catch { /* locked: derived escrow still shows */ }
-    // Register this (chain, asset) with the watcher. The solver keys
-    // shield addresses per asset; older responses keyed by chain only are
-    // read as the USDC entry.
     fetch("/api/solver/shield-address", {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ receiver, auth, chain, assetId: asset }),
@@ -97,11 +128,8 @@ export function useShieldAddress(chain: DepositChain | "sei", asset: AssetId = 2
       if (!live) return;
       const mine = j.shieldAddresses?.[slotKey] ?? (asset === 2 ? j.shieldAddresses?.[chain] : undefined);
       if (r.ok && mine) {
-        // EVM standing address is the client-derived escrow; solver only
-        // registers the watcher + rotating slots. Never let a stale solver
-        // response replace the derived address.
-        if (!derivedEscrowAddress(chain, receiver, asset)) setShield(mine);
-        setSlots(j.slots ?? []); setError(null);
+        bind(mine);
+        setSlots(j.slots ?? []);
         try { localStorage.setItem(SHIELD_CACHE, JSON.stringify({ receiver, vaults: j.shieldAddresses })); } catch {}
       } else if (!shield && !derivedEscrowAddress(chain, receiver, asset)) {
         setError("Shield address couldn't load. Check connection and reopen Add. The fallback address below still works.");
@@ -121,13 +149,18 @@ export function useShieldAddress(chain: DepositChain | "sei", asset: AssetId = 2
       const j = await r.json().catch(() => ({}));
       if (!r.ok) return j.error ?? "That didn't work. Try again.";
       const mine = j.shieldAddresses?.[slotKey] ?? (asset === 2 ? j.shieldAddresses?.[chain] : undefined);
-      if (mine) setShield(mine);
+      // A user-initiated fresh/rotate legitimately changes the Stellar
+      // standing address: re-pin only for those actions, bind otherwise.
+      if (mine && receiver && (action === "fresh" || action === "rotate-standing") && !derivedEscrowAddress(chain, receiver, asset)) {
+        confirmPin("shield", `${receiver}:${slotKey}`, mine);
+      }
+      if (mine) bind(mine);
       setSlots(j.slots ?? []);
       try { localStorage.setItem(SHIELD_CACHE, JSON.stringify({ receiver, vaults: j.shieldAddresses })); } catch {}
       return null;
     } catch { return "Couldn't reach the shield service. Try again."; }
   };
-  return { shield, slots, error, act, retry: () => { setError(null); setAttempt((a) => a + 1); } };
+  return { shield, slots, error, warning, acceptNew, retry: () => { setError(null); setAttempt((a) => a + 1); }, act };
 }
 
 
@@ -287,7 +320,7 @@ export function DepositTrackerBanner() {
  *  this asset on-chain: sending another token to it is not rescuable, and
  *  the label says so. */
 function ShieldAssetRow({ chain, asset, say }: { chain: DepositChain; asset: AssetId; say: (m: string) => void }) {
-  const { shield, error, retry } = useShieldAddress(chain, asset);
+  const { shield, error, warning, acceptNew, retry } = useShieldAddress(chain, asset);
   const sym = chainAssetSymbol(chain, asset);
   return (
     <div>
@@ -297,6 +330,7 @@ function ShieldAssetRow({ chain, asset, say }: { chain: DepositChain; asset: Ass
         : error
           ? <><p className="field err" role="alert">{error}</p><button className="btn ghost" type="button" onClick={retry}>Retry</button></>
           : <p className="tiny">Loading your {sym} shield address…</p>}
+      {warning ? <p className="field err" role="alert">{warning} <button type="button" className="textbtn" onClick={acceptNew}>I rotated it, use the new address</button></p> : null}
       {shield ? <ShareCopy value={shield} toast={say} label={`Copy ${NAME[chain]} ${sym} shield address`} /> : null}
     </div>
   );
@@ -313,7 +347,7 @@ export function DepositCard({ chain, say, compact, minimal }: {
   const address = d.address ?? (chain !== "stellar" ? w.entry?.address ?? null : null);
   const name = NAME[chain];
   const shieldHook = useShieldAddress(chain, chainAssets(chain).find((x) => x.token)?.asset ?? 2);
-  const { shield, error: shieldError, retry: retryShield } = shieldHook;
+  const { shield, error: shieldError, warning: shieldWarning, acceptNew: acceptShield, retry: retryShield } = shieldHook;
   // Per-asset shield addresses: publishable only where a fixed per-asset
   // factory is in the registry. Everywhere else the old escrow stays
   // paused and unpublished; the watcher still registers per asset.
@@ -368,6 +402,7 @@ export function DepositCard({ chain, say, compact, minimal }: {
             : shieldError
               ? <><p className="field err" role="alert">{shieldError}</p><button className="btn ghost" type="button" onClick={retryShield}>Retry</button></>
               : <p className="tiny">Loading your shield address…</p>}
+          {shieldWarning ? <p className="field err" role="alert">{shieldWarning} <button type="button" className="textbtn" onClick={acceptShield}>I rotated it, use the new address</button></p> : null}
           {shield ? <ShareCopy value={shield} toast={say} label={`Copy ${name} address`} /> : null}
           {minimal ? null : <ShieldRotation chain={chain} say={say} hook={shieldHook} />}
           {minimal ? null : <details>

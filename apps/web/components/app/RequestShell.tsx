@@ -5,8 +5,10 @@
 import { useEffect, useRef, useState } from "react";
 import { asInvoice, invoiceStatus, dueText } from "@/lib/wallet/invoice";
 import Link from "next/link";
-import { keccak256, toBytes, type Hex } from "viem";
-import { encodeAddress, parseRequest, parseMerchantRequest, isMerchantRequest, merchantRequestExpired, type PaymentRequest, type MerchantRequest } from "@batin/sdk";
+import { keccak256, toBytes, encodeFunctionData, type Hex } from "viem";
+import { encodeAddress, decodeAddress, deriveKeys, generateSeed, planShieldTo, buildTx, proveTx, callArgs, poolAbiFor, parseRequest, parseMerchantRequest, isMerchantRequest, merchantRequestExpired, type PaymentRequest, type MerchantRequest } from "@batin/sdk";
+import { workerProver } from "@/lib/wallet/prover";
+import { addressFingerprint } from "@/lib/wallet/redirection";
 import { useWallet } from "./WalletProvider";
 import { RestoreFlow, Unlock } from "./Onboarding";
 import { StartFlow, RequestLead } from "./Start";
@@ -327,7 +329,7 @@ function MerchantSummary({ m }: { m: MerchantRequest }) {
         {m.reference ? <><dt>Reference</dt><dd className="mono">{m.reference}</dd></> : null}
         {m.expiry > 0 ? <><dt>Expires</dt><dd>{new Date(m.expiry * 1000).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</dd></> : null}
       </dl>
-      <p className="tiny">Batin doesn't check this name or note.</p>
+      <p className="tiny">Batin doesn't check this name or note. Receiver fingerprint <span className="mono">{addressFingerprint(encodeAddress(m.address))}</span> — if you have paid them before and this changed, stop and ask them another way.</p>
     </>
   );
 }
@@ -345,13 +347,13 @@ function PayModeSeg({ mode, setMode }: { mode: "private" | "external"; setMode: 
 }
 
 type ExtChain = "sei" | "base" | "stellar" | "elysium" | "bnb" | "celo";
-const EXT: Record<ExtChain, { label: string; network: string; token: string; rpc?: string; usdc?: string; chainId?: number; native?: string; explorer?: string; pool?: string }> = {
-  sei: { label: "Sei", network: "Sei Atlantic-2 testnet", token: "USDC", rpc: NETWORK.rpc, usdc: CONTRACTS.usdc, chainId: NETWORK.chainId, native: "SEI", explorer: NETWORK.explorer, pool: CONTRACTS.pool },
-  base: { label: "Base", network: "Base Sepolia testnet", token: "USDC", rpc: BASE_NETWORK.rpc, usdc: BASE_CONTRACTS.usdc, chainId: BASE_NETWORK.chainId, native: "ETH", explorer: BASE_NETWORK.explorer, pool: BASE_CONTRACTS.pool },
+const EXT: Record<ExtChain, { label: string; network: string; token: string; rpc?: string; usdc?: string; chainId?: number; native?: string; explorer?: string; pool?: string; depth?: number; generation?: 1 | 2 | 3 }> = {
+  sei: { label: "Sei", network: "Sei Atlantic-2 testnet", token: "USDC", rpc: NETWORK.rpc, usdc: CONTRACTS.usdc, chainId: NETWORK.chainId, native: "SEI", explorer: NETWORK.explorer, pool: CONTRACTS.pool, depth: 20, generation: 1 },
+  base: { label: "Base", network: "Base Sepolia testnet", token: "USDC", rpc: BASE_NETWORK.rpc, usdc: BASE_CONTRACTS.usdc, chainId: BASE_NETWORK.chainId, native: "ETH", explorer: BASE_NETWORK.explorer, pool: BASE_CONTRACTS.pool, depth: 27, generation: 3 },
   stellar: { label: "Stellar", network: "Stellar testnet", token: "USDC" },
-  elysium: { label: "Elysium", network: "Elysium testnet", token: "MockUSDC (test, no value)", rpc: ELYSIUM_NETWORK.rpc, usdc: ELYSIUM_CONTRACTS.usdc, chainId: ELYSIUM_NETWORK.chainId, native: "HYPE", explorer: ELYSIUM_NETWORK.explorer, pool: ELYSIUM_CONTRACTS.pool },
-  bnb: { label: "BNB", network: "BNB Smart Chain testnet", token: "MockUSDC (test, no value)", rpc: BNB_NETWORK.rpc, usdc: BNB_CONTRACTS.usdc, chainId: BNB_NETWORK.chainId, native: "tBNB", explorer: BNB_NETWORK.explorer, pool: BNB_CONTRACTS.pool },
-  celo: { label: "Celo", network: "Celo Sepolia testnet", token: "USDC", rpc: CELO_NETWORK.rpc, usdc: CELO_CONTRACTS.usdc, chainId: CELO_NETWORK.chainId, native: "CELO", explorer: CELO_NETWORK.explorer, pool: CELO_CONTRACTS.pool },
+  elysium: { label: "Elysium", network: "Elysium testnet", token: "MockUSDC (test, no value)", rpc: ELYSIUM_NETWORK.rpc, usdc: ELYSIUM_CONTRACTS.usdc, chainId: ELYSIUM_NETWORK.chainId, native: "HYPE", explorer: ELYSIUM_NETWORK.explorer, pool: ELYSIUM_CONTRACTS.pool, depth: 20, generation: 1 },
+  bnb: { label: "BNB", network: "BNB Smart Chain testnet", token: "MockUSDC (test, no value)", rpc: BNB_NETWORK.rpc, usdc: BNB_CONTRACTS.usdc, chainId: BNB_NETWORK.chainId, native: "tBNB", explorer: BNB_NETWORK.explorer, pool: BNB_CONTRACTS.pool, depth: 20, generation: 1 },
+  celo: { label: "Celo", network: "Celo Sepolia testnet", token: "USDC", rpc: CELO_NETWORK.rpc, usdc: CELO_CONTRACTS.usdc, chainId: CELO_NETWORK.chainId, native: "CELO", explorer: CELO_NETWORK.explorer, pool: CELO_CONTRACTS.pool, depth: 20, generation: 1 },
 };
 
 /** Public USDC balance (6dp) of a deposit address, for arrival detection. */
@@ -435,6 +437,18 @@ function ExternalPay({ m }: { m: MerchantRequest }) {
   // is the receiver's USDC escrow on this chain, never another asset's.
   const escrowAddress = chain === "stellar" ? null
     : derivedEscrowAddress(chain, encodeAddress(m.address), 2);
+  // Stellar deposit addresses cannot be derived from the receiver on this
+  // device (operator account, unsigned in the link): pin the first one seen
+  // for this receiver and warn loudly if a later link swaps it.
+  const stellarChanged = (() => {
+    if (chain !== "stellar" || !m.stellarDeposit) return false;
+    try {
+      const raw = localStorage.getItem("batin.v1.stellar-deposits");
+      const map = raw ? JSON.parse(raw) : {};
+      const prev = map[encodeAddress(m.address)];
+      return !!prev && prev !== m.stellarDeposit;
+    } catch { return false; }
+  })();
   const address = chain === "stellar" ? (m.stellarDeposit ?? "") : (escrowAddress ?? "");
   let want: bigint | null = null;
   try { want = amount.trim() ? parseAmount(amount, 2) : null; } catch { want = null; }
@@ -482,31 +496,45 @@ function ExternalPay({ m }: { m: MerchantRequest }) {
           await eth.request({ method: "wallet_addEthereumChain", params: [{ chainId: hexId, chainName: cfg.network, nativeCurrency: { name: cfg.native, symbol: cfg.native, decimals: 18 }, rpcUrls: [cfg.rpc], blockExplorerUrls: [cfg.explorer] }] });
         } else throw e;
       }
-      // Direct shield: Batin proves a note for the receiver (never touches
-      // funds); your wallet approves + submits. Receiver need not be online.
-      say("Preparing your private payment…");
-      const pr = await fetch("/api/solver/shield-request", {
+      // Direct shield, built and proven ON THIS DEVICE (audit HIGH 6).
+      // This used to fetch ready-made calldata from the solver and submit
+      // it after checking only metadata: a malicious solver could shield
+      // the payer's USDC into an attacker's note, and no calldata check
+      // can tell whose note a commitment is. Now the note, ciphertexts,
+      // proof and calldata are all made here for the receiver in the
+      // request link; the solver is not involved at all. The only chain
+      // reads are currentRoot()/leafFeeWei() from the pool itself — a
+      // lying RPC can make the shield revert, never redirect it.
+      say("Preparing your private payment on this device…");
+      const depth = cfg.depth ?? 20;
+      const rootData = keccak256(toBytes("currentRoot()")).slice(0, 10);
+      const rootRes = await fetch(cfg.rpc!, {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ chain, amount: want.toString(), receiver: encodeAddress(m.address) }),
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_call", params: [{ to: cfg.pool, data: rootData }, "latest"] }),
       });
-      const proof = await pr.json().catch(() => ({}));
-      if (!pr.ok) throw new Error(proof?.error ?? "Could not prepare the shield proof. Send manually to the address below instead.");
-      if (String(proof.pool).toLowerCase() !== cfg.pool!.toLowerCase()
-        || String(proof.usdc).toLowerCase() !== cfg.usdc!.toLowerCase()
-        || proof.amount !== want.toString() || proof.chainId !== cfg.chainId) {
-        throw new Error("Shield proof did not match this request (chain/token/amount). Nothing was sent.");
+      const rootJson = await rootRes.json().catch(() => ({}));
+      if (typeof rootJson.result !== "string") throw new Error("Could not read the pool. Nothing was sent. Send manually to the address below instead.");
+      const ephemeral = deriveKeys(generateSeed());
+      const plan = planShieldTo(ephemeral, 2n, want, decodeAddress(encodeAddress(m.address)), undefined,
+        { variableOutputs: depth === 27 });
+      const built = buildTx(plan, ephemeral, [], BigInt(cfg.chainId!), cfg.pool!, depth, BigInt(rootJson.result));
+      const proved = await proveTx(built, workerProver(undefined, depth));
+      // Belt and braces before any approval: the proved tx must be exactly
+      // this shield — amount in, no fee, no public recipient/relayer.
+      if (proved.kind !== "shield" || proved.extAmount !== want || proved.fee !== 0n
+        || proved.publicAssetId !== 2n || proved.ext.recipient !== "0x0000000000000000000000000000000000000000"
+        || proved.ext.relayer !== "0x0000000000000000000000000000000000000000") {
+        throw new Error("The shield built on this device did not match this request. Nothing was sent.");
       }
-      // Shield msg.value is the pool leaf fee (USDC). Read it from the pool
-      // itself and cross-check the solver's figure before approving.
+      const calldata = encodeFunctionData({
+        abi: poolAbiFor(proved, cfg.generation ?? 1) as any, functionName: "shield", args: callArgs(proved) as any,
+      });
+      const commitments = proved.commitments.map((c) => "0x" + c.toString(16).padStart(64, "0"));
       const leafFeeWei = await poolLeafFeeWei(cfg);
-      if ((proof.leafFeeWei !== undefined && String(proof.leafFeeWei) !== leafFeeWei.toString())
-        || (proof.value !== undefined && String(proof.value) !== leafFeeWei.toString())) {
-        throw new Error("Shield proof leaf fee did not match the pool. Nothing was sent.");
-      }
       const approveData = "0x095ea7b3" + cfg.pool!.slice(2).toLowerCase().padStart(64, "0") + want.toString(16).padStart(64, "0");
       const ah: string = await eth.request({ method: "eth_sendTransaction", params: [{ from, to: cfg.usdc, data: approveData }] });
       await waitReceipt(cfg.rpc!, ah);
-      const hash: string = await eth.request({ method: "eth_sendTransaction", params: [{ from, to: cfg.pool, data: proof.calldata, value: "0x" + leafFeeWei.toString(16) }] });
+      const hash: string = await eth.request({ method: "eth_sendTransaction", params: [{ from, to: cfg.pool, data: calldata, value: "0x" + leafFeeWei.toString(16) }] });
       setPayTx(hash);
       const rc = await waitReceipt(cfg.rpc!, hash);
       // DepositPending(uint256 indexed id, ...) from the pool.
@@ -516,7 +544,7 @@ function ExternalPay({ m }: { m: MerchantRequest }) {
           // topics[1] is indexed id only for DepositPending; verify via data length heuristic is unsafe,
           // so match commitment0 in data instead.
           const data = String(log.data ?? "");
-          if (data.toLowerCase().includes(String(proof.commitments[0]).slice(2).toLowerCase())) {
+          if (data.toLowerCase().includes(commitments[0].slice(2).toLowerCase())) {
             depId = BigInt(log.topics[1]);
           }
         }
@@ -525,7 +553,7 @@ function ExternalPay({ m }: { m: MerchantRequest }) {
         const approveUrl = chain === "sei" ? "/api/asp/v1/approve" : `/api/solver/${chain}-relay/approve`;
         const ar = await fetch(approveUrl, {
           method: "POST", headers: { "content-type": "application/json" },
-          body: JSON.stringify({ id: depId.toString(), commitments: proof.commitments }),
+          body: JSON.stringify({ id: depId.toString(), commitments }),
         }).catch(() => null);
         if (ar?.ok) setStatus("shielded");
         else say("Shielded into the pool. Approval is pending, it becomes spendable shortly.");
@@ -562,7 +590,11 @@ function ExternalPay({ m }: { m: MerchantRequest }) {
           <p className="label">Or send manually</p>
         </>
       ) : (
-        <p className="tiny">Send to the address below from your Stellar wallet or exchange. This Stellar address comes from the request link and is not verified against the receiver — only use a link you got from them directly.</p>
+        <>
+          <p className="tiny">Send to the address below from your Stellar wallet or exchange. This Stellar address comes from the request link and is not verified against the receiver — only use a link you got from them directly.</p>
+          {stellarChanged ? <p className="field err" role="alert">This link&apos;s Stellar address is different from the one a previous link for this receiver used. Do not send until they confirm the new address another way.</p> : null}
+          {!stellarChanged && m.stellarDeposit ? <button type="button" className="chip" onClick={() => { try { const raw = localStorage.getItem("batin.v1.stellar-deposits"); const map = raw ? JSON.parse(raw) : {}; map[encodeAddress(m.address)] = m.stellarDeposit; localStorage.setItem("batin.v1.stellar-deposits", JSON.stringify(map)); say("Stellar address pinned for this receiver."); } catch {} }}>Pin this Stellar address for them</button> : null}
+        </>
       )}
       <div style={{ textAlign: "center", display: "grid", gap: 8, justifyItems: "center" }}>
         <RequestQr url={address} alt={`QR code of the receiver's ${cfg.label} deposit address`} />

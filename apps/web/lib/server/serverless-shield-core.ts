@@ -13,21 +13,32 @@
 // writer may silently overwrite the other.
 import { timingSafeEqual } from "node:crypto";
 
+export interface ShieldMetaDoc {
+  cursor: number;
+  registrations: number[];
+  perReceiver: Record<string, number[]>;
+  backoff: Record<string, { streak: number; nextAt: number }>;
+  intents: Record<string, { receiver: string; chain: string; addr: string; at: number }>;
+}
+export const emptyShieldMeta = (): ShieldMetaDoc =>
+  ({ cursor: 0, registrations: [], perReceiver: {}, backoff: {}, intents: {} });
+
 export interface ShieldStateDoc {
   version: 1;
   entries: any[];   // shield-addresses.json: receiver -> vaults/slots
   pending: any[];   // shield-pending-approvals.json
-  receipts: any[];  // shield-receipts.json (last 500, as the solver keeps)
+  receipts: any[];  // shield-receipts.json (per-receiver capped)
+  meta?: ShieldMetaDoc; // shield-meta.json: cursor/budgets/backoff/intents
   updatedAt?: string;
 }
 
 export const emptyShieldState = (): ShieldStateDoc =>
-  ({ version: 1, entries: [], pending: [], receipts: [] });
+  ({ version: 1, entries: [], pending: [], receipts: [], meta: emptyShieldMeta() });
 
 /** Tolerate absent/legacy shapes: a bare entries array (the solver file
  *  format) migrates to a full doc with empty pending/receipts. */
 export function normalizeShieldState(raw: unknown): ShieldStateDoc {
-  if (Array.isArray(raw)) return { version: 1, entries: raw, pending: [], receipts: [] };
+  if (Array.isArray(raw)) return { version: 1, entries: raw, pending: [], receipts: [], meta: emptyShieldMeta() };
   if (!raw || typeof raw !== "object") return emptyShieldState();
   const r = raw as Record<string, unknown>;
   return {
@@ -35,6 +46,7 @@ export function normalizeShieldState(raw: unknown): ShieldStateDoc {
     entries: Array.isArray(r.entries) ? r.entries : [],
     pending: Array.isArray(r.pending) ? r.pending : [],
     receipts: Array.isArray(r.receipts) ? r.receipts : [],
+    meta: { ...emptyShieldMeta(), ...((r.meta as object) ?? {}) },
     ...(typeof r.updatedAt === "string" ? { updatedAt: r.updatedAt } : {}),
   };
 }
@@ -91,6 +103,14 @@ export function mergeShieldState(
 
   const baseEntries = new Map(base.entries.map((e: any) => [e.receiver, e]));
   const entries = new Map<string, any>(current.entries.map((e: any) => [e.receiver, e]));
+  // Deletions (H5): local removed an entry it had; apply only when
+  // current still holds the base version (concurrent change wins).
+  const localReceivers = new Set(local.entries.map((e: any) => e.receiver));
+  for (const [receiver, b] of baseEntries) {
+    if (!localReceivers.has(receiver) && shieldStateEqual(entries.get(receiver), b)) {
+      entries.delete(receiver);
+    }
+  }
   for (const e of local.entries) {
     const b = baseEntries.get(e.receiver);
     if (b && shieldStateEqual(e, b)) continue; // untouched: keep current
@@ -115,12 +135,50 @@ export function mergeShieldState(
   const receipts = new Map<string, any>();
   for (const r of [...current.receipts, ...local.receipts]) receipts.set(rKey(r), r);
 
+  // Per-receiver receipt cap: global-cap eviction by an attacker is gone.
+  const byReceiver = new Map<string, any[]>();
+  for (const r of [...receipts.values()].sort((a, b) => String(a.at).localeCompare(String(b.at)))) {
+    const list = byReceiver.get(r.receiver) ?? [];
+    list.push(r);
+    byReceiver.set(r.receiver, list.slice(-100));
+  }
+  const cappedReceipts = [...byReceiver.values()].flat()
+    .sort((a, b) => String(a.at).localeCompare(String(b.at))).slice(-5000);
+  // Meta merge: budgets union, backoff/intents latest-wins, cursor max.
+  const cm = current.meta ?? emptyShieldMeta();
+  const lm = local.meta ?? emptyShieldMeta();
+  const perReceiver: Record<string, number[]> = {};
+  for (const src of [cm.perReceiver, lm.perReceiver]) {
+    for (const [k, v] of Object.entries(src ?? {})) {
+      perReceiver[k] = [...new Set([...(perReceiver[k] ?? []), ...v])].sort((a, b) => a - b);
+    }
+  }
+  const backoff = { ...(cm.backoff ?? {}) };
+  for (const [k, v] of Object.entries(lm.backoff ?? {})) {
+    if (!backoff[k] || v.nextAt > backoff[k].nextAt) backoff[k] = v;
+  }
+  const intents = { ...(cm.intents ?? {}) };
+  for (const [k, v] of Object.entries(lm.intents ?? {})) {
+    if (!intents[k] || v.at > intents[k].at) intents[k] = v;
+  }
+  // Intents local cleared (sweep landed) and current unchanged: clear.
+  const bm = base.meta ?? emptyShieldMeta();
+  for (const k of Object.keys(bm.intents ?? {})) {
+    if (!(k in (lm.intents ?? {})) && shieldStateEqual(intents[k], bm.intents[k])) {
+      delete intents[k];
+    }
+  }
   return {
     version: 1,
     entries: [...entries.values()],
     pending: [...pending.values()],
-    receipts: [...receipts.values()]
-      .sort((a, b) => String(a.at).localeCompare(String(b.at))).slice(-500),
+    receipts: cappedReceipts,
+    meta: {
+      cursor: Math.max(cm.cursor ?? 0, lm.cursor ?? 0),
+      registrations: [...new Set([...(cm.registrations ?? []), ...(lm.registrations ?? [])])]
+        .sort((a, b) => a - b),
+      perReceiver, backoff, intents,
+    },
     updatedAt: new Date().toISOString(),
   };
 }

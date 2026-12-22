@@ -25,7 +25,8 @@ import {
   type ModeGate, type QuoteModeName, type TickSummary,
 } from "./serverless-quotes-core.ts";
 import {
-  readState, writeState, acquireLease, releaseLease, solverStateConfigured,
+  readState, writeState, acquireLeaseFenced, renewLease, assertLease,
+  releaseLease, solverStateConfigured, solverStateSigningConfigured,
 } from "./solver-state.ts";
 import { Solver } from "../../../../packages/solver/src/solver.ts";
 import type { Ledger } from "../../../../packages/solver/src/ledger.ts";
@@ -48,6 +49,7 @@ import { STELLAR_ROUTE_DEFAULTS } from "../../../../packages/solver/src/stellarR
 import { PrivateElysiumExecutor } from "../../../../packages/solver/src/privateElysium.ts";
 import { PrivateBnbExecutor } from "../../../../packages/solver/src/privateBnb.ts";
 import { PrivateCeloExecutor } from "../../../../packages/solver/src/privateCelo.ts";
+import { SeiRefundExecutor } from "../../../../packages/solver/src/refund.ts";
 
 export { SolverError, publicQuote } from "./serverless-quotes-core.ts";
 export type { TickSummary };
@@ -254,8 +256,10 @@ function build(): Built {
       store: {
         read: () => readState<LedgerData>("quotes-ledger"),
         write: (data, etag) => writeState("quotes-ledger", data, etag),
-        acquireLease: (ttlMs) => acquireLease("quotes", ttlMs),
-        releaseLease: (owner) => releaseLease("quotes", owner),
+        acquireLease: (ttlMs) => acquireLeaseFenced("quotes", ttlMs),
+        releaseLease: (owner, fence) => releaseLease("quotes", owner, fence),
+        renewLease: (owner, fence, ttlMs) => renewLease("quotes", owner, fence, ttlMs),
+        assertLease: (owner, fence) => assertLease("quotes", owner, fence),
       },
       makeRuntime: (ledger: Ledger) => {
         const watcher = new SeiPoolWatcher({
@@ -263,6 +267,14 @@ function build(): Built {
         });
         const solver = new Solver({
           config, payoutAdapter, seiWatcher: watcher, ledger,
+          refundAdapter: new SeiRefundExecutor({
+            seed,
+            evmPrivateKey: (() => { try { return loadRoleKey(config.keys, "cctp"); } catch { return null; } })(),
+            seiRpcUrl: config.seiRpcUrl,
+            relayerUrl: config.relayerUrl,
+            prover: prover20,
+            receiptTimeoutMs: 25_000,
+          }),
           privateBaseAdapter, privateStellarAdapter,
           privateElysiumAdapter, privateBnbAdapter, privateCeloAdapter,
           autoProcess: false,
@@ -299,6 +311,7 @@ export async function createServerlessQuote(
   body: Record<string, unknown>,
   idempotencyKey: string | null,
   origin: string | null,
+  clientKey: string | null = null,
 ) {
   setQuotesOrigin(origin);
   return requireService().createQuote({
@@ -309,6 +322,7 @@ export async function createServerlessQuote(
     mode: body.mode as never,
     batinAddress: body.batinAddress as string | undefined,
     idempotencyKey: idempotencyKey ?? (body.idempotencyKey as string | undefined) ?? null,
+    clientKey,
   });
 }
 
@@ -372,6 +386,8 @@ export function serverlessQuotesHealth() {
     privateBnbAvailable: m["private-bnb"].enabled,
     privateCeloAvailable: m["private-celo"].enabled,
     inventoryChains: b.plan.inventoryChains,
+    signedStateConfigured: solverStateSigningConfigured(),
+    keyRoles: b.plan.keyRoles,
     lastTick: b.service?.lastTick ?? null,
   };
 }

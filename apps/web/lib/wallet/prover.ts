@@ -49,6 +49,15 @@ function call(msg: any, onProgress?: (p: ProveProgress) => void, depth = 20): Pr
 export const warmProver = (onProgress?: (p: ProveProgress) => void, depth = 20) => call({ type: "warm" }, onProgress, depth);
 
 export let lastProveMs = 0;
+
+/** Kill the proving worker and fail anything waiting on it. Called on
+ *  lock/forget so witness material does not outlive the unlocked session. */
+export function killProver(): void {
+  for (const [, h] of waiting) h.reject(new Error("wallet locked"));
+  waiting.clear();
+  worker?.terminate();
+  worker = null;
+}
 export function workerProver(onProgress?: (p: ProveProgress) => void, depth = 20): Prover {
   return async (input) => {
     const r = await call({ type: "prove", input }, onProgress, depth);

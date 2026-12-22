@@ -36,7 +36,11 @@ test("private-celo quote: fee 0, real-USDC disclosure, chain flag, no public inv
   assert.equal(quote.trustDisclosure, CELO_TRUST_DISCLOSURE);
   assert.match(quote.trustDisclosure!, /real Celo Sepolia testnet USDC/);
   assert.doesNotMatch(quote.trustDisclosure!, /MockUSDC/);
-  assert.deepEqual(solver.ledger.inventoryFor(11142220), before);
+  // H4: the quote now durably reserves Celo inventory (was unreserved).
+  const inv = solver.ledger.inventoryFor(11142220);
+  assert.equal(inv.reserved, "2000000");
+  assert.equal(BigInt(inv.available) + BigInt(inv.reserved), BigInt(inv.onChain!));
+  assert.notDeepEqual(inv, before);
   const pub = publicQuote(quote) as any;
   assert.equal(pub.mode, "private-celo");
   assert.equal(pub.celo.stage, "quoted");
@@ -85,6 +89,7 @@ test("private-celo full flow: claim seen -> shielded -> paid", async () => {
 
 test("private-celo crash after shield intent parks, never blind-retries", async () => {
   const crashing: PrivateCeloAdapter = {
+    inventoryBalance: async () => 10_000_000_000n,
     quoteFee: async () => ({ fee: "0", payoutAmount: "2000000", trustDisclosure: CELO_TRUST_DISCLOSURE }),
     execute: async (_q: Quote, onStage) => {
       onStage({ stage: "shielding", intent: { stage: "shielding", at: new Date().toISOString() } });

@@ -133,3 +133,26 @@ test("serverless bounds: sweepAll caps pending retries, reports stats, onStateCh
   const again = await s.sweepAll({ maxPending: 4 });
   assert.equal(again.pendingLeft, 0);
 });
+
+test("H5: signed delete removes the entry; unsigned delete refused", async () => {
+  const s = seeded([slot("a1", null)]);
+  await assert.rejects(() => s.register({ receiver, action: "delete" }), /signature/);
+  const r: any = await s.register({ receiver, action: "delete", auth: auth("delete") });
+  assert.equal(r.deleted, true);
+  // Re-registering after deletion creates a fresh entry (budget permitting).
+  const again: any = await s.register({ receiver, auth: auth("standing") });
+  assert.equal(again.receiver, receiver);
+  assert.equal(again.slots.length, 0);
+});
+
+test("H5: empty backoff grows and caps; receipts cap is per-receiver", async () => {
+  const { emptyBackoffMs, capReceipts } = await import("../src/shieldAddress.ts");
+  assert.equal(emptyBackoffMs(1), 30_000);
+  assert.ok(emptyBackoffMs(10) <= 300_000);
+  const flood = Array.from({ length: 600 }, (_, i) => ({
+    receiver: "attacker", at: `2026-01-02T00:00:${String(i % 60).padStart(2, "0")}Z`,
+  }));
+  const capped = capReceipts([{ receiver: "victim", at: "2026-01-01T00:00:00Z" }, ...flood]);
+  assert.ok(capped.some((r) => r.receiver === "victim"));
+  assert.equal(capped.filter((r) => r.receiver === "attacker").length, 100);
+});

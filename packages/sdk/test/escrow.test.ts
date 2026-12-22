@@ -125,7 +125,7 @@ test("per-asset escrow derivation matches CREATE2 over the V2 creation code", ()
     escrowShieldAddressV2({ ...cfg2, assetId: 4n, maxFeeAbs: 1500_000_000n }, ownerPub, viewPub, 0n),
   );
   assert.throws(() => escrowShieldAddressV2({ ...cfg2, assetId: 1n }, ownerPub, viewPub, 0n), RangeError);
-  for (const sig of ["assetId()", "token()", "maxFeeAbs()", "availableBalance()", "escape(address,uint256,uint256,uint256)"]) {
+  for (const sig of ["assetId()", "token()", "maxFeeAbs()", "availableBalance()", "escape(address,uint256,uint256,uint256)", "escapeOpen()"]) {
     assert.ok(ESCROW_CREATION_CODE_V2.includes(toFunctionSelector(sig).slice(2)), `V2 creation code missing ${sig}`);
   }
   assert.ok(names(ESCROW_SHIELD_ABI_V2).has("assetId"));

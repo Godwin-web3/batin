@@ -24,6 +24,7 @@ import { Success, short, Info } from "./ui";
 import { claimLinkForSolver, explain } from "@/lib/wallet/engine";
 import { SOLVER_URL } from "@/lib/config";
 import { evmAddressProblem } from "@/lib/wallet/address";
+import { explorerTxUrl } from "@/lib/wallet/redirection";
 import { IconWarn } from "./icons";
 
 const usdc = (v: bigint) => `${formatUsdcAmount(v)} USDC`;
@@ -408,9 +409,12 @@ export function SolverClaimPanel({ link, chain, mode = "public", onBack, onUseSe
         const ac = new AbortController();
         abortRef.current = ac;
         try {
+          // Bound to the accepted quote: a polled update with different
+          // terms, or "paid" without payout evidence, fails closed.
           const final = await client.pollQuote(quote.id, {
             signal: ac.signal,
             timeoutMs: 5 * 60_000,
+            accepted: quote,
             onUpdate: (q) => setQuote(q),
           });
           report("payout", final.status === "paid" ? "done" : "error");
@@ -475,8 +479,9 @@ export function SolverClaimPanel({ link, chain, mode = "public", onBack, onUseSe
 
   if (phase === "done" && quote?.status === "paid") {
     const hash = celo ? (quote.celo?.txs.shield ?? quote.payoutTxHash) : mock ? ((bnb ? quote.bnb?.txs.shield : quote.elysium?.txs.shield) ?? quote.payoutTxHash) : base ? (quote.cctp?.forwardTxHash ?? quote.payoutTxHash) : quote.payoutTxHash;
-    const txLink = quote.explorerUrl && hash
-      ? `${quote.explorerUrl.replace(/\/$/, "")}/tx/${hash}` : null;
+    // Explorer from this build's allowlist only; the solver cannot point
+    // the "view transaction" link at a lookalike page.
+    const txLink = hash ? explorerTxUrl(quote.chainId, hash, quote.explorerUrl) : null;
     return (
       <div className="result">
         <Success />

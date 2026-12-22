@@ -55,6 +55,8 @@ export interface PrivateBnbOptions {
 }
 
 export class PrivateBnbExecutor implements PrivateBnbAdapter {
+  /** MockUSDC is freely mintable: reservation is accounting, not scarcity. */
+  mintableInventory = true;
   #o: PrivateBnbOptions;
   #pub: PublicClient;
   constructor(o: PrivateBnbOptions) {
@@ -189,6 +191,7 @@ export class PrivateBnbExecutor implements PrivateBnbAdapter {
 
 /** Demo/test adapter: fee 0, fake tx hash. */
 export class MockPrivateBnbAdapter implements PrivateBnbAdapter {
+  mintableInventory = true;
   async quoteFee(input: { amountIn: string }) {
     return { fee: "0", payoutAmount: input.amountIn, trustDisclosure: BNB_TRUST_DISCLOSURE };
   }

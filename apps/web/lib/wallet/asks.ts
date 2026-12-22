@@ -1,33 +1,20 @@
 // Device-local payment requests. Encrypted with the same seed-derived key as the activity log.
 // The chain cannot say which request a note paid, so this book is the only record of that.
-import { b64url, fromB64url, randomBytes, matchAsks, type PaymentAsk, type AmbiguousPayment, type IncomingNoteRef } from "@batin/sdk";
+import { matchAsks, type PaymentAsk, type AmbiguousPayment, type IncomingNoteRef } from "@batin/sdk";
+import { readSealed, writeSealed } from "./sealed-store";
 import type { ScanResult } from "@batin/sdk";
 import { selfCommitments } from "./events";
 import type { Activity } from "./activity";
 
 const KEY = "batin.v1.asks";
 
-async function aes(key: Uint8Array) {
-  return crypto.subtle.importKey("raw", key as BufferSource, "AES-GCM", false, ["encrypt", "decrypt"]);
-}
-
 export async function readAsks(key: Uint8Array): Promise<PaymentAsk[]> {
-  try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return [];
-    const { iv, ct } = JSON.parse(raw);
-    const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB64url(iv) as BufferSource }, await aes(key), fromB64url(ct) as BufferSource);
-    const all = JSON.parse(new TextDecoder().decode(pt));
-    return Array.isArray(all) ? all : [];
-  } catch { return []; }
+  const all = await readSealed<PaymentAsk[]>(key, KEY);
+  return Array.isArray(all) ? all : [];
 }
 
 export async function writeAsks(key: Uint8Array, asks: PaymentAsk[]): Promise<void> {
-  const iv = randomBytes(12);
-  const ct = new Uint8Array(await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv: iv as BufferSource }, await aes(key), new TextEncoder().encode(JSON.stringify(asks.slice(0, 100))),
-  ));
-  localStorage.setItem(KEY, JSON.stringify({ iv: b64url(iv), ct: b64url(ct) }));
+  await writeSealed(key, KEY, asks.slice(0, 100));
 }
 
 export function notesForMatch(state: ScanResult | null): IncomingNoteRef[] {

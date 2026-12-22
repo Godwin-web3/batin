@@ -10,6 +10,7 @@
 import * as StellarSdk from "@stellar/stellar-sdk";
 import { fromBE } from "../bytes.ts";
 import type { StellarConfig } from "./config.ts";
+import { MAX_ARCHIVE_EVENTS, MAX_POOL_LEAVES } from "../constants.ts";
 
 export class EventRetentionError extends Error {
   fromLedger: number;
@@ -83,9 +84,13 @@ export function decodeStellarPoolEvent(ev: {
     case "deposit_refunded":
       return { ...base, type: name, depositId: BigInt(topics[1] as bigint), depositor: topics[2] as string,
         assetId: BigInt(data.asset_id as bigint), amount: BigInt(data.amount as bigint) };
-    case "new_commitment":
-      return { ...base, type: name, cm: asField(topics[1]), leafIndex: Number(topics[2]),
+    case "new_commitment": {
+      const leafIndex = Number(topics[2]);
+      if (!Number.isInteger(leafIndex) || leafIndex < 0 || leafIndex >= MAX_POOL_LEAVES)
+        throw new Error(`leaf index ${String(topics[2])} out of bounds: refusing (archive bound)`);
+      return { ...base, type: name, cm: asField(topics[1]), leafIndex,
         enc: asBytes(data.encrypted_output) };
+    }
     case "new_nullifier":
       return { ...base, type: name, nullifier: asField(topics[1]) };
     case "root_added":
@@ -131,6 +136,8 @@ export function collectStellarPoolEvents(
     nullifiers: [], roots: [], unshields: [], fromLedger,
     latestLedger, oldestLedger: fromLedger,
   };
+  if (rawEvents.length > MAX_ARCHIVE_EVENTS)
+    throw new Error(`event set too large (${rawEvents.length} > ${MAX_ARCHIVE_EVENTS}): refusing (archive bound)`);
   const seen = new Set<string>();
   for (const raw of rawEvents) {
     if (raw.id && seen.has(raw.id)) continue;

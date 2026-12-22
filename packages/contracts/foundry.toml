@@ -7,7 +7,7 @@ solc_version = "0.8.28"
 evm_version = "prague"
 optimizer = true
 optimizer_runs = 200
-fs_permissions = [{ access = "read", path = "../../test-vectors" }]
+fs_permissions = [{ access = "read", path = "../../test-vectors" }, { access = "read", path = "../../docs/ceremony" }]
 
 [fuzz]
 runs = 512

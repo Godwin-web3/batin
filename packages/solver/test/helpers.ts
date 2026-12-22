@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import type { SolverConfig } from "../src/config.ts";
 import { loadKeyConfig } from "../src/keys.ts";
+import { loadSeedConfig } from "../src/seeds.ts";
 import type { Solver } from "../src/solver.ts";
 import type { Quote, QuoteStatus } from "../src/types.ts";
 
@@ -26,6 +27,14 @@ export function makeConfig(overrides: Partial<SolverConfig> = {}): SolverConfig 
     maxClaim: "500000000", // 500 USDC
     quoteTtlSeconds: 600,
     rateLimitPerMinute: 1000,
+    maxActiveQuotesPerClient: 3,
+    maxActiveQuotesGlobal: 100,
+    maxReservedPerClientUsdc: "100000000",
+    creationBudgetWindowSeconds: 3600,
+    creationBudgetGlobal: 120,
+    creationBudgetPerClient: 12,
+    terminalQuoteRetentionSeconds: 604800,
+    maxTerminalQuotes: 500,
     workerIntervalMs: 0,
     inventory: { "84532": "10000000000" }, // 10,000 USDC on Base Sepolia
     inventoryConfigured: { "84532": true },
@@ -38,6 +47,7 @@ export function makeConfig(overrides: Partial<SolverConfig> = {}): SolverConfig 
     evmPrivateKey: null,
     evmKeyFile: null,
     keys: loadKeyConfig({}),
+    seeds: loadSeedConfig({}),
     seiUsdcTokenId: "2",
     privateBaseEnabled: false,
     cctpWrapperAddress: "0xF0873772F0fA5c9c1ad22017F267a8eDB95D69B1",

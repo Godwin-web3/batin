@@ -1,0 +1,61 @@
+// Audit H7 regression tests for web pool-event log handling: archives and
+// the local cache are hints, RPC is authoritative on overlap, conflicts
+// drop the hint, everything is size-bounded. Testnet only, unaudited.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { applyRpcWindow, leavesOfLogs, mergeHintLogs, validateLogs, type RawLog } from "./event-logs.ts";
+
+const TX = "0x" + "a".repeat(64);
+const cm = (b: number, i: number, leafIndex: string, enc = "0x0102", commitment = "5"): RawLog =>
+  ({ k: `${b}:${i}`, b, i, e: "NewCommitment", a: { commitment, leafIndex, encryptedOutput: enc }, tx: TX });
+const nf = (b: number, i: number, nullifier = "777"): RawLog =>
+  ({ k: `${b}:${i}`, b, i, e: "NewNullifier", a: { nullifier }, tx: TX });
+
+test("H7 bounds: huge leafIndex, oversized ciphertext, key mismatch, unknown event refused", () => {
+  assert.equal(validateLogs([cm(10, 0, "999999999")]), null);
+  assert.equal(validateLogs([cm(10, 0, "0", "0x" + "ab".repeat(600))]), null);
+  assert.equal(validateLogs([{ ...cm(10, 0, "0"), k: "11:0" }]), null);
+  assert.equal(validateLogs([{ ...cm(10, 0, "0"), e: "SomethingElse" }]), null);
+  assert.equal(validateLogs(Array(100_001).fill(cm(10, 0, "0"))), null);
+  assert.equal(leavesOfLogs([cm(10, 0, "999999999")]), null, "no allocation from unvalidated hint");
+});
+
+test("H7: identical duplicates dedupe; same key/leaf with different content is a conflict", () => {
+  assert.equal(validateLogs([cm(10, 0, "0"), cm(10, 0, "0")])?.length, 1);
+  assert.equal(validateLogs([cm(10, 0, "0", "0x0102"), cm(10, 0, "0", "0x9999")]), null,
+    "same position, poisoned ciphertext: not first-write-wins");
+  assert.equal(validateLogs([cm(10, 0, "0", "0x0102"), cm(11, 0, "0", "0x9999")]), null,
+    "same leaf, different ciphertext at another position");
+  assert.equal(mergeHintLogs([cm(10, 0, "0", "0x0102")], [cm(10, 0, "0", "0x9999")]), null,
+    "conflicting hint dropped whole");
+  assert.equal(mergeHintLogs([cm(10, 0, "0")], [nf(11, 1)])?.length, 2);
+});
+
+test("H7: RPC window drops fake cached nullifier and reports conflict", () => {
+  const cached = [cm(10, 0, "0"), nf(95, 1)]; // fake nullifier inside window
+  const applied = applyRpcWindow(cached, [], 71, 100);
+  assert.equal(applied.conflict, true);
+  assert.deepEqual(applied.logs.map((l) => l.e), ["NewCommitment"], "fake nullifier dropped, old leaf kept");
+});
+
+test("H7: RPC copy replaces poisoned cached ciphertext in window, conflict flagged", () => {
+  const cached = [cm(95, 0, "0", "0x9999")];
+  const rpc = [cm(95, 0, "0", "0x0102")];
+  const applied = applyRpcWindow(cached, rpc, 71, 100);
+  assert.equal(applied.conflict, true);
+  assert.equal(applied.logs[0].a.encryptedOutput, "0x0102", "RPC authoritative, never skip-over");
+});
+
+test("H7: agreeing overlap is not a conflict; pre-window logs kept", () => {
+  const cached = [cm(10, 0, "0"), nf(95, 1)];
+  const applied = applyRpcWindow(cached, [nf(95, 1)], 71, 100);
+  assert.equal(applied.conflict, false);
+  assert.equal(applied.logs.length, 2);
+});
+
+test("H7: semantic conflict between pre-window cache and RPC window flagged", () => {
+  const cached = [cm(10, 0, "0", "0x9999")]; // poisoned leaf, older than window
+  const rpc = [cm(95, 0, "0", "0x0102")]; // RPC reports same leaf differently
+  const applied = applyRpcWindow(cached, rpc, 71, 100);
+  assert.equal(applied.conflict, true, "caller drops cache and resyncs");
+});

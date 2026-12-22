@@ -9,57 +9,91 @@
 // Keys: split role env vars, never code/repo, never logged.
 //   BATIN_SOLVER_RELAY_KEY  relay sponsor + gas drip (gas float only)
 //   BATIN_SOLVER_ASP_KEY    legacy-pool ASP approve only
-// Legacy fallback SOLVER_EVM_PRIVATE_KEY fills both until role keys are
-// funded per chain (legacy ASP poster address is immutable on deployed
-// pools, so the ASP role cannot rotate until those pools retire).
+// Production is fail-closed (audit H2): the legacy shared
+// SOLVER_EVM_PRIVATE_KEY fills NEITHER role, and relay == ASP address
+// disables the relays entirely. Outside production the legacy fallback
+// keeps previews running (legacy ASP poster address is immutable on
+// deployed pools, so the ASP role cannot rotate until those pools
+// retire; in production that means legacy-pool ASP approval stays off
+// until a split ASP key is funded -- see docs/key-rotation.md).
 import "server-only";
 import {
   BaseRelay, elysiumChain, bnbChain, celoChain, robinhoodChain,
   ELYSIUM_POOL, BNB_POOL, CELO_POOL, ROBINHOOD_POOL, ROBINHOOD_MOCK_USDG,
 } from "../../../../packages/solver/src/baseRelay.ts";
 import { SolverError } from "../../../../packages/solver/src/errors.ts";
+import { reserveDurableBudget, releaseDurableBudget } from "./durable-budget.ts";
+import {
+  resolveRoleKey, duplicateRoleProblems, isProductionEnv, keyRolesHealth,
+} from "./key-separation-core.ts";
 
 export { SolverError };
 
-function keyFromEnv(...names: string[]): string | null {
-  for (const n of names) {
-    const raw = process.env[n]?.trim();
-    if (!raw) continue;
-    const k = raw.startsWith("0x") ? raw : `0x${raw}`;
-    if (/^0x[0-9a-fA-F]{64}$/.test(k)) return k;
-  }
-  return null;
+function resolveRelayKeys() {
+  const relay = resolveRoleKey(
+    process.env,
+    ["BATIN_SOLVER_RELAY_KEY", "SOLVER_RELAY_PRIVATE_KEY", "SOLVER_RELAY_KEY"],
+    ["SOLVER_EVM_PRIVATE_KEY"],
+  );
+  const asp = resolveRoleKey(
+    process.env,
+    ["BATIN_SOLVER_ASP_KEY", "SOLVER_ASP_PRIVATE_KEY", "SOLVER_ASP_KEY"],
+    ["SOLVER_EVM_PRIVATE_KEY"],
+  );
+  const problems = duplicateRoleProblems({ relay, asp });
+  return { relay, asp, problems };
 }
 
-export const relayKeyConfigured = () =>
-  keyFromEnv("BATIN_SOLVER_RELAY_KEY", "SOLVER_RELAY_KEY", "SOLVER_EVM_PRIVATE_KEY") !== null;
+export const relayKeyConfigured = () => {
+  const { relay, problems } = resolveRelayKeys();
+  return relay.key !== null && !(isProductionEnv(process.env) && problems.length > 0);
+};
 
 const g = globalThis as any;
 function relays(): Record<string, BaseRelay> | null {
   if (g.__batinServerlessRelays !== undefined) return g.__batinServerlessRelays;
-  const relayPrivateKey = keyFromEnv("BATIN_SOLVER_RELAY_KEY", "SOLVER_RELAY_KEY", "SOLVER_EVM_PRIVATE_KEY");
-  if (!relayPrivateKey) return (g.__batinServerlessRelays = null);
-  const aspPrivateKey = keyFromEnv("BATIN_SOLVER_ASP_KEY", "SOLVER_ASP_KEY", "SOLVER_EVM_PRIVATE_KEY") ?? undefined;
+  const { relay, asp, problems } = resolveRelayKeys();
+  if (!relay.key) {
+    if (relay.legacy) {
+      console.error("serverless relay disabled: production refuses legacy shared SOLVER_EVM_PRIVATE_KEY for the relay role");
+    }
+    return (g.__batinServerlessRelays = null);
+  }
+  if (problems.length > 0) {
+    // Relay == ASP: one key is sponsor + ASP poster. Fail closed in
+    // production; warn outside it (migration).
+    if (isProductionEnv(process.env)) {
+      console.error(`serverless relay disabled: ${problems[0].problem}`);
+      return (g.__batinServerlessRelays = null);
+    }
+    console.warn(`WARNING key-separation: ${problems[0].problem}`);
+  }
+  const relayPrivateKey = relay.key;
+  const aspPrivateKey = asp.key ?? undefined;
   const rpc = (name: string, fallback: string) => process.env[name]?.trim() || fallback;
+  const budgetStore = {
+    reserve: reserveDurableBudget,
+    release: releaseDurableBudget,
+  };
   g.__batinServerlessRelays = {
     "base-relay": new BaseRelay({
-      relayPrivateKey,
+      relayPrivateKey, budgetStore,
       baseRpcUrl: rpc("BASE_SEPOLIA_RPC_URL", "https://base-sepolia-rpc.publicnode.com"),
     }),
     "elysium-relay": new BaseRelay({
-      relayPrivateKey, aspPrivateKey, chain: elysiumChain, pool: ELYSIUM_POOL,
+      relayPrivateKey, aspPrivateKey, budgetStore, chain: elysiumChain, pool: ELYSIUM_POOL,
       rpcUrl: rpc("ELYSIUM_RPC_URL", "https://testnet-rpc.elysium.kinetiq.xyz"), label: "Elysium testnet",
     }),
     "bnb-relay": new BaseRelay({
-      relayPrivateKey, aspPrivateKey, chain: bnbChain, pool: BNB_POOL,
+      relayPrivateKey, aspPrivateKey, budgetStore, chain: bnbChain, pool: BNB_POOL,
       rpcUrl: rpc("BNB_RPC_URL", "https://bsc-testnet-rpc.publicnode.com"), label: "BNB Smart Chain testnet",
     }),
     "celo-relay": new BaseRelay({
-      relayPrivateKey, aspPrivateKey, chain: celoChain, pool: CELO_POOL,
+      relayPrivateKey, aspPrivateKey, budgetStore, chain: celoChain, pool: CELO_POOL,
       rpcUrl: rpc("CELO_RPC_URL", "https://forno.celo-sepolia.celo-testnet.org"), label: "Celo Sepolia testnet",
     }),
     "robinhood-relay": new BaseRelay({
-      relayPrivateKey, chain: robinhoodChain, pool: ROBINHOOD_POOL,
+      relayPrivateKey, budgetStore, chain: robinhoodChain, pool: ROBINHOOD_POOL,
       rpcUrl: rpc("ROBINHOOD_RPC_URL", "https://rpc.testnet.chain.robinhood.com"),
       label: "Robinhood Chain testnet", generation: 3, token: ROBINHOOD_MOCK_USDG,
       publicAssetId: 3, assetLabel: "MockUSDG",
@@ -95,6 +129,7 @@ export function serverlessHealth(solverConfigured: boolean, stellarRelayAvailabl
     robinhoodRelayAvailable: avail("robinhood-relay"),
     stellarRelayAvailable,
     stellarSendAvailable: stellarRelayAvailable,
+    keyRoles: keyRolesHealth(process.env),
     // Solver-process services (cross-chain quotes, shield watcher):
     quotesAvailable: solverConfigured,
     privateBaseAvailable: solverConfigured,

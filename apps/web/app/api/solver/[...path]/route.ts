@@ -1,7 +1,7 @@
 import { NextResponse, after } from "next/server";
 import { limits, clientKey } from "@/lib/server/limits";
 import { serverlessRelay, serverlessHealth, SolverError } from "@/lib/server/serverless-relay";
-import { stellarRelay, stellarRelayConfigured } from "@/lib/server/serverless-stellar";
+import { stellarRelay, stellarRelayConfigured, stellarKeyRoles } from "@/lib/server/serverless-stellar";
 import {
   registerShieldAddress, shieldReceipts, shieldServerlessConfigured,
   shieldServerlessStatus, maybeShieldTick, secretEqual,
@@ -160,6 +160,7 @@ async function proxy(req: Request, ctx: { params: Promise<{ path: string[] }> })
     tickAfter();
     return json({
       ...relay,
+      stellarKeyRoles: stellarKeyRoles(),
       ...shieldServerlessStatus(),
       ...quotes,
       ok: relay.ok || quotes.quotesServerless,
@@ -235,7 +236,7 @@ async function proxy(req: Request, ctx: { params: Promise<{ path: string[] }> })
           if (idem !== null && (idem.length === 0 || idem.length > 128)) {
             return json({ code: "BAD_IDEMPOTENCY_KEY", error: "Idempotency-Key must be 1-128 characters." }, 400);
           }
-          const quote = await createServerlessQuote(body, idem, quotesOrigin);
+          const quote = await createServerlessQuote(body, idem, quotesOrigin, clientKey(req));
           after(() => opportunisticTick(quotesOrigin));
           return json({ quote: publicQuote(quote) }, 201);
         }

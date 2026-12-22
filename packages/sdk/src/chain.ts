@@ -6,6 +6,7 @@ import { createPublicClient, http, defineChain, parseAbiItem, type Chain, type P
 import { BATIN_POOL_ABI, BATIN_POOL_ABI_V2, BATIN_POOL_ABI_V3 } from "./abi.ts";
 import { from0x } from "./bytes.ts";
 import type { PoolEvents } from "./scan.ts";
+import { MAX_POOL_LEAVES } from "./constants.ts";
 import type { ProvedTx } from "./tx.ts";
 
 export const ATLANTIC_2: Chain = defineChain({
@@ -143,7 +144,7 @@ export async function fetchPoolEvents(
     await new Promise((r) => setTimeout(r, 500));
     latest = await client.getBlockNumber();
   }
-  const ev: PoolEvents = { deposits: [], approved: [], refunded: [], commitments: [], nullifiers: [], depositOutputCounts: new Map() };
+  const ev: PoolEvents = { deposits: [], approved: [], refunded: [], commitments: [], nullifiers: [], nullifierBlocks: new Map(), depositOutputCounts: new Map() };
   for (let a = fromBlock; a <= latest; a += chunk) {
     const b = a + chunk - 1n > latest ? latest : a + chunk - 1n;
     const logs = await client.getLogs({ address: pool, events: Object.values(EV), fromBlock: a, toBlock: b, strict: true });
@@ -151,7 +152,7 @@ export async function fetchPoolEvents(
       const x = l.args;
       switch (l.eventName) {
         case "DepositPending":
-          ev.deposits.push({ id: x.id, depositor: x.depositor, assetId: x.assetId, amount: x.amount, c0: BigInt(x.commitment0), c1: BigInt(x.commitment1), enc0: from0x(x.encryptedOutput0), enc1: from0x(x.encryptedOutput1) });
+          ev.deposits.push({ id: x.id, depositor: x.depositor, assetId: x.assetId, amount: x.amount, c0: BigInt(x.commitment0), c1: BigInt(x.commitment1), enc0: from0x(x.encryptedOutput0), enc1: from0x(x.encryptedOutput1), block: l.blockNumber });
           break;
         case "DepositOutputCount": {
           const d = ev.deposits.find((y) => y.id === x.id);
@@ -162,20 +163,25 @@ export async function fetchPoolEvents(
         case "Shielded":
           // Represented as an instantly-approved deposit keyed by its first
           // leaf index (instant pools have no deposit id / pending state).
-          ev.deposits.push({ id: x.firstLeafIndex, depositor: x.depositor, assetId: x.assetId, amount: x.amount, c0: BigInt(x.commitment0), c1: BigInt(x.commitment1), enc0: from0x(x.encryptedOutput0), enc1: from0x(x.encryptedOutput1), outputCount: x.outputCount });
-          ev.approved.push({ id: x.firstLeafIndex, firstLeafIndex: x.firstLeafIndex });
+          ev.deposits.push({ id: x.firstLeafIndex, depositor: x.depositor, assetId: x.assetId, amount: x.amount, c0: BigInt(x.commitment0), c1: BigInt(x.commitment1), enc0: from0x(x.encryptedOutput0), enc1: from0x(x.encryptedOutput1), outputCount: x.outputCount, block: l.blockNumber, instant: true });
+          ev.approved.push({ id: x.firstLeafIndex, firstLeafIndex: x.firstLeafIndex, block: l.blockNumber });
           break;
         case "DepositApproved":
-          ev.approved.push({ id: x.id, firstLeafIndex: x.firstLeafIndex });
+          ev.approved.push({ id: x.id, firstLeafIndex: x.firstLeafIndex, block: l.blockNumber });
           break;
         case "DepositRefunded":
-          ev.refunded.push({ id: x.id });
+          ev.refunded.push({ id: x.id, block: l.blockNumber });
           break;
-        case "NewCommitment":
-          ev.commitments.push({ cm: BigInt(x.commitment), leafIndex: Number(x.leafIndex), enc: from0x(x.encryptedOutput), block: l.blockNumber });
+        case "NewCommitment": {
+          const leafIndex = Number(x.leafIndex);
+          if (!Number.isInteger(leafIndex) || leafIndex < 0 || leafIndex >= MAX_POOL_LEAVES)
+            throw new Error(`leaf index ${x.leafIndex} out of bounds: refusing (archive bound)`);
+          ev.commitments.push({ cm: BigInt(x.commitment), leafIndex, enc: from0x(x.encryptedOutput), block: l.blockNumber });
+        }
           break;
         case "NewNullifier":
           ev.nullifiers.push(BigInt(x.nullifier));
+          ev.nullifierBlocks!.set(BigInt(x.nullifier), l.blockNumber);
           break;
       }
     }

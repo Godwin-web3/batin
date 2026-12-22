@@ -4,7 +4,7 @@
 // on-chain commitment. Same keys as EVM; only the note-AD binding differs
 // (Stellar binding signals, noteenc.ts StellarBinding).
 import { toBE } from "../bytes.ts";
-import { TREE_DEPTH } from "../constants.ts";
+import { MAX_ARCHIVE_EVENTS, MAX_CIPHERTEXT_BYTES, MAX_POOL_LEAVES, TREE_DEPTH } from "../constants.ts";
 import type { AccountKeys } from "../keys.ts";
 import { linkKeys } from "../link.ts";
 import { fullTreeRoot } from "../merkle.ts";
@@ -26,6 +26,17 @@ export function scanStellarEvents(
   ev: StellarPoolEvents, keys: AccountKeys,
   binding: { chainSignal: bigint; poolSignal: bigint },
 ): StellarScanResult {
+  // Bound untrusted (archive-sourced) events before allocating from them (H7).
+  const total = ev.deposits.length + ev.approved.length + ev.refunded.length
+    + ev.commitments.length + ev.nullifiers.length;
+  if (total > MAX_ARCHIVE_EVENTS)
+    throw new Error(`event set too large (${total} > ${MAX_ARCHIVE_EVENTS}): refusing (archive bound)`);
+  for (const c of ev.commitments) {
+    if (!Number.isInteger(c.leafIndex) || c.leafIndex < 0 || c.leafIndex >= MAX_POOL_LEAVES)
+      throw new Error(`leaf index ${c.leafIndex} out of bounds: refusing (archive bound)`);
+    if (c.enc.length > MAX_CIPHERTEXT_BYTES)
+      throw new Error("ciphertext too large: refusing (archive bound)");
+  }
   const leaves: bigint[] = [];
   // Ciphertext candidates per commitment (mirrors EVM scan.ts): a duplicate
   // commitment carrying garbage ciphertext must not hide the legitimate

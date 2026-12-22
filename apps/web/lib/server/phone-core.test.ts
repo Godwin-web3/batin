@@ -6,15 +6,21 @@ import { join } from "node:path";
 import { fileBackupStore } from "./backup-store-core.ts";
 import { phoneAction, devCodesAllowed, phoneHmacKey, phoneStoreKey, CODE_TTL_MS, MAX_ATTEMPTS } from "./phone-core.ts";
 
+import { deriveKeys, encodeAddress } from "../../../../packages/sdk/src/keys.ts";
+import { signPhoneRecord } from "../../../../packages/sdk/src/directory.ts";
 const id = "a".repeat(64);
-const owner = "batin1owner";
-const attacker = "batin1attacker";
+const ownerKeys = deriveKeys(new Uint8Array(32).fill(7));
+const attackerKeys = deriveKeys(new Uint8Array(32).fill(9));
+const owner = encodeAddress(ownerKeys);
+const attacker = encodeAddress(attackerKeys);
+const sigFor = (address: string) =>
+  signPhoneRecord(address === owner ? ownerKeys.viewKey : attackerKeys.viewKey, id, address);
 
 async function setup() {
   const dir = await mkdtemp(join(tmpdir(), "batin-phone-"));
   const stores = { verified: fileBackupStore(join(dir, "v")), pending: fileBackupStore(join(dir, "p")) };
-  const call = (body: object, dev = true, now?: number) =>
-    phoneAction(stores, { id, ...body }, dev, now, "test-hmac-key-0123456789abcdef0123456789");
+  const call = (body: any, dev = true, now?: number) =>
+    phoneAction(stores, { id, ...(body.address ? { sig: sigFor(body.address) } : {}), ...body }, dev, now, "test-hmac-key-0123456789abcdef0123456789");
   const start = async (address: string) => (await call({ action: "start", address })).body.devCode as string;
   const register = async (address: string) => call({ action: "verify", address, code: await start(address) });
   const lookup = async () => (await call({ action: "lookup" })).body.address;
@@ -85,4 +91,17 @@ test("no HMAC key means the directory refuses; production requires a real key", 
   assert.equal(phoneHmacKey({ VERCEL_ENV: "production", BATIN_PHONE_HMAC_KEY: "short" }), null);
   assert.equal(phoneHmacKey({ VERCEL_ENV: "production", BATIN_PHONE_HMAC_KEY: "x".repeat(32) }), "x".repeat(32));
   assert.ok(phoneHmacKey({})); // dev fallback outside production
+});
+
+test("unsigned or wrongly-signed registration is refused; lookup returns the signed record", async () => {
+  const s = await setup();
+  const unsigned = await s.call({ action: "start", address: owner, sig: undefined });
+  assert.equal(unsigned.status, 403);
+  const forged = await s.call({ action: "start", address: owner, sig: sigFor(attacker) });
+  assert.equal(forged.status, 403);
+  assert.equal((await s.register(owner)).status, 200);
+  const look = await s.call({ action: "lookup" });
+  assert.equal(look.body.address, owner);
+  assert.equal(look.body.verified, true);
+  assert.equal(typeof look.body.sig, "string");
 });

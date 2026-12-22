@@ -105,10 +105,21 @@ export class BatinStellarWallet {
    * the pool's next_index/current_root when a signer is available for views.
    * Throws EventRetentionError when the deploy ledger ages out of RPC
    * retention (~7 days) rather than returning a partial balance.
+   *
+   * Fail closed on archive trust (audit H7): an archive is only a hint and
+   * a forged one is self-consistent (its root_added comes from itself), so
+   * syncing from an archive WITHOUT a view source to check the computed
+   * root against the pool is refused. Pass signer/viewSource, or explicitly
+   * opt out with verifyViews:false (tests/scripts only — balances from an
+   * unverified archive must not be acted on).
    */
   async sync(opts: { fromLedger?: number; verifyViews?: boolean } = {}): Promise<StellarScanResult> {
     const binding = this.pool.localBinding();
     const view = this.signer ?? this.viewSource;
+    if (this.archiveUrl && opts.fromLedger === undefined && !view && opts.verifyViews !== false)
+      throw new Error(
+        "Stellar archive sync needs a view source to verify the archive root against the pool " +
+        "(pass signer/viewSource); refusing to trust an unverified archive");
     // RPC lag: retry briefly until events cover every leaf the pool reports.
     for (let attempt = 0; ; attempt++) {
       if (this.archiveUrl && opts.fromLedger === undefined) {

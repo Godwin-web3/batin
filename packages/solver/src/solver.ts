@@ -18,7 +18,7 @@
 //     cannot redirect a payout.
 //   - All amounts are USDC base-unit integer strings; math is BigInt.
 
-import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { CHAINS, chainById, type ChainConfig } from "./chains.ts";
 import { Ledger } from "./ledger.ts";
 import { SolverError } from "./errors.ts";
@@ -35,6 +35,7 @@ import type {
   PrivateElysiumAdapter,
   PrivateBnbAdapter,
   PrivateCeloAdapter,
+  RefundAdapter,
   ElysiumState,
   Quote,
   QuoteMode,
@@ -61,6 +62,7 @@ function canonicalQuoteFields(q: Quote): string {
     // persisted without it keep verifying against their original field set;
     // adding/flipping/deleting assetId on any quote breaks the signature.
     ...(q.assetId !== undefined ? { assetId: q.assetId } : {}),
+    ...(q.reservation ? { reservation: q.reservation } : {}),
     chainId: q.chainId,
     destinationAddress: q.destinationAddress,
     amountIn: q.amountIn,
@@ -100,6 +102,8 @@ export interface SolverOptions {
   privateElysiumAdapter?: PrivateElysiumAdapter | null;
   privateBnbAdapter?: PrivateBnbAdapter | null;
   privateCeloAdapter?: PrivateCeloAdapter | null;
+  /** Auto-refund of the Sei claim when inventory cannot pay (H4). */
+  refundAdapter?: RefundAdapter | null;
   nowFn?: () => number;
   /** Shared ledger instance (the Sei watcher persists its cursor/seen notes in the same file). */
   ledger?: Ledger;
@@ -117,13 +121,14 @@ export class Solver {
   privateElysiumAdapter: PrivateElysiumAdapter | null;
   privateBnbAdapter: PrivateBnbAdapter | null;
   privateCeloAdapter: PrivateCeloAdapter | null;
+  refundAdapter: RefundAdapter | null;
   nowFn: () => number;
   ledger: Ledger;
   processing: Set<string>;
   workerTimer: ReturnType<typeof setInterval> | null;
   autoProcess: boolean;
 
-  constructor({ config, payoutAdapter, seiWatcher, privateBaseAdapter = null, privateStellarAdapter = null, privateElysiumAdapter = null, privateBnbAdapter = null, privateCeloAdapter = null, nowFn = () => Date.now(), ledger, autoProcess = true }: SolverOptions) {
+  constructor({ config, payoutAdapter, seiWatcher, privateBaseAdapter = null, privateStellarAdapter = null, privateElysiumAdapter = null, privateBnbAdapter = null, privateCeloAdapter = null, refundAdapter = null, nowFn = () => Date.now(), ledger, autoProcess = true }: SolverOptions) {
     if (!config.hmacSecret) throw new Error("Solver needs config.hmacSecret (SOLVER_HMAC_SECRET).");
     this.config = config;
     this.payoutAdapter = payoutAdapter;
@@ -133,6 +138,7 @@ export class Solver {
     this.privateElysiumAdapter = privateElysiumAdapter;
     this.privateBnbAdapter = privateBnbAdapter;
     this.privateCeloAdapter = privateCeloAdapter;
+    this.refundAdapter = refundAdapter;
     this.nowFn = nowFn;
     this.ledger = ledger ?? new Ledger(config.ledgerPath, config.inventory);
     this.processing = new Set(); // quote ids currently being paid
@@ -191,40 +197,226 @@ export class Solver {
 
   // ------------------------------------------------------------- quotes
 
-  async createQuote(input: {
-    chainId: number;
-    destinationAddress?: string;
-    amount: string;
-    /** 2 USDC (default), 3 USDG, 4 cNGN. Only USDC routes exist today;
-     *  other assets are refused plainly, never silently quoted as USDC. */
-    assetId?: number;
-    mode?: QuoteMode;
-    /** Private modes: receiver batin1 address (no EVM address needed). */
-    batinAddress?: string;
-    /** Replay-safe creation: same key + same parameters returns the same
-     *  quote; same key + different parameters is a 409. */
-    idempotencyKey?: string | null;
-  }): Promise<Quote> {
-    this.sweepExpired();
-    const { amount } = input;
+
+  /** Pure input validation (no state writes, no adapter calls): the
+   *  serverless layer runs this BEFORE taking the writer lease so bad
+   *  requests cannot starve payout ticks (H3). createQuote re-runs it
+   *  under the lease; the result is identical. */
+  validateQuoteInput(input: {
+    chainId: number; destinationAddress?: string; amount: string;
+    assetId?: number; mode?: QuoteMode; batinAddress?: string;
+  }): { mode: QuoteMode; chainId: number; destinationAddress: string; assetId: number; amountIn: bigint; chain: ChainConfig | null } {
     const assetId = input.assetId ?? 2;
     if (assetId !== 2 && assetId !== 3 && assetId !== 4) {
       throw new SolverError("BAD_ASSET", `Unknown assetId: ${String(input.assetId)} (2 USDC, 3 USDG, 4 cNGN).`);
     }
     if (assetId !== 2) {
-      throw new SolverError(
-        "UNSUPPORTED_ASSET",
-        "Solver quotes are USDC-only for now. This asset was not quoted as USDC; claim it into your own balance instead.",
-        422,
-      );
+      throw new SolverError("UNSUPPORTED_ASSET",
+        "Solver quotes are USDC-only for now. This asset was not quoted as USDC; claim it into your own balance instead.", 422);
     }
     const mode: QuoteMode = input.mode ?? "public";
-    if (mode !== "public" && mode !== "private-base" && mode !== "private-stellar" && mode !== "private-elysium" && mode !== "private-bnb" && mode !== "private-celo") {
+    if (!["public","private-base","private-stellar","private-elysium","private-bnb","private-celo"].includes(mode)) {
       throw new SolverError("BAD_MODE", `Unknown quote mode: ${String(input.mode)}`);
     }
-    // Private-stellar has no EVM chain id; chainId 0 + chainName carry it.
     const chainId = mode === "private-stellar" ? 0 : input.chainId;
     const destinationAddress = mode === "public" ? input.destinationAddress : input.batinAddress;
+    const chain = mode === "private-stellar" ? null : chainById(chainId);
+    if (mode !== "private-stellar" && !chain) {
+      throw new SolverError("UNKNOWN_CHAIN", `Unknown destination chain: ${chainId}`);
+    }
+    const needBatin = (label: string) => {
+      if (typeof destinationAddress !== "string" || !destinationAddress.startsWith("batin1")) {
+        throw new SolverError("BAD_ADDRESS", `${label} needs the receiver's batin1 address.`);
+      }
+      try { decodeAddress(destinationAddress); } catch {
+        throw new SolverError("BAD_ADDRESS", "Receiver batin1 address does not decode (bad checksum?).");
+      }
+    };
+    if (mode === "private-base") {
+      if (chain!.chainId !== 84532) throw new SolverError("PRIVATE_BASE_UNSUPPORTED", "Private claiming is only available on Base Sepolia for now.");
+      if (!this.privateBaseAdapter) throw new SolverError("PRIVATE_BASE_DISABLED", "Private Base claiming is not enabled on this solver.", 503);
+      needBatin("Private Base claiming");
+    } else if (mode === "private-elysium") {
+      if (chain!.chainId !== 99801) throw new SolverError("PRIVATE_ELYSIUM_UNSUPPORTED", "Private Elysium claiming is only available on Elysium testnet.");
+      if (!this.privateElysiumAdapter) throw new SolverError("PRIVATE_ELYSIUM_DISABLED", "Private Elysium claiming is not enabled on this solver.", 503);
+      needBatin("Private Elysium claiming");
+    } else if (mode === "private-bnb") {
+      if (chain!.chainId !== 97) throw new SolverError("PRIVATE_ELYSIUM_UNSUPPORTED", "Private BNB claiming is only available on BNB Smart Chain testnet.");
+      if (!this.privateBnbAdapter) throw new SolverError("PRIVATE_ELYSIUM_DISABLED", "Private BNB claiming is not enabled on this solver.", 503);
+      needBatin("Private BNB claiming");
+    } else if (mode === "private-celo") {
+      if (chain!.chainId !== 11142220) throw new SolverError("PRIVATE_CELO_UNSUPPORTED", "Private Celo claiming is only available on Celo Sepolia testnet.");
+      if (!this.privateCeloAdapter) throw new SolverError("PRIVATE_CELO_DISABLED", "Private Celo claiming is not enabled on this solver.", 503);
+      needBatin("Private Celo claiming");
+    } else if (mode === "private-stellar") {
+      if (!this.privateStellarAdapter) throw new SolverError("PRIVATE_STELLAR_DISABLED", "Private Stellar claiming is not enabled on this solver.", 503);
+      needBatin("Private Stellar claiming");
+    } else {
+      if (!this.chainEnabled(chain!)) {
+        throw new SolverError("CHAIN_DISABLED",
+          `${chain!.name} is not enabled yet. It turns on when the solver holds USDC inventory there.`);
+      }
+      if (typeof destinationAddress !== "string" || !EVM_ADDRESS_RE.test(destinationAddress)
+        || !isAddress(destinationAddress, { strict: true }) || /^0x0{40}$/i.test(destinationAddress)) {
+        throw new SolverError("BAD_ADDRESS", "Destination address must be a valid EVM address (0x + 40 hex characters, checksum intact). A Stellar G... address here would lose the payout.");
+      }
+    }
+    if (typeof input.amount !== "string" || !AMOUNT_RE.test(input.amount)) {
+      throw new SolverError("BAD_AMOUNT", "Amount must be an integer string in USDC base units (6 decimals).");
+    }
+    const amountIn = BigInt(input.amount);
+    const minClaim = mode === "private-stellar" ? this.config.stellarMinClaimUsdc : this.config.minClaim;
+    const maxClaim = mode === "private-stellar" ? this.config.stellarMaxClaimUsdc : this.config.maxClaim;
+    if (amountIn < BigInt(minClaim)) throw new SolverError("BELOW_MINIMUM", `Minimum claim is ${minClaim} USDC base units.`);
+    if (amountIn > BigInt(maxClaim)) throw new SolverError("ABOVE_MAXIMUM", `Maximum claim is ${maxClaim} USDC base units.`);
+    return { mode, chainId, destinationAddress: destinationAddress as string, assetId, amountIn, chain };
+  }
+
+  /** Inventory-backed modes reserve durably at quote time (H4). */
+  #reservationChain(mode: QuoteMode, chainId: number): number | null {
+    return mode === "public" || mode === "private-elysium" || mode === "private-bnb" || mode === "private-celo"
+      ? chainId : null;
+  }
+
+  #inventoryAdapter(mode: QuoteMode) {
+    return mode === "private-celo" ? this.privateCeloAdapter
+      : mode === "private-elysium" ? this.privateElysiumAdapter
+      : mode === "private-bnb" ? this.privateBnbAdapter : null;
+  }
+
+  /**
+   * Reconcile ledger inventory against the live on-chain wallet balance
+   * (H4): available = max(0, onChain - reserved); a shortfall is recorded
+   * as deficit and blocks new quotes on that chain. Mintable MockUSDC
+   * modes have no scarcity. No balance source (demo/mock) = ledger-only.
+   * Throws SolverError 503 when a configured balance read fails: quoting
+   * against an unreconciled ledger is how claimants get stranded.
+   */
+  async reconcileInventory(chainId: number, mode?: QuoteMode): Promise<void> {
+    const adapter = mode ? this.#inventoryAdapter(mode) : null;
+    if (adapter?.mintableInventory) {
+      const inv = this.ledger.ensureInventory(chainId);
+      inv.deficit = "0";
+      return;
+    }
+    let onChain: bigint | null = null;
+    try {
+      if (adapter?.inventoryBalance) onChain = await adapter.inventoryBalance();
+      else if ((!mode || mode === "public") && this.payoutAdapter.inventoryBalance
+        && (this.config.inventoryConfigured[String(chainId)] || this.ledger.data.inventory[String(chainId)])) {
+        onChain = await this.payoutAdapter.inventoryBalance(chainId);
+      }
+    } catch (err) {
+      throw new SolverError("INVENTORY_UNRECONCILED",
+        `Cannot read solver inventory on chain ${chainId} to reconcile before quoting: ${(err as Error)?.message ?? err}`, 503);
+    }
+    if (onChain === null) return;
+    const inv = this.ledger.ensureInventory(chainId);
+    const reserved = BigInt(inv.reserved);
+    inv.onChain = onChain.toString();
+    inv.reconciledAt = new Date(this.nowFn()).toISOString();
+    inv.available = (onChain > reserved ? onChain - reserved : 0n).toString();
+    inv.deficit = (reserved > onChain ? reserved - onChain : 0n).toString();
+    this.ledger.save();
+  }
+
+  /** FIFO honourability: cumulative reservations in creation order must
+   *  fit the last reconciled on-chain balance. */
+  #reservationHonourable(quote: Quote): boolean {
+    if (!quote.reservation) return true;
+    const inv = this.ledger.inventoryFor(quote.reservation.chainId);
+    if (inv.onChain === null || inv.onChain === undefined) return true;
+    const onChain = BigInt(inv.onChain);
+    let cumulative = 0n;
+    const active = Object.values(this.ledger.data.quotes)
+      .filter((q) => !q.reservationReleased && q.reservation?.chainId === quote.reservation!.chainId
+        && (q.status === "quoted" || q.status === "claim_seen" || q.status === "paying"))
+      .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+    for (const q of active) {
+      cumulative += BigInt(q.reservation!.amount);
+      if (q.id === quote.id) return cumulative <= onChain;
+    }
+    return true;
+  }
+
+  /** Anti-grief caps + durable creation budget (H3). Budget increment is
+   *  persisted before any adapter work, so cold starts cannot reset it. */
+  async #checkCapsAndBudget(clientKeyHash: string, reservationAmount: bigint | null): Promise<void> {
+    const active = Object.values(this.ledger.data.quotes)
+      .filter((q) => q.status === "quoted" || q.status === "claim_seen" || q.status === "paying");
+    if (active.length >= this.config.maxActiveQuotesGlobal) {
+      throw new SolverError("TOO_MANY_ACTIVE_QUOTES", "Too many active quotes right now. Retry shortly.", 429);
+    }
+    const mine = active.filter((q) => q.clientKeyHash === clientKeyHash);
+    if (mine.length >= this.config.maxActiveQuotesPerClient) {
+      throw new SolverError("TOO_MANY_ACTIVE_QUOTES",
+        `At most ${this.config.maxActiveQuotesPerClient} active quotes per client. Claim or let one expire first.`, 429);
+    }
+    if (reservationAmount !== null) {
+      const reservedMine = mine.reduce((sum, q) => sum + BigInt(q.reservation?.amount ?? "0"), 0n);
+      if (reservedMine + reservationAmount > BigInt(this.config.maxReservedPerClientUsdc)) {
+        throw new SolverError("RESERVATION_CAP",
+          "This client already reserves the maximum solver inventory. Claim or let a quote expire first.", 429);
+      }
+    }
+    const now = this.nowFn();
+    const windowMs = this.config.creationBudgetWindowSeconds * 1000;
+    const windowStart = Math.floor(now / windowMs) * windowMs;
+    const budget = this.ledger.data.creationBudget ??= { windowStart: 0, count: 0, perClient: {} };
+    if (budget.windowStart !== windowStart) { budget.windowStart = windowStart; budget.count = 0; }
+    const per = budget.perClient[clientKeyHash] ??= { windowStart, count: 0 };
+    if (per.windowStart !== windowStart) { per.windowStart = windowStart; per.count = 0; }
+    // Prune stale per-client windows so the ledger cannot bloat.
+    for (const [k, v] of Object.entries(budget.perClient)) {
+      if (v.windowStart !== windowStart) delete budget.perClient[k];
+    }
+    if (budget.count >= this.config.creationBudgetGlobal || per.count >= this.config.creationBudgetPerClient) {
+      throw new SolverError("CREATION_BUDGET", "Quote creation budget for this window is used up. Retry later.", 429);
+    }
+    budget.count += 1;
+    per.count += 1;
+    this.ledger.save();
+    await this.ledger.persist();
+  }
+
+  /** Prune terminal quotes past retention / over the count cap, and cap
+   *  watcher seen-sets (H3). Active quotes are never pruned. */
+  pruneTerminalQuotes(): number {
+    const now = this.nowFn();
+    const retentionMs = this.config.terminalQuoteRetentionSeconds * 1000;
+    const terminal = Object.values(this.ledger.data.quotes)
+      .filter((q) => q.status === "paid" || q.status === "failed" || q.status === "expired")
+      .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+    let removed = 0;
+    for (const q of terminal) {
+      const lastAt = Date.parse(q.history[q.history.length - 1]?.at ?? q.createdAt);
+      if (now - lastAt > retentionMs || terminal.length - removed > this.config.maxTerminalQuotes) {
+        delete this.ledger.data.quotes[q.id];
+        removed += 1;
+      }
+    }
+    const w = this.ledger.data.watcher;
+    if (w.seenCommitments.length > 2000) w.seenCommitments = w.seenCommitments.slice(-2000);
+    if (w.seenNullifiers.length > 2000) w.seenNullifiers = w.seenNullifiers.slice(-2000);
+    if (removed) this.ledger.save();
+    return removed;
+  }
+
+  async createQuote(input: {
+    chainId: number;
+    destinationAddress?: string;
+    amount: string;
+    assetId?: number;
+    mode?: QuoteMode;
+    batinAddress?: string;
+    idempotencyKey?: string | null;
+    /** Raw client key (IP) for anti-grief caps; only its hash is stored. */
+    clientKey?: string | null;
+  }): Promise<Quote> {
+    this.sweepExpired();
+    const { mode, chainId, destinationAddress, assetId, amountIn, chain } =
+      this.validateQuoteInput(input);
+    const amount = input.amount;
 
     if (input.idempotencyKey) {
       const existing = Object.values(this.ledger.data.quotes)
@@ -248,95 +440,14 @@ export class Solver {
       }
     }
 
-    const chain = mode === "private-stellar" ? null : chainById(chainId);
-    if (mode !== "private-stellar" && !chain) {
-      throw new SolverError("UNKNOWN_CHAIN", `Unknown destination chain: ${chainId}`);
-    }
-    if (mode === "private-base") {
-      if (chain!.chainId !== 84532) {
-        throw new SolverError("PRIVATE_BASE_UNSUPPORTED", "Private claiming is only available on Base Sepolia for now.");
-      }
-      if (!this.privateBaseAdapter) {
-        throw new SolverError("PRIVATE_BASE_DISABLED", "Private Base claiming is not enabled on this solver.", 503);
-      }
-      if (typeof destinationAddress !== "string" || !destinationAddress.startsWith("batin1")) {
-        throw new SolverError("BAD_ADDRESS", "Private Base claiming needs the receiver's batin1 address.");
-      }
-    } else if (mode === "private-elysium") {
-      if (chain!.chainId !== 99801) {
-        throw new SolverError("PRIVATE_ELYSIUM_UNSUPPORTED", "Private Elysium claiming is only available on Elysium testnet.");
-      }
-      if (!this.privateElysiumAdapter) {
-        throw new SolverError("PRIVATE_ELYSIUM_DISABLED", "Private Elysium claiming is not enabled on this solver.", 503);
-      }
-      if (typeof destinationAddress !== "string" || !destinationAddress.startsWith("batin1")) {
-        throw new SolverError("BAD_ADDRESS", "Private Elysium claiming needs the receiver's batin1 address.");
-      }
-      try { decodeAddress(destinationAddress); } catch {
-        throw new SolverError("BAD_ADDRESS", "Receiver batin1 address does not decode (bad checksum?).");
-      }
-    } else if (mode === "private-bnb") {
-      if (chain!.chainId !== 97) {
-        throw new SolverError("PRIVATE_ELYSIUM_UNSUPPORTED", "Private BNB claiming is only available on BNB Smart Chain testnet.");
-      }
-      if (!this.privateBnbAdapter) {
-        throw new SolverError("PRIVATE_ELYSIUM_DISABLED", "Private BNB claiming is not enabled on this solver.", 503);
-      }
-      if (typeof destinationAddress !== "string" || !destinationAddress.startsWith("batin1")) {
-        throw new SolverError("BAD_ADDRESS", "Private BNB claiming needs the receiver's batin1 address.");
-      }
-      try { decodeAddress(destinationAddress); } catch {
-        throw new SolverError("BAD_ADDRESS", "Receiver batin1 address does not decode (bad checksum?).");
-      }
-    } else if (mode === "private-celo") {
-      if (chain!.chainId !== 11142220) {
-        throw new SolverError("PRIVATE_CELO_UNSUPPORTED", "Private Celo claiming is only available on Celo Sepolia testnet.");
-      }
-      if (!this.privateCeloAdapter) {
-        throw new SolverError("PRIVATE_CELO_DISABLED", "Private Celo claiming is not enabled on this solver.", 503);
-      }
-      if (typeof destinationAddress !== "string" || !destinationAddress.startsWith("batin1")) {
-        throw new SolverError("BAD_ADDRESS", "Private Celo claiming needs the receiver's batin1 address.");
-      }
-      try { decodeAddress(destinationAddress); } catch {
-        throw new SolverError("BAD_ADDRESS", "Receiver batin1 address does not decode (bad checksum?).");
-      }
-    } else if (mode === "private-stellar") {
-      if (!this.privateStellarAdapter) {
-        throw new SolverError("PRIVATE_STELLAR_DISABLED", "Private Stellar claiming is not enabled on this solver.", 503);
-      }
-      if (typeof destinationAddress !== "string" || !destinationAddress.startsWith("batin1")) {
-        throw new SolverError("BAD_ADDRESS", "Private Stellar claiming needs the receiver's batin1 address.");
-      }
-      try {
-        decodeAddress(destinationAddress);
-      } catch {
-        throw new SolverError("BAD_ADDRESS", "Receiver batin1 address does not decode (bad checksum?).");
-      }
-    } else {
-      if (!this.chainEnabled(chain!)) {
-        throw new SolverError(
-          "CHAIN_DISABLED",
-          `${chain!.name} is not enabled yet. It turns on when the solver holds USDC inventory there.`,
-        );
-      }
-      if (typeof destinationAddress !== "string" || !EVM_ADDRESS_RE.test(destinationAddress)
-        || !isAddress(destinationAddress, { strict: true }) || /^0x0{40}$/i.test(destinationAddress)) {
-        throw new SolverError("BAD_ADDRESS", "Destination address must be a valid EVM address (0x + 40 hex characters, checksum intact). A Stellar G... address here would lose the payout.");
-      }
-    }
-    if (typeof amount !== "string" || !AMOUNT_RE.test(amount)) {
-      throw new SolverError("BAD_AMOUNT", "Amount must be an integer string in USDC base units (6 decimals).");
-    }
-    const amountIn = BigInt(amount);
-    const minClaim = mode === "private-stellar" ? this.config.stellarMinClaimUsdc : this.config.minClaim;
-    const maxClaim = mode === "private-stellar" ? this.config.stellarMaxClaimUsdc : this.config.maxClaim;
-    if (amountIn < BigInt(minClaim)) {
-      throw new SolverError("BELOW_MINIMUM", `Minimum claim is ${minClaim} USDC base units.`);
-    }
-    if (amountIn > BigInt(maxClaim)) {
-      throw new SolverError("ABOVE_MAXIMUM", `Maximum claim is ${maxClaim} USDC base units.`);
-    }
+    const clientKeyHash = createHash("sha256")
+      .update(input.clientKey ?? destinationAddress.toLowerCase()).digest("hex");
+    const reservationChain = this.#reservationChain(mode, chainId);
+    // Caps/budget use amountIn as the reservation upper bound (payout <=
+    // amountIn in every mode); exact reservation is recorded below.
+    await this.#checkCapsAndBudget(clientKeyHash, reservationChain !== null ? amountIn : null);
+    if (reservationChain !== null) await this.reconcileInventory(reservationChain, mode);
+
     const quoteId = randomUUID();
     const receiving = await this.seiWatcher.createReceivingAddress({
       quoteId,
@@ -453,6 +564,23 @@ export class Solver {
       }
     }
 
+    // Durable reservation check for every inventory mode (H4), against
+    // reconciled available. Mintable MockUSDC tops available up first.
+    if (reservationChain !== null) {
+      const adapter = this.#inventoryAdapter(mode);
+      const inventory = this.ledger.ensureInventory(reservationChain);
+      if (adapter?.mintableInventory && BigInt(inventory.available) < payoutAmount) {
+        inventory.available = payoutAmount.toString();
+      }
+      if (BigInt(inventory.deficit ?? "0") > 0n || BigInt(inventory.available) < payoutAmount) {
+        throw new SolverError(
+          "INSUFFICIENT_INVENTORY",
+          `The solver does not currently hold enough unreserved USDC on ${chain!.name} for this claim.`,
+          503,
+        );
+      }
+    }
+
     const now = this.nowFn();
     const quote: Quote = {
       id: quoteId,
@@ -468,6 +596,8 @@ export class Solver {
         ? {
             stage: "quoted", unshieldTxHash: null, burnTxHash: null, forwardTxHash: null,
             selfRelayed: false, depositId: null, commitments: null, feePaid: null,
+            intent: null, unshieldNonce: null, burnNonce: null, forwardNonce: null,
+            burnIdempotencyKey: null, intentBlock: null,
           }
         : null,
       stellar: stellarState,
@@ -481,6 +611,11 @@ export class Solver {
         ? { stage: "quoted", depositId: null, commitments: null, txs: { mint: null, shield: null, aspApprove: null }, intent: null }
         : null,
       trustDisclosure,
+      reservation: reservationChain !== null
+        ? { chainId: reservationChain, amount: payoutAmount.toString() } : null,
+      clientKeyHash,
+      refund: null,
+      claimVerification: null,
       idempotencyKey: input.idempotencyKey ?? null,
       amountIn: amountIn.toString(),
       fee: fee.toString(),
@@ -501,9 +636,10 @@ export class Solver {
     };
     quote.signature = this.signQuote(quote);
 
-    // Reserve inventory (public mode only), then persist quote + reservation together.
-    if (mode === "public") {
-      const inventory = this.ledger.ensureInventory(chain!.chainId);
+    // Reserve inventory (every inventory mode), then persist quote +
+    // reservation together in one CAS write.
+    if (reservationChain !== null) {
+      const inventory = this.ledger.ensureInventory(reservationChain);
       inventory.available = (BigInt(inventory.available) - payoutAmount).toString();
       inventory.reserved = (BigInt(inventory.reserved) + payoutAmount).toString();
     }
@@ -616,6 +752,45 @@ export class Solver {
 
   // ------------------------------------------------------------- payout
 
+
+  /** Auto-refund an unpayable claim-seen quote (H4): the Sei note goes
+   *  back to the receiver instead of stranding. Only when no payout-side
+   *  money has moved. Returns true when the quote is settled (refunded
+   *  or parked for refund reconciliation). */
+  async #refundUnpayable(quote: Quote, reason: string): Promise<boolean> {
+    if (!this.refundAdapter || !quote.seiClaim) return false;
+    const moved = quote.payoutTxHash || quote.cctp?.burnTxHash || quote.cctp?.unshieldTxHash
+      || quote.elysium?.txs.shield || quote.bnb?.txs.shield || quote.celo?.txs.shield
+      || quote.stellar?.txs.burn || quote.stellar?.txs.unshield;
+    if (moved) return false;
+    if (quote.status === "claim_seen") this.#transition(quote, "paying");
+    quote.refund = {
+      stage: "queued", txHash: quote.refund?.txHash ?? null,
+      amount: quote.amountIn, reason, at: new Date(this.nowFn()).toISOString(),
+    };
+    this.ledger.save();
+    await this.ledger.persist();
+    try {
+      const { txHash } = await this.refundAdapter.refund(quote, async (patch) => {
+        quote.refund = { ...(quote.refund as NonNullable<Quote["refund"]>), ...patch };
+        this.ledger.save();
+        await this.ledger.persist();
+      });
+      quote.refund = { ...quote.refund, stage: "done", txHash };
+      this.#transition(quote, "failed");
+      quote.lastError = `Inventory could not pay this quote; Sei claim auto-refunded (${txHash}). ${reason}`;
+      quote.needsReconciliation = false;
+      this.#releaseReservation(quote);
+    } catch (err) {
+      quote.refund = { ...quote.refund, stage: "parked" };
+      quote.needsReconciliation = true;
+      quote.lastError = `Auto-refund failed/ambiguous, parked for reconciliation: ${(err as Error)?.message ?? err}`;
+    }
+    this.ledger.save();
+    await this.ledger.persist();
+    return true;
+  }
+
   async processQuote(quoteId: string): Promise<Quote | null> {
     const quote = this.ledger.data.quotes[quoteId];
     if (!quote || quote.status !== "claim_seen") return quote ?? null;
@@ -629,6 +804,46 @@ export class Solver {
         this.ledger.save();
         await this.ledger.persist();
         return quote;
+      }
+
+      // On-chain claim verification (state-store tamper guard): a flipped
+      // quoted -> claim_seen record must not pay without the real Sei note.
+      // Skip once money already moved (resume paths verify via stage state).
+      const alreadyMoved = quote.payoutTxHash || quote.cctp?.unshieldTxHash || quote.cctp?.burnTxHash
+        || quote.stellar?.txs.unshield || quote.elysium?.txs.shield || quote.bnb?.txs.shield
+        || quote.celo?.txs.shield;
+      if (!alreadyMoved && this.seiWatcher.verifyClaim && quote.seiClaim) {
+        const lastFail = quote.claimVerification && !quote.claimVerification.ok
+          ? Date.parse(quote.claimVerification.at) : 0;
+        if (this.nowFn() - lastFail < 300_000 && lastFail > 0) return quote;
+        let verified = false;
+        try { verified = await this.seiWatcher.verifyClaim(quote); } catch { verified = false; }
+        quote.claimVerification = { at: new Date(this.nowFn()).toISOString(), ok: verified };
+        if (!verified) {
+          quote.needsReconciliation = true;
+          quote.lastError = "Sei claim could not be verified on-chain at payout time; parked, not paid.";
+          this.ledger.save();
+          await this.ledger.persist();
+          return quote;
+        }
+        quote.needsReconciliation = false;
+      }
+
+      // Unpayable reservation (inventory drained after quote): refund the
+      // Sei claim automatically instead of parking the claimant (H4).
+      if (quote.reservation && !alreadyMoved) {
+        await this.reconcileInventory(quote.reservation.chainId, quote.mode ?? "public")
+          .catch(() => null);
+        if (!this.#reservationHonourable(quote)) {
+          if (await this.#refundUnpayable(quote, "Reserved inventory is no longer held on-chain.")) {
+            return quote;
+          }
+          quote.needsReconciliation = true;
+          quote.lastError = "Reserved inventory is no longer held on-chain and no refund adapter is configured; parked.";
+          this.ledger.save();
+          await this.ledger.persist();
+          return quote;
+        }
       }
 
       this.#transition(quote, "paying");
@@ -756,7 +971,12 @@ export class Solver {
         quote.payoutTxHash = txHash;
         this.#markPaid(quote);
       } catch (err) {
-        const e = err as Error & { definiteFailure?: boolean };
+        const e = err as Error & { definiteFailure?: boolean; unpayable?: boolean; code?: string };
+        const unpayable = e?.unpayable || e?.code === "INSUFFICIENT_INVENTORY"
+          || /insufficient.*inventory|inventory insufficient|does not currently hold enough/i.test(e?.message ?? "");
+        if ((unpayable || e?.definiteFailure) && await this.#refundUnpayable(quote, e?.message ?? String(err))) {
+          return quote;
+        }
         if (e && e.definiteFailure) {
           this.#transition(quote, "failed");
           quote.lastError = e.message;
@@ -789,6 +1009,17 @@ export class Solver {
    */
   async processPending(opts: { maxQuotes?: number; deadlineMs?: number } = {}): Promise<number> {
     this.sweepExpired();
+    // Reconcile every inventory chain against chain before paying (H4);
+    // failures are recorded via deficit/lastError paths, not fatal here.
+    const modes: [QuoteMode, number][] = [
+      ["private-celo", 11142220], ["private-elysium", 99801], ["private-bnb", 97],
+    ];
+    for (const [mode, chainId] of modes) {
+      if (this.#inventoryAdapter(mode)) await this.reconcileInventory(chainId, mode).catch(() => null);
+    }
+    for (const chainId of Object.keys(this.config.inventoryConfigured).map(Number)) {
+      await this.reconcileInventory(chainId, "public").catch(() => null);
+    }
     this.ledger.save();
     await this.ledger.persist();
     let processed = 0;
@@ -811,8 +1042,27 @@ export class Solver {
         this.seiWatcher.watchQuote(quote, (claim) => this.handleClaimSeen(claim));
       } else if (quote.status === "paying") {
         if ((quote.mode ?? "public") === "private-base" && this.privateBaseAdapter) {
-          // CCTP leg is resumable from persisted stage state; never re-burns.
-          quote.status = "claim_seen";
+          // Intent-without-hash parks like every other mode (H1): the
+          // executor reconciles by deterministic nonce + Iris before any
+          // re-send, and only then may the quote resume. A recorded hash
+          // (or no intent) resumes from persisted stage state.
+          const intentStage = quote.cctp?.intent?.stage;
+          const intentHash = intentStage === "unshielding" ? quote.cctp?.unshieldTxHash
+            : intentStage === "burning" ? quote.cctp?.burnTxHash
+            : intentStage === "forwarding" ? quote.cctp?.forwardTxHash
+            : "n/a";
+          if (intentStage && intentHash === null) {
+            quote.needsReconciliation = true;
+            quote.lastError = quote.lastError ??
+              `Crash after private-Base ${intentStage} intent with no tx hash; parked for nonce/Iris reconciliation, not re-sent.`;
+            // Executor reconciliation runs inside execute(); flip to
+            // claim_seen ONLY so processPending drives that reconciliation
+            // (execute parks again if the nonce outcome is ambiguous).
+            quote.status = "claim_seen";
+          } else {
+            quote.status = "claim_seen";
+            quote.needsReconciliation = false;
+          }
           this.ledger.save();
         } else if ((quote.mode ?? "public") === "private-elysium" && this.privateElysiumAdapter) {
           // Resumable unless shield intent has no hash (double-pay risk).
@@ -910,6 +1160,7 @@ export class Solver {
       }
     }
     if (changed) this.ledger.save();
+    this.pruneTerminalQuotes();
   }
 
   #transition(quote: Quote, status: QuoteStatus): void {
@@ -918,9 +1169,15 @@ export class Solver {
   }
 
   #releaseReservation(quote: Quote): void {
-    if ((quote.mode ?? "public") !== "public") return; // nothing was reserved
-    const inventory = this.ledger.ensureInventory(quote.chainId);
-    const payout = BigInt(quote.payoutAmount);
+    // Legacy public quotes carry no reservation record; they reserved
+    // payoutAmount on chainId. Other legacy modes reserved nothing.
+    const reservation = quote.reservation
+      ?? ((quote.mode ?? "public") === "public"
+        ? { chainId: quote.chainId, amount: quote.payoutAmount } : null);
+    if (!reservation || quote.reservationReleased) return;
+    quote.reservationReleased = true;
+    const inventory = this.ledger.ensureInventory(reservation.chainId);
+    const payout = BigInt(reservation.amount);
     const reserved = BigInt(inventory.reserved);
     const released = reserved >= payout ? payout : reserved;
     inventory.reserved = (reserved - released).toString();
@@ -929,11 +1186,20 @@ export class Solver {
 
   #markPaid(quote: Quote): void {
     if (quote.status === "paid") return; // inventory moves exactly once
-    if ((quote.mode ?? "public") === "public") {
-      const inventory = this.ledger.ensureInventory(quote.chainId);
-      const payout = BigInt(quote.payoutAmount);
+    const reservation = quote.reservation
+      ?? ((quote.mode ?? "public") === "public"
+        ? { chainId: quote.chainId, amount: quote.payoutAmount } : null);
+    if (reservation) {
+      const inventory = this.ledger.ensureInventory(reservation.chainId);
+      const payout = BigInt(reservation.amount);
       inventory.reserved = (BigInt(inventory.reserved) - payout).toString();
       inventory.paidOut = (BigInt(inventory.paidOut) + payout).toString();
+      if (inventory.onChain !== null && inventory.onChain !== undefined) {
+        const onChain = BigInt(inventory.onChain) - payout;
+        inventory.onChain = (onChain > 0n ? onChain : 0n).toString();
+      }
+      // Keep the signed reservation record on the paid quote for audit;
+      // #releaseReservation is never called after paid.
     }
     quote.needsReconciliation = false;
     quote.lastError = null;
@@ -967,7 +1233,7 @@ export class Solver {
  */
 export function publicQuote(quote: Quote | null): Record<string, unknown> | null {
   if (!quote) return null;
-  const { viewKeyRef: _viewKeyRef, idempotencyKey: _idempotencyKey, ...rest } = quote;
+  const { viewKeyRef: _viewKeyRef, idempotencyKey: _idempotencyKey, clientKeyHash: _clientKeyHash, ...rest } = quote;
   const chain = chainById(quote.chainId);
   const mode = quote.mode ?? "public";
   const isStellar = mode === "private-stellar";

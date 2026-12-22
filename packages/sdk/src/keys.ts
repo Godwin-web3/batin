@@ -2,6 +2,13 @@
 //   seed: 32 random bytes (the only long-term secret)
 //   spendKey = OS2IP(HKDF-SHA256(seed, salt="sei-private-pay/v1/keys", info="spend", L=48)) mod r
 //   viewKey  = OS2IP(HKDF-SHA256(seed, salt="sei-private-pay/v1/keys", info="view",  L=48)) mod l (reject 0)
+//   authKey  = OS2IP(HKDF-SHA256(seed, salt="sei-private-pay/v1/keys", info="auth",  L=48)) mod l (reject 0)
+// Authority separation (audit 2026-12-22): authKey signs name claim/move
+// (BatinNames binds authPub), so the viewing key is never the name-move
+// authority. The viewing key still decrypts notes and signs escrow escape
+// + shield-registry auth, so it is NEVER shareable/exportable as a
+// "read-only" key; see docs/security/view-key-authority.md. There is
+// deliberately no view-key export API in this SDK.
 // Keys are NEVER derived from signatures or WebAuthn assertions.
 import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha256 } from "@noble/hashes/sha2.js";
@@ -17,8 +24,11 @@ const KEY_SALT = utf8ToBytes("sei-private-pay/v1/keys");
 export interface AccountKeys {
   spendKey: bigint;
   viewKey: bigint;
+  /** Name claim/move authority. Separate from viewKey by construction. */
+  authKey: bigint;
   ownerPub: bigint;
   viewPub: Point;
+  authPub: Point;
 }
 
 export function generateSeed(): Uint8Array {
@@ -29,8 +39,12 @@ export function deriveKeys(seed: Uint8Array): AccountKeys {
   if (seed.length !== 32) throw new TypeError("seed must be 32 bytes");
   const spendKey = fromBE(hkdf(sha256, seed, KEY_SALT, utf8ToBytes("spend"), 48)) % FIELD;
   const viewKey = fromBE(hkdf(sha256, seed, KEY_SALT, utf8ToBytes("view"), 48)) % SUBORDER;
-  if (viewKey === 0n || spendKey === 0n) throw new Error("degenerate seed (probability ~2^-250)");
-  return { spendKey, viewKey, ownerPub: ownerPubOf(spendKey), viewPub: mul(B8, viewKey) };
+  const authKey = fromBE(hkdf(sha256, seed, KEY_SALT, utf8ToBytes("auth"), 48)) % SUBORDER;
+  if (viewKey === 0n || spendKey === 0n || authKey === 0n) throw new Error("degenerate seed (probability ~2^-250)");
+  return {
+    spendKey, viewKey, authKey,
+    ownerPub: ownerPubOf(spendKey), viewPub: mul(B8, viewKey), authPub: mul(B8, authKey),
+  };
 }
 
 // ------------------------------------------------------------------ receiving address

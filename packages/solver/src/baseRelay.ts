@@ -208,6 +208,13 @@ export interface BaseRelayOptions {
   publicAssetId?: number;
   /** Human asset name for info()/gas errors (e.g. "MockUSDG"). */
   assetLabel?: string;
+  /** Durable sponsor budget (audit medium): reserve before a sponsored
+   *  send/drip, release only if it definitely never happened. Serverless
+   *  wires CAS state; absent = per-instance counters (standalone). */
+  budgetStore?: {
+    reserve(requests: { key: string; maxCount: number; windowMs: number; maxWei?: string; holdWei?: string }[]): Promise<boolean>;
+    release(requests: { key: string; maxCount: number; windowMs: number; maxWei?: string; holdWei?: string }[]): Promise<void>;
+  } | null;
 }
 
 const ERC20_BALANCE = parseAbi(["function balanceOf(address) view returns (uint256)"]);
@@ -261,6 +268,7 @@ export class BaseRelay {
   #sponsoredToday = 0;
   #dripDay = "";
   #dripsToday = 0;
+  #budgetStore: BaseRelayOptions["budgetStore"];
   static MAX_SPONSORED_PER_DAY = 200;
   static MAX_DRIPS_PER_DAY = 25;
 
@@ -287,6 +295,7 @@ export class BaseRelay {
     this.#dripWei = opts.dripWei ?? 10n ** 15n; // 0.001 native: approve+shield with headroom
     this.generation = opts.generation ?? (this.chainId === 84532 || this.chainId === ROBINHOOD_CHAIN_ID ? 3 : 1);
     this.publicAssetId = opts.publicAssetId ?? (this.chainId === ROBINHOOD_CHAIN_ID ? 3 : 2);
+    this.#budgetStore = opts.budgetStore ?? null;
     this.assetLabel = opts.assetLabel ?? ({ 2: "USDC", 3: "USDG", 4: "cNGN" } as Record<number, string>)[this.publicAssetId] ?? "stablecoin";
   }
 
@@ -358,10 +367,20 @@ export class BaseRelay {
       throw new SolverError("NULLIFIER_IN_FLIGHT", "That transaction is already being submitted.", 409);
     nfs.forEach((n) => this.#inFlight.add(n));
     this.#sponsoredToday++;
+    const budgetReq = [{
+      key: `relay-sponsored:${this.chainId}`, maxCount: BaseRelay.MAX_SPONSORED_PER_DAY,
+      windowMs: 86_400_000,
+    }];
     try {
+      if (this.#budgetStore && !(await this.#budgetStore.reserve(budgetReq))) {
+        throw new SolverError("SPONSOR_BUDGET", "Today's sponsored transfers are used up. Self-submit with your own gas, or try tomorrow.", 429);
+      }
       return await this.#transactInner(tx);
     } catch (e) {
       this.#sponsoredToday--; // never landed: give the slot back
+      if (this.#budgetStore && !(e instanceof SolverError && e.code === "SPONSOR_BUDGET")) {
+        await this.#budgetStore.release(budgetReq).catch(() => {});
+      }
       throw e;
     } finally {
       nfs.forEach((n) => this.#inFlight.delete(n));
@@ -436,7 +455,14 @@ export class BaseRelay {
     // address used to all pass the cooldown check and each get a drip.
     this.#drips.set(to.toLowerCase(), Date.now());
     this.#dripsToday++;
+    const budgetReq = [
+      { key: `relay-drip:${this.chainId}`, maxCount: BaseRelay.MAX_DRIPS_PER_DAY, windowMs: 86_400_000, holdWei: dripWei.toString() },
+      { key: `relay-drip-addr:${this.chainId}:${to.toLowerCase()}`, maxCount: 1, windowMs: 86_400_000 },
+    ];
     try {
+      if (this.#budgetStore && !(await this.#budgetStore.reserve(budgetReq))) {
+        throw new SolverError("SPONSOR_BUDGET", "Today's sponsored deposit gas is used up (or this address already had a drip today).", 429);
+      }
       const wallet = createWalletClient({
         account: this.#account, chain: this.#chain,
         transport: http(this.#rpcUrl, { timeout: 30_000, retryCount: 2 }),
@@ -446,6 +472,9 @@ export class BaseRelay {
     } catch (e) {
       this.#drips.delete(to.toLowerCase());
       this.#dripsToday--;
+      if (this.#budgetStore && !(e instanceof SolverError && e.code === "SPONSOR_BUDGET")) {
+        await this.#budgetStore.release(budgetReq).catch(() => {});
+      }
       throw e;
     }
   }
