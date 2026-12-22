@@ -2,16 +2,6 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
-## 2026-12-22 — Base64 circuit artifacts removed
-
-Depth-27 wasm/zkey are real binaries in `packages/circuits/build/`
-(sha256 7c26260c… / 150be03d…), legacy depth-20 binaries restored under
-`legacy-depth20/`, hashes recorded in
-`packages/circuits/artifact-manifest.json`. The snapshot-push base64
-parts (`depth27-artifacts/*.b64`) and the prepare-assets decode fallback
-are deleted; CI now fails if a `.b64` file or decode fallback returns.
-Testnet single-party setup unchanged; ceremony set still to come.
-
 ## 2026-12-22 — Zero-cost serverless relay (no tunnel/VPS)
 
 Per-chain EVM relay sponsor (Base/Elysium/BNB/Celo/Robinhood
@@ -1051,3 +1041,14 @@ Branch `design/brand-app`, built on `samy-redesign`. Preview only, not on main.
 - Landing, app shell, docs and README: one positioning line (Send normal. Receive private. Claim anywhere.), six chains everywhere, no invented balances or activity amounts in marketing, business tools (payroll, POS, checkout) named plainly, honest testnet/operator trust.
 - OG/social cards regenerated (six chains, new positioning; was Sei-only).
 - App CSS v4: tab bar, sidebar, focus states, dark-mode tokens, mobile overflow, reduced motion.
+
+## 2026-12-22 — Base64 circuit artifacts removed
+
+Depth-27 wasm/zkey are real binaries in `packages/circuits/build/`
+(sha256 7c26260c… / 150be03d…), legacy depth-20 binaries restored under
+`legacy-depth20/`, hashes recorded in
+`packages/circuits/artifact-manifest.json`. The snapshot-push base64
+parts (`depth27-artifacts/*.b64`) and the prepare-assets decode fallback
+are deleted; CI now fails if a `.b64` file or decode fallback returns.
+Testnet single-party setup unchanged; ceremony set still to come.
+
