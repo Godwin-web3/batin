@@ -2,7 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Hex, PublicClient, Account } from "viem";
 import type { ScanResult, Tag, NameProof } from "@batin/sdk";
-import { deriveKeys, signName, signTag, signShieldAuth, signAuth, type ShieldAuth } from "@batin/sdk";
+import { clearScanMemo, deriveKeys, signName, signTag, signShieldAuth, signAuth, type ShieldAuth } from "@batin/sdk";
 import { loadVault, saveVault, createVault, unlockWithPasskey, unlockWithPassphrase, importBackup, importCloudBackup, entryAccount, localKey, forgetDevice, setPassphrase as sealWithPassphrase, addPasskey as sealWithPasskey, type StoredVault, type NewWallet } from "@/lib/wallet/vault";
 import { uploadCloudBackup, downloadCloudBackup } from "@/lib/wallet/cloud-backup";
 import { rememberMine } from "@/lib/wallet/tags";
@@ -427,6 +427,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setRobinhoodWallet(null); setRobinhoodState(null); setRobinhoodSyncError(null); robinhoodWalletRef.current = null;
     setStellarBalance(null); setStellarSyncError(null); setStellarNotWired(false);
     registerStellarWallet(null);
+    clearScanMemo(); // decrypted plaintexts/link secrets must not outlive lock
     walletRef.current = null; lk.current = null; seedRef.current?.fill(0); seedRef.current = null;
     setPhase(loadVault() ? "locked" : "none");
   }, []);

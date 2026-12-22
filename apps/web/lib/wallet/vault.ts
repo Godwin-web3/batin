@@ -45,7 +45,10 @@ export function loadVault(): StoredVault | null {
 }
 export function saveVault(v: StoredVault) { localStorage.setItem(VAULT_KEY, JSON.stringify(v)); }
 export function forgetDevice() {
-  for (const k of Object.keys(localStorage)) if (k.startsWith("batin.v1.")) localStorage.removeItem(k);
+  // batin.v2.* is the pool event cache (public data, but sync state a
+  // forgotten wallet should not leave behind — audit H7/medium).
+  for (const k of Object.keys(localStorage))
+    if (k.startsWith("batin.v1.") || k.startsWith("batin.v2.")) localStorage.removeItem(k);
 }
 
 export type NewWallet = NewWalletHow;

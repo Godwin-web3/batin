@@ -2,6 +2,22 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-22 (branch fix/audit-archive, not deployed) — Audit H7 archive trust completion
+
+Archives/caches are hints, RPC authoritative on overlap, in web wallet,
+SDK and server archive: hard bounds before allocation (leafIndex, event
+count, ciphertext/body size — was a sync DoS incl. the unauthenticated
+contribution endpoint), conflicts drop the hint/cache and resync from
+RPC (fail closed if retention prevents it) instead of first-write-wins
+persisting/re-contributing poison, SDK nullifiers no longer union-merged,
+archive adoption verifies nullifiers + deposits on-chain on top of the
+known-root leaf check, Stellar wallet refuses archive sync without a
+view source to verify the root against the pool, `clearScanMemo()` wired
+to web lock and forget-device clears event caches. Ciphertexts older
+than the RPC overlap remain unauthenticated residual (docs/archive-trust.md).
+Circuit unchanged. SDK tests 156/156, web tests 114/114, typechecks clean.
+Branch only: not merged, not deployed.
+
 ## 2026-12-22 (branch feat/serverless-stellar, not deployed) — Serverless Stellar relay
 
 `/api/solver/stellar-relay/info|transact|approve` now runs inside Vercel

@@ -52,3 +52,16 @@ export const ASSET_CNGN = 4n;
 
 /** Range-check width for amounts and fees. */
 export const AMOUNT_BITS = 96n;
+
+/** Archive/cache resource bounds (audit H7). Archives and local caches are
+ *  untrusted hints: without caps, one poisoned entry with a huge leafIndex
+ *  (or a giant event list / ciphertext) turns sync into an allocation DoS
+ *  before any root check runs. These caps are deliberately far above the
+ *  beta pool caps ($2,500/pool) and far below 2^depth; raise them in
+ *  lockstep (SDK + web + server) well before a real pool approaches them —
+ *  hitting a cap fails sync closed, it never truncates history silently. */
+export const MAX_POOL_LEAVES = 100_000;
+export const MAX_ARCHIVE_EVENTS = 100_000;
+export const MAX_ARCHIVE_BYTES = 48 * 1024 * 1024;
+/** Real note ciphertexts are 113 bytes (noteenc.ts); allow format headroom. */
+export const MAX_CIPHERTEXT_BYTES = 512;
