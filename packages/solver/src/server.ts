@@ -32,6 +32,7 @@ import { Solver, publicQuote } from "./solver.ts";
 import { MockPayoutAdapter, EvmPayoutAdapter } from "./payout.ts";
 import { createViemSigner } from "./evmSigner.ts";
 import { assertKeySeparation, loadRoleKey, type KeyRole } from "./keys.ts";
+import { resolveSeeds } from "./seeds.ts";
 import {
   MockSeiWatcher,
   SdkPoolScanner,
@@ -256,6 +257,13 @@ export function createSolverServer(opts: {
           robinhoodSendAvailable: Boolean(robinhoodRelay),
           stellarRelayAvailable: Boolean(stellarRelay),
           stellarSendAvailable: Boolean(stellarRelay),
+          keyRoles: keyRolesHealth(config),
+          seedSeparation: {
+            production: config.seeds.production,
+            custodyConfigured: Boolean(config.seeds.custody.hex || config.seeds.custody.file),
+            proverConfigured: Boolean(config.seeds.prover.hex || config.seeds.prover.file),
+            legacyCustodyConfigured: Boolean(config.seeds.legacyCustody.hex || config.seeds.legacyCustody.file),
+          },
           time: new Date().toISOString(),
         });
       }
@@ -396,6 +404,26 @@ export function createSolverServer(opts: {
  * restart recovery. Fails fast on unsafe or incomplete combinations rather
  * than silently never detecting claims or paying pretend money.
  */
+/** Public role addresses for /health (audit H2: publish role addresses).
+ *  Addresses only, never key material. Nulls when a role is not in use or
+ *  its key is missing (startup gate already refused production misconfig). */
+export function keyRolesHealth(config: SolverConfig) {
+  const roles: Partial<Record<KeyRole, string>> = {};
+  let separated = false;
+  try {
+    const addrs = assertKeySeparation(config.keys, rolesInUse(config));
+    Object.assign(roles, addrs);
+    separated = new Set(Object.values(addrs).map((a) => a.toLowerCase())).size === Object.keys(addrs).length;
+  } catch { /* health must not crash; startup gate owns refusal */ }
+  return {
+    production: config.keys.production,
+    splitEnforced: config.keys.requireSplitKeys,
+    separated,
+    roles,
+    rescue: config.keys.rescueAddress,
+  };
+}
+
 /** EVM key roles this deployment actually loads (for the separation gate). */
 export function rolesInUse(config: SolverConfig): KeyRole[] {
   if (config.demoMode) return [];
@@ -706,6 +734,9 @@ export function buildStellarRelay(config: SolverConfig): StellarRelay | null {
     secret: config.stellarAspSecret, keyFile: config.stellarAspKeyFile,
     label: "Stellar ASP poster", envNames: ["STELLAR_ASP_SECRET"],
   });
+  if (relayerKp.publicKey() === aspKp.publicKey()) {
+    throw new Error("Stellar relayer and ASP secrets are the same account; split keys are required.");
+  }
   return new StellarRelay({
     relayerKp, aspKp, rpcUrl: config.stellarRpcUrl, poolId: config.stellarPoolId,
   });
@@ -715,7 +746,8 @@ export function buildStellarRelay(config: SolverConfig): StellarRelay | null {
 export function buildShieldRequester(config: SolverConfig): ShieldRequester | null {
   if (config.demoMode || config.watcherMode !== "sdk") return null;
   return new ShieldRequester({
-    seed: loadSolverSeed(config),
+    // Prover seed (shield proving wallet), separate from quote/custody.
+    seed: resolveSeeds(config.seeds, ["quote", "prover"]).prover,
     prover: createSnarkjsProver({ wasmPath: config.circuitWasmPath, zkeyPath: config.circuitZkeyPath }),
     baseProver: baseProver(config),
     rpcs: { sei: config.seiRpcUrl, base: config.rpcUrls[84532], elysium: config.elysiumRpcUrl, bnb: config.bnbRpcUrl, celo: config.celoRpcUrl, robinhood: config.robinhoodRpcUrl },
@@ -736,10 +768,15 @@ export function buildShieldAddresses(
         label: "Stellar ASP poster", envNames: ["STELLAR_ASP_SECRET"],
       })
     : null;
+  const seeds = resolveSeeds(config.seeds, ["quote", "custody", "prover"]);
   const svc = new ShieldAddresses({
     file: path.join(path.dirname(config.ledgerPath), "shield-addresses.json"),
     evmPrivateKey: loadRoleKey(config.keys, "sweeper"),
-    seed: loadSolverSeed(config),
+    // Custody seed derives Sei/Stellar operator accounts; legacy custody
+    // sweeps pre-rotation addresses only.
+    seed: seeds.custody,
+    legacyCustodySeed: seeds.legacyCustody,
+    proverSeed: seeds.prover,
     prover,
     groth16: createSnarkjsProver({ wasmPath: config.circuitWasmPath, zkeyPath: config.circuitZkeyPath }),
     stellarAsp,

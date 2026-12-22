@@ -372,6 +372,7 @@ export function serverlessQuotesHealth() {
     privateBnbAvailable: m["private-bnb"].enabled,
     privateCeloAvailable: m["private-celo"].enabled,
     inventoryChains: b.plan.inventoryChains,
+    keyRoles: b.plan.keyRoles,
     lastTick: b.service?.lastTick ?? null,
   };
 }

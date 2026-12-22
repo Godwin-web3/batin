@@ -639,7 +639,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     },
     signName: (name) => {
       if (!seedRef.current || !address) throw new Error("Unlock the wallet first.");
-      return signName(deriveKeys(seedRef.current).viewKey, name, address, { chainId: BigInt(NETWORK.chainId), contract: CONTRACTS.names, nonce: 0n });
+      return signName(deriveKeys(seedRef.current), name, address, { chainId: BigInt(NETWORK.chainId), contract: CONTRACTS.names, nonce: 0n });
     },
     signShield: (action, slotId = "") => {
       if (!seedRef.current || !address) throw new Error("Unlock the wallet first.");

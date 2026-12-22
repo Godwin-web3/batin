@@ -28,15 +28,16 @@ contract MockPoseidon5 {
 }
 contract MockPool {
     MockToken public token; uint256 public leafFeeWei; uint256 public depositsCloseAt;
-    uint256 public backing; uint256 public cap = type(uint256).max;
+    uint256 public backing; uint256 public cap = type(uint256).max; uint256 public minDeposit;
     constructor(MockToken t) { token = t; }
     function assetToken(uint256) external view returns (address) { return address(token); }
     function assetConfig(uint256 id) external view returns (uint256, address, uint256, uint256, uint256) {
-        return (id, address(token), 500e6, cap, 0);
+        return (id, address(token), 500e6, cap, minDeposit);
     }
     function setLeafFeeWei(uint256 v) external { leafFeeWei = v; }
     function setCloseAt(uint256 v) external { depositsCloseAt = v; }
     function setCap(uint256 v) external { cap = v; }
+    function setMinDeposit(uint256 v) external { minDeposit = v; }
     function setBacking(uint256 v) external { backing = v; }
     function backingTotal(uint256) external view returns (uint256) { return backing; }
     function shield(IBatinPoolShield.Proof calldata, IBatinPoolShield.TxArgs calldata args, IBatinPoolShield.ExtData calldata)
@@ -50,14 +51,15 @@ contract MockPool {
 }
 
 contract EscrowShieldTest is Test {
-    uint256 constant TAG = 12345; uint256 constant OWNER = 777; uint256 constant BLINDING = 999;
+    uint256 TAG; uint256 constant OWNER = 777; uint256 constant BLINDING = 999;
     uint256 constant VIEW_SK = 7;
     MockToken token; IPoseidon5 poseidon; MockPool pool; EscrowShieldFactory factory;
     uint256 viewX; uint256 viewY;
     address sweeper = address(0xBEEF); address attacker = address(0xBAD);
     function setUp() public {
         token = new MockToken(); poseidon = IPoseidon5(Poseidon5Fixture.deploy()); pool = new MockPool(token);
-        factory = new EscrowShieldFactory(address(pool), 2, address(token), 1_000_000, address(poseidon), TAG);
+        factory = new EscrowShieldFactory(address(pool), 2, address(token), 1_000_000, address(poseidon));
+        TAG = factory.tagCommitment(); // factory derives the tag; tests must use the real one
         (uint256 bx, uint256 by) = BabyJubJub.base();
         (viewX, viewY) = BabyJubJub.mul(bx, by, VIEW_SK);
     }
@@ -150,6 +152,54 @@ contract EscrowShieldTest is Test {
         (uint256 rx, uint256 ry, uint256 s) = _escapeSig(escrow, to, 0);
         EscrowShield(escrow).escape(to, rx, ry, s);
         assertEq(token.balanceOf(to), 10_000_000);
+    }
+    // Audit 2026-12-22 escrow trap: escape must open when cap headroom is
+    // below one minimum shield, even though backing < cap and sunset is
+    // far away -- otherwise the balance can never be swept or recovered.
+    function test_escapeWhenHeadroomBelowMinDeposit() public {
+        address escrow = _deploy(); token.mint(escrow, 10_000_000);
+        pool.setMinDeposit(1_000_000); // $1 min
+        pool.setCap(5_000_000); pool.setBacking(4_500_000); // headroom $0.50 < min
+        assertTrue(EscrowShield(escrow).escapeOpen());
+        address to = address(0xCAFE);
+        (uint256 rx, uint256 ry, uint256 s) = _escapeSig(escrow, to, 0);
+        EscrowShield(escrow).escape(to, rx, ry, s);
+        assertEq(token.balanceOf(to), 10_000_000);
+    }
+    // Dust below minDeposit can never be swept (pool rejects < min), so
+    // escape opens for it at any time; at/above min with headroom it stays shut.
+    function test_escapeWhenBalanceBelowMinDeposit() public {
+        address escrow = _deploy(); token.mint(escrow, 500_000); // $0.50 dust
+        pool.setMinDeposit(1_000_000);
+        pool.setCap(2_500_000_000); pool.setBacking(0);
+        assertTrue(EscrowShield(escrow).escapeOpen());
+        address to = address(0xCAFE);
+        (uint256 rx, uint256 ry, uint256 s) = _escapeSig(escrow, to, 0);
+        EscrowShield(escrow).escape(to, rx, ry, s);
+        assertEq(token.balanceOf(to), 500_000);
+        // Refill at/above min: escape closes again (sweep is the path).
+        token.mint(escrow, 1_000_000);
+        assertFalse(EscrowShield(escrow).escapeOpen());
+        (uint256 rx2, uint256 ry2, uint256 s2) = _escapeSig(escrow, to, 1);
+        vm.expectRevert(EscrowShield.PoolStillOpen.selector);
+        EscrowShield(escrow).escape(to, rx2, ry2, s2);
+    }
+    // Headroom exactly == min still fits a minimum shield: escape stays shut.
+    // minDeposit == 0 (legacy pools) keeps the old sunset/cap-only rule.
+    function test_escapeStaysShutWhenMinShieldFits_andMinZeroLegacy() public {
+        address escrow = _deploy(); token.mint(escrow, 10_000_000);
+        pool.setMinDeposit(1_000_000);
+        pool.setCap(5_000_000); pool.setBacking(4_000_000); // headroom == min
+        assertFalse(EscrowShield(escrow).escapeOpen());
+        pool.setMinDeposit(0); pool.setBacking(4_999_999); // headroom 1 wei, no min
+        assertFalse(EscrowShield(escrow).escapeOpen());
+    }
+    // Factory derives the tag; it must equal the SDK derivation exactly.
+    function test_factoryDerivesTagCommitment() public view {
+        uint256 expected = uint256(keccak256(bytes("sei-private-pay/v1/commitment")))
+            % 21888242871839275222246405745257275088548364400416034343698204186575808495617;
+        assertEq(factory.tagCommitment(), expected);
+        assertTrue(expected != 0);
     }
     function test_leafFeeForwarded() public {
         pool.setLeafFeeWei(1000);

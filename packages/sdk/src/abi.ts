@@ -3746,6 +3746,19 @@ export const ESCROW_SHIELD_ABI_V2 = [
  },
  {
   "type": "function",
+  "name": "escapeOpen",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "bool",
+    "internalType": "bool"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
   "name": "feeWindowStart",
   "inputs": [],
   "outputs": [
@@ -4127,11 +4140,6 @@ export const ESCROW_FACTORY_ABI_V2 = [
     "name": "_poseidon5",
     "type": "address",
     "internalType": "address"
-   },
-   {
-    "name": "_tagCommitment",
-    "type": "uint256",
-    "internalType": "uint256"
    }
   ],
   "stateMutability": "nonpayable"

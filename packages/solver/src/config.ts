@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CHAINS } from "./chains.ts";
 import { loadKeyConfig, type SolverKeyConfig } from "./keys.ts";
+import { loadSeedConfig, type SolverSeeds } from "./seeds.ts";
 
 const solverRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
@@ -33,9 +34,13 @@ export interface SolverConfig {
   seiPollMs: number;
   /** Where the pool-event cache (public chain data) is persisted between restarts. */
   seiCachePath: string;
-  /** Solver Batin seed: hex env var, or a file containing hex. Exactly one, outside demo/mock. */
+  /** Quote seed: hex env var, or a file containing hex. Exactly one, outside demo/mock. */
   solverSeedHex: string | null;
   solverSeedFile: string | null;
+  /** Quote/custody/prover seed separation (seeds.ts). Custody = Sei/Stellar
+   *  shield operators; prover = shield proving wallet. Production requires
+   *  all three present and pairwise distinct. */
+  seeds: SolverSeeds;
   /** Legacy single EVM key (migration fallback for every role). Prefer keys.roles. */
   evmPrivateKey: string | null;
   evmKeyFile: string | null;
@@ -211,6 +216,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     seiCachePath: env.SEI_CACHE_PATH || path.join(path.dirname(ledgerPath), "pool-events.json"),
     solverSeedHex: env.SOLVER_SEED_HEX || null,
     solverSeedFile: env.SOLVER_SEED_FILE || null,
+    seeds: loadSeedConfig(env),
     evmPrivateKey: env.SOLVER_EVM_PRIVATE_KEY || null,
     evmKeyFile: env.SOLVER_EVM_KEY_FILE || null,
     keys: loadKeyConfig(env),

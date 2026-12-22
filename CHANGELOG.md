@@ -2,6 +2,25 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-22 (branch fix/audit-contracts, not deployed) — Audit Slice D: contracts/deploy/keys
+
+Fail-closed split keys in production across solver + serverless
+relay/shield/quotes + Sei/Stellar (legacy shared key fills no role,
+duplicate role addresses disable the module, role addresses in health,
+quote/custody/prover seed separation with legacy-custody sweep window;
+`docs/key-rotation.md`). DeployMainnet guards: ceremony-manifest
+verifier codehash pin, derived TAG, beta-range asserts (poolCap
+<=$2,500, maxDeposit <=$50, min $1, sunset 80-100d, leaf-fee cap),
+pre-broadcast simulation. Escrow escape also opens when pool headroom
+< minDeposit or escrow balance < minDeposit (creation code changed:
+new escrow addresses rotate, pins regenerated). BatinNames:
+constructor-seeded reserved official names, no admin key, name
+authority moved to a dedicated auth key (view key never shareable,
+`docs/security/view-key-authority.md`). Beta caps sign-off doc
+(poolCap hard, per-user/tx app-level). Forge 121 pass, solver 118,
+web 113. Branch only: not merged, not deployed; production deploy
+requires split keys/seeds in env first.
+
 ## 2026-12-22 (branch feat/serverless-stellar, not deployed) — Serverless Stellar relay
 
 `/api/solver/stellar-relay/info|transact|approve` now runs inside Vercel

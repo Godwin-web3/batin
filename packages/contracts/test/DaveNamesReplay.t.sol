@@ -8,67 +8,85 @@ import {BabyJubJub} from "../src/BabyJubJub.sol";
 /// (label || chainid || contract || node || nonce). A signature must not
 /// replay across chains, across name-contract instances, from claim to
 /// move, or after a move bumps the nonce.
+/// Audit 2026-12-22: signatures are by the AUTH key (SK_AUTH), never the
+/// viewing key (SK_VIEW). A view-key signature must not claim or move.
 contract DaveNamesReplayTest is Test {
-    uint256 constant SK = 7;
+    uint256 constant SK_AUTH = 7;
+    uint256 constant SK_VIEW = 11;
     uint256 constant OWNER = 777;
     BatinNames names;
     uint256 viewX; uint256 viewY;
+    uint256 authX; uint256 authY;
 
     function setUp() public {
-        names = new BatinNames();
+        names = new BatinNames(new BatinNames.Seed[](0));
         (uint256 bx, uint256 by) = BabyJubJub.base();
-        (viewX, viewY) = BabyJubJub.mul(bx, by, SK);
+        (viewX, viewY) = BabyJubJub.mul(bx, by, SK_VIEW);
+        (authX, authY) = BabyJubJub.mul(bx, by, SK_AUTH);
     }
 
-    function _sign(BatinNames target, string memory label, string memory name, uint256 ownerPub,
-        uint256 px, uint256 py, uint256 nonce) internal view returns (uint256 rx, uint256 ry, uint256 s)
-    {
+    struct SignArgs {
+        BatinNames target; string label; string name; uint256 ownerPub;
+        uint256 px; uint256 py; uint256 ax; uint256 ay; uint256 nonce; uint256 sk;
+    }
+    function _sign(SignArgs memory a) internal view returns (uint256 rx, uint256 ry, uint256 s) {
         uint256 k = 424242;
         (uint256 bx, uint256 by) = BabyJubJub.base();
         (rx, ry) = BabyJubJub.mul(bx, by, k);
-        uint256 e = _challenge(target, label, name, ownerPub, px, py, nonce, rx, ry);
+        bytes32 domain = keccak256(abi.encode(a.label, block.chainid, address(a.target), keccak256(bytes(a.name)), a.nonce));
+        uint256 e = uint256(keccak256(abi.encode(domain, a.ownerPub, a.px, a.py, a.ax, a.ay, rx, ry))) % BabyJubJub.L;
         if (e == 0) e = 1;
-        s = addmod(k, mulmod(e, SK, BabyJubJub.L), BabyJubJub.L);
+        s = addmod(k, mulmod(e, a.sk, BabyJubJub.L), BabyJubJub.L);
     }
-
-    function _challenge(BatinNames target, string memory label, string memory name, uint256 ownerPub,
-        uint256 px, uint256 py, uint256 nonce, uint256 rx, uint256 ry) internal view returns (uint256 e)
+    function _args(string memory label, uint256 ownerPub, uint256 nonce, uint256 sk)
+        internal view returns (SignArgs memory)
     {
-        bytes32 domain = keccak256(abi.encode(label, block.chainid, address(target), keccak256(bytes(name)), nonce));
-        e = uint256(keccak256(abi.encode(domain, ownerPub, px, py, rx, ry))) % BabyJubJub.L;
+        return SignArgs(names, label, "ada", ownerPub, viewX, viewY, authX, authY, nonce, sk);
     }
 
     function test_claimSigNotReplayableAcrossChainOrContract() public {
-        (uint256 rx, uint256 ry, uint256 s) = _sign(names, "batin-name-v1", "ada", OWNER, viewX, viewY, 0);
-        // Other chain: same sig, different chainid domain.
+        (uint256 rx, uint256 ry, uint256 s) =
+            _sign(_args("batin-name-v2", OWNER, 0, SK_AUTH));
         vm.chainId(block.chainid + 1);
         vm.expectRevert(BatinNames.BadSignature.selector);
-        names.claim("ada", OWNER, viewX, viewY, rx, ry, s);
+        names.claim("ada", OWNER, viewX, viewY, authX, authY, rx, ry, s);
         vm.chainId(block.chainid - 1);
-        // Other contract instance on same chain.
-        BatinNames other = new BatinNames();
+        BatinNames other = new BatinNames(new BatinNames.Seed[](0));
         vm.expectRevert(BatinNames.BadSignature.selector);
-        other.claim("ada", OWNER, viewX, viewY, rx, ry, s);
-        // Intended target still accepts exactly once.
-        names.claim("ada", OWNER, viewX, viewY, rx, ry, s);
+        other.claim("ada", OWNER, viewX, viewY, authX, authY, rx, ry, s);
+        names.claim("ada", OWNER, viewX, viewY, authX, authY, rx, ry, s);
         vm.expectRevert(BatinNames.Taken.selector);
-        names.claim("ada", OWNER, viewX, viewY, rx, ry, s);
+        names.claim("ada", OWNER, viewX, viewY, authX, authY, rx, ry, s);
     }
 
     function test_claimSigNotUsableAsMove_andMoveReplayAfterNonceBump() public {
-        (uint256 rx, uint256 ry, uint256 s) = _sign(names, "batin-name-v1", "ada", OWNER, viewX, viewY, 0);
-        names.claim("ada", OWNER, viewX, viewY, rx, ry, s);
-        // Claim label != move label.
+        (uint256 rx, uint256 ry, uint256 s) =
+            _sign(_args("batin-name-v2", OWNER, 0, SK_AUTH));
+        names.claim("ada", OWNER, viewX, viewY, authX, authY, rx, ry, s);
         vm.expectRevert(BatinNames.BadSignature.selector);
-        names.move("ada", OWNER, viewX, viewY, rx, ry, s);
-        // Legit move (nonce 0) to a new ownerPub, same view key.
-        (uint256 mrx, uint256 mry, uint256 ms) = _sign(names, "batin-name-move-v1", "ada", 888, viewX, viewY, 0);
-        names.move("ada", 888, viewX, viewY, mrx, mry, ms);
-        // Replay of the same move sig now fails: nonce bumped to 1.
+        names.move("ada", OWNER, viewX, viewY, authX, authY, rx, ry, s);
+        (uint256 mrx, uint256 mry, uint256 ms) =
+            _sign(_args("batin-name-move-v2", 888, 0, SK_AUTH));
+        names.move("ada", 888, viewX, viewY, authX, authY, mrx, mry, ms);
         vm.expectRevert(BatinNames.BadSignature.selector);
-        names.move("ada", 888, viewX, viewY, mrx, mry, ms);
-        // And the original claim sig cannot resurrect the old record.
+        names.move("ada", 888, viewX, viewY, authX, authY, mrx, mry, ms);
         vm.expectRevert(BatinNames.Taken.selector);
-        names.claim("ada", OWNER, viewX, viewY, rx, ry, s);
+        names.claim("ada", OWNER, viewX, viewY, authX, authY, rx, ry, s);
+    }
+
+    /// The viewing key alone must never claim or move a name.
+    function test_viewKeyCannotClaimOrMove() public {
+        (uint256 rx, uint256 ry, uint256 s) =
+            _sign(_args("batin-name-v2", OWNER, 0, SK_VIEW));
+        vm.expectRevert(BatinNames.BadSignature.selector);
+        names.claim("ada", OWNER, viewX, viewY, authX, authY, rx, ry, s);
+        // Legit auth claim, then view-key move attempt fails.
+        (uint256 arx, uint256 ary, uint256 as_) =
+            _sign(_args("batin-name-v2", OWNER, 0, SK_AUTH));
+        names.claim("ada", OWNER, viewX, viewY, authX, authY, arx, ary, as_);
+        (uint256 mrx, uint256 mry, uint256 ms) =
+            _sign(_args("batin-name-move-v2", 999, 0, SK_VIEW));
+        vm.expectRevert(BatinNames.BadSignature.selector);
+        names.move("ada", 999, viewX, viewY, authX, authY, mrx, mry, ms);
     }
 }

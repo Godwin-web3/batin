@@ -31,11 +31,19 @@ import {BatinNames} from "../src/BatinNames.sol";
 ///                              only for a regenerated Poseidon5; the test vector
 ///                              check still applies and a mismatch with the pin is
 ///                              logged loudly.
-///        TAG_COMMITMENT        optional; if set it must equal the value derived
-///                              here exactly as packages/sdk deriveTag() does.
+///        TAG_COMMITMENT        optional; if set it must equal the value the
+///                              factory constructor derives (deriveTag). The
+///                              tag is never a deploy parameter.
 ///        DEPLOY_BATIN_NAMES    optional "1" to also deploy BatinNames. Default off:
 ///                              names are canonical on Sei (deployments/atlantic-2.json)
 ///                              and no client reads them on these chains yet.
+///        BATIN_NAMES_SEED_COUNT + BATIN_NAMES_SEED_<i>_NAME/_OWNER_PUB/_VIEW_X/
+///        _VIEW_Y/_AUTH_X/_AUTH_Y
+///                              constructor-seeded reserved official names.
+///                              Seeding is constructor-only (no admin key), so
+///                              the list must be final before deploy. Count 0
+///                              deploys with reserved names unseeded (they
+///                              can never be claimed; loud warning logged).
 contract DeployEscrowFactories is Script {
     address constant BASE_SEPOLIA_USDC = 0x036CbD53842c5426634e7929541eC2318f3dCF7e;
     /// @dev Runtime codehash of circomlibjs poseidonContract.createCode(5), identical
@@ -91,16 +99,39 @@ contract DeployEscrowFactories is Script {
         }
         for (uint256 i = 0; i < assets.length; i++) {
             EscrowShieldFactory factory =
-                new EscrowShieldFactory(pool, assets[i].id, assets[i].token, maxFeeAbs, poseidon5, tag);
+                new EscrowShieldFactory(pool, assets[i].id, assets[i].token, maxFeeAbs, poseidon5);
             if (assets[i].id == 2) factoryId2 = address(factory);
             if (assets[i].id == 3) factoryId3 = address(factory);
         }
         if (vm.envOr("DEPLOY_BATIN_NAMES", uint256(0)) == 1) {
-            batinNames = address(new BatinNames());
+            batinNames = address(new BatinNames(_nameSeeds()));
         }
         vm.stopBroadcast();
 
         _readback(pool, poseidon5, factoryId2, factoryId3, batinNames, maxFeeAbs, tag);
+    }
+
+    /// @dev Reserved official-name seeds from env (see header). Validated by
+    ///      the BatinNames constructor; duplicates/bad points revert there.
+    function _nameSeeds() internal view returns (BatinNames.Seed[] memory seeds) {
+        uint256 count = vm.envOr("BATIN_NAMES_SEED_COUNT", uint256(0));
+        require(count <= 64, "BATIN_NAMES_SEED_COUNT > 64");
+        if (count == 0) {
+            console.log("WARNING: BatinNames deploying with NO seeded reserved names;");
+            console.log("reserved names (batin/support/...) will never resolve on this deployment.");
+        }
+        seeds = new BatinNames.Seed[](count);
+        for (uint256 i = 0; i < count; i++) {
+            string memory prefix = string.concat("BATIN_NAMES_SEED_", vm.toString(i), "_");
+            seeds[i] = BatinNames.Seed(
+                vm.envString(string.concat(prefix, "NAME")),
+                vm.envUint(string.concat(prefix, "OWNER_PUB")),
+                vm.envUint(string.concat(prefix, "VIEW_X")),
+                vm.envUint(string.concat(prefix, "VIEW_Y")),
+                vm.envUint(string.concat(prefix, "AUTH_X")),
+                vm.envUint(string.concat(prefix, "AUTH_Y"))
+            );
+        }
     }
 
     function _assets() internal view returns (Asset[] memory assets) {

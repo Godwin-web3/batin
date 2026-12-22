@@ -22,6 +22,10 @@ import { SolverError } from "../../../../packages/solver/src/errors.ts";
 import type {
   LedgerData, Quote, QuoteMode, SeiWatcher,
 } from "../../../../packages/solver/src/types.ts";
+import {
+  resolveRoleKey, duplicateRoleProblems, isProductionEnv, keyRolesHealth,
+  seedSeparationHealth, type KeyRolesHealth,
+} from "./key-separation-core.ts";
 
 export { SolverError, publicQuote };
 export type { Quote, QuoteMode, SolverConfig };
@@ -45,6 +49,8 @@ export interface QuotesEnvPlan {
   modes: Record<QuoteModeName, ModeGate>;
   /** Chains with INVENTORY_<chainId> set (public payout enablement). */
   inventoryChains: number[];
+  /** Public role addresses + separation problems (health). */
+  keyRoles: KeyRolesHealth;
 }
 
 const ROLE_ENV: Record<string, [string, string]> = {
@@ -103,11 +109,40 @@ export function planQuotesEnv(
   configEnv.WORKER_INTERVAL_MS = "0";
   configEnv.SOLVER_SEED_FILE = undefined;
 
-  const legacy = Boolean(env.SOLVER_EVM_PRIVATE_KEY);
+  const production = isProductionEnv(env);
+  // Production fail-closed (audit H2): legacy shared key satisfies no
+  // role, duplicate role addresses disable quotes, seed reuse disables
+  // quotes. Outside production the migration fallback is unchanged.
+  const legacy = Boolean(env.SOLVER_EVM_PRIVATE_KEY) && !production;
+  if (production) {
+    configEnv.SOLVER_EVM_PRIVATE_KEY = undefined;
+    configEnv.SOLVER_REQUIRE_SPLIT_KEYS = "1";
+    configEnv.BATIN_ENV = "production";
+    // Custody/prover seeds pass through for separation checking in the
+    // solver config; quotes themselves only load the quote seed.
+    configEnv.SOLVER_CUSTODY_SEED_HEX =
+      env.BATIN_SOLVER_CUSTODY_SEED_HEX || env.SOLVER_CUSTODY_SEED_HEX || undefined;
+    configEnv.SOLVER_PROVER_SEED_HEX =
+      env.BATIN_SOLVER_PROVER_SEED_HEX || env.SOLVER_PROVER_SEED_HEX || undefined;
+    configEnv.SOLVER_CUSTODY_SEED_LEGACY_HEX =
+      env.BATIN_SOLVER_CUSTODY_SEED_LEGACY_HEX || env.SOLVER_CUSTODY_SEED_LEGACY_HEX || undefined;
+  }
+  const resolvedRoles: Record<string, ReturnType<typeof resolveRoleKey>> = {};
+  for (const [role, [batinName, solverName]] of Object.entries(ROLE_ENV)) {
+    resolvedRoles[role] = resolveRoleKey(env, [batinName, solverName], []);
+  }
+  resolvedRoles.sweeper = resolveRoleKey(
+    env, ["BATIN_SOLVER_SWEEPER_KEY", "SOLVER_SWEEPER_PRIVATE_KEY"], []);
+  const duplicateProblems = production ? duplicateRoleProblems(resolvedRoles) : [];
+  const seedProblems = production
+    ? seedSeparationHealth(env).problems.filter((p) => p.includes("equals"))
+    : [];
   const coreMissing: string[] = [];
   if (!configEnv.SOLVER_HMAC_SECRET) coreMissing.push("SOLVER_HMAC_SECRET");
   if (!configEnv.SOLVER_SEED_HEX) coreMissing.push("BATIN_SOLVER_SEED_HEX");
   if (!roleKey.payout && !legacy) coreMissing.push("BATIN_SOLVER_PAYOUT_KEY");
+  for (const p of duplicateProblems) coreMissing.push(`split keys: ${p.problem}`);
+  for (const p of seedProblems) coreMissing.push(`seed separation: ${p}`);
   if (!opts.stateConfigured) {
     coreMissing.push("BATIN_SOLVER_STATE_BLOB_TOKEN (or BATIN_BACKUP_BLOB_TOKEN / BLOB_READ_WRITE_TOKEN)");
   }
@@ -134,6 +169,7 @@ export function planQuotesEnv(
     coreMissing,
     configured,
     inventoryChains,
+    keyRoles: keyRolesHealth(env),
     modes: {
       public: configured
         ? { enabled: true, reason: null }

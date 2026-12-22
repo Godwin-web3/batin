@@ -17,11 +17,19 @@
 // reads below the minimum next cycle.
 //
 // Env (names only, never logged):
-//   BATIN_SOLVER_SWEEPER_KEY   sweeper role key (fallback
-//                              BATIN_SOLVER_RELAY_KEY, then legacy
-//                              SOLVER_SWEEPER_PRIVATE_KEY /
-//                              SOLVER_EVM_PRIVATE_KEY)
-//   BATIN_SOLVER_SEED_HEX      solver seed (fallback SOLVER_SEED_HEX)
+//   BATIN_SOLVER_SWEEPER_KEY   sweeper role key. Production fail-closed
+//                              (audit H2): no relay/legacy fallback, and
+//                              sweeper address must differ from relay/ASP.
+//                              Non-production fallback: relay key, then
+//                              SOLVER_SWEEPER_PRIVATE_KEY / legacy.
+//   BATIN_SOLVER_CUSTODY_SEED_HEX  custody seed: Sei/Stellar shield
+//                              operator derivation. Production requires
+//                              it, distinct from quote + prover seeds.
+//   BATIN_SOLVER_PROVER_SEED_HEX   prover seed: shield proving wallet.
+//   BATIN_SOLVER_CUSTODY_SEED_LEGACY_HEX  previous custody seed,
+//                              sweep-only during rotation.
+//   BATIN_SOLVER_SEED_HEX      quote seed (fallback SOLVER_SEED_HEX);
+//                              non-production custody/prover fallback.
 //   STELLAR_ASP_SECRET         optional; without it Stellar shield
 //                              addresses report unavailable
 //   SOLVER_RECEIPTS_SECRET     required in production (checkout paid
@@ -48,6 +56,9 @@ import {
   emptyShieldState, normalizeShieldState, mergeShieldState, shieldStateEqual,
   parseHexKey, parseSeedHex, secretEqual, tickDue, type ShieldStateDoc,
 } from "./serverless-shield-core.ts";
+import {
+  resolveRoleKey, duplicateRoleProblems, isProductionEnv, seedSeparationHealth,
+} from "./key-separation-core.ts";
 
 export { SolverError, secretEqual };
 
@@ -57,23 +68,58 @@ const LEASE_NAME = "shield";
 
 interface ShieldConfig {
   sweeperKey: `0x${string}`;
+  /** Custody seed (Sei/Stellar operator derivation). */
   seed: Uint8Array;
+  legacyCustodySeed: Uint8Array | null;
+  /** Prover seed (shield proving wallet). */
+  proverSeed: Uint8Array;
   stellarAsp: unknown | null;
   escrowRegistry: ReturnType<typeof parseEscrowRegistry>;
   rpcs: Record<string, string>;
 }
 
 function config(): ShieldConfig | null {
-  const sweeperKey = parseHexKey(process.env.BATIN_SOLVER_SWEEPER_KEY)
-    ?? parseHexKey(process.env.BATIN_SOLVER_RELAY_KEY)
-    ?? parseHexKey(process.env.SOLVER_SWEEPER_PRIVATE_KEY)
-    ?? parseHexKey(process.env.SOLVER_EVM_PRIVATE_KEY);
-  const seed = parseSeedHex(process.env.BATIN_SOLVER_SEED_HEX)
+  const production = isProductionEnv(process.env);
+  const sweeper = resolveRoleKey(
+    process.env,
+    ["BATIN_SOLVER_SWEEPER_KEY", "SOLVER_SWEEPER_PRIVATE_KEY"],
+    ["BATIN_SOLVER_RELAY_KEY", "SOLVER_EVM_PRIVATE_KEY"],
+  );
+  const sweeperKey = sweeper.key;
+  const quoteSeed = parseSeedHex(process.env.BATIN_SOLVER_SEED_HEX)
     ?? parseSeedHex(process.env.SOLVER_SEED_HEX);
-  if (!sweeperKey || !seed || !solverStateConfigured()) return null;
+  const custodySeed = parseSeedHex(process.env.BATIN_SOLVER_CUSTODY_SEED_HEX)
+    ?? parseSeedHex(process.env.SOLVER_CUSTODY_SEED_HEX);
+  const proverSeedEnv = parseSeedHex(process.env.BATIN_SOLVER_PROVER_SEED_HEX)
+    ?? parseSeedHex(process.env.SOLVER_PROVER_SEED_HEX);
+  const legacyCustodySeed = parseSeedHex(process.env.BATIN_SOLVER_CUSTODY_SEED_LEGACY_HEX)
+    ?? parseSeedHex(process.env.SOLVER_CUSTODY_SEED_LEGACY_HEX);
+  if (production) {
+    // Fail closed: own sweeper key distinct from relay/ASP, separate
+    // custody + prover seeds distinct from quote seed and each other.
+    const relay = resolveRoleKey(process.env,
+      ["BATIN_SOLVER_RELAY_KEY", "SOLVER_RELAY_PRIVATE_KEY", "SOLVER_RELAY_KEY"], []);
+    const asp = resolveRoleKey(process.env,
+      ["BATIN_SOLVER_ASP_KEY", "SOLVER_ASP_PRIVATE_KEY", "SOLVER_ASP_KEY"], []);
+    const problems = duplicateRoleProblems({ sweeper, relay, asp });
+    if (!sweeperKey || problems.length > 0) {
+      console.error(`serverless shield disabled (production key separation): ${
+        problems[0]?.problem ?? "sweeper role has no own key (legacy/relay fallback refused)"}`);
+      return null;
+    }
+    const seedHealth = seedSeparationHealth(process.env);
+    if (!custodySeed || !proverSeedEnv || seedHealth.problems.length > 0) {
+      console.error(`serverless shield disabled (production seed separation): ${
+        seedHealth.problems[0] ?? "custody/prover seed missing"}`);
+      return null;
+    }
+  }
+  const seed = custodySeed ?? quoteSeed;
+  const proverSeed = proverSeedEnv ?? quoteSeed ?? seed;
+  if (!sweeperKey || !seed || !proverSeed || !solverStateConfigured()) return null;
   // Receipts are how checkout detects payment; in production refuse to
   // run half-configured (watcher sweeping, detection silently off).
-  if (process.env.NODE_ENV === "production" && !process.env.SOLVER_RECEIPTS_SECRET?.trim()) return null;
+  if (production && !process.env.SOLVER_RECEIPTS_SECRET?.trim()) return null;
   let stellarAsp: unknown | null = null;
   const stellarSecret = process.env.STELLAR_ASP_SECRET?.trim();
   if (stellarSecret) {
@@ -85,7 +131,7 @@ function config(): ShieldConfig | null {
   catch (e) { console.error("serverless shield: bad ESCROW_REGISTRY_JSON:", (e as Error).message); return null; }
   const rpc = (name: string, fallback: string) => process.env[name]?.trim() || fallback;
   return {
-    sweeperKey, seed, stellarAsp, escrowRegistry,
+    sweeperKey, seed, legacyCustodySeed, proverSeed, stellarAsp, escrowRegistry,
     rpcs: {
       sei: rpc("SEI_RPC_URL", "https://evm-rpc-testnet.sei-apis.com"),
       base: rpc("BASE_SEPOLIA_RPC_URL", "https://base-sepolia-rpc.publicnode.com"),
@@ -106,6 +152,7 @@ export function shieldServerlessStatus() {
     shieldAddressAvailable: Boolean(c),
     shieldStellarAvailable: Boolean(c?.stellarAsp),
     shieldReceiptsAvailable: Boolean(c),
+    seedSeparation: seedSeparationHealth(process.env),
   };
 }
 
@@ -211,7 +258,7 @@ async function hydrate(cfg: ShieldConfig, origin: string): Promise<Hydrated> {
   };
 
   const prover = new ShieldRequester({
-    seed: cfg.seed,
+    seed: cfg.proverSeed,
     prover: lazyProver(origin, "depth20") as never,
     baseProver: lazyProver(origin, "depth27") as never,
     rpcs: cfg.rpcs,
@@ -220,6 +267,8 @@ async function hydrate(cfg: ShieldConfig, origin: string): Promise<Hydrated> {
     file,
     evmPrivateKey: cfg.sweeperKey as never,
     seed: cfg.seed,
+    legacyCustodySeed: cfg.legacyCustodySeed,
+    proverSeed: cfg.proverSeed,
     prover,
     groth16: lazyProver(origin, "depth20") as never,
     stellarAsp: cfg.stellarAsp as never,

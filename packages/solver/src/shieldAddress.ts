@@ -4,13 +4,14 @@
 //
 // Per chain:
 //  - Base/Elysium/BNB/Celo: per-user CREATE2 ShieldVault (operator sweep).
-//  - Sei: per-user operator EOA derived from the solver seed. A factory
+//  - Sei: per-user operator EOA derived from the CUSTODY seed (separate
+//    from the quote/prover seeds; seeds.ts). A factory
 //    deploy costs ~0.05 test SEI at Atlantic-2's 50 gwei base fee and the
 //    solver float cannot carry it yet; the EOA needs no deploy and the
 //    operator trust is the same as the vault's (operator could redirect
 //    the sweep; testnet only, bonded/verified sweeper before mainnet).
 //    Sweep gas (approve+shield ~835k) is topped up from the solver float.
-//  - Stellar: per-user operator account derived from the solver seed,
+//  - Stellar: per-user operator account derived from the CUSTODY seed,
 //    friendbot-created with a USDC trustline at registration; watcher
 //    shields to the receiver and ASP-approves. Same operator trust: the
 //    operator holds the account key until sweep. A Soroban forwarder
@@ -28,6 +29,19 @@ import type { StellarKeypair } from "../../sdk/src/stellar/pool.ts";
 import { SolverError } from "./errors.ts";
 import type { ShieldRequester } from "./shieldRequest.ts";
 import { readLeafFeeWei, shieldValue } from "./leafFee.ts";
+
+/** Operator address derivation (custody seed). Exported for tests and
+ *  rotation tooling: given a seed, which Sei/Stellar shield address does
+ *  a receiver key map to? Seed itself is never returned or logged. */
+export function deriveShieldOperatorAddress(
+  custodySeed: Uint8Array, chain: "sei" | "stellar", key: string,
+): string {
+  const domain = chain === "sei" ? "batin-shield-sei-v1\0" : "batin-shield-stellar-v1\0";
+  const digest = createHash("sha256").update(domain).update(custodySeed).update(key).digest();
+  return chain === "sei"
+    ? privateKeyToAccount(("0x" + digest.toString("hex")) as Hex).address
+    : (StellarSdk.Keypair.fromRawEd25519Seed(digest as never) as StellarKeypair).publicKey();
+}
 
 export const SHIELD_FACTORIES: Record<string, Hex | null> = {
   sei: null, // operator EOA instead (see header); factory when float allows
@@ -187,7 +201,12 @@ export class ShieldAddresses {
   #file: string;
   #entries = new Map<string, Entry>();
   #key: Hex;
+  /** Custody seed: Sei/Stellar operator derivation only. */
   #seed: Uint8Array;
+  /** Previous custody seed, sweep-only during rotation (never registers). */
+  #legacySeed: Uint8Array | null;
+  /** Prover seed for the Stellar shield wallet (defaults to custody). */
+  #proverSeed: Uint8Array;
   #prover: ShieldRequester;
   #groth16: Prover;
   #stellarAsp: StellarKeypair | null;
@@ -211,7 +230,7 @@ export class ShieldAddresses {
   #onStateChange?: () => void;
 
   constructor(opts: {
-    file: string; evmPrivateKey: Hex; /* sweeper role key: escrow/vault/Sei sweeps + claimFee/refund; legacy ShieldVault operator is immutable */ seed: Uint8Array; prover: ShieldRequester;
+    file: string; evmPrivateKey: Hex; /* sweeper role key: escrow/vault/Sei sweeps + claimFee/refund; legacy ShieldVault operator is immutable */ seed: Uint8Array; /* custody seed */ legacyCustodySeed?: Uint8Array | null; proverSeed?: Uint8Array; prover: ShieldRequester;
     groth16: Prover; stellarAsp?: StellarKeypair | null;
     approve: (chain: string, id: bigint, commitments: string[]) => Promise<void>;
     escrowRegistry?: Record<string, EscrowChainCfg>;
@@ -229,6 +248,8 @@ export class ShieldAddresses {
     this.#file = opts.file;
     this.#key = opts.evmPrivateKey;
     this.#seed = opts.seed;
+    this.#legacySeed = opts.legacyCustodySeed ?? null;
+    this.#proverSeed = opts.proverSeed ?? opts.seed;
     this.#prover = opts.prover;
     this.#groth16 = opts.groth16;
     this.#stellarAsp = opts.stellarAsp ?? null;
@@ -281,15 +302,30 @@ export class ShieldAddresses {
     this.#onStateChange?.();
   }
 
-  #derive(domain: string, receiver: string): Buffer {
-    return createHash("sha256").update(domain).update(this.#seed).update(receiver).digest();
+  #derive(seed: Uint8Array, domain: string, receiver: string): Buffer {
+    return createHash("sha256").update(domain).update(seed).update(receiver).digest();
   }
-  #seiAccount(key: string) {
-    return privateKeyToAccount(("0x" + this.#derive("batin-shield-sei-v1\0", key).toString("hex")) as Hex);
+  /** Custody signer for `key`. When `expected` (the stored vault address)
+   *  matches the legacy custody seed's derivation instead of the current
+   *  one, sign with the legacy seed so pre-rotation shield addresses keep
+   *  sweeping. New registrations always use the current custody seed. */
+  #seiAccount(key: string, expected?: string) {
+    const acct = privateKeyToAccount(("0x" + this.#derive(this.#seed, "batin-shield-sei-v1\0", key).toString("hex")) as Hex);
+    if (expected && acct.address.toLowerCase() !== expected.toLowerCase() && this.#legacySeed) {
+      const legacy = privateKeyToAccount(("0x" + this.#derive(this.#legacySeed, "batin-shield-sei-v1\0", key).toString("hex")) as Hex);
+      if (legacy.address.toLowerCase() === expected.toLowerCase()) return legacy;
+    }
+    return acct;
   }
-  #stellarKeypair(key: string): StellarKeypair {
-    return StellarSdk.Keypair.fromRawEd25519Seed(
-      this.#derive("batin-shield-stellar-v1\0", key) as never) as StellarKeypair;
+  #stellarKeypair(key: string, expected?: string): StellarKeypair {
+    const kp = StellarSdk.Keypair.fromRawEd25519Seed(
+      this.#derive(this.#seed, "batin-shield-stellar-v1\0", key) as never) as StellarKeypair;
+    if (expected && kp.publicKey() !== expected && this.#legacySeed) {
+      const legacy = StellarSdk.Keypair.fromRawEd25519Seed(
+        this.#derive(this.#legacySeed, "batin-shield-stellar-v1\0", key) as never) as StellarKeypair;
+      if (legacy.publicKey() === expected) return legacy;
+    }
+    return kp;
   }
 
   #clients(chainName: string) {
@@ -441,9 +477,10 @@ export class ShieldAddresses {
   }
 
   /** Friendbot-create the operator account and add the USDC trustline. */
-  async #ensureStellarAccount(key: string): Promise<void> {
-    if (this.#stellarReady.has(key)) return;
-    const kp = this.#stellarKeypair(key);
+  async #ensureStellarAccount(key: string, expected?: string): Promise<void> {
+    const readyKey = expected ?? key;
+    if (this.#stellarReady.has(readyKey)) return;
+    const kp = this.#stellarKeypair(key, expected);
     const horizon = new StellarSdk.Horizon.Server(STELLAR_HORIZON);
     let acct: any;
     try { acct = await horizon.loadAccount(kp.publicKey()); }
@@ -454,7 +491,7 @@ export class ShieldAddresses {
     }
     const hasTrust = (acct.balances ?? []).some(
       (b: any) => b.asset_code === "USDC" && b.asset_issuer === STELLAR_USDC_ISSUER);
-    if (hasTrust) { this.#stellarReady.add(key); return; }
+    if (hasTrust) { this.#stellarReady.add(readyKey); return; }
     const tx = new StellarSdk.TransactionBuilder(acct, {
       fee: StellarSdk.BASE_FEE, networkPassphrase: StellarSdk.Networks.TESTNET,
     }).addOperation(StellarSdk.Operation.changeTrust({
@@ -462,7 +499,7 @@ export class ShieldAddresses {
     })).setTimeout(120).build();
     tx.sign(kp as never);
     await horizon.submitTransaction(tx);
-    this.#stellarReady.add(key);
+    this.#stellarReady.add(readyKey);
     console.log(`shield-address stellar account ready ${kp.publicKey()}`);
   }
 
@@ -697,17 +734,17 @@ export class ShieldAddresses {
           for (const [name, addr] of Object.entries(allVaults)) {
             const isEscrow = name !== "stellar" && t.escrowSlot !== undefined
               && this.#escrowFor(entry.receiver, t.escrowSlot)[name]?.toLowerCase() === addr.toLowerCase();
-            const run = () => name === "stellar" ? this.#sweepStellar(entry.receiver, t.key)
+            const run = () => name === "stellar" ? this.#sweepStellar(entry.receiver, t.key, addr)
               : isEscrow ? this.#sweepEscrow(name, entry.receiver, addr as Hex, t.escrowSlot!)
-              : name === "sei" ? this.#sweepSei(entry.receiver, t.key)
+              : name === "sei" ? this.#sweepSei(entry.receiver, t.key, addr)
               : this.#sweepOne(name, entry.receiver, addr as Hex, t.key);
             checks.push(async (): Promise<Job | null> => {
               try {
                 if (name === "stellar") {
                   if (!this.#stellarAsp) return null;
-                  await this.#ensureStellarAccount(t.key);
+                  await this.#ensureStellarAccount(t.key, addr);
                   const horizon = new StellarSdk.Horizon.Server(STELLAR_HORIZON);
-                  const acct: any = await horizon.loadAccount(this.#stellarKeypair(t.key).publicKey());
+                  const acct: any = await horizon.loadAccount(addr);
                   const line = (acct.balances ?? []).find(
                     (b: any) => b.asset_code === "USDC" && b.asset_issuer === STELLAR_USDC_ISSUER);
                   const bal = line ? BigInt(Math.round(Number(line.balance) * 1e7)) : 0n;
@@ -910,9 +947,9 @@ export class ShieldAddresses {
   }
 
   /** Sei: operator EOA approves + shields directly (no vault deploy). */
-  async #sweepSei(receiver: string, key: string = receiver) {
+  async #sweepSei(receiver: string, key: string = receiver, expected?: string) {
     const { cfg, chain, pub, wal } = this.#clients("sei");
-    const acct = this.#seiAccount(key);
+    const acct = this.#seiAccount(key, expected);
     const bal = await pub.readContract({
       address: cfg.usdc, abi: ERC20, functionName: "balanceOf", args: [acct.address],
     }) as bigint;
@@ -948,10 +985,10 @@ export class ShieldAddresses {
   }
 
   /** Stellar: operator account shields to the receiver, ASP auto-approves. */
-  async #sweepStellar(receiver: string, key: string = receiver) {
+  async #sweepStellar(receiver: string, key: string = receiver, expected?: string) {
     if (!this.#stellarAsp) return;
-    const kp = this.#stellarKeypair(key);
-    await this.#ensureStellarAccount(key);
+    const kp = this.#stellarKeypair(key, expected);
+    await this.#ensureStellarAccount(key, expected);
     const horizon = new StellarSdk.Horizon.Server(STELLAR_HORIZON);
     const acct: any = await horizon.loadAccount(kp.publicKey());
     const line = (acct.balances ?? []).find(
@@ -960,7 +997,7 @@ export class ShieldAddresses {
     const bal = BigInt(Math.round(Number(line.balance) * 1e7));
     if (bal < MIN_STELLAR) return;
     const amount = bal > MAX_STELLAR ? MAX_STELLAR : bal;
-    const wallet = new BatinStellarWallet(this.#seed, {
+    const wallet = new BatinStellarWallet(this.#proverSeed, {
       prover: this.#groth16 as never, signer: kp, aspPoster: this.#stellarAsp,
       archiveUrl: "https://batin.online/api/stellar-events/v1",
     });

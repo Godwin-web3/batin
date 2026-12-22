@@ -1,15 +1,67 @@
 {
-  "ceremony": "batin-joinsplit-phase2", "status": "template-unsigned",
-  "freezeCommit": "be1be5d", "circuit": "JoinSplit(27)", "constraints": 16006, "publicInputs": 12,
-  "tools": {"circom": "2.1.9", "snarkjs": "0.7.4"},
+  "ceremony": "batin-joinsplit-phase2",
+  "status": "template-unsigned",
+  "freezeCommit": "be1be5d",
+  "circuit": "JoinSplit(27)",
+  "constraints": 16006,
+  "publicInputs": 12,
+  "tools": {
+    "circom": "2.1.9",
+    "snarkjs": "0.7.4"
+  },
   "artifacts": [
-    {"name": "main_joinsplit.r1cs", "bytes": 8294524, "sha256": "41047af8ef0c294be55f3b5ab3e1905b8e4b7320bcfcce49e295c1e4d5d5a880"},
-    {"name": "main_joinsplit.wasm", "bytes": 3203865, "sha256": "7c26260c970cf3f33cfdf66965ce172d0741ac68d779d6d24a8af7df1e387618"},
-    {"name": "pot15_prepared.ptau", "bytes": null, "sha256": null, "blake2b": null},
-    {"name": "joinsplit_final.zkey", "bytes": null, "sha256": null},
-    {"name": "verification_key.json", "bytes": null, "sha256": null},
-    {"name": "JoinSplitVerifier.sol", "bytes": null, "sha256": null}
+    {
+      "name": "main_joinsplit.r1cs",
+      "bytes": 8294524,
+      "sha256": "41047af8ef0c294be55f3b5ab3e1905b8e4b7320bcfcce49e295c1e4d5d5a880"
+    },
+    {
+      "name": "main_joinsplit.wasm",
+      "bytes": 3203865,
+      "sha256": "7c26260c970cf3f33cfdf66965ce172d0741ac68d779d6d24a8af7df1e387618"
+    },
+    {
+      "name": "pot15_prepared.ptau",
+      "bytes": null,
+      "sha256": null,
+      "blake2b": null
+    },
+    {
+      "name": "joinsplit_final.zkey",
+      "bytes": null,
+      "sha256": null
+    },
+    {
+      "name": "verification_key.json",
+      "bytes": null,
+      "sha256": null
+    },
+    {
+      "name": "JoinSplitVerifier.sol",
+      "bytes": null,
+      "sha256": null
+    }
   ],
-  "contributions": [], "beacon": {"drandRound": null, "output": null, "iterations": 1024},
-  "signatures": {"coordinator": null, "verifier": null}
+  "contributions": [],
+  "beacon": {
+    "drandRound": null,
+    "output": null,
+    "iterations": 1024
+  },
+  "signatures": {
+    "coordinator": null,
+    "verifier": null
+  },
+  "verifier": {
+    "_comment": "DeployMainnet.s.sol pins the deployed Groth16Verifier runtime codehash to runtimeCodehash and refuses anything else (wrong-depth/single-party verifier). Fill from the ceremony export compiled with the freeze foundry.toml (solc 0.8.28, optimizer 200, prague): keccak256 of deployed bytecode, 0x-prefixed. Null until ceremony completes; script also requires status=signed.",
+    "runtimeCodehash": null
+  },
+  "lifecycle": {
+    "_comment": "Full shield->send->claim->exit proof lifecycle on the freeze commit (e2e run, testnet or fork). DeployMainnet requires commit == EXPECTED_FREEZE_COMMIT and non-empty shieldTx/exitTx. Null until run.",
+    "commit": null,
+    "shieldTx": null,
+    "sendTx": null,
+    "claimTx": null,
+    "exitTx": null
+  }
 }

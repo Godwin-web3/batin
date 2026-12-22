@@ -1,4 +1,6 @@
 // Names live in BatinNames on Sei. This file only reads that contract.
+// Claim/move authority is the auth key (never the view key); reserved
+// official names are constructor-seeded and cannot be claimed.
 import type { PublicClient } from "viem";
 import { addressFromName, decodeAddress, normalizeTag, parseTag } from "@batin/sdk";
 import { CONTRACTS } from "@/lib/config";
@@ -21,6 +23,8 @@ export const NAMES_ABI = [
       { name: "ownerPub", type: "uint256" },
       { name: "viewX", type: "uint256" },
       { name: "viewY", type: "uint256" },
+      { name: "authX", type: "uint256" },
+      { name: "authY", type: "uint256" },
       { name: "sigRx", type: "uint256" },
       { name: "sigRy", type: "uint256" },
       { name: "sigS", type: "uint256" },
@@ -46,6 +50,19 @@ export const NAMES_ABI = [
       { name: "viewX", type: "uint256" },
       { name: "viewY", type: "uint256" },
     ],
+  },
+  {
+    type: "function", name: "resolveAuth", stateMutability: "view",
+    inputs: [{ name: "name", type: "string" }],
+    outputs: [
+      { name: "authX", type: "uint256" },
+      { name: "authY", type: "uint256" },
+    ],
+  },
+  {
+    type: "function", name: "isReserved", stateMutability: "view",
+    inputs: [{ name: "name", type: "string" }],
+    outputs: [{ name: "", type: "bool" }],
   },
 ] as const;
 
