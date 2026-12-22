@@ -63,7 +63,7 @@ export class MockPayoutAdapter implements PayoutAdapter {
 
     const txHash = "0x" + randomBytes(32).toString("hex");
     this.payments.set(idempotencyKey, { txHash, chainId, to, amount: String(amount) });
-    if (onBroadcast) onBroadcast(txHash);
+    if (onBroadcast) await onBroadcast(txHash);
 
     if (this.failMode === "unknown-after-broadcast") {
       throw new PayoutError("Mock payout broadcast but confirmation unknown.");
@@ -228,7 +228,7 @@ export class EvmPayoutAdapter implements PayoutAdapter {
     if (typeof txHash !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(txHash)) {
       throw new PayoutError("Signer returned no valid tx hash; outcome unknown.");
     }
-    if (onBroadcast) onBroadcast(txHash);
+    if (onBroadcast) await onBroadcast(txHash);
 
     const deadline = Date.now() + this.timeoutMs;
     for (;;) {

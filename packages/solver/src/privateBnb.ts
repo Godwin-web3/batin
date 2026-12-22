@@ -49,6 +49,9 @@ export interface PrivateBnbOptions {
   aspPrivateKey?: Hex; // ASP role key: legacy-pool approve only; defaults to inventory key (legacy)
   rpcUrl?: string;
   prover: Prover;
+  /** Receipt wait cap. Serverless ticks pass a short value; a timeout
+   *  after the shielding intent parks the quote (never blind-retries). */
+  receiptTimeoutMs?: number;
 }
 
 export class PrivateBnbExecutor implements PrivateBnbAdapter {
@@ -82,7 +85,7 @@ export class PrivateBnbExecutor implements PrivateBnbAdapter {
 
   async execute(
     quote: Quote,
-    onStage: (patch: Partial<BnbState>) => void,
+    onStage: (patch: Partial<BnbState>) => void | Promise<void>,
   ): Promise<{ txHash: string }> {
     const st: BnbState = quote.bnb ?? {
       stage: "quoted", depositId: null, commitments: null,
@@ -107,14 +110,14 @@ export class PrivateBnbExecutor implements PrivateBnbAdapter {
         address: mock, abi: ERC20, functionName: "balanceOf", args: [account.address],
       })) as bigint;
       if (bal < amount) {
-        onStage({ stage: "minting", intent: { stage: "minting", at: new Date().toISOString() } });
+        await onStage({ stage: "minting", intent: { stage: "minting", at: new Date().toISOString() } });
         const mh = await walletClient.writeContract({
           address: mock, abi: ERC20, functionName: "mint", args: [account.address, amount - bal],
         });
-        const mrc = await this.#pub.waitForTransactionReceipt({ hash: mh, timeout: 120_000 });
+        const mrc = await this.#pub.waitForTransactionReceipt({ hash: mh, timeout: this.#o.receiptTimeoutMs ?? 120_000 });
         if (mrc.status !== "success") throw new Error(`MockUSDC mint reverted: ${mh}`);
         st.txs.mint = mh;
-        onStage({ stage: "minted", txs: { ...st.txs }, intent: null });
+        await onStage({ stage: "minted", txs: { ...st.txs }, intent: null });
       }
       const allowance = (await this.#pub.readContract({
         address: mock, abi: ERC20, functionName: "allowance", args: [account.address, BNB_POOL],
@@ -123,7 +126,7 @@ export class PrivateBnbExecutor implements PrivateBnbAdapter {
         const ah = await walletClient.writeContract({
           address: mock, abi: ERC20, functionName: "approve", args: [BNB_POOL, amount],
         });
-        const arc = await this.#pub.waitForTransactionReceipt({ hash: ah, timeout: 120_000 });
+        const arc = await this.#pub.waitForTransactionReceipt({ hash: ah, timeout: this.#o.receiptTimeoutMs ?? 120_000 });
         if (arc.status !== "success") throw new Error(`MockUSDC approve reverted: ${ah}`);
       }
       // Leaf fee read from the pool before the shielding intent is
@@ -140,7 +143,7 @@ export class PrivateBnbExecutor implements PrivateBnbAdapter {
       const tx = await w.shieldTo(2n, amount, decodeAddress(quote.destinationAddress));
       const h32 = (x: bigint) => ("0x" + x.toString(16).padStart(64, "0")) as Hex;
       st.commitments = [h32(tx.commitments[0]), h32(tx.commitments[1])];
-      onStage({
+      await onStage({
         stage: "shielding", commitments: st.commitments,
         intent: { stage: "shielding", at: new Date().toISOString() },
       });
@@ -148,7 +151,7 @@ export class PrivateBnbExecutor implements PrivateBnbAdapter {
         address: BNB_POOL, abi: BATIN_POOL_ABI, functionName: "shield",
         args: callArgs(tx) as any, value: shieldValue(2n, amount, leafFeeWei),
       });
-      const rc = await this.#pub.waitForTransactionReceipt({ hash, timeout: 120_000 });
+      const rc = await this.#pub.waitForTransactionReceipt({ hash, timeout: this.#o.receiptTimeoutMs ?? 120_000 });
       if (rc.status !== "success") {
         const e = new Error(`Bnb shield reverted: ${hash}`) as Error & { definiteFailure?: boolean };
         e.definiteFailure = true;
@@ -164,12 +167,12 @@ export class PrivateBnbExecutor implements PrivateBnbAdapter {
       if (id < 0n) throw new Error(`Bnb shield landed but deposit id unreadable: ${hash}`);
       st.txs.shield = hash;
       st.depositId = id.toString();
-      onStage({ stage: "shielded", txs: { ...st.txs }, depositId: st.depositId, intent: null });
+      await onStage({ stage: "shielded", txs: { ...st.txs }, depositId: st.depositId, intent: null });
     }
 
     if (!st.txs.aspApprove) {
       if (!st.depositId || !st.commitments) throw new Error("Bnb state missing deposit/commitments for ASP approve.");
-      onStage({ stage: "approving" });
+      await onStage({ stage: "approving" });
       const hash = await approveDeposits({
         pool: BNB_POOL,
         privateKey: this.#o.aspPrivateKey ?? this.#o.evmPrivateKey,
@@ -178,7 +181,7 @@ export class PrivateBnbExecutor implements PrivateBnbAdapter {
         rpcUrl: this.#o.rpcUrl ?? BNB_TESTNET.rpcUrls.default.http[0],
       });
       st.txs.aspApprove = hash;
-      onStage({ stage: "approved", txs: { ...st.txs } });
+      await onStage({ stage: "approved", txs: { ...st.txs } });
     }
     return { txHash: st.txs.aspApprove ?? st.txs.shield! };
   }
@@ -192,8 +195,8 @@ export class MockPrivateBnbAdapter implements PrivateBnbAdapter {
   async execute(_q: Quote, onStage: (patch: Partial<BnbState>) => void): Promise<{ txHash: string }> {
     const shield = "0x" + "e1".repeat(32);
     const aspApprove = "0x" + "e2".repeat(32);
-    onStage({ stage: "shielded", depositId: "0", txs: { mint: null, shield, aspApprove: null }, intent: null });
-    onStage({ stage: "approved", txs: { mint: null, shield, aspApprove } });
+    await onStage({ stage: "shielded", depositId: "0", txs: { mint: null, shield, aspApprove: null }, intent: null });
+    await onStage({ stage: "approved", txs: { mint: null, shield, aspApprove } });
     return { txHash: aspApprove };
   }
   info(): Record<string, unknown> {

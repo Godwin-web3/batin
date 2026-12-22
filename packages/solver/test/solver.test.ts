@@ -246,6 +246,10 @@ test("restart recovery: broadcast-but-unconfirmed payout reconciles to paid, nev
   const quote = await first.createQuote({ chainId: 84532, destinationAddress: DEST, amount: "10000000" });
   await first.confirmClaimDemo(quote.id, {});
   const paying = await waitForStatus(first, quote.id, "paying");
+  // `paying` is observable before the ambiguous outcome parks the quote.
+  for (let i = 0; i < 200 && !paying.needsReconciliation; i++) {
+    await new Promise((r) => setTimeout(r, 10));
+  }
   assert.ok(paying.payoutTxHash, "tx hash persisted before confirmation");
   assert.equal(paying.needsReconciliation, true);
   assert.equal(adapter.payments.size, 1);
@@ -268,6 +272,9 @@ test("restart recovery: paying with no tx hash parks for reconciliation, does no
   const quote = await first.createQuote({ chainId: 84532, destinationAddress: DEST, amount: "10000000" });
   await first.confirmClaimDemo(quote.id, {});
   const paying = await waitForStatus(first, quote.id, "paying");
+  for (let i = 0; i < 200 && !paying.needsReconciliation; i++) {
+    await new Promise((r) => setTimeout(r, 10));
+  }
   assert.equal(paying.payoutTxHash, null);
   assert.equal(paying.needsReconciliation, true);
 

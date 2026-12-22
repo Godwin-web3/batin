@@ -309,6 +309,9 @@ export interface CctpExecutorOptions {
   pollMs?: number;
   /** How long to wait for Circle forwarding before self-relaying execute(). */
   forwardTimeoutMs?: number;
+  /** Receipt wait cap (serverless ticks pass a short value; stage state
+   *  is persisted before each wait, so a timeout resumes, never re-burns). */
+  receiptTimeoutMs?: number;
   log?: (msg: string) => void;
   /** Injectable for tests. Defaults to the real ASP approval helper. */
   approveDeposits?: typeof approveBaseSepoliaDeposits;
@@ -413,14 +416,14 @@ export class CctpPrivateBaseExecutor implements PrivateBaseAdapter {
     return { fee: fee.toString(), payoutAmount: payout.toString() };
   }
 
-  async execute(quote: Quote, onStage: (patch: StagePatch) => void): Promise<{ txHash: string }> {
+  async execute(quote: Quote, onStage: (patch: StagePatch) => void | Promise<void>): Promise<{ txHash: string }> {
     const amountIn = BigInt(quote.amountIn);
     const payout = BigInt(quote.payoutAmount);
     const state: CctpState = quote.cctp ?? {
       stage: "quoted", unshieldTxHash: null, burnTxHash: null, forwardTxHash: null,
       selfRelayed: false, depositId: null, commitments: null, feePaid: null,
     };
-    const patch = (p: StagePatch) => { Object.assign(state, p); onStage(p); };
+    const patch = async (p: StagePatch): Promise<void> => { Object.assign(state, p); await onStage(p); };
     const me = invoiceKeys(this.#o.seed, quote.invoiceRef ?? quoteRef(quote.id));
     let movedMoney = Boolean(state.unshieldTxHash || state.burnTxHash);
     try {
@@ -430,7 +433,7 @@ export class CctpPrivateBaseExecutor implements PrivateBaseAdapter {
         const rc = await this.#sei().getTransactionReceipt({ hash: state.burnTxHash as Hex }).catch(() => null);
         if (rc && rc.status !== "success") {
           this.#o.log(`cctp ${quote.id}: recorded burn ${state.burnTxHash} reverted; re-burning`);
-          patch({ stage: "unshielded", burnTxHash: null, feePaid: null });
+          await patch({ stage: "unshielded", burnTxHash: null, feePaid: null });
         }
       }
       if (!state.burnTxHash) {
@@ -453,7 +456,7 @@ export class CctpPrivateBaseExecutor implements PrivateBaseAdapter {
 
   async #unshield(
     quote: Quote, me: ReturnType<typeof invoiceKeys>, amountIn: bigint,
-    state: CctpState, patch: (p: StagePatch) => void,
+    state: CctpState, patch: (p: StagePatch) => Promise<void>,
   ): Promise<void> {
     const sei = this.#sei();
     const balanceOf = () => sei.readContract({
@@ -471,12 +474,12 @@ export class CctpPrivateBaseExecutor implements PrivateBaseAdapter {
       const need = BigInt(quote.payoutAmount) + BigInt(this.#o.feeCapUsdc);
       if (state.unshieldTxHash || bal >= need) {
         this.#o.log(`cctp ${quote.id}: one-time note already spent, solver Sei USDC ${bal}; skipping unshield`);
-        patch({ stage: "unshielded" });
+        await patch({ stage: "unshielded" });
         return;
       }
       throw new Error(`one-time note of ${amountIn} USDC not found unspent on Sei for quote ${quote.id}`);
     }
-    patch({ stage: "unshielding" });
+    await patch({ stage: "unshielding" });
     const before = await balanceOf();
     const seiBal = await sei.getBalance({ address: this.#account.address });
     let hash: Hex | null = null;
@@ -523,20 +526,20 @@ export class CctpPrivateBaseExecutor implements PrivateBaseAdapter {
       ({ hash } = await relayerSubmitter(this.#o.relayerUrl)(tx));
       this.#o.log(`cctp ${quote.id}: relayer unshield fallback, fee ${minFee}`);
     }
-    patch({ unshieldTxHash: hash });
-    const rc = await sei.waitForTransactionReceipt({ hash, timeout: 180_000 });
+    await patch({ unshieldTxHash: hash });
+    const rc = await sei.waitForTransactionReceipt({ hash, timeout: this.#o.receiptTimeoutMs ?? 180_000 });
     if (rc.status !== "success") throw new Error(`Sei unshield reverted: ${hash}`);
     const after = await balanceOf();
     if (after - before < expectedDelta) {
       throw new Error(`Sei unshield ${hash} landed but solver USDC only rose by ${after - before}`);
     }
-    patch({ stage: "unshielded" });
+    await patch({ stage: "unshielded" });
     this.#o.log(`cctp ${quote.id}: unshielded ${amountIn} USDC on Sei (${hash})`);
   }
 
   async #burn(
     quote: Quote, me: ReturnType<typeof invoiceKeys>, payout: bigint,
-    state: CctpState, patch: (p: StagePatch) => void,
+    state: CctpState, patch: (p: StagePatch) => Promise<void>,
   ): Promise<void> {
     const { hookData, commitments } = await this.#buildShieldHook(me, quote.destinationAddress, payout);
     const cap = BigInt(this.#o.feeCapUsdc);
@@ -563,10 +566,10 @@ export class CctpPrivateBaseExecutor implements PrivateBaseAdapter {
         address: SEI_USDC, abi: ERC20_ABI, functionName: "approve", args: [TOKEN_MESSENGER_WITH_FEES, need],
         ...(await this.#seiFeeParams(150_000n)),
       } as any);
-      const rc = await sei.waitForTransactionReceipt({ hash: h, timeout: 180_000 });
+      const rc = await sei.waitForTransactionReceipt({ hash: h, timeout: this.#o.receiptTimeoutMs ?? 180_000 });
       if (rc.status !== "success") throw new Error(`Sei USDC approve reverted: ${h}`);
     }
-    patch({ stage: "burning", commitments });
+    await patch({ stage: "burning", commitments });
     // Fresh signed quote per attempt: quotes expire in ~1-2 minutes and a bare revert
     // (expiry or RPC lag on the allowance) must not burn the whole window. Preflight is
     // a raw eth_call: simulateContract/estimateGas against this RPC hang on this call.
@@ -603,8 +606,8 @@ export class CctpPrivateBaseExecutor implements PrivateBaseAdapter {
         await sleep(2000);
       }
     }
-    patch({ stage: "burned", burnTxHash: hash, feePaid: quoted.fee.toString() });
-    const rc = await sei.waitForTransactionReceipt({ hash, timeout: 180_000 });
+    await patch({ stage: "burned", burnTxHash: hash, feePaid: quoted.fee.toString() });
+    const rc = await sei.waitForTransactionReceipt({ hash, timeout: this.#o.receiptTimeoutMs ?? 180_000 });
     if (rc.status !== "success") throw new Error(`CCTP burn reverted: ${hash}`);
     this.#o.log(
       `cctp ${quote.id}: burned ${payout} USDC on Sei, upfront fee ${quoted.fee} (quoted ${quote.fee}), burn ${hash}`,
@@ -657,7 +660,7 @@ export class CctpPrivateBaseExecutor implements PrivateBaseAdapter {
   /** Waits for the wrapper shield to land on Base. Authoritative signal is the pool's
    *  DepositPending with our commitments from the wrapper; Iris forwardState is the
    *  progress signal. Falls back to self-relaying wrapper.execute (see header). */
-  async #awaitShield(quote: Quote, state: CctpState, patch: (p: StagePatch) => void): Promise<string> {
+  async #awaitShield(quote: Quote, state: CctpState, patch: (p: StagePatch) => Promise<void>): Promise<string> {
     if (state.depositId && state.forwardTxHash) return state.forwardTxHash;
     const base = this.#base();
     const deadline = Date.now() + this.#o.forwardTimeoutMs;
@@ -669,7 +672,7 @@ export class CctpPrivateBaseExecutor implements PrivateBaseAdapter {
           ? await fetchIrisMessage({ irisUrl: this.#o.irisUrl, burnTxHash: state.burnTxHash, fetchFn: this.#o.fetchFn }).catch(() => null)
           : null;
         const txHash = state.forwardTxHash ?? iris?.forwardTxHash ?? deposit.txHash;
-        patch({ stage: "forwarded", depositId: deposit.id.toString(), forwardTxHash: txHash, selfRelayed });
+        await patch({ stage: "forwarded", depositId: deposit.id.toString(), forwardTxHash: txHash, selfRelayed });
         this.#o.log(`cctp ${quote.id}: shielded on Base, pending deposit ${deposit.id}, forward tx ${txHash}`);
         return txHash;
       }
@@ -684,7 +687,7 @@ export class CctpPrivateBaseExecutor implements PrivateBaseAdapter {
         );
         const hash = await this.#selfRelay(iris!.message!, iris!.attestation!);
         selfRelayed = true;
-        patch({ forwardTxHash: hash, selfRelayed: true });
+        await patch({ forwardTxHash: hash, selfRelayed: true });
         continue; // loop back and confirm the deposit landed
       }
       if (Date.now() > deadline && !attested) {
@@ -743,7 +746,7 @@ export class CctpPrivateBaseExecutor implements PrivateBaseAdapter {
       args: [message, attestation], account: this.#account,
     });
     const hash = await wallet.writeContract(request);
-    const rc = await base.waitForTransactionReceipt({ hash, timeout: 180_000 });
+    const rc = await base.waitForTransactionReceipt({ hash, timeout: this.#o.receiptTimeoutMs ?? 180_000 });
     if (rc.status !== "success") throw new Error(`wrapper.execute self-relay reverted: ${hash}`);
     for (const log of rc.logs) {
       if (log.address.toLowerCase() !== this.#o.wrapper.toLowerCase()) continue;
@@ -771,13 +774,13 @@ export class CctpPrivateBaseExecutor implements PrivateBaseAdapter {
     return this.#selfRelay(iris.message, iris.attestation);
   }
 
-  async #approve(quote: Quote, state: CctpState, patch: (p: StagePatch) => void): Promise<void> {
+  async #approve(quote: Quote, state: CctpState, patch: (p: StagePatch) => Promise<void>): Promise<void> {
     // Instant-shield pool (2026-12-21 redeploy): leaves inserted in the
     // wrapper shield tx; there is no ASP approval stage on Base anymore.
     if (state.stage === "approved") return;
     if (!state.depositId || !state.commitments) throw new Error(`no Base shield to confirm for quote ${quote.id}`);
     this.#o.log(`cctp ${quote.id}: Base shield instant, firstLeafIndex ${state.depositId}`);
-    patch({ stage: "approved" });
+    await patch({ stage: "approved" });
   }
 }
 
@@ -791,8 +794,8 @@ export class MockPrivateBaseAdapter implements PrivateBaseAdapter {
     return { fee: fee.toString(), payoutAmount: payout.toString() };
   }
 
-  async execute(quote: Quote, onStage: (patch: StagePatch) => void): Promise<{ txHash: string }> {
-    onStage({
+  async execute(quote: Quote, onStage: (patch: StagePatch) => void | Promise<void>): Promise<{ txHash: string }> {
+    await onStage({
       stage: "approved", selfRelayed: false, depositId: "0",
       forwardTxHash: "0x" + "00".repeat(32), feePaid: quote.fee,
     });

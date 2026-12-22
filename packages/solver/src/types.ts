@@ -209,7 +209,7 @@ export interface PayRequest {
   to: string;
   amount: string;
   idempotencyKey: string;
-  onBroadcast?: (txHash: string) => void;
+  onBroadcast?: (txHash: string) => void | Promise<void>;
 }
 
 export type TxStatus = "confirmed" | "reverted" | "pending" | "not_found";
@@ -266,7 +266,7 @@ export interface PrivateBaseAdapter {
   }): Promise<{ fee: string; payoutAmount: string }>;
   execute(
     quote: Quote,
-    onStage: (patch: Partial<CctpState>) => void,
+    onStage: (patch: Partial<CctpState>) => void | Promise<void>,
   ): Promise<{ txHash: string }>;
 }
 
@@ -299,7 +299,7 @@ export interface PrivateStellarAdapter {
   }>;
   execute(
     quote: Quote,
-    onStage: (patch: Partial<StellarState>) => void,
+    onStage: (patch: Partial<StellarState>) => void | Promise<void>,
   ): Promise<{ txHash: string }>;
   /** Public descriptor for /health + /chains (no secrets). */
   info?(): Record<string, unknown>;
@@ -317,7 +317,7 @@ export interface PrivateElysiumAdapter {
   }): Promise<{ fee: string; payoutAmount: string; trustDisclosure: string }>;
   execute(
     quote: Quote,
-    onStage: (patch: Partial<ElysiumState>) => void,
+    onStage: (patch: Partial<ElysiumState>) => void | Promise<void>,
   ): Promise<{ txHash: string }>;
   info?(): Record<string, unknown>;
 }

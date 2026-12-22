@@ -208,6 +208,7 @@ export class ShieldAddresses {
   #receipts: {receiver:string;chain:string;assetId?:number;amount:string;tx:string;depositId:string|null;at:string}[] = [];
   #escrowRegistry: Record<string, EscrowChainCfg>;
   #rpcs: Record<string, string>;
+  #onStateChange?: () => void;
 
   constructor(opts: {
     file: string; evmPrivateKey: Hex; /* sweeper role key: escrow/vault/Sei sweeps + claimFee/refund; legacy ShieldVault operator is immutable */ seed: Uint8Array; prover: ShieldRequester;
@@ -216,7 +217,13 @@ export class ShieldAddresses {
     escrowRegistry?: Record<string, EscrowChainCfg>;
     /** Per-chain RPC overrides (e.g. ROBINHOOD_RPC_URL); default: CHAINS rpc. */
     rpcs?: Record<string, string>;
+    /** Called synchronously after every registry/pending/receipts file
+     *  write. The serverless wrapper uses it to persist durable state
+     *  incrementally, so a function killed mid-sweep loses as little
+     *  receipt/pending state as possible. Must not throw. */
+    onStateChange?: () => void;
   }) {
+    this.#onStateChange = opts.onStateChange;
     this.#escrowRegistry = opts.escrowRegistry ?? DEFAULT_ESCROW_REGISTRY;
     this.#rpcs = opts.rpcs ?? {};
     this.#file = opts.file;
@@ -255,6 +262,7 @@ export class ShieldAddresses {
     this.#receipts.push({receiver,chain,assetId,amount:amount.toString(),tx,depositId:depositId?.toString()??null,at:new Date().toISOString()});
     this.#receipts=this.#receipts.slice(-500);
     writeFileSync(this.#receiptsFile, JSON.stringify(this.#receipts,null,2));
+    this.#onStateChange?.();
   }
   /** Checkout paid detection: shield sweeps for a receiver since a time.
    *  Receipts name amounts/chains/txs for a receiver, so reading them needs
@@ -270,6 +278,7 @@ export class ShieldAddresses {
   }
   #save() {
     writeFileSync(this.#file, JSON.stringify([...this.#entries.values()], null, 2));
+    this.#onStateChange?.();
   }
 
   #derive(domain: string, receiver: string): Buffer {
@@ -459,6 +468,7 @@ export class ShieldAddresses {
 
   #savePending() {
     writeFileSync(this.#pendingFile, JSON.stringify(this.#pending, null, 2));
+    this.#onStateChange?.();
   }
 
   #queuePending(entry: PendingEntry) {
@@ -599,12 +609,23 @@ export class ShieldAddresses {
     if (changed) this.#save();
   }
 
-  async sweepAll(): Promise<void> {
-    if (this.#busy) return;
-    this.#busy = true;
+  /** One watcher cycle. Serverless callers pass a budget: the cycle
+   *  stops starting new pending retries / sweeps past budgetMs or the
+   *  job caps and reports what remains, instead of running until the
+   *  platform kills the function mid-sweep. Defaults = solver process
+   *  behaviour (unbounded, 10s interval). A sweep already in flight is
+   *  never interrupted; its own 90s race still applies. */
+  async sweepAll(opts: { budgetMs?: number; maxJobs?: number; maxPending?: number } = {}):
+    Promise<{ skipped?: string; pendingTried: number; pendingLeft: number; jobsFound: number; jobsRun: number; jobsLeft: number; durationMs: number }> {
     const cycleStart = Date.now();
+    const stats = { pendingTried: 0, pendingLeft: this.#pending.length, jobsFound: 0, jobsRun: 0, jobsLeft: 0, durationMs: 0 };
+    if (this.#busy) return { skipped: "busy", ...stats };
+    this.#busy = true;
+    const deadline = opts.budgetMs ? cycleStart + opts.budgetMs : Infinity;
     try {
-      for (const p of [...this.#pending]) {
+      for (const p of [...this.#pending].slice(0, opts.maxPending ?? Infinity)) {
+        if (Date.now() >= deadline) break;
+        stats.pendingTried++;
         const drop = () => {
           this.#pending = this.#pending.filter((x) => x !== p);
           this.#savePending();
@@ -744,15 +765,22 @@ export class ShieldAddresses {
       });
       await Promise.race([
         Promise.all(workers),
-        new Promise((r) => setTimeout(r, 12_000)),
+        new Promise((r) => setTimeout(r, Math.max(0, Math.min(12_000, deadline - Date.now())))),
       ]);
-      for (const job of jobs) {
+      stats.jobsFound = jobs.length;
+      for (const job of jobs.slice(0, opts.maxJobs ?? Infinity)) {
+        if (Date.now() >= deadline) break;
+        stats.jobsRun++;
         try {
           await Promise.race([job.run(), new Promise((_, rej) =>
             setTimeout(() => rej(new Error("sweep timeout 90s")), 90_000))]);
         } catch (e) { console.error(`shield-address sweep ${job.name} ${job.addr}:`, (e as Error).message); }
       }
-      console.log(`shield-address cycle ${Date.now() - cycleStart}ms at ${new Date().toISOString()}`);
+      stats.jobsLeft = stats.jobsFound - stats.jobsRun;
+      stats.pendingLeft = this.#pending.length;
+      stats.durationMs = Date.now() - cycleStart;
+      console.log(`shield-address cycle ${stats.durationMs}ms at ${new Date().toISOString()}`);
+      return stats;
     } finally { this.#busy = false; }
   }
 

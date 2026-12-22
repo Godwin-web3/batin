@@ -2,8 +2,9 @@
 // inside Vercel functions (same BaseRelay class the standalone solver
 // process uses), so private sends/claims/withdrawals on Base, Elysium,
 // BNB, Celo and Robinhood testnets need no tunnel, VPS or always-on host.
-// Cross-chain quotes, shield-address watching and Stellar relay remain
-// solver-process services and are proxied only when SOLVER_URL is set.
+// The Stellar relay runs serverless too (serverless-stellar.ts). Cross-
+// chain quotes and shield-address watching remain solver-process services
+// and are proxied only when SOLVER_URL is set.
 //
 // Keys: split role env vars, never code/repo, never logged.
 //   BATIN_SOLVER_RELAY_KEY  relay sponsor + gas drip (gas float only)
@@ -74,12 +75,15 @@ export function serverlessRelay(name: string): BaseRelay | null {
 }
 
 /** Health without a solver process: relay availability is config truth,
- *  quote/shield-watcher availability depends on the optional solver. */
-export function serverlessHealth(solverConfigured: boolean) {
+ *  quote/shield-watcher availability depends on the optional solver.
+ *  stellarRelayAvailable is the serverless Stellar sponsor/ASP relay
+ *  (serverless-stellar.ts); privateStellarAvailable stays the solver-
+ *  process cross-chain claim into Stellar, as in the solver's health. */
+export function serverlessHealth(solverConfigured: boolean, stellarRelayAvailable = false) {
   const r = relays();
   const avail = (n: string) => Boolean(r?.[n]);
   return {
-    ok: Boolean(r),
+    ok: Boolean(r) || stellarRelayAvailable,
     service: "batin-serverless-relay",
     mode: "serverless",
     demoMode: false,
@@ -89,7 +93,9 @@ export function serverlessHealth(solverConfigured: boolean) {
     bnbRelayAvailable: avail("bnb-relay"),
     celoRelayAvailable: avail("celo-relay"),
     robinhoodRelayAvailable: avail("robinhood-relay"),
-    // Solver-process services (cross-chain quotes, shield watcher, Stellar):
+    stellarRelayAvailable,
+    stellarSendAvailable: stellarRelayAvailable,
+    // Solver-process services (cross-chain quotes, shield watcher):
     quotesAvailable: solverConfigured,
     privateBaseAvailable: solverConfigured,
     privateStellarAvailable: solverConfigured,
