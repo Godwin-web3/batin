@@ -213,9 +213,37 @@ every wallet's sync; a legit note is 113 bytes, so an oversized candidate
 can only hide that one note, never move funds. Confirm in Soroban source
 before Stellar mainnet scope.
 
-Residual: BatinNames claim-gas optimization remains a separate slice
-(13-14m gas vs Sei 12.5m block limit). No circuit change, no production
-deploy in this branch.
+Residual at that point: BatinNames claim-gas optimization (13-14m gas vs
+Sei 12.5m block limit), fixed in the next slice below. No circuit change,
+no production deploy in this branch.
+
+### BatinNames claim gas (2026-12-24, branch `fix/batinnames-claim-gas`)
+
+Root cause: affine BabyJubJub addition paid two modexp inversions, and a
+claim runs five scalar multiplications (view subgroup, auth subgroup
+twice, Schnorr s and e). Fix: extended twisted-Edwards coordinates with
+unified addition/doubling in Yul over in-place arrays, one inversion per
+scalar multiplication, subgroup check without inversion. No check was
+removed or weakened: on-curve, non-identity, prime-subgroup, reserved,
+domain-separated replay (label/chainId/contract/node/nonce) and
+dedicated-auth-key authority are unchanged. Differential fuzz
+(`BabyJubJub.t.sol`, 512 runs each) matches the old affine formulas for
+add/mul, full-scalar negation/identity, small-order (0,-1) subgroup
+rejection and off-curve/out-of-field rejection. Claim gas: 1,190,547 in
+forge; live Sei Atlantic-2 claim `gastest1224` used 1,439,532 gas
+(tx `0xcacc236ed51b443efdf7ae19dd0df3ec6732f19662bc686dfab05c9ec0b130a5`,
+block 291606778), far under the 12.5m block limit. New registry
+`0x31d63959a43a2F9d823DCA1DA1B52457a4b1AECF` (deploy tx
+`0x434213dc779d32c297a60966dbba1f099a50d1506d9df5f6c09ffdfa39ae3bf6`,
+block 291606657, runtime 5,257 B); reserved names verified unseeded,
+unclaimable and resolving empty on-chain. Shared-library impact:
+EscrowShield creation code changed, SDK `ESCROW_CREATION_CODE_V2` pin
+regenerated (8,264 -> 8,519 B), so V2 shield addresses rotate;
+successor factories must deploy atomically before publishing new
+addresses, old factories/escrows remain sweepable with the old
+arithmetic. Legacy V1 escrow pin untouched. `NAMES_BYTECODE` pin
+regenerated. No circuit change, no production deploy; production still
+points at the old registry until Godwin approves merging the stack.
 
 ## Residual risk, honestly
 

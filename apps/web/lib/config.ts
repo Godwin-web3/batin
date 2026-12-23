@@ -15,9 +15,9 @@ export const CONTRACTS = {
   usdc: "0x4fCF1784B31630811181f670Aea7A7bEF803eaED",
   aspPoster: "0x0D95C73Fb35C8a42b4A812F7E9cc142cB9436D6c",
   /** BatinNames on Atlantic-2. The name and the receive address are public. The sender is not stored. */
-  names: "0x30fFC3e98934ba31Ce386AA9C0DC7aF4158661e6",
+  names: "0x31d63959a43a2F9d823DCA1DA1B52457a4b1AECF",
   /** First block that can contain a BatinNames log. */
-  namesFromBlock: 291596970,
+  namesFromBlock: 291606657,
   deployBlock: 286080094,
 } as const;
 

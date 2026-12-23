@@ -2,6 +2,27 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-24 (branch fix/batinnames-claim-gas) — BatinNames claim gas fix
+
+BabyJubJub arithmetic moved from affine coordinates (two modexp inversions
+per addition) to extended twisted-Edwards coordinates (one inversion per
+scalar multiplication). A current-format BatinNames claim drops from
+13-14m gas (unlandable on Sei Atlantic-2, 12.5m block limit) to ~1.19m
+gas in forge and 1,439,532 gas for a live testnet claim. Auth, replay,
+reserved-name, subgroup and dedicated-auth-key checks unchanged;
+differential fuzz tests compare against the old affine formulas.
+New registry deployed on Sei Atlantic-2 at
+`0x31d63959a43a2F9d823DCA1DA1B52457a4b1AECF` (tx
+`0x434213dc779d32c297a60966dbba1f099a50d1506d9df5f6c09ffdfa39ae3bf6`,
+block 291606657); reserved names unseeded, cannot be claimed, resolve
+empty; live test claim `gastest1224` landed (tx
+`0xcacc236ed51b443efdf7ae19dd0df3ec6732f19662bc686dfab05c9ec0b130a5`).
+Shared-library change rotates EscrowShield creation code: SDK
+`ESCROW_CREATION_CODE_V2` pin regenerated, so V2 shield addresses rotate
+and successor factories must deploy before publishing new addresses; old
+factories/escrows keep working. NAMES_BYTECODE pin regenerated. No
+circuit change, no production deploy.
+
 ## 2026-12-23 (branch fix/duke-b04-smaller) — Paged sync above 100k events + payout evidence
 
 Duke B-04: the 100k event bound now caps one untrusted archive/cache/RPC
