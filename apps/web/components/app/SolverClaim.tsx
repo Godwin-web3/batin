@@ -421,9 +421,10 @@ export function SolverClaimPanel({ link, chain, mode = "public", onBack, onUseSe
           return { claim, final };
         } catch (e) {
           // The Sei claim already landed; only the watching stopped. Keep the
-          // quote on screen so the payout can still be checked.
+          // last validated quote on screen so the payout can still be checked.
+          // Never replace it with a quote from a binding-mismatch error.
           report("payout", "error");
-          if (e instanceof SolverError && e.quote) setQuote(e.quote);
+          if (e instanceof SolverError && e.code !== "quote_binding_mismatch" && e.quote) setQuote(e.quote);
           throw e;
         }
       },

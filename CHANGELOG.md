@@ -2,6 +2,21 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-23 (branch fix/duke-disclosure-solver) — Disclosure and solver-polling hardening
+
+Stacked on the names-registry refresh. Disclosure decode/encode/verify now
+reject repeated leaf indexes, commitments, or nullifiers (including
+non-canonical numeric spellings) before any chain read, so one genuine note
+cannot be counted repeatedly or paired with a changed-amount copy. The
+read-only viewer matches verification results to notes by row position for
+totals, list, and CSV instead of by leaf index. Solver polling validates a
+polled quote before saving it or calling `onUpdate`, rethrows
+`quote_binding_mismatch` immediately, and no longer attaches the mismatched
+quote to that error; the claim screen also refuses to display a quote from a
+binding-mismatch error. Regression tests cover exact/changed duplicates and
+mismatched paid quotes. Tests: SDK 166/166, web 135/135, SDK and web
+typechecks clean. No circuit change, no production deploy.
+
 ## 2026-12-23 (branch fix/names-registry-refresh, preview https://batin-preview-6y82c1b4f-godwin-web3s-projects.vercel.app/app) — Names registry refresh
 
 Deployed the current-generation `BatinNames` registry on Sei Atlantic-2

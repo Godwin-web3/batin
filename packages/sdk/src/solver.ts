@@ -472,7 +472,9 @@ export function assertQuoteBinding(accepted: SolverQuote, polled: SolverQuote): 
   const bad = (what: string) => {
     throw new SolverError(
       `The solver's quote update does not match the quote you accepted (${what}). It has not been marked paid. Check the destination balance directly before releasing anything.`,
-      { code: "quote_binding_mismatch", quote: polled },
+      // Do not attach the mismatched quote: callers must never display it as
+      // the accepted payout or its success state.
+      { code: "quote_binding_mismatch" },
     );
   };
   if (polled.id !== accepted.id) bad("id");
@@ -668,12 +670,16 @@ export class SolverClient {
     for (;;) {
       if (opts.signal?.aborted) throw new SolverError("Stopped watching the payout.", { code: "aborted", quote: last });
       try {
-        last = await this.getQuote(id, opts.signal);
-        if (opts.accepted) assertQuoteBinding(opts.accepted, last);
-        else if (last.id !== id) throw new SolverError("The solver answered about a different quote. Nothing was marked paid.", { code: "quote_binding_mismatch", quote: last });
+        const polled = await this.getQuote(id, opts.signal);
+        // Validate before saving or notifying the UI. A mismatched quote must
+        // never become `last`, reach onUpdate, or ride a later timeout error.
+        if (opts.accepted) assertQuoteBinding(opts.accepted, polled);
+        else if (polled.id !== id) throw new SolverError("The solver answered about a different quote. Nothing was marked paid.", { code: "quote_binding_mismatch" });
+        last = polled;
         opts.onUpdate?.(last);
         if (SOLVER_TERMINAL_STATUSES.includes(last.status)) return last;
       } catch (e: any) {
+        if (e instanceof SolverError && e.code === "quote_binding_mismatch") throw e;
         if (e?.name === "AbortError" || opts.signal?.aborted) {
           throw new SolverError("Stopped watching the payout.", { code: "aborted", quote: last });
         }

@@ -153,6 +153,20 @@ current-format claim verification simulates successfully only between
 need a gas-optimization follow-up before names are promoted. No circuit
 change and no production deploy in this branch.
 
+### Disclosure duplicates and solver polling (2026-12-23, branch `fix/duke-disclosure-solver`)
+
+Duke review B-02/B-03 fixed in this stacked branch. Disclosure
+decode/encode/verify reject duplicate leaf index, commitment, or nullifier,
+canonicalizing numeric identities so leading zeroes cannot evade the check;
+verification rejects before chain reads. Viewer totals/list/CSV match checks
+by row position, not leaf index. Solver `pollQuote` validates binding/id
+before saving or `onUpdate`, rethrows `quote_binding_mismatch` immediately,
+and mismatch errors carry no quote for a caller to display; `SolverClaim`
+also guards that error code. Regression tests: SDK disclosure duplicate
+variants and solver mismatched-paid/different-id polling, web disclosure
+row-position totals/CSV. SDK 166/166, web 135/135, typechecks clean. No
+circuit change and no production deploy.
+
 ## Residual risk, honestly
 
 1. **Not independently audited.** Dave's review and this record are

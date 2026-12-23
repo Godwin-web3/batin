@@ -6,7 +6,8 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { decodeDisclosure, verifyDisclosure, type Disclosure, type NoteCheck } from "@batin/sdk";
 import { Top } from "./ui";
 import { makeClient } from "@/lib/wallet/engine";
-import { units, statementCsv, type StatementRow } from "@/lib/wallet/records";
+import { units, statementCsv } from "@/lib/wallet/records";
+import { disclosureStatementRows, disclosureTotals } from "@/lib/wallet/disclosure-view";
 import { addr, CONTRACTS } from "@/lib/config";
 import { addressFingerprint } from "@/lib/wallet/redirection";
 
@@ -35,21 +36,14 @@ export function Viewer() {
     return () => { live = false; };
   }, [d]);
 
-  const byLeaf = useMemo(() => new Map((checks ?? []).map((c) => [c.leafIndex, c])), [checks]);
-  const totals = useMemo(() => {
-    const t: Record<string, bigint> = {};
-    if (!d || !checks) return t;
-    for (const n of d.notes) if (byLeaf.get(n.leafIndex)?.ok && n.tag !== "own deposit or change") t[n.tokenId] = (t[n.tokenId] ?? 0n) + BigInt(n.amount);
-    return t;
-  }, [d, checks, byLeaf]);
+  // checks[i] belongs to notes[i]; matching by leaf index would let one row
+  // inherit another row's verified result.
+  const totals = useMemo(() => (d && checks ? disclosureTotals(d, checks) : {}), [d, checks]);
   const bad = checks?.filter((c) => !c.ok).length ?? 0;
 
   const csv = () => {
     if (!d || !checks) return;
-    const rows: StatementRow[] = d.notes.map((n) => {
-      const c = byLeaf.get(n.leafIndex);
-      return { date: c?.time ?? "", type: n.tag === "own deposit or change" ? "Own deposit or change" : "Received", asset: SYM[n.tokenId] ?? n.tokenId, amount: units(n.amount, Number(n.tokenId)), direction: "in", detail: c?.ok ? (c.spent ? "verified on Sei; since spent" : "verified on Sei; unspent") : `not verified: ${c?.reason ?? ""}`, tx: "" };
-    });
+    const rows = disclosureStatementRows(d, checks, SYM);
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([statementCsv(rows)], { type: "text/csv" }));
     a.download = `batin-read-only-${d.from}-to-${d.to}.csv`;
@@ -87,10 +81,10 @@ export function Viewer() {
             </dl>
             {!checks ? <p className="help">Checking each payment on Sei…</p> : bad ? <div className="notice rubric"><p>{bad} of {checks.length} couldn&apos;t be verified. Treat those as unconfirmed.</p></div> : <div className="notice"><p>All {checks.length} checked on Sei.</p></div>}
             <ul className="list">
-              {d.notes.map((n) => {
-                const c = byLeaf.get(n.leafIndex);
+              {d.notes.map((n, i) => {
+                const c = checks?.[i];
                 return (
-                  <li key={n.leafIndex}>
+                  <li key={`${n.leafIndex}-${i}`}>
                     <span className="t">{n.tag === "own deposit or change" ? "Own deposit or change" : "Received"}</span>
                     <span className="v">{units(n.amount, Number(n.tokenId))} {SYM[n.tokenId]}</span>
                     <span className={`s${c && !c.ok ? " late" : ""}`}>{!c ? "Checking…" : c.ok ? `${new Date(c.time!).toISOString().slice(0, 16).replace("T", " ")} UTC · ${c.spent ? "since spent" : "unspent"}` : `Not verified: ${c.reason}`}</span>

@@ -65,6 +65,7 @@ export async function buildDisclosure(o: {
     });
   }
   out.sort((a, b) => a.leafIndex - b.leafIndex);
+  assertNoDuplicateDisclosureNotes(out);
   return {
     v: 1, type: "batin-disclosure", chainId: String(o.chainId ?? DEPLOYMENT.chainId), pool: (o.pool ?? DEPLOYMENT.pool).toLowerCase(),
     address, from: o.from, to: o.to, createdAt: new Date().toISOString(), ...(o.label ? { label: o.label.slice(0, 80) } : {}), notes: out,
@@ -72,8 +73,39 @@ export async function buildDisclosure(o: {
 }
 
 export function encodeDisclosure(d: Disclosure): string {
+  assertNoDuplicateDisclosureNotes(d.notes);
   return "bd1." + b64url(utf8ToBytes(JSON.stringify(d)));
 }
+
+/**
+ * A disclosed note is one leaf in one pool. Repeating its leaf, commitment,
+ * or nullifier must never multiply the verified total, even if the repeated
+ * row changes an unverified field such as the amount.
+ */
+export function assertNoDuplicateDisclosureNotes(notes: readonly DisclosedNote[]): void {
+  const leaves = new Set<number>();
+  const commitments = new Set<string>();
+  const nullifiers = new Set<string>();
+  for (const n of notes) {
+    if (!Number.isSafeInteger(n.leafIndex) || n.leafIndex < 0) throw new TypeError("bad disclosure leaf index");
+    let commitment: string;
+    let nullifier: string;
+    try {
+      // Canonicalize numeric strings so "001" cannot evade the duplicate check for "1".
+      commitment = BigInt(n.commitment).toString();
+      nullifier = BigInt(n.nullifier).toString();
+    } catch {
+      throw new TypeError("bad disclosure note identity");
+    }
+    if (leaves.has(n.leafIndex)) throw new TypeError(`duplicate disclosure leaf index ${n.leafIndex}`);
+    if (commitments.has(commitment)) throw new TypeError("duplicate disclosure commitment");
+    if (nullifiers.has(nullifier)) throw new TypeError("duplicate disclosure nullifier");
+    leaves.add(n.leafIndex);
+    commitments.add(commitment);
+    nullifiers.add(nullifier);
+  }
+}
+
 export function decodeDisclosure(s: string): Disclosure {
   const t = s.trim();
   const json = t.startsWith("{") ? t : new TextDecoder().decode(fromB64url(t.replace(/^.*#/, "").replace(/^bd1\./, "")));
@@ -81,6 +113,7 @@ export function decodeDisclosure(s: string): Disclosure {
   if (d?.v !== 1 || d?.type !== "batin-disclosure" || !Array.isArray(d.notes)) throw new TypeError("not a Batin disclosure");
   if (!DAY.test(d.from) || !DAY.test(d.to)) throw new TypeError("bad date range");
   decodeAddress(d.address);
+  assertNoDuplicateDisclosureNotes(d.notes);
   return d as Disclosure;
 }
 
@@ -98,6 +131,9 @@ const h32 = (x: bigint) => ("0x" + x.toString(16).padStart(64, "0")) as Hex;
 
 /** Checks every note against the chain. Reads only; needs no key. */
 export async function verifyDisclosure(d: Disclosure, client: PublicClient): Promise<NoteCheck[]> {
+  // Reject duplicates before any chain read, including disclosures constructed
+  // directly instead of passing through decodeDisclosure.
+  assertNoDuplicateDisclosureNotes(d.notes);
   if (d.pool.toLowerCase() !== DEPLOYMENT.pool.toLowerCase() || BigInt(d.chainId) !== DEPLOYMENT.chainId) {
     return d.notes.map((n) => ({ leafIndex: n.leafIndex, ok: false, reason: "a different pool or chain" }));
   }

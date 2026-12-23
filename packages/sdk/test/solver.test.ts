@@ -147,6 +147,53 @@ test("pollQuote honours an abort signal", async () => {
   );
 });
 
+test("pollQuote rethrows a binding mismatch immediately without saving or reporting it", async () => {
+  const expiresAt = new Date(Date.now() + 5 * 60_000).toISOString();
+  const { fetchFn, calls } = mockFetch([
+    { status: 201, body: { quote: quoteJson({ expiresAt }) } },
+    { body: { quote: quoteJson({ expiresAt, status: "paying" }) } },
+    {
+      body: {
+        quote: quoteJson({
+          expiresAt,
+          status: "paid",
+          destinationAddress: "0x2222222222222222222222222222222222222222",
+          payoutTxHash: "0x" + "ab".repeat(32),
+        }),
+      },
+    },
+  ]);
+  const solver = new SolverClient("https://solver.example", { fetch: fetchFn });
+  const accepted = await solver.createQuote({ chainId: 84532, destinationAddress: DEST, amount: 10_000_000n });
+  const seen: string[] = [];
+  await assert.rejects(
+    () => solver.pollQuote(accepted.id, {
+      accepted,
+      intervalMs: 1,
+      timeoutMs: 5000,
+      sleep: async () => {},
+      onUpdate: (q) => seen.push(q.status),
+    }),
+    (e: any) => e instanceof SolverError && e.code === "quote_binding_mismatch" && e.quote === undefined,
+  );
+  assert.deepEqual(seen, ["paying"]);
+  assert.equal(calls.length, 3);
+});
+
+test("pollQuote rethrows a different quote id immediately", async () => {
+  const { fetchFn, calls } = mockFetch([
+    { body: { quote: quoteJson({ id: "q_other", status: "paid", payoutTxHash: "0x" + "cd".repeat(32) }) } },
+  ]);
+  const solver = new SolverClient("https://solver.example", { fetch: fetchFn });
+  const seen: string[] = [];
+  await assert.rejects(
+    () => solver.pollQuote("q_123", { sleep: async () => {}, onUpdate: (q) => seen.push(q.id) }),
+    (e: any) => e instanceof SolverError && e.code === "quote_binding_mismatch" && e.quote === undefined,
+  );
+  assert.deepEqual(seen, []);
+  assert.equal(calls.length, 1);
+});
+
 test("solver errors carry the message, code and HTTP status", async () => {
   const { fetchFn } = mockFetch([{ status: 422, body: { error: "That amount is below the minimum for this chain.", code: "below_min" } }]);
   const solver = new SolverClient("https://solver.example", { fetch: fetchFn });
