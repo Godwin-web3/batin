@@ -2,7 +2,7 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
-## 2026-12-23 (branch fix/names-registry-refresh, preview pending) — Names registry refresh
+## 2026-12-23 (branch fix/names-registry-refresh, preview https://batin-preview-6y82c1b4f-godwin-web3s-projects.vercel.app/app) — Names registry refresh
 
 Deployed the current-generation `BatinNames` registry on Sei Atlantic-2
 at `0x30fFC3e98934ba31Ce386AA9C0DC7aF4158661e6` (tx
