@@ -167,6 +167,56 @@ variants and solver mismatched-paid/different-id polling, web disclosure
 row-position totals/CSV. SDK 166/166, web 135/135, typechecks clean. No
 circuit change and no production deploy.
 
+### Duke B-04 + smaller notes (2026-12-23, branch `fix/duke-b04-smaller`)
+
+B-04 fixed by paging, not by raising the cap blindly: the 100k bound now
+applies to ONE untrusted archive/cache/RPC page or payload. Validated
+totals may exceed it — SDK scan/leaves, `PoolEventCache` block-page merge,
+dense RPC range subdivision, web log validation, paged archive serving
+(`offset`/`limit`, limit hard-capped) with per-page client validation, and
+paged archive contribution. Archive-poisoning protections preserved:
+per-page bounds/shape/conflict checks, root + nullifier/deposit on-chain
+verification before adopting a hint, RPC authoritative on overlap,
+conflicts drop/resync, hint-sourced caches never re-contributed. Sparse
+leaf indexes prove contiguity from distinct count before allocation.
+Regression tests: >100k synthetic scan/leaves/pages, 180k cache merge,
+>100k web logs, sparse-leaf refusal. Leaf-fee decision unchanged here:
+testnet pools keep leafFeeWei 0; mainnet beta leaf fee remains a deploy
+parameter to set before mainnet (spam cost), not a sync fix.
+
+Smaller notes: `PoolEventCache.loadArchive` takes the pool depth (wallet
+passes its depth; depth-27 archive root now validates, depth-20 check
+against a depth-27 root fails). `claimLinkToSolver` builds with
+`wallet.depth`. Solver payout evidence: `verifySolverPayoutEvidence`
+checks public-mode ERC-20 Transfer (token/destination/exact amount) or
+private-EVM pool `Shielded` log (pool/exact amount) in the payout receipt;
+`pollQuote({verifyPayout})` fails closed (`payout_evidence_unverified`,
+paid quote never reaches `onUpdate`) and marks
+`payoutEvidenceVerified` only after on-chain verification. Web claim
+screen verifies on known chains and labels anything else solver-reported.
+Stellar payout evidence remains unverified by this EVM check.
+
+Escrow factory identification (read-only): Base Sepolia factories
+`0x188F...c3A1` / `0xbE26...f605` and Robinhood `0x6c90...897e` were
+deployed 2026-12-21 (deployment records), i.e. the freeze/multi-asset
+generation: instant shield, no pending/refund loop, per-24h sweeper-fee
+cap — the escrow-drain-fix generation. They predate the 2026-12-22 audit
+slice, so they lack `escapeOpen()` headroom/dust escape and in-constructor
+tag derivation (explains Duke's 9,710 vs 9,870 byte runtime difference).
+Shield addresses from these factories keep working; successor factories
+are needed for the headroom/dust escape, published atomically.
+
+Stellar ciphertext: Soroban source is absent from this repo, so whether
+the pool enforces ciphertext length on-chain is unconfirmed. Client scan
+now skips an oversized (>512B) ciphertext candidate instead of failing
+every wallet's sync; a legit note is 113 bytes, so an oversized candidate
+can only hide that one note, never move funds. Confirm in Soroban source
+before Stellar mainnet scope.
+
+Residual: BatinNames claim-gas optimization remains a separate slice
+(13-14m gas vs Sei 12.5m block limit). No circuit change, no production
+deploy in this branch.
+
 ## Residual risk, honestly
 
 1. **Not independently audited.** Dave's review and this record are

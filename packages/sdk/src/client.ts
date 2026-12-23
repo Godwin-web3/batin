@@ -145,7 +145,7 @@ export class BatinWallet {
     // the node has seen minBlock AND the events cover every leaf the pool reports (nextIndex).
     for (let attempt = 0; ; attempt++) {
       // Public nodes prune old logs, so the shared pool starts from the verified Batin archive.
-      if (!this.cache && this.useArchive) this.cache = (await PoolEventCache.loadArchive(this.client, ARCHIVE_URL, this.pool)) ?? undefined;
+      if (!this.cache && this.useArchive) this.cache = (await PoolEventCache.loadArchive(this.client, ARCHIVE_URL, this.pool, this.depth)) ?? undefined;
       const ev = this.cache ? await this.cache.update(this.client, minBlock, 30n, this.logChunk ?? 2000n) : await fetchPoolEvents(this.client, this.pool, this.fromBlock, this.logChunk, minBlock);
       const nextIndex = (await this.client.readContract({ address: this.pool, abi: BATIN_POOL_ABI, functionName: "nextIndex" })) as bigint;
       if (BigInt(ev.commitments.length) >= nextIndex || attempt >= 20) {

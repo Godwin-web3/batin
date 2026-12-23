@@ -83,11 +83,13 @@ export function clearScanMemo(): void {
 }
 
 /** Bound an untrusted event set before allocating leaf arrays from it. */
-export function assertPoolEventsBounded(ev: PoolEvents): void {
+export function assertPoolEventsBounded(ev: PoolEvents, opts: { untrustedPage?: boolean } = {}): void {
   const total = ev.deposits.length + ev.approved.length + ev.refunded.length
     + ev.commitments.length + ev.nullifiers.length;
-  if (total > MAX_ARCHIVE_EVENTS)
-    throw new Error(`event set too large (${total} > ${MAX_ARCHIVE_EVENTS}): refusing (archive bound)`);
+  // Duke B-04: only a single untrusted page/payload is hard-capped. A total
+  // history assembled from bounded RPC/archive pages may exceed the cap.
+  if (opts.untrustedPage && total > MAX_ARCHIVE_EVENTS)
+    throw new Error(`event page too large (${total} > ${MAX_ARCHIVE_EVENTS}): refusing (archive bound)`);
   for (const c of ev.commitments) {
     if (!Number.isInteger(c.leafIndex) || c.leafIndex < 0 || c.leafIndex >= MAX_POOL_LEAVES)
       throw new Error(`leaf index ${c.leafIndex} out of bounds: refusing (archive bound)`);
@@ -116,13 +118,21 @@ function* scanGen(
     encByCm.set(cm, list);
   };
   for (const d of ev.deposits) { addEnc(d.c0, d.enc0); addEnc(d.c1, d.enc1); }
+  const leafByIndex = new Map<number, bigint>();
   for (const c of ev.commitments) {
-    if (leaves[c.leafIndex] !== undefined && leaves[c.leafIndex] !== c.cm)
+    const prior = leafByIndex.get(c.leafIndex);
+    if (prior !== undefined && prior !== c.cm)
       throw new Error(`conflicting leaf ${c.leafIndex}: event source inconsistent`);
-    leaves[c.leafIndex] = c.cm;
+    leafByIndex.set(c.leafIndex, c.cm);
     addEnc(c.cm, c.enc);
   }
-  for (let i = 0; i < leaves.length; i++) if (leaves[i] === undefined) throw new Error(`missing leaf ${i}: incomplete event range`);
+  // Contiguity proven from distinct count before allocating: a sparse
+  // poisoned leafIndex cannot force a huge array (B-04/H7).
+  for (let i = 0; i < leafByIndex.size; i++) {
+    const cm = leafByIndex.get(i);
+    if (cm === undefined) throw new Error(`missing leaf ${i}: incomplete event range`);
+    leaves.push(cm);
+  }
   const spentSet = new Set(ev.nullifiers);
   const notes: OwnedNote[] = [];
   let scanned = 0;
@@ -214,17 +224,46 @@ export async function scanEventsAsync(
 /** Leaves only, no trial decryption: finding a claim link needs nothing else. */
 export function leavesOfEvents(ev: PoolEvents): bigint[] {
   assertPoolEventsBounded(ev);
-  const leaves: bigint[] = [];
+  const byIndex = new Map<number, bigint>();
   for (const c of ev.commitments) {
-    if (leaves[c.leafIndex] !== undefined && leaves[c.leafIndex] !== c.cm)
+    const prior = byIndex.get(c.leafIndex);
+    if (prior !== undefined && prior !== c.cm)
       throw new Error(`conflicting leaf ${c.leafIndex}: event source inconsistent`);
-    leaves[c.leafIndex] = c.cm;
+    byIndex.set(c.leafIndex, c.cm);
   }
-  for (let i = 0; i < leaves.length; i++) if (leaves[i] === undefined) throw new Error(`missing leaf ${i}: incomplete event range`);
+  const leaves: bigint[] = [];
+  for (let i = 0; i < byIndex.size; i++) {
+    const cm = byIndex.get(i);
+    if (cm === undefined) throw new Error(`missing leaf ${i}: incomplete event range`);
+    leaves.push(cm);
+  }
   return leaves;
 }
 
 /** Finds a claim link's leaf by its commitment (the recipient has no view key for it). */
 export function findLeaf(leaves: readonly bigint[], cm: bigint): number {
   return leaves.indexOf(cm);
+}
+
+/** Split an event set into bounded pages. Callers validate each page as
+ *  untrusted and may accumulate a validated total above the page cap. */
+export function poolEventPages(ev: PoolEvents, pageSize = MAX_ARCHIVE_EVENTS): PoolEvents[] {
+  if (!Number.isInteger(pageSize) || pageSize <= 0) throw new Error("pageSize must be positive");
+  const cats = ["deposits", "approved", "refunded", "commitments", "nullifiers"] as const;
+  const offsets: Record<(typeof cats)[number], number> = { deposits: 0, approved: 0, refunded: 0, commitments: 0, nullifiers: 0 };
+  const pages: PoolEvents[] = [];
+  for (;;) {
+    const page: PoolEvents = { deposits: [], approved: [], refunded: [], commitments: [], nullifiers: [] };
+    let room = pageSize;
+    for (const k of cats) {
+      const take = Math.min(room, ev[k].length - offsets[k]);
+      (page[k] as unknown[]).push(...ev[k].slice(offsets[k], offsets[k] + take));
+      offsets[k] += take; room -= take;
+      if (!room) break;
+    }
+    const size = page.deposits.length + page.approved.length + page.refunded.length + page.commitments.length + page.nullifiers.length;
+    if (size) pages.push(page);
+    if (cats.every((k) => offsets[k] >= ev[k].length)) break;
+  }
+  return pages.length ? pages : [{ deposits: [], approved: [], refunded: [], commitments: [], nullifiers: [] }];
 }

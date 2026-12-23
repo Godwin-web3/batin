@@ -27,15 +27,14 @@ export function scanStellarEvents(
   binding: { chainSignal: bigint; poolSignal: bigint },
 ): StellarScanResult {
   // Bound untrusted (archive-sourced) events before allocating from them (H7).
-  const total = ev.deposits.length + ev.approved.length + ev.refunded.length
-    + ev.commitments.length + ev.nullifiers.length;
-  if (total > MAX_ARCHIVE_EVENTS)
-    throw new Error(`event set too large (${total} > ${MAX_ARCHIVE_EVENTS}): refusing (archive bound)`);
+  // B-04: validated totals may exceed one archive page; single archive
+  // payloads stay capped in stellar-archive parsing.
   for (const c of ev.commitments) {
     if (!Number.isInteger(c.leafIndex) || c.leafIndex < 0 || c.leafIndex >= MAX_POOL_LEAVES)
       throw new Error(`leaf index ${c.leafIndex} out of bounds: refusing (archive bound)`);
-    if (c.enc.length > MAX_CIPHERTEXT_BYTES)
-      throw new Error("ciphertext too large: refusing (archive bound)");
+    // Oversized ciphertext cannot be a legit note (113 bytes): skip that
+    // candidate instead of failing every wallet's sync. Soroban source is
+    // absent, so on-chain enforcement is unconfirmed (documented residual).
   }
   const leaves: bigint[] = [];
   // Ciphertext candidates per commitment (mirrors EVM scan.ts): a duplicate
@@ -50,15 +49,18 @@ export function scanStellarEvents(
     encByCm.set(cm, list);
   };
   for (const d of ev.deposits) { addEnc(d.c0, d.enc0); addEnc(d.c1, d.enc1); }
+  const leafByIndex = new Map<number, bigint>();
   for (const c of ev.commitments) {
-    if (leaves[c.leafIndex] !== undefined && leaves[c.leafIndex] !== c.cm) {
+    const prior = leafByIndex.get(c.leafIndex);
+    if (prior !== undefined && prior !== c.cm)
       throw new Error(`conflicting leaf ${c.leafIndex}: event source inconsistent`);
-    }
-    leaves[c.leafIndex] = c.cm;
-    addEnc(c.cm, c.enc);
+    leafByIndex.set(c.leafIndex, c.cm);
+    if (c.enc.length <= MAX_CIPHERTEXT_BYTES) addEnc(c.cm, c.enc);
   }
-  for (let i = 0; i < leaves.length; i++) {
-    if (leaves[i] === undefined) throw new Error(`missing leaf ${i}: incomplete event range`);
+  for (let i = 0; i < leafByIndex.size; i++) {
+    const cm = leafByIndex.get(i);
+    if (cm === undefined) throw new Error(`missing leaf ${i}: incomplete event range`);
+    leaves.push(cm);
   }
   const spentSet = new Set(ev.nullifiers);
   const notes: OwnedNote[] = [];

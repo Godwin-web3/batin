@@ -57,11 +57,15 @@ export const AMOUNT_BITS = 96n;
  *  untrusted hints: without caps, one poisoned entry with a huge leafIndex
  *  (or a giant event list / ciphertext) turns sync into an allocation DoS
  *  before any root check runs. These caps are deliberately far above the
- *  beta pool caps ($2,500/pool) and far below 2^depth; raise them in
- *  lockstep (SDK + web + server) well before a real pool approaches them —
- *  hitting a cap fails sync closed, it never truncates history silently. */
-export const MAX_POOL_LEAVES = 100_000;
+ *  beta pool caps ($2,500/pool). The page cap applies to a single untrusted
+ *  payload/page only; validated totals are paged (Duke B-04). Hitting a page
+ *  cap drops that hint/page for RPC resync, never truncates history silently. */
+export const MAX_POOL_LEAVES = 2 ** MAINNET_TREE_DEPTH;
+/** Hard cap for ONE untrusted archive/cache/RPC page (Duke B-04). A validated
+ *  pool history may exceed this in total: sync merges/scans bounded pages,
+ *  so crossing 100k events does not stop every wallet. */
 export const MAX_ARCHIVE_EVENTS = 100_000;
+export const MAX_EVENT_PAGE = MAX_ARCHIVE_EVENTS;
 export const MAX_ARCHIVE_BYTES = 48 * 1024 * 1024;
 /** Real note ciphertexts are 113 bytes (noteenc.ts); allow format headroom. */
 export const MAX_CIPHERTEXT_BYTES = 512;

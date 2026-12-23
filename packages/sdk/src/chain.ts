@@ -6,7 +6,7 @@ import { createPublicClient, http, defineChain, parseAbiItem, type Chain, type P
 import { BATIN_POOL_ABI, BATIN_POOL_ABI_V2, BATIN_POOL_ABI_V3 } from "./abi.ts";
 import { from0x } from "./bytes.ts";
 import type { PoolEvents } from "./scan.ts";
-import { MAX_POOL_LEAVES } from "./constants.ts";
+import { MAX_ARCHIVE_EVENTS, MAX_POOL_LEAVES } from "./constants.ts";
 import type { ProvedTx } from "./tx.ts";
 
 export const ATLANTIC_2: Chain = defineChain({
@@ -145,9 +145,20 @@ export async function fetchPoolEvents(
     latest = await client.getBlockNumber();
   }
   const ev: PoolEvents = { deposits: [], approved: [], refunded: [], commitments: [], nullifiers: [], nullifierBlocks: new Map(), depositOutputCounts: new Map() };
+  // Bounded RPC pages (Duke B-04): a dense range returning more than one
+  // page of logs is subdivided by block range instead of refused; the
+  // accumulated validated total may exceed the page cap.
+  const getPage = async (a: bigint, b: bigint): Promise<any[]> => {
+    const logs = await client.getLogs({ address: pool, events: Object.values(EV), fromBlock: a, toBlock: b, strict: true });
+    if (logs.length > MAX_ARCHIVE_EVENTS && a < b) {
+      const mid = a + (b - a) / 2n;
+      return [...await getPage(a, mid), ...await getPage(mid + 1n, b)];
+    }
+    return logs as any[];
+  };
   for (let a = fromBlock; a <= latest; a += chunk) {
     const b = a + chunk - 1n > latest ? latest : a + chunk - 1n;
-    const logs = await client.getLogs({ address: pool, events: Object.values(EV), fromBlock: a, toBlock: b, strict: true });
+    const logs = await getPage(a, b);
     for (const l of logs as any[]) {
       const x = l.args;
       switch (l.eventName) {

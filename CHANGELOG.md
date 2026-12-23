@@ -2,6 +2,21 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-23 (branch fix/duke-b04-smaller) — Paged sync above 100k events + payout evidence
+
+Duke B-04: the 100k event bound now caps one untrusted archive/cache/RPC
+page, not a validated pool history. SDK scan/leaves, cache block-page
+merge, dense RPC subdivision, web log validation, paged archive serving
+and contribution all accumulate above 100k with the same archive-poisoning
+protections (per-page bounds/conflicts, root + state verification, RPC
+overlap authority). Smaller: archive load uses actual pool depth,
+`claimLinkToSolver` passes wallet depth, solver payout evidence verifies
+on-chain (ERC-20 transfer / pool Shielded log) with fail-closed polling
+and solver-reported labelling otherwise. Escrow factories identified as
+2026-12-21 freeze generation (drain-fix generation, pre-headroom-escape);
+Stellar oversized ciphertext now skips that candidate, Soroban enforcement
+unconfirmed. No circuit change, no production deploy.
+
 ## 2026-12-23 (branch fix/duke-disclosure-solver) — Disclosure and solver-polling hardening
 
 Stacked on the names-registry refresh. Disclosure decode/encode/verify now

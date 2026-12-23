@@ -14,8 +14,8 @@
 
 export interface RawLog { k: string; b: number; i: number; e: string; a: Record<string, string>; tx: string }
 
-export const MAX_EVENT_LOGS = 100_000;
-export const MAX_EVENT_LEAVES = 100_000;
+export const MAX_EVENT_LOGS = 100_000; // one untrusted page/payload (Duke B-04)
+export const MAX_EVENT_LEAVES = 2 ** 27; // depth-27 pool capacity
 export const MAX_ARCHIVE_BODY_BYTES = 48 * 1024 * 1024;
 const MAX_ARG_CHARS = 2 * 512 + 2; // ciphertexts are 113 bytes; headroom only
 const EVENTS = new Set(["DepositPending", "DepositApproved", "DepositRefunded", "Shielded", "NewCommitment", "NewNullifier"]);
@@ -32,7 +32,7 @@ function argsOk(l: RawLog): boolean {
   const x = l.a;
   switch (l.e) {
     case "DepositPending":
-      return decBounded(x.id, MAX_EVENT_LOGS) && ADDR.test(x.depositor ?? "")
+      return decBounded(x.id, MAX_EVENT_LEAVES) && ADDR.test(x.depositor ?? "")
         && DEC.test(x.assetId ?? "") && DEC.test(x.amount ?? "")
         && DEC.test(x.commitment0 ?? "") && DEC.test(x.commitment1 ?? "")
         && encOk(x.encryptedOutput0) && encOk(x.encryptedOutput1);
@@ -42,9 +42,9 @@ function argsOk(l: RawLog): boolean {
         && DEC.test(x.commitment0 ?? "") && DEC.test(x.commitment1 ?? "")
         && encOk(x.encryptedOutput0) && encOk(x.encryptedOutput1);
     case "DepositApproved":
-      return decBounded(x.id, MAX_EVENT_LOGS) && decBounded(x.firstLeafIndex, MAX_EVENT_LEAVES);
+      return decBounded(x.id, MAX_EVENT_LEAVES) && decBounded(x.firstLeafIndex, MAX_EVENT_LEAVES);
     case "DepositRefunded":
-      return decBounded(x.id, MAX_EVENT_LOGS) && ADDR.test(x.depositor ?? "")
+      return decBounded(x.id, MAX_EVENT_LEAVES) && ADDR.test(x.depositor ?? "")
         && DEC.test(x.assetId ?? "") && DEC.test(x.amount ?? "");
     case "NewCommitment":
       return DEC.test(x.commitment ?? "") && decBounded(x.leafIndex, MAX_EVENT_LEAVES) && encOk(x.encryptedOutput);
@@ -64,8 +64,8 @@ const byPosition = (x: RawLog, y: RawLog) => x.b - y.b || x.i - y.i;
  * deposit with different content). Identical duplicates dedupe; a repeated
  * nullifier value keeps the earliest copy only.
  */
-export function validateLogs(logs: unknown, opts: { minBlock?: number; maxBlock?: number } = {}): RawLog[] | null {
-  if (!Array.isArray(logs) || logs.length > MAX_EVENT_LOGS) return null;
+export function validateLogs(logs: unknown, opts: { minBlock?: number; maxBlock?: number; untrustedPage?: boolean } = {}): RawLog[] | null {
+  if (!Array.isArray(logs) || (opts.untrustedPage && logs.length > MAX_EVENT_LOGS)) return null;
   const byKey = new Map<string, string>();
   const leafFp = new Map<string, string>();
   const depositFp = new Map<string, string>();
@@ -122,16 +122,22 @@ export function validateLogs(logs: unknown, opts: { minBlock?: number; maxBlock?
  *  leafIndex cap is checked again here so no caller can allocate from an
  *  unvalidated hint by mistake. */
 export function leavesOfLogs(logs: readonly RawLog[]): bigint[] | null {
-  const leaves: bigint[] = [];
+  const byIndex = new Map<number, bigint>();
   for (const l of logs) {
     if (l.e !== "NewCommitment") continue;
     const idx = Number(l.a.leafIndex);
     if (!Number.isInteger(idx) || idx < 0 || idx >= MAX_EVENT_LEAVES) return null;
     const cm = BigInt(l.a.commitment);
-    if (leaves[idx] !== undefined && leaves[idx] !== cm) return null;
-    leaves[idx] = cm;
+    const prior = byIndex.get(idx);
+    if (prior !== undefined && prior !== cm) return null;
+    byIndex.set(idx, cm);
   }
-  for (let i = 0; i < leaves.length; i++) if (leaves[i] === undefined) return null;
+  const leaves: bigint[] = [];
+  for (let i = 0; i < byIndex.size; i++) {
+    const cm = byIndex.get(i);
+    if (cm === undefined) return null;
+    leaves.push(cm);
+  }
   return leaves;
 }
 

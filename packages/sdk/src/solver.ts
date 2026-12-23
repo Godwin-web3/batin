@@ -12,7 +12,7 @@
 // Trust, stated plainly: in v1 Batin runs the solver. Once the claim lands on
 // Sei, the receiver trusts the solver to pay out on the destination chain.
 // There is no on-chain refund if it does not. This is not trustless.
-import type { Hex } from "viem";
+import { parseAbiItem, parseEventLogs, type Hex, type PublicClient } from "viem";
 import { ASSET_NONE, ASSET_USDC } from "./constants.ts";
 import { decodeAddress, type AccountKeys, type Address } from "./keys.ts";
 import { linkCommitment, linkKeys, linkNote, parseLink, type Link } from "./link.ts";
@@ -175,6 +175,10 @@ export interface SolverQuote {
   createdAt: string;
   payoutTxHash: string | null;
   explorerUrl: string | null;
+  /** True only after payout evidence was checked on-chain by this client
+   *  (verifySolverPayoutEvidence via pollQuote verifyPayout). Solver-reported
+   *  "paid" alone leaves this false: UI must label it unverified. */
+  payoutEvidenceVerified?: boolean;
   /** The quote exactly as the solver sent it, including its signature if any.
    *  Keep it: it is the receiver's evidence of the terms they accepted. */
   raw: Record<string, unknown>;
@@ -364,6 +368,7 @@ function quoteOf(j: any): SolverQuote {
     createdAt: typeof j.createdAt === "string" ? j.createdAt : "",
     payoutTxHash: typeof j.payoutTxHash === "string" && j.payoutTxHash ? j.payoutTxHash : null,
     explorerUrl: typeof j.explorerUrl === "string" && j.explorerUrl ? j.explorerUrl : null,
+    payoutEvidenceVerified: false,
     raw: j,
   };
 }
@@ -452,6 +457,11 @@ export interface PollQuoteOptions {
    *  "paid" for different terms. Strongly recommended; claimLinkViaSolver
    *  always passes it. */
   accepted?: SolverQuote;
+  /** On-chain payout check run before a "paid" update is saved/reported.
+   *  Returning false (or {verified:false}) fails closed with
+   *  payout_evidence_unverified and the paid quote never reaches onUpdate.
+   *  Without it, paid is solver-reported only (payoutEvidenceVerified false). */
+  verifyPayout?: (quote: SolverQuote) => Promise<boolean | PayoutEvidenceCheck>;
   /** Injectable for tests. */
   sleep?: (ms: number) => Promise<void>;
 }
@@ -499,6 +509,49 @@ export function assertQuoteBinding(accepted: SolverQuote, polled: SolverQuote): 
       bad("paid without payout evidence");
     }
   }
+}
+
+export interface PayoutEvidenceCheck { verified: boolean; reason: string }
+
+const ERC20_TRANSFER = parseAbiItem("event Transfer(address indexed from, address indexed to, uint256 value)");
+const POOL_SHIELDED = parseAbiItem("event Shielded(address indexed depositor, uint256 indexed assetId, uint256 amount, uint256 firstLeafIndex, uint256 outputCount, bytes32 commitment0, bytes32 commitment1, bytes encryptedOutput0, bytes encryptedOutput1)");
+
+/** Check solver-reported payout evidence on-chain (Duke smaller note).
+ *  Public mode: receipt must contain an ERC-20 Transfer of exactly
+ *  payoutAmount from the expected token to the destination. Private EVM
+ *  modes: receipt must contain a Shielded log from the expected pool for
+ *  exactly payoutAmount. Anything else is unverified, never assumed paid. */
+export async function verifySolverPayoutEvidence(
+  quote: SolverQuote,
+  opts: { client: Pick<PublicClient, "getTransactionReceipt">; tokenAddress?: string; poolAddress?: string },
+): Promise<PayoutEvidenceCheck> {
+  const no = (reason: string): PayoutEvidenceCheck => ({ verified: false, reason });
+  if (quote.status !== "paid") return no("quote is not paid");
+  const hash = quote.payoutTxHash
+    ?? quote.cctp?.forwardTxHash ?? quote.elysium?.txs.shield
+    ?? quote.bnb?.txs.shield ?? quote.celo?.txs.shield;
+  if (!hash || !/^0x[0-9a-fA-F]{64}$/.test(hash)) return no("no EVM payout tx hash to verify");
+  let receipt: any;
+  try { receipt = await opts.client.getTransactionReceipt({ hash: hash as Hex }); }
+  catch { return no("payout tx not found on-chain"); }
+  if (receipt?.status !== "success") return no("payout tx did not succeed");
+  const logs = Array.isArray(receipt.logs) ? receipt.logs : [];
+  if (quote.mode === "public") {
+    if (!opts.tokenAddress) return no("expected token address not supplied");
+    const transfers = parseEventLogs({ abi: [ERC20_TRANSFER], logs, eventName: "Transfer" }) as any[];
+    const hit = transfers.some((l) => String(l.address).toLowerCase() === opts.tokenAddress!.toLowerCase()
+      && String(l.args.to).toLowerCase() === quote.destinationAddress.toLowerCase()
+      && BigInt(l.args.value) === quote.payoutAmount);
+    return hit ? { verified: true, reason: "ERC-20 transfer to destination verified on-chain" }
+      : no("no matching ERC-20 transfer to destination in payout tx");
+  }
+  if (quote.mode === "private-stellar") return no("Stellar payout evidence is not EVM-verifiable here");
+  if (!opts.poolAddress) return no("expected pool address not supplied");
+  const shields = parseEventLogs({ abi: [POOL_SHIELDED], logs, eventName: "Shielded" }) as any[];
+  const hit = shields.some((l) => String(l.address).toLowerCase() === opts.poolAddress!.toLowerCase()
+    && BigInt(l.args.amount) === quote.payoutAmount);
+  return hit ? { verified: true, reason: "pool Shielded log for payout amount verified on-chain" }
+    : no("no matching pool Shielded log in payout tx");
 }
 
 export class SolverClient {
@@ -675,11 +728,20 @@ export class SolverClient {
         // never become `last`, reach onUpdate, or ride a later timeout error.
         if (opts.accepted) assertQuoteBinding(opts.accepted, polled);
         else if (polled.id !== id) throw new SolverError("The solver answered about a different quote. Nothing was marked paid.", { code: "quote_binding_mismatch" });
+        if (polled.status === "paid" && opts.verifyPayout) {
+          const check = await opts.verifyPayout(polled);
+          const verified = typeof check === "boolean" ? check : check.verified;
+          if (!verified) throw new SolverError(
+            "The solver says this payout is paid, but the payout evidence could not be verified on-chain. It has not been marked paid here; check the destination balance directly.",
+            { code: "payout_evidence_unverified" },
+          );
+          polled.payoutEvidenceVerified = true;
+        }
         last = polled;
         opts.onUpdate?.(last);
         if (SOLVER_TERMINAL_STATUSES.includes(last.status)) return last;
       } catch (e: any) {
-        if (e instanceof SolverError && e.code === "quote_binding_mismatch") throw e;
+        if (e instanceof SolverError && (e.code === "quote_binding_mismatch" || e.code === "payout_evidence_unverified")) throw e;
         if (e?.name === "AbortError" || opts.signal?.aborted) {
           throw new SolverError("Stopped watching the payout.", { code: "aborted", quote: last });
         }
@@ -772,7 +834,7 @@ export async function claimLinkToSolver(
   if (await isSpent(wallet.client, nf, wallet.pool)) return { status: "already-claimed" };
 
   const plan = planClaimToAddress(wallet.keys, link, leaf, to, relayer);
-  const built = buildTx(plan, wallet.keys, st.leaves, wallet.chainId, wallet.pool);
+  const built = buildTx(plan, wallet.keys, st.leaves, wallet.chainId, wallet.pool, wallet.depth);
   if (!(await isKnownRoot(wallet.client, built.root, wallet.pool))) throw new Error("local tree root unknown on-chain: resync");
   const tx = await proveTx(built, wallet.prover);
 

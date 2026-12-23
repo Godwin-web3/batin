@@ -25,6 +25,7 @@ import { claimLinkForSolver, explain } from "@/lib/wallet/engine";
 import { SOLVER_URL } from "@/lib/config";
 import { evmAddressProblem } from "@/lib/wallet/address";
 import { explorerTxUrl } from "@/lib/wallet/redirection";
+import { verifyPayoutOnChain } from "@/lib/wallet/payout-evidence";
 import { IconWarn } from "./icons";
 
 const usdc = (v: bigint) => `${formatUsdcAmount(v)} USDC`;
@@ -415,6 +416,8 @@ export function SolverClaimPanel({ link, chain, mode = "public", onBack, onUseSe
             signal: ac.signal,
             timeoutMs: 5 * 60_000,
             accepted: quote,
+            // Paid must verify on-chain before it is shown as paid.
+            verifyPayout: verifyPayoutOnChain,
             onUpdate: (q) => setQuote(q),
           });
           report("payout", final.status === "paid" ? "done" : "error");
@@ -501,6 +504,7 @@ export function SolverClaimPanel({ link, chain, mode = "public", onBack, onUseSe
             : base
             ? "It shows on Home."
             : `Sent to ${short(quote.destinationAddress)}.`}
+          {quote.payoutEvidenceVerified ? " Payout verified on-chain." : " Solver-reported payout; check your balance."}
           {txLink ? <> <a href={txLink} target="_blank" rel="noreferrer">View the {celo ? "Celo" : mock ? mockName : base ? "Base" : "payout"} transaction</a></> : null}
         </p>
         <Link href="/app" className="btn block">Open your wallet</Link>
