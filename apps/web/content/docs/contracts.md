@@ -13,7 +13,7 @@ description: Live Atlantic-2 addresses, verification status, and the pool's inte
 | Groth16Verifier | [`0x47a494a1D490c719A310c5371E2edd199f49eEB0`](https://testnet.seiscan.io/address/0x47a494a1D490c719A310c5371E2edd199f49eEB0) | Sourcify match (bytecode matches, metadata hash differs) |
 | PoseidonT3 | [`0x7E2364aF14A317EdCc107ECbC64C6BeD10A62614`](https://testnet.seiscan.io/address/0x7E2364aF14A317EdCc107ECbC64C6BeD10A62614) | Sourcify exact match |
 | USDC (Circle, testnet) | [`0x4fCF1784B31630811181f670Aea7A7bEF803eaED`](https://testnet.seiscan.io/address/0x4fCF1784B31630811181f670Aea7A7bEF803eaED) | — |
-| BatinNames | [`0x77d98db7E14250E6E753B40DD2e0614725269687`](https://testnet.seiscan.io/address/0x77d98db7E14250E6E753B40DD2e0614725269687) | source in the repo; not yet on Sourcify |
+| BatinNames | [`0x30fFC3e98934ba31Ce386AA9C0DC7aF4158661e6`](https://testnet.seiscan.io/address/0x30fFC3e98934ba31Ce386AA9C0DC7aF4158661e6) | source in the repo; not yet on Sourcify |
 
 - Deployed 27 Nov 2026. Deploy block (start event scans here): 286080094. Pool deploy tx: [`0x8d37…0f96`](https://testnet.seiscan.io/tx/0x8d3732f3bc9a5c0f9f5563aa230de1a761c8bd6654bb7f733ca32f38d8bc0f96).
 - Circuit: 11 public inputs (`aspRoot` removed). Proofs for this pool do not verify on the retired pool, and the other way round.
@@ -42,7 +42,7 @@ The contract does not store the Sei account that sent the transaction. The testn
 
 A tag link is the alternative that is not written on Sei. If the same name is listed, the chain wins.
 
-Address: [`0x77d98db7E14250E6E753B40DD2e0614725269687`](https://testnet.seiscan.io/address/0x77d98db7E14250E6E753B40DD2e0614725269687). Deploy tx: [`0x1e6c…d32a`](https://testnet.seiscan.io/tx/0x1e6cbaedc3f26da6e7255835650bfa54f38ea1a4e7ab324c1174df572a30d32a), block 284915289. The testnet sponsor broadcast it. The contract has no owner.
+Address: [`0x30fFC3e98934ba31Ce386AA9C0DC7aF4158661e6`](https://testnet.seiscan.io/address/0x30fFC3e98934ba31Ce386AA9C0DC7aF4158661e6). Deploy tx: [`0x48cc…174e`](https://testnet.seiscan.io/tx/0x48ccb646600141947e4eb40bc9f206992286efe90bcbb85e6cde27bbc69a174e), block 291596970. Reserved official names were not seeded on this testnet deployment, so they do not resolve. The contract has no owner.
 
 Records: `deployments/atlantic-2.json` and `deployments/atlantic-2-verification.json`.
 

@@ -2,6 +2,21 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-23 (branch fix/names-registry-refresh, preview pending) — Names registry refresh
+
+Deployed the current-generation `BatinNames` registry on Sei Atlantic-2
+at `0x30fFC3e98934ba31Ce386AA9C0DC7aF4158661e6` (tx
+`0x48ccb646600141947e4eb40bc9f206992286efe90bcbb85e6cde27bbc69a174e`,
+block 291596970) and pointed web config, deployment record, and contracts
+doc at it. Reserved official names are unseeded on this testnet
+deployment: they cannot be claimed and do not resolve. Read-only checks
+confirmed runtime size, reserved-name behaviour, and empty resolve/auth
+records. A current-format own-name claim simulation succeeds only above
+the Sei testnet block gas limit (between 13m and 14m gas), so new name
+claims remain unavailable until a gas-optimization follow-up; resolution
+no longer uses the previous registry in this branch. No circuit change,
+no production deploy.
+
 ## 2026-12-22 (branch fix/audit-integration-2026-12-22) — Legacy-custody seed migration exception
 
 Operator key/seed rotation found a contradiction: pre-split custody

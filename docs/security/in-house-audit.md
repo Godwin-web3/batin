@@ -139,6 +139,20 @@ set by contract. Ceremony impact: none.
 | M3 | Silent USDC coercion in client/request/checkout/relayer gates | Medium | **Fixed** | `16ab795` — widened gates, relayer fees per asset, no silent coercion, CCTP wrapper pool-asset check; `956d8e2` asset registry + V3 ABIs + per-asset escrow derivation, `packages/sdk/test/assets.test.ts` | Per-asset UI/app wiring was still in flight in sibling worktrees at writing; verify every surface shows the right asset before beta |
 | M4 | Junk `tokenId` (999, huge field elements) gaining backing | Medium | **Designed out** | Dummy-only ban + conservation + boundary allowlist (see multi-asset doc) | `tokenId < 256` range check deliberately not added (would force new circuit for id 5); add pre-freeze only if circuit auditor asks |
 
+### Names registry refresh (2026-12-23, branch `fix/names-registry-refresh`)
+
+Current-generation `BatinNames` deployed on Sei Atlantic-2 at
+`0x30fFC3e98934ba31Ce386AA9C0DC7aF4158661e6`, tx
+`0x48ccb646600141947e4eb40bc9f206992286efe90bcbb85e6cde27bbc69a174e`,
+block 291596970. Web config, deployment record, and contracts doc in
+this branch point at the refreshed registry and its deploy block.
+Reserved official names are unseeded on testnet, cannot be claimed, and
+resolve empty; `resolveAuth` also returns empty for them. Residual:
+current-format claim verification simulates successfully only between
+13m and 14m gas, above the Sei testnet block gas limit, so new claims
+need a gas-optimization follow-up before names are promoted. No circuit
+change and no production deploy in this branch.
+
 ## Residual risk, honestly
 
 1. **Not independently audited.** Dave's review and this record are
