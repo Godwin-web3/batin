@@ -9,11 +9,10 @@ Receive private. Claim anywhere.
 Live app: **https://batin.online**
 
 Shielded pools are live on seven testnets: Sei, Base, Stellar, Elysium, BNB,
-Celo and Robinhood. Shield addresses are live on Sei, Base, Stellar, Elysium,
-BNB and Robinhood (successor per-asset factories); on Celo they stay paused
-until its pool is redeployed — old escrow addresses can be drained before a
-payment becomes private, so they are no longer published or shared and must
-not be reused. Payment requests and claim links can be
+Celo and Robinhood. Shield addresses are live on all seven (successor
+per-asset factories on the EVM chains; Stellar is operator-swept) — old
+escrow addresses can be drained before a payment becomes private, so they
+are no longer published or shared and must not be reused. Payment requests and claim links can be
 paid by a non-user from a public wallet, and the receiver chooses the chain
 to claim on. Businesses get a till/POS, hosted checkout, payment requests,
 payroll and payslips. Developers get a checkout SDK. Keys are self-custodied
@@ -31,11 +30,11 @@ behind a passkey, with no seed phrase to write down.
 > only, never a user-facing balance. See
 > [docs/architecture.md](docs/architecture.md) for trust and privacy limits.
 
-Sei, Base Sepolia, Elysium, BNB and Robinhood Chain testnet run depth-27
-multi-asset instant-shield pools (Base/Robinhood 2026-12-21;
-Sei/Elysium/BNB redeployed 2026-12-24): deposits join at once, with no
-approval service (ASP). Celo and Stellar remain depth 20 with ASP-approved
-deposits; Celo's redeploy is pending testnet gas. Notes in a superseded
+Every EVM testnet (Sei, Base Sepolia, Elysium, BNB, Celo, Robinhood) runs a
+depth-27 multi-asset instant-shield pool (Base/Robinhood 2026-12-21;
+Sei/Elysium/BNB/Celo redeployed 2026-12-24): deposits join at once, with no
+approval service (ASP). Stellar remains depth 20 with ASP-approved
+deposits. Notes in a superseded
 depth-20 pool do not move by themselves — each old pool is its own frozen
 anonymity set, and balances stay exitable in the app (Settings →
 Emergency exit → "Old pool"). No Batin token has launched.
@@ -51,7 +50,7 @@ Spec: [`spec/Spec-v2.1.md`](spec/Spec-v2.1.md). Build log: [`CHANGELOG.md`](CHAN
 | Elysium testnet (99801) | `0x2E8E84011E50933a7e27dc34d36a3F6353dBE04e` (depth 27, no ASP; old pool exit-only) | MockUSDC (HYPE gas only) | yes | private | solver relay |
 | Stellar testnet | `CBS5ID4Y7X4GMMDOBPVRWV7AYHMALE5ZJ7ZIP75S4WQUO5BZYD4CP6K5` | USDC (XLM for fees) | yes | private | CCTP in from Sei; out to Base private |
 | BNB Chain testnet (97) | `0xd8048a234ad66586c70Fd71dCAe04049217e2330` (depth 27, no ASP; old pool exit-only) | MockUSDC (tBNB gas only) | yes | private / public | solver relay (no CCTP) |
-| Celo Sepolia (11142220) | `0x4451f9364AC7CF3f4a1791b6C613F471A969AB45` | USDC (real testnet, counted in total; CELO gas only) | yes | private (solver inventory) | solver inventory from Circle faucet; no CCTP route verified |
+| Celo Sepolia (11142220) | `0xcDDFf1160357Ae8980364844A2a90bD7e875843c` (depth 27, no ASP; old depth-20 pool `0x4451f9364AC7CF3f4a1791b6C613F471A969AB45` exit-only) | USDC (real testnet, counted in total; CELO gas only) | yes | private (solver inventory) | solver inventory from Circle faucet; no CCTP route verified |
 | Robinhood Chain testnet (46630) | `0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca` (depth 27, no ASP) | MockUSDG (test token; ETH gas only) | yes | private / public | no cross-chain route yet |
 
 Each pool is a separate anonymity set. Deployment records with proof txs:
@@ -59,21 +58,19 @@ Each pool is a separate anonymity set. Deployment records with proof txs:
 `elysium-testnet.json`, `stellar-testnet.json`, `bnb-testnet.json`,
 `celo-sepolia.json`, `robinhood-testnet.json`).
 
-Production web app: https://batin.online — six pools today (Robinhood is on
-this branch, preview pending), payment requests,
-claim links, QR cash, passkey backup. Shield addresses live on Sei/Base/Stellar/Elysium/BNB/Robinhood, paused on Celo pending its new pool (see
-below). Testnet only.
+Production web app: https://batin.online — seven pools, payment requests,
+claim links, QR cash, passkey backup. Shield addresses live on all seven
+chains (see below). Testnet only.
 
 ## What works today (proven live on testnet)
 
-- **Shield address (paused on EVM chains)**: the old escrow addresses on
-  Sei, Base, Elysium, BNB and Celo are vulnerable to a sweep/refund fee
-  drain, so the app no longer shows, copies, or shares them; do not send to
-  a saved/shared old address and tell old payers to stop. Fresh/rotated old
-  addresses carry the same code and are equally unsafe. Use the backup
-  address (app open), a payment request, or a `batin1` address until fixed
-  factories are deployed, then rotate by sharing the new address. Stellar's
-  operator-swept shield address still shields plain USDC automatically,
+- **Shield address (live on all seven chains; old addresses paused)**: the
+  old escrow addresses on Sei, Base, Elysium, BNB and Celo are vulnerable to
+  a sweep/refund fee drain, so the app no longer shows, copies, or shares
+  them; do not send to a saved/shared old address and tell old payers to
+  stop. Fresh/rotated old addresses carry the same code and are equally
+  unsafe. Share the new per-asset shield address shown in the app instead.
+  Stellar's operator-swept shield address shields plain USDC automatically,
   receiver offline. Arrival amount public; balance private after shielding.
   See `docs/escrow-drain-audit-fix.md`.
 - **Payment requests**: guest QR/link with no wallet first; payer pays

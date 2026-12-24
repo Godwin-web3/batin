@@ -35,7 +35,7 @@ export const ARCHIVE_POOLS: Record<ArchivePool, { pool: Hex; deployBlock: number
   // BNB testnet RPC caps eth_getLogs at 10,000 blocks; pool address equals Elysium's (same deployer/nonce, different chain).
   bnb: { pool: BNB_CONTRACTS.pool as Hex, deployBlock: BNB_CONTRACTS.deployBlock, rpc: BNB_NETWORK.rpc, chain: BNB_TESTNET, chunk: 9000n, depth: 27 },
   // Celo Sepolia pool (real USDC). Chain-prefixed archive path below.
-  celo: { pool: CELO_CONTRACTS.pool as Hex, deployBlock: CELO_CONTRACTS.deployBlock, rpc: CELO_NETWORK.rpc, chain: CELO_SEPOLIA, chunk: 9000n },
+  celo: { pool: CELO_CONTRACTS.pool as Hex, deployBlock: CELO_CONTRACTS.deployBlock, rpc: CELO_NETWORK.rpc, chain: CELO_SEPOLIA, chunk: 9000n, depth: 27 },
   robinhood: { pool: ROBINHOOD_CONTRACTS.pool as Hex, deployBlock: ROBINHOOD_CONTRACTS.deployBlock, rpc: ROBINHOOD_NETWORK.rpc, chain: ROBINHOOD_TESTNET, chunk: 9000n, depth: 27 },
 };
 export const archivePoolKey = (raw: string | null): ArchivePool =>

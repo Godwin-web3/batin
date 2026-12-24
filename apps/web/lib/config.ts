@@ -42,6 +42,7 @@ export const LEGACY_POOLS = {
   sei: { pool: "0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D", deployBlock: 286080094, depth: 20 },
   elysium: { pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca", deployBlock: 36435780, depth: 20 },
   bnb: { pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca", deployBlock: 148706406, depth: 20 },
+  celo: { pool: "0x4451f9364AC7CF3f4a1791b6C613F471A969AB45", deployBlock: 44304227, depth: 20 },
 } as const;
 
 export const DEPLOY_TXS = {
@@ -212,7 +213,7 @@ export const bnbTxUrl = (h: string) => `${BNB_NETWORK.explorer}/tx/${h}`;
  * unified total like Base. Sends/claims sponsored by the solver celo-relay
  * (fee 0); Sei links land via the private-celo solver-inventory quote, NOT
  * CCTP, solver trusted after the Sei claim.
- * Pool deployed 2026-12-18 at block 44304227; record:
+ * Pool redeployed 2026-12-24 depth-27 instant shield, no ASP; record:
  * deployments/celo-sepolia.json.
  */
 export const CELO_ENABLED = process.env.NEXT_PUBLIC_CELO_ENABLED === "1";
@@ -223,9 +224,12 @@ export const CELO_NETWORK = {
   explorer: "https://celo-sepolia.blockscout.com",
 } as const;
 export const CELO_CONTRACTS = {
-  pool: "0x4451f9364AC7CF3f4a1791b6C613F471A969AB45",
+  // Redeployed 2026-12-24: depth-27 multi-asset, instant shield, no ASP.
+  pool: "0xcDDFf1160357Ae8980364844A2a90bD7e875843c",
   usdc: "0x01C5C0122039549AD1493B8220cABEdD739BC44E",
-  deployBlock: 44304227,
+  deployBlock: 44837591,
+  depth: 27,
+  generation: 3,
 } as const;
 export const celoTxUrl = (h: string) => `${CELO_NETWORK.explorer}/tx/${h}`;
 /** Viem chain object from the SDK, like BASE_SEPOLIA/ELYSIUM_TESTNET/BNB_TESTNET. */
@@ -341,7 +345,8 @@ export const CHAIN_ASSETS: Record<ChainKey, readonly ChainAsset[]> = {
       escrow: { factory: "0x8b3fF82D02C976FD1929e91249cF88419BA2120A", poseidon5: "0x2ef273470de68ca8642112b82c61e61dbf8eccf4", maxFeeAbs: 1_000_000n } },
   ],
   celo: [
-    { asset: 2, symbol: "USDC", token: CELO_CONTRACTS.usdc, usdTotal: true, autoShieldMin: 500_000n },
+    { asset: 2, symbol: "USDC", token: CELO_CONTRACTS.usdc, usdTotal: true, autoShieldMin: 500_000n,
+      escrow: { factory: "0xC06160e86f8a48893ae69a298Ad492E5103e8662", poseidon5: "0xbca5205e087f3e7187a13e9c38ae8cf9faafa47f", maxFeeAbs: 1_000_000n }, legacyEscrowFactory: "0xfa9fb7bc847068e5edf177152a6c7c51c1c1ed5a" },
   ],
   // Robinhood Chain testnet depth-27 pool: MockUSDG only in UI (native
   // ETH is gas only, like SEI). Mock, never in totals.

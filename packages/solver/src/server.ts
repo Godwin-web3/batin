@@ -635,7 +635,7 @@ export async function buildSolver(config: SolverConfig): Promise<Solver> {
         evmPrivateKey: loadRoleKey(config.keys, "inventory"),
         aspPrivateKey: loadRoleKey(config.keys, "asp"),
         rpcUrl: config.celoRpcUrl,
-        prover: createSnarkjsProver({ wasmPath: config.circuitWasmPath, zkeyPath: config.circuitZkeyPath }),
+        prover: baseProver(config),
       });
       console.log("private-Celo enabled: solver-inventory USDC shield on Celo Sepolia");
     }

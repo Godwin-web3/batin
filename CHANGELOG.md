@@ -2,6 +2,28 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-24 (branch feat/celo-pool-redeploy) — Celo depth-27 pool redeployed; shield live on all seven
+
+Godwin claimed 1 CELO from the Celo Sepolia faucet to the solver wallet,
+unblocking the last depth-20 EVM pool. Celo now runs a depth-27
+multi-asset no-ASP instant-shield pool
+(`0xcDDFf1160357Ae8980364844A2a90bD7e875843c`, block 44837592, verifier
+`0xC28D17C4Eb14358E6c3fE7a2e4141d92BB1D8c71`, same circuit; asset 1 native
+CELO caps 1/10, asset 2 real testnet USDC caps 500/25,000) with a per-asset
+USDC escrow factory (`0xC06160e86f8a48893ae69a298Ad492E5103e8662`) —
+shield addresses are live on all seven testnets. SDK/web/solver/archive/
+docs wired (generation 3, instant shield, depth-27 private-Celo prover;
+Elysium/BNB private adapters also moved off the depth-20 prover). Old
+depth-20 Celo pool (`0x4451f936…AB45`) is exit-only via Settings →
+Emergency exit → "Old pool"; legacy escrow sweeps and ASP approvals keep
+working, old shield addresses stay paused. Proof
+(`packages/e2e/scripts/redeploy-pool-proof.ts celo`, throwaway keys):
+shield 0.012 → private send 0.005 → claim link 0.002 → withdraw 0.003 →
+emergency exit 0.003 → escrow sweep 0.002 USDC, all balance asserts
+passed; proof gas paid in USDC via Celo fee abstraction (CIP-64
+feeCurrency adapter) after deploys thinned the solver CELO float.
+Testnet only, unaudited, no circuit change.
+
 ## 2026-12-24 (branch feat/redeploy-pools-4chains) — Depth-27 pools redeployed Sei/Elysium/BNB; Celo pending gas
 
 Godwin approved redeploying the four pools that predated instant shield.

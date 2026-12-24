@@ -66,24 +66,30 @@
     }
   },
   "successorFactories20261224": {
-    "note": "Per-asset escrow factories for the depth-27 redeployed pools (asset 2 USDC/MockUSDC). Celo pending: pool redeploy blocked on testnet CELO gas (~0.45 CELO at 93 gwei base fee; deployer held 0.0165).",
-    "sei": {
-      "pool": "0x5c21f349Ce0C2e3156aAc55a094B84789d46F673",
-      "factory": "0x3a80A5ed68f886A32f1ead4F00D8a80Af4150A9B",
-      "factoryTx": "0xc59eea5f05f1a720ad038a6290d909e60a0a2d99535c0073c2df818904f2ab1e",
-      "poseidon5": "0xd87c6a7530d172f84053fd8e78be031523c3749b"
-    },
-    "elysium": {
-      "pool": "0x2E8E84011E50933a7e27dc34d36a3F6353dBE04e",
-      "factory": "0xC24E1B0963979b309faaA05F3B28E238E86cab47",
-      "factoryTx": "0x1b2fdc972a22688164a09fe4f648e0b387e2bf2af77f61c536c523eef72e7a3d",
-      "poseidon5": "0x7a19d4b82bd07d778dccffbecdd2ebb7106f955b"
-    },
     "bnb": {
-      "pool": "0xd8048a234ad66586c70Fd71dCAe04049217e2330",
       "factory": "0x8b3fF82D02C976FD1929e91249cF88419BA2120A",
       "factoryTx": "0x93160f1285da77f30166a08cbab735a3f396fbd69016717ebc101805ec2fa780",
+      "pool": "0xd8048a234ad66586c70Fd71dCAe04049217e2330",
       "poseidon5": "0x2ef273470de68ca8642112b82c61e61dbf8eccf4"
+    },
+    "celo": {
+      "factory": "0xC06160e86f8a48893ae69a298Ad492E5103e8662",
+      "factoryTx": "0x51190e60b0e38d84c5327c92c322aa5ec4054b9e0b6335131f88af7f62731805",
+      "pool": "0xcDDFf1160357Ae8980364844A2a90bD7e875843c",
+      "poseidon5": "0xbca5205e087f3e7187a13e9c38ae8cf9faafa47f"
+    },
+    "elysium": {
+      "factory": "0xC24E1B0963979b309faaA05F3B28E238E86cab47",
+      "factoryTx": "0x1b2fdc972a22688164a09fe4f648e0b387e2bf2af77f61c536c523eef72e7a3d",
+      "pool": "0x2E8E84011E50933a7e27dc34d36a3F6353dBE04e",
+      "poseidon5": "0x7a19d4b82bd07d778dccffbecdd2ebb7106f955b"
+    },
+    "note": "Per-asset escrow factories for the depth-27 redeployed pools (asset 2 USDC/MockUSDC). All four chains done 2026-12-24; shield addresses live on all seven testnets.",
+    "sei": {
+      "factory": "0x3a80A5ed68f886A32f1ead4F00D8a80Af4150A9B",
+      "factoryTx": "0xc59eea5f05f1a720ad038a6290d909e60a0a2d99535c0073c2df818904f2ab1e",
+      "pool": "0x5c21f349Ce0C2e3156aAc55a094B84789d46F673",
+      "poseidon5": "0xd87c6a7530d172f84053fd8e78be031523c3749b"
     }
   }
 }

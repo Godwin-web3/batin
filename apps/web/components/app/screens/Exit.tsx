@@ -66,14 +66,14 @@ export function EmergencyExit({ back }: { back: () => void }) {
   const [err, setErr] = useState<string | null>(null);
   const [phase, setPhase] = useState<"form" | "review">("form");
   const [result, setResult] = useState<{ hash: string; amount: bigint; to: string; route: string } | null>(null);
-  // Old-pool rescue: Sei/Elysium/BNB pools were redeployed 2026-12-24.
+  // Old-pool rescue: Sei/Elysium/BNB/Celo pools were redeployed 2026-12-24.
   // Notes in the old depth-20 pool do not move by themselves; this mode
   // syncs that pool and exits from it. Separate frozen anonymity set.
   const [oldPool, setOldPool] = useState(false);
   const [legacyWallet, setLegacyWallet] = useState<AppWallet | null>(null);
   const [legacyState, setLegacyState] = useState<ScanResult | null>(null);
   const [legacyError, setLegacyError] = useState<string | null>(null);
-  const hasLegacy = chain === "sei" || chain === "elysium" || chain === "bnb";
+  const hasLegacy = chain === "sei" || chain === "elysium" || chain === "bnb" || chain === "celo";
   const useLegacy = oldPool && hasLegacy;
 
   const liveWallet = chain === "sei" ? w.wallet : chain === "base" ? w.baseWallet : chain === "elysium" ? w.elysiumWallet : chain === "bnb" ? w.bnbWallet : chain === "robinhood" ? w.robinhoodWallet : w.celoWallet;
@@ -88,8 +88,8 @@ export function EmergencyExit({ back }: { back: () => void }) {
     if (!hasLegacy || !w.wallet) return;
     setLegacyError(null);
     try {
-      const lw = legacyWallet && legacyWallet.pool === LEGACY_POOLS[chain as "sei" | "elysium" | "bnb"].pool
-        ? legacyWallet : openLegacyWallet(chain as "sei" | "elysium" | "bnb", w.wallet.keys);
+      const lw = legacyWallet && legacyWallet.pool === LEGACY_POOLS[chain as "sei" | "elysium" | "bnb" | "celo"].pool
+        ? legacyWallet : openLegacyWallet(chain as "sei" | "elysium" | "bnb" | "celo", w.wallet.keys);
       setLegacyWallet(lw);
       setLegacyState(await lw.sync());
     } catch (e) { setLegacyError(explain(e).message); }

@@ -168,16 +168,17 @@ export function openWallet(seed: Uint8Array, client: PublicClient, onProve?: (p:
   return { wallet: w, address: encodeAddress({ ownerPub: keys.ownerPub, viewPub: keys.viewPub }) };
 }
 
-/** Legacy depth-20 pool wallet (Sei/Elysium/BNB, superseded 2026-12-24),
+/** Legacy depth-20 pool wallet (Sei/Elysium/BNB/Celo, superseded 2026-12-24),
  *  for emergency-exit rescue of old notes only. Same keys, old pool,
  *  depth-20 prover. Old notes never move to the new pool by themselves;
  *  exit to a public address, then shield into the new pool if wanted. */
-export function openLegacyWallet(chain: "sei" | "elysium" | "bnb", keys: AccountKeys, onProve?: (p: ProveProgress) => void): AppWallet {
+export function openLegacyWallet(chain: "sei" | "elysium" | "bnb" | "celo", keys: AccountKeys, onProve?: (p: ProveProgress) => void): AppWallet {
   const legacy = LEGACY_POOLS[chain];
   const spec = {
     sei: { chain: ATLANTIC_2, rpc: NETWORK.rpc, chainId: NETWORK.chainId, chunk: 2000n },
     elysium: { chain: ELYSIUM_TESTNET, rpc: ELYSIUM_NETWORK.rpc, chainId: ELYSIUM_NETWORK.chainId, chunk: 2000n },
     bnb: { chain: BNB_TESTNET, rpc: BNB_NETWORK.rpc, chainId: BNB_NETWORK.chainId, chunk: 9000n },
+    celo: { chain: CELO_SEPOLIA, rpc: CELO_NETWORK.rpc, chainId: CELO_NETWORK.chainId, chunk: 9000n },
   }[chain];
   const client = createPublicClient({ chain: spec.chain, transport: http(spec.rpc, { retryCount: 2, timeout: 20_000 }) }) as PublicClient;
   const w = new AppWallet(keys, {
@@ -501,6 +502,7 @@ const bnbOps = makeEvmChainOps({
 const celoOps = makeEvmChainOps({
   id: "celo", label: "Celo", article: "a",
   chain: CELO_SEPOLIA, network: CELO_NETWORK, contracts: CELO_CONTRACTS, logChunk: 9000n, gasName: "Celo Sepolia CELO",
+  depth: CELO_CONTRACTS.depth, generation: CELO_CONTRACTS.generation,
 });
 // Robinhood Chain testnet: depth-27 multi-asset pool, USDG (asset 3),
 // instant shield, no ASP. Real Paxos USDG is a mainnet gate.
@@ -1225,9 +1227,9 @@ export async function requestBnbApproval(id: bigint, commitments: readonly bigin
  * Shield public Celo Sepolia USDC into the private Celo balance. Unlike the
  * sponsored operations this is self-submitted: the pool takes the USDC from
  * whoever submits, so the user's browser wallet (switched to Celo Sepolia)
- * approves and shields, and pays its own Celo gas. Admission is then asked
- * of the solver's approval endpoint, and the deposit state is polled until
- * it is spendable. The deposit itself is public on Celo, like any deposit.
+ * approves and shields, and pays its own Celo gas. Instant shield
+ * (depth-27 pool, no ASP): spendable in the same transaction. The
+ * deposit itself is public on Celo, like any deposit.
  */
 export async function depositCelo(
   w: AppWallet, amount: bigint, report: Reporter, entry?: Account, asset: AssetId = 2,
@@ -1293,33 +1295,24 @@ export async function depositCelo(
   }
   report("allow", "done");
 
+  // Instant shield (depth-27 multi-asset pool, no ASP).
   report("submit", "active");
-  const hash = await sendCelo({ address: CELO_POOL, abi: BATIN_POOL_ABI, functionName: "shield", args: callArgs(tx) as any, value: shieldValue(BigInt(asset), amount, leafFeeWei) });
+  const hash = await sendCelo({ address: CELO_POOL, abi: poolAbiFor(tx, 3), functionName: "shield", args: callArgs(tx) as any, value: shieldValue(BigInt(asset), amount, leafFeeWei) });
   const rc = await client.waitForTransactionReceipt({ hash });
   if (rc.status !== "success") throw new OpError("The deposit transaction reverted on Celo.", hash);
-  const id = depositIdFromLogs(rc.logs, BATIN_POOL_ABI as Abi);
+  const shielded = rc.logs
+    .map((l) => { try { return decodeEventLog({ abi: poolAbiFor(tx, 3) as Abi, data: l.data, topics: l.topics }); } catch { return null; } })
+    .find((d) => d?.eventName === "Shielded");
+  const id = shielded ? BigInt((shielded.args as any).firstLeafIndex) : -1n;
   if (id < 0n) {
-    throw new OpError("The deposit landed on Celo but its id couldn't be read, so approval wasn't requested.", `Deposit transaction ${hash}. Your ${reg.symbol} is pending in the pool, not lost; only the account that deposited can refund it.`);
+    throw new OpError("The deposit landed on Celo but its leaf index couldn't be read.", `Deposit transaction ${hash}. Sync to see your private balance.`);
   }
-  report("submit", "done", "pending");
-
-  report("approve", "active", "asking the testnet approval service");
-  const approvedHash = await requestCeloApproval(id, tx.commitments);
-  for (let i = 0; i < 60; i++) {
-    const d = (await client.readContract({ address: CELO_POOL, abi: BATIN_POOL_ABI, functionName: "deposits", args: [id] })) as any;
-    const state = Number(Array.isArray(d) ? d[3] : d.state);
-    if (state === 2) break;
-    if (state === 3) throw new OpError("This deposit was refunded instead.");
-    if (i === 59) {
-      throw new OpError("Approval is taking longer than usual.", `Your deposit (#${id}) is safe and pending on Celo. It becomes spendable once approved; only the account that deposited can refund it meanwhile.`);
-    }
-    await new Promise((r) => setTimeout(r, 1500));
-  }
-  report("approve", "done");
+  report("submit", "done", "shielded");
+  report("approve", "done", "instant — no approval wait");
   report("final", "active");
-  await w.sync();
+  await w.sync(rc.blockNumber);
   report("final", "done");
-  return { id, hash, approvedHash, from };
+  return { id, hash, from };
 }
 
 /** Asks the solver (Celo ASP poster) to admit a pending Celo deposit. Idempotent. */

@@ -140,7 +140,7 @@ test("private-celo quoteFee refuses when solver USDC inventory is short", async 
   const info = exact.info();
   assert.equal(info.asset, "USDC");
   assert.equal(info.usdc, "0x01C5C0122039549AD1493B8220cABEdD739BC44E");
-  assert.equal(info.pool, "0x4451f9364AC7CF3f4a1791b6C613F471A969AB45");
+  assert.equal(info.pool, "0xcDDFf1160357Ae8980364844A2a90bD7e875843c");
 });
 
 test("private-celo execute with short inventory parks for reconciliation, never mints", async () => {

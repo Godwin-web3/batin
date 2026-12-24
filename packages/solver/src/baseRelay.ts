@@ -83,7 +83,8 @@ export const bnbChain: Chain = defineChain({
 
 /** Celo Sepolia testnet pool (relay instance, enabled by CELO_RELAY=1). */
 export const CELO_CHAIN_ID = 11142220;
-export const CELO_POOL = "0x4451f9364AC7CF3f4a1791b6C613F471A969AB45" as Hex;
+export const CELO_POOL = CELO_SEPOLIA_DEPLOYMENT.pool;
+export const CELO_LEGACY_POOL = "0x4451f9364AC7CF3f4a1791b6C613F471A969AB45" as Hex;
 export const CELO_RPC_URL = "https://forno.celo-sepolia.celo-testnet.org";
 export const celoChain: Chain = defineChain({
   id: CELO_CHAIN_ID,
@@ -295,7 +296,7 @@ export class BaseRelay {
       : this.chainId === CELO_CHAIN_ID ? CELO_SEPOLIA_DEPLOYMENT.usdc
       : this.chainId === ROBINHOOD_CHAIN_ID ? ROBINHOOD_MOCK_USDG : BASE_SEPOLIA_DEPLOYMENT.usdc);
     this.#dripWei = opts.dripWei ?? 10n ** 15n; // 0.001 native: approve+shield with headroom
-    this.generation = opts.generation ?? (this.chainId === 84532 || this.chainId === ROBINHOOD_CHAIN_ID || this.chainId === ELYSIUM_CHAIN_ID || this.chainId === BNB_CHAIN_ID ? 3 : 1);
+    this.generation = opts.generation ?? (this.chainId === 84532 || this.chainId === ROBINHOOD_CHAIN_ID || this.chainId === ELYSIUM_CHAIN_ID || this.chainId === BNB_CHAIN_ID || this.chainId === CELO_CHAIN_ID ? 3 : 1);
     this.publicAssetId = opts.publicAssetId ?? (this.chainId === ROBINHOOD_CHAIN_ID ? 3 : 2);
     this.#budgetStore = opts.budgetStore ?? null;
     this.assetLabel = opts.assetLabel ?? ({ 2: "USDC", 3: "USDG", 4: "cNGN" } as Record<number, string>)[this.publicAssetId] ?? "stablecoin";
@@ -304,9 +305,9 @@ export class BaseRelay {
   info() {
     return {
       relayer: this.relayer,
-      // Gen-3 pools need no ASP; Elysium/BNB still publish the poster
+      // Gen-3 pools need no ASP; Elysium/BNB/Celo still publish the poster
       // because legacy-pool pending deposits are approved by it.
-      aspPoster: this.generation === 3 && this.chainId !== ELYSIUM_CHAIN_ID && this.chainId !== BNB_CHAIN_ID ? null : this.aspPoster,
+      aspPoster: this.generation === 3 && this.chainId !== ELYSIUM_CHAIN_ID && this.chainId !== BNB_CHAIN_ID && this.chainId !== CELO_CHAIN_ID ? null : this.aspPoster,
       chainId: this.chainId,
       pool: this.pool,
       label: this.label,
@@ -574,7 +575,8 @@ export class BaseRelay {
    *  sweeps still land pending there and need the ASP poster. */
   async approveLegacyDeposit(id: unknown, commitments: unknown): Promise<{ hash: Hex | null; alreadyApproved: boolean; id: string }> {
     const legacyPool = this.chainId === ELYSIUM_CHAIN_ID ? ELYSIUM_LEGACY_POOL
-      : this.chainId === BNB_CHAIN_ID ? BNB_LEGACY_POOL : null;
+      : this.chainId === BNB_CHAIN_ID ? BNB_LEGACY_POOL
+      : this.chainId === CELO_CHAIN_ID ? CELO_LEGACY_POOL : null;
     if (!legacyPool) return this.approveDeposit(id, commitments);
     if (!this.#aspPrivateKey) throw new SolverError("ASP_NOT_CONFIGURED", `No ASP poster key configured for ${this.label}.`, 503);
     const item = parseApproveDepositInput(id, commitments);

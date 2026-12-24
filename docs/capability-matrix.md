@@ -5,7 +5,7 @@ the UI must say so plainly, never silently fall back to another chain.
 Elysium and BNB hold MockUSDC (test money, no value) and are never summed
 into the unified USDC total. Celo Sepolia holds real testnet USDC
 (`0x01C5C0122039549AD1493B8220cABEdD739BC44E`, 6dp) and counts in the total
-like Base; pool deployed 2026-12-18 at block 44304227 and smoke-proven
+like Base; depth-27 pool redeployed 2026-12-24 at block 44837592 and proof-passed (shield/send/claim/withdraw/exit/sweep)
 (shield 1 -> ASP approve -> unshield 0.4, `deployments/celo-sepolia.json`).
 Solver Celo inventory comes from the Circle faucet; no CCTP route to Celo
 has been verified, so private claiming into Celo is solver-carried.

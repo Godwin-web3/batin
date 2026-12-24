@@ -6,8 +6,8 @@
 // unlike it): the receiver claims the Sei note into the solver's
 // one-time address, then the solver shields real Celo Sepolia testnet
 // USDC (6 decimals, counted like Base) from its own inventory straight
-// to the receiver's batin1 address in the Celo pool and ASP-approves
-// the deposit. Fee 0 on testnet. There is NO mint top-up: the solver
+// to the receiver's batin1 address in the Celo pool (instant shield,
+// depth-27 pool, no ASP). Fee 0 on testnet. There is NO mint top-up: the solver
 // wallet must already hold the USDC. Quotes are refused when its USDC
 // balance is below the claim; if inventory runs out between quote and
 // payout the quote parks for manual reconciliation (never a blind
@@ -17,18 +17,17 @@
 // deposit itself is public (amount + timing link the two sides); the
 // note hides the receiver from everyone except the solver, who knows
 // the batin1 address it paid.
-// Pool deployed 2026-12-18 at block 44304227 (SDK deployBlock set).
+// Pool redeployed 2026-12-24 depth-27 (SDK deployBlock set).
 import {
   createWalletClient, http, parseAbi, decodeEventLog,
   type Hex, type PublicClient,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import {
-  BatinWallet, BATIN_POOL_ABI, callArgs, decodeAddress, deriveKeys,
+  BatinWallet, BATIN_POOL_ABI, poolAbiFor, callArgs, decodeAddress, deriveKeys,
   CELO_SEPOLIA, CELO_SEPOLIA_DEPLOYMENT, publicClient,
   type Prover,
 } from "../../sdk/src/index.ts";
-import { approveDeposits } from "./aspApprove.ts";
 import { readLeafFeeWei, shieldValue } from "./leafFee.ts";
 import { SolverError } from "./errors.ts";
 import { celoChain, CELO_POOL } from "./baseRelay.ts";
@@ -38,7 +37,7 @@ export const CELO_TRUST_DISCLOSURE =
   "Testnet only, unaudited. This Celo Sepolia route pays real Celo " +
   "Sepolia testnet USDC from the Batin solver's inventory, NOT a " +
   "bridge burn/mint. After your Sei claim, the solver is trusted to shield " +
-  "the USDC to your private Celo balance and approve it; there is no " +
+  "the USDC to your private Celo balance; there is no " +
   "on-chain refund if it does not. The Celo shield deposit is public, so " +
   "amount and timing can link the two sides; the note hides you from " +
   "everyone except the solver, which knows the address it paid. The solver " +
@@ -176,7 +175,7 @@ export class PrivateCeloExecutor implements PrivateCeloAdapter {
       const w = new BatinWallet(keys, {
         client: this.#pub, prover: this.#o.prover, pool: CELO_POOL,
         chainId: 11142220n, fromBlock: CELO_SEPOLIA_DEPLOYMENT.deployBlock,
-        allowOtherPool: true, useArchive: false, logChunk: 2000n,
+        allowOtherPool: true, useArchive: false, logChunk: 2000n, depth: 27, variableOutputs: true,
       });
       await w.sync();
       const tx = await w.shieldTo(2n, amount, decodeAddress(quote.destinationAddress));
@@ -187,7 +186,7 @@ export class PrivateCeloExecutor implements PrivateCeloAdapter {
         intent: { stage: "shielding", at: new Date().toISOString() },
       });
       const hash = await walletClient.writeContract({
-        address: CELO_POOL, abi: BATIN_POOL_ABI, functionName: "shield",
+        address: CELO_POOL, abi: poolAbiFor(tx, 3), functionName: "shield",
         args: callArgs(tx) as any, value: shieldValue(2n, amount, leafFeeWei),
       });
       const rc = await this.#pub.waitForTransactionReceipt({ hash, timeout: this.#o.receiptTimeoutMs ?? 120_000 });
@@ -199,8 +198,8 @@ export class PrivateCeloExecutor implements PrivateCeloAdapter {
       let id = -1n;
       for (const l of rc.logs) {
         try {
-          const d = decodeEventLog({ abi: BATIN_POOL_ABI, data: l.data, topics: l.topics }) as any;
-          if (d.eventName === "DepositPending") id = d.args.id;
+          const d = decodeEventLog({ abi: poolAbiFor(tx, 3), data: l.data, topics: l.topics }) as any;
+          if (d.eventName === "Shielded") id = d.args.firstLeafIndex;
         } catch {}
       }
       if (id < 0n) throw new Error(`Celo shield landed but deposit id unreadable: ${hash}`);
@@ -209,20 +208,8 @@ export class PrivateCeloExecutor implements PrivateCeloAdapter {
       await onStage({ stage: "shielded", txs: { ...st.txs }, depositId: st.depositId, intent: null });
     }
 
-    if (!st.txs.aspApprove) {
-      if (!st.depositId || !st.commitments) throw new Error("Celo state missing deposit/commitments for ASP approve.");
-      await onStage({ stage: "approving" });
-      const hash = await approveDeposits({
-        pool: CELO_POOL,
-        privateKey: this.#o.aspPrivateKey ?? this.#o.evmPrivateKey,
-        items: [{ id: BigInt(st.depositId), c0: st.commitments[0] as Hex, c1: st.commitments[1] as Hex }],
-        chain: celoChain, chainId: 11142220,
-        rpcUrl: this.#o.rpcUrl ?? CELO_SEPOLIA.rpcUrls.default.http[0],
-      });
-      st.txs.aspApprove = hash;
-      await onStage({ stage: "approved", txs: { ...st.txs } });
-    }
-    return { txHash: st.txs.aspApprove ?? st.txs.shield! };
+    // Instant shield (depth-27 pool, no ASP): spendable already.
+    return { txHash: st.txs.shield! };
   }
 }
 
