@@ -30,7 +30,7 @@ export default async function StatusPage() {
                 <p className="label">Testnet status</p>
                 <h2>{overall === "ok" ? "Everything is working." : overall === "low" ? "Working, with a warning." : "Something needs attention."}</h2>
               </div>
-              <p>Read from Sei Atlantic-2 when you opened this page, at block {s.chain.head || "—"}. Batin also runs private pools on Base Sepolia, Stellar testnet, Elysium testnet, BNB testnet, Celo Sepolia and Robinhood Chain testnet; their health is checked in the app sync line, and this page details the Sei pool, relayer and approval service. Base and Robinhood run depth-27 pools where deposits shield instantly with no approval service (ASP); Sei and the other depth-20 pools still use the ASP below. Testnet only. Not audited. The proving key comes from a single-operator setup.</p>
+              <p>Read from Sei Atlantic-2 when you opened this page, at block {s.chain.head || "—"}. Batin also runs private pools on Base Sepolia, Stellar testnet, Elysium testnet, BNB testnet, Celo Sepolia and Robinhood Chain testnet; their health is checked in the app sync line, and this page details the Sei pool, relayer and approval service. Base and Robinhood run depth-27 pools where deposits shield instantly with no approval service (ASP); Sei and the other depth-20 pools still use the ASP below. Testnet only. Independently reviewed by Dave and Duke, findings fixed; no formal firm audit yet. The proving key comes from a single-operator setup.</p>
             </div>
 
             <div className="stats">
@@ -86,7 +86,7 @@ export default async function StatusPage() {
 
             <h3 className="status-h">Trust</h3>
             <dl className="status-kv">
-              <dt>Audit</dt><dd>Not started</dd>
+              <dt>Security reviews</dt><dd>Dave (21 Dec 2026) and Duke (23 Dec 2026), findings fixed &amp; merged; formal firm audit not started. <Link href="/security">Security &amp; audits</Link></dd>
               <dt>Trusted setup</dt><dd>Single operator, testnet only. <Link href="/docs/trusted-setup">How it was made</Link></dd>
               <dt>Phone test</dt><dd>Passkey wallet tested end to end on a real phone</dd>
             </dl>

@@ -15,7 +15,7 @@ export function TestnetStrip() {
   );
 }
 
-export function SiteHeader({ current }: { current?: "home" | "docs" | "brand" | "metrics" | "status" }) {
+export function SiteHeader({ current }: { current?: "home" | "docs" | "brand" | "metrics" | "status" | "security" }) {
   return (
     <header className="site-head">
       <div className="wrap">
@@ -71,6 +71,7 @@ export function SiteFooter() {
             <h2>Trust</h2>
             <ul>
               <li><Link href="/status">Status</Link></li>
+              <li><Link href="/security">Security &amp; audits</Link></li>
               <li><Link href="/docs/threat-model">Threat model</Link></li>
               <li><Link href="/docs/privacy-limits">Privacy limits</Link></li>
               <li><Link href="/docs/spec">Protocol spec</Link></li>

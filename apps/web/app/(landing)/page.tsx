@@ -56,7 +56,7 @@ const trust = [
 
 const foot = [
   ["/docs", "Docs"], ["/docs/sdk-quickstart", "SDK"], ["/docs/contracts", "Contracts"], ["/docs/threat-model", "Threat model"], ["/docs/privacy-limits", "Privacy limits"],
-  ["/metrics", "Metrics"], ["/status", "Status"], ["/docs/spec", "Spec"], ["/docs/licences", "Licences"], ["/brand", "Brand"],
+  ["/metrics", "Metrics"], ["/status", "Status"], ["/security", "Security & audits"], ["/docs/spec", "Spec"], ["/docs/licences", "Licences"], ["/brand", "Brand"],
 ];
 
 function Device({ children }: { children: ReactNode }) {
@@ -242,7 +242,7 @@ await batinSubmitter()(tx);`}</code></pre>
             <Kick>Honest limits</Kick>
             <h2 id="sec-h">Live today on testnet. Not ready for real money.</h2>
             <p>Everything below is testnet only. Use test funds.</p>
-            <p className="sf-links"><Link href="/docs/threat-model">Read the threat model</Link><Link href="/status">See live status</Link></p>
+            <p className="sf-links"><Link href="/security">Security reviews &amp; audits</Link><Link href="/docs/threat-model">Read the threat model</Link><Link href="/status">See live status</Link></p>
           </div>
           <div className="sf-live-not sf-reveal">
             <div>

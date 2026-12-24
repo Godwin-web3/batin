@@ -1,18 +1,28 @@
 # Batin in-house audit record
 
-**Status: testnet only, unaudited by any independent firm. This is an
-in-house record, not an audit result.** It consolidates (a) in-house
-security work on 2026-12-21 and (b) a private external review by Dave,
-received 2026-12-21, so every finding has one severity, one status, and
-one residual-risk statement. Nothing here clears mainnet: the gates in
-[../mainnet-freeze-checklist.md](../mainnet-freeze-checklist.md) and the
-independent audit scoped in [../audit-scope.md](../audit-scope.md) still
-stand.
+**Status: testnet only. Batin has had independent security reviews by
+Dave (2026-12-21) and Duke (2026-12-23), plus in-house audits; it has
+not had a formal audit by an independent firm.** This record
+consolidates (a) in-house security work from 2026-12-21 onward, (b)
+Dave's private external review, received 2026-12-21, and (c) Duke's
+external review, received 2026-12-23, so every finding has one
+severity, one status, and one residual-risk statement. Findings from
+both reviews were fixed and merged (Duke's in PR #20, main `6ff8eac`,
+2026-12-24; current production testnet main is `b8d0795`, PR #21,
+sync/label/background-proving fixes, circuit unchanged). Nothing here
+clears mainnet: the gates in
+[../mainnet-freeze-checklist.md](../mainnet-freeze-checklist.md), the
+trusted-setup ceremony, and the formal independent audit scoped in
+[../audit-scope.md](../audit-scope.md) still stand. Dave's re-test of
+the merged fixes is still pending.
 
 ## How to read this
 
 - **Base for this record:** `feat/multi-asset-pool` at `16ab795`
-  (2026-12-21). Statuses are judged against that commit's ancestry.
+  (2026-12-21) for the Dave/in-house rows; Duke's rows are judged
+  against his review base `86ee0b1` (2026-12-23) and their merge in
+  PR #20 (main `6ff8eac`). Current production testnet main: `b8d0795`
+  (PR #21, 2026-12-24).
 - **Dave's review base:** repo HEAD `806fb90` (2026-12-21), a parallel
   line that does **not** contain the contract-freeze fixes in `7702e2c`.
   Several Dave findings were therefore already fixed on this branch
@@ -33,7 +43,10 @@ stand.
 ## Summary
 
 No unauthenticated pool drain and no circuit soundness Critical/High
-were found by Dave, and none are known in-house. The serious breaks
+were found by Dave or Duke, and none are known in-house. Duke's review
+(2026-12-23, base `86ee0b1`) found no pool drain and no circuit break;
+its one Medium and three Lows are listed below and were fixed and
+merged in PR #20 (main `6ff8eac`, 2026-12-24). The serious breaks
 found were around the pool, not in it: an escrow fee-drain loop
 (proven, fixed), an SDK scan cache that leaks notes across wallets in
 multi-wallet processes (proven, fix pending), replayable name-move
@@ -94,6 +107,31 @@ both, at `806fb90`.
 His suggested fix order before real funds: D1, D2, D3, D4 (before
 ceremony freeze), D5, D6, D7. On this branch D2/D3/D5(escrow) are
 already in; the live order is D1, D4, D6, D7, then D8–D11.
+
+## Duke's findings (external review, 2026-12-23, base `86ee0b1`)
+
+Duke reviewed Batin at `86ee0b1` (PR #19 production testnet) and
+reported on 2026-12-23: **no pool drain and no circuit break found.**
+One Medium and three Lows, all fixed and merged to production testnet
+in PR #20 (main `6ff8eac`, 2026-12-24) together with the BatinNames
+claim-gas fix and the Base canonical names desk. No finding required a
+circuit change, so the ceremony freeze candidate is unchanged. Fix
+detail is in the dated subsections below (names registry refresh,
+disclosure duplicates and solver polling, B-04 + smaller notes,
+claim gas, Base names desk, successor escrow factories).
+
+| # | Finding | Severity | Status | Fix | Residual risk |
+|---|---------|----------|--------|-----|---------------|
+| B-01 | First-generation `BatinNames` registry could misdirect name payments: official-looking names were not reserved and resolution could point payers at a registry generation that should no longer be trusted | Medium | **Fixed, merged** (PR #20, main `6ff8eac`) | Current-generation registry with reserved official names (`batin`, `support`, `admin`, `official`, `security`, `batinpay`, `batinofficial`, `batinsupport`) unclaimable and resolving empty; canonical registry moved to Base Sepolia `0xb0b9a375564402ee8e231d87c8c5b0ccec65a96e`, first basic name free via the names desk, send-review fingerprint confirmation | Legacy Sei registry remains on-chain but is no longer canonical; clients must resolve on Base only. Paid premium/business names are not yet priced or payable and fail closed |
+| B-02 | Selective-disclosure proofs accepted duplicate leaf index / commitment / nullifier entries, so a disclosure could double-count a payment | Low | **Fixed, merged** (PR #20) | Decode/encode/verify reject duplicates with canonicalised numeric identities; viewer totals/list/CSV match by row position; SDK + web regression tests | Disclosure is only as honest as the prover's note set; it proves inclusion, not completeness of income |
+| B-03 | Solver `pollQuote` could save or surface a quote whose binding/id did not match the requested claim | Low | **Fixed, merged** (PR #20) | Binding/id validated before saving or `onUpdate`; mismatch rethrown immediately with no quote attached; `SolverClaim` guards the error code; regression tests | Solver remains a trusted, delayable edge service for cross-chain claims; it cannot spend pool notes without the claim secret |
+| B-04 | 100k-event sync cap: a pool past 100k events could no longer sync a fresh wallet | Low | **Fixed, merged** (PR #20) | Cap now bounds one untrusted page/payload, not validated totals; paged archive serving/contribution, dense RPC subdivision, per-page validation, root/nullifier/deposit on-chain checks preserved; >100k and 180k regression tests | Archive availability still matters for fresh sync on pruned RPCs (Sei archive seeding, Elysium archive timeout, Stellar archive extend are open operational items, not fund-safety issues) |
+
+Duke's smaller notes (escrow factory generation identification,
+Stellar ciphertext-length enforcement unconfirmed in Soroban source,
+solver payout evidence) are recorded in the B-04 subsection below;
+successor escrow factories were deployed and legacy shield addresses
+remain sweepable.
 
 ## Prior in-house findings (2026-12-21, before Dave's report)
 
@@ -303,22 +341,27 @@ from successor factories only.
 
 ## Residual risk, honestly
 
-1. **Not independently audited.** Dave's review and this record are
-   in-house/friendly review. Track A/B independent audit of a frozen
-   commit ([../audit-scope.md](../audit-scope.md)) has not started, no
-   firm engaged.
+1. **Reviewed, not formally audited.** Dave (2026-12-21) and Duke
+   (2026-12-23) are independent security researchers, not an audit
+   firm, and Dave's re-test of the merged fixes is still pending.
+   Track A/B formal independent audit of a frozen commit
+   ([../audit-scope.md](../audit-scope.md)) has not started, no firm
+   engaged. Do not describe Batin as "audited" without that qualifier.
 2. **Trusted setup is single-party** until the Phase 2 ceremony runs
    on the final circuit — which must include the D4 fix. Base64
    artifacts must be replaced with real binaries + signed hash
    manifest before mainnet.
-3. **Fixed ≠ deployed.** Live testnet pools, escrows, names and shield
-   addresses predate P1/F1–F6 fixes. Old escrow addresses are
-   drainable (P1), old name deployments replayable (D2). New
-   generation only, published atomically with new factories.
-4. **Open Dave items D1, D4, D6–D11** (and smaller notes) are real
-   until their fix tracks land with commits + tests and Dave re-tests.
-   D1 blocks any multi-wallet/server SDK deployment; D4 blocks the
-   ceremony freeze.
+3. **Fixed ≠ deployed, for old generations.** Dave's and Duke's fixes
+   are merged and live on production testnet (PR #20 main `6ff8eac`,
+   PR #21 main `b8d0795`), but old-generation escrow addresses remain
+   drainable (P1) and old name deployments replayable (D2) if anyone
+   reuses them. New generation only, published atomically with new
+   factories; legacy shield addresses stay sweepable, never promoted.
+4. **Dave re-test pending.** D1, D4, D6–D11 fixes landed with commits
+   + tests and merged, but Dave has not yet re-tested the merged code;
+   until he does, treat those rows as fixed-by-us, not verified-by-him.
+   D4's circuit rule is in the freeze candidate; any circuit change
+   voids the ceremony starting point.
 5. **Operator trust remains at edges:** CCTP wrapper rescue owner,
    `ShieldVault` operator (testnet only, must be provably absent from
    mainnet), Stellar operator-swept shield (out of mainnet beta),
