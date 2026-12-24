@@ -134,6 +134,7 @@ function* scanGen(
     leaves.push(cm);
   }
   const spentSet = new Set(ev.nullifiers);
+  const sweepByLeaf = new Map((ev.escrowSweeps ?? []).map((x) => [x.leafIndex, x]));
   const notes: OwnedNote[] = [];
   let scanned = 0;
   // Domain-separated hash of the viewKey: the memo is scoped to the exact
@@ -165,7 +166,7 @@ function* scanGen(
     let pt: Plaintext | null = null; for (const enc of encByCm.get(cm) ?? []) { pt = tryOpen(cm, enc); if (pt) break; }
     if (!pt) {
       // Garbage-ciphertext recovery for escrow sweeps (see escrowSweeps).
-      const sw = (ev.escrowSweeps ?? []).find((x) => x.leafIndex === i);
+      const sw = sweepByLeaf.get(i);
       if (sw) {
         const note: Note = { tokenId: sw.assetId, amount: sw.amount, ownerPub: keys.ownerPub, blinding: sw.blinding };
         if (noteCommitment(note) === cm) {

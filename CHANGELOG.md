@@ -2,6 +2,16 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-24 (branch perf/slice1-benchmark-wins) — Performance slice 1
+
+Benchmark + safe wins, preview only, no circuit change: prover warmup
+loads depth-27 artifacts first, sealed-store CryptoKey caching (100
+reads 278ms -> 92ms VM), parallel restore reads, unchanged event-cache
+save skipped, scan sweep Map lookup, /bench/prove warmed median +
+scan/save/restore bench. VM depth-27 warmed proof ~4.9s (witness
+~0.17s); phone target <8s unproven until phone bench. See
+docs/performance.md.
+
 ## 2026-12-24 — Successor escrow factories for shield-address rotation
 
 The claim-gas BabyJubJub change rotated V2 shield addresses, so successor

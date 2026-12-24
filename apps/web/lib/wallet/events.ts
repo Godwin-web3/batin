@@ -57,8 +57,16 @@ function load(pool: string, deployBlock: bigint, chainId?: number): Cache {
   } catch {}
   return { v: 1, pool: pool.toLowerCase(), chainId, to: Number(deployBlock) - 1, logs: [] };
 }
+// Skip re-serialising an unchanged cache: syncs that find no new logs were
+// JSON.stringify-ing the whole history every time. Fingerprint is cheap and
+// the cache is only a hint (RPC overlap re-read stays authoritative).
+const savedPrint = new Map<string, string>();
 function save(c: Cache) {
-  try { localStorage.setItem(keyFor(c.pool, c.chainId), JSON.stringify(c)); } catch { /* quota: the cache is an optimisation only */ }
+  const k = keyFor(c.pool, c.chainId);
+  const last = c.logs[c.logs.length - 1] as any;
+  const print = `${c.to}:${c.logs.length}:${c.hint ? 1 : 0}:${last?.b ?? ""}:${last?.e ?? ""}`;
+  if (savedPrint.get(k) === print) return;
+  try { localStorage.setItem(k, JSON.stringify(c)); savedPrint.set(k, print); } catch { /* quota: the cache is an optimisation only */ }
 }
 export function clearEventCache(pool: string, chainId?: number) { try { localStorage.removeItem(keyFor(pool, chainId)); } catch {} }
 /** Drop every pool's event cache (forget-device). Public data, but a

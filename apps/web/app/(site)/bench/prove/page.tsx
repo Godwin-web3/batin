@@ -53,8 +53,8 @@ export default function BenchProve() {
         const wit = r.runs.map((x) => x.witnessMs);
         const prv = r.runs.map((x) => x.proveMs);
         return (
-          `Depth ${r.depth}: load ${s(r.loadMs)}; ` +
-          `total ${totals.map(s).join(", ")} (median ${s(median(totals))}); ` +
+          `Depth ${r.depth}: setup/load ${s(r.loadMs)}; ` +
+          `total ${totals.map(s).join(", ")} (median ${s(median(totals))}, warmed median ${s(median(totals.slice(1)))}); ` +
           `witness median ${s(median(wit))}, prove median ${s(median(prv))}.`
         );
       });
@@ -71,6 +71,30 @@ export default function BenchProve() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function localBench() {
+    setBusy(true);
+    try {
+      const lines: string[] = [];
+      // Wallet saves: 100 localStorage writes of a 100-row payload (batched
+      // stringify once vs per-row), restore: parse back.
+      const payload = Array.from({ length: 100 }, (_, i) => ({ i, text: "x".repeat(80) }));
+      let t = performance.now();
+      for (let i = 0; i < 100; i++) localStorage.setItem("batin.bench", JSON.stringify(payload));
+      lines.push(`100 wallet saves: ${Math.round(performance.now() - t)}ms`);
+      t = performance.now();
+      for (let i = 0; i < 100; i++) JSON.parse(localStorage.getItem("batin.bench") || "[]");
+      lines.push(`100 restore parses: ${Math.round(performance.now() - t)}ms`);
+      localStorage.removeItem("batin.bench");
+      // Scan proxy: SHA-256 trial-decrypt stand-in over 1000 ciphertexts.
+      const enc = new Uint8Array(96).fill(7);
+      t = performance.now();
+      for (let i = 0; i < 1000; i++) await crypto.subtle.digest("SHA-256", enc);
+      lines.push(`1000 scan-hash trials: ${Math.round(performance.now() - t)}ms`);
+      setOut([...lines, "Screenshot this with the proof numbers and your phone model."].join("\n"));
+    } catch (e) { setOut(`Failed: ${e instanceof Error ? e.message : String(e)}`); }
+    finally { setBusy(false); }
   }
 
   return (
@@ -94,6 +118,9 @@ export default function BenchProve() {
       </button>
       <button onClick={() => run(true)} disabled={busy} style={{ padding: "12px 20px", fontSize: 16 }}>
         Depth 27, 4 threads
+      </button>
+      <button onClick={localBench} disabled={busy} style={{ padding: "12px 20px", fontSize: 16, marginLeft: 12 }}>
+        Scan / save / restore bench
       </button>
       <p aria-live="polite" style={{ whiteSpace: "pre-line", marginTop: 20 }}>{out}</p>
     </main>

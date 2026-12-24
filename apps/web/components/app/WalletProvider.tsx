@@ -400,19 +400,27 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     registerStellarWallet({ keys: w.keys, seed, prover: workerProver(onProve) as never });
     walletRef.current = w;
     setVault(v); setWallet(w); setAddress(a); setEntry(entryAccount(seed));
-    const localLog = await readActivity(lk.current);
+    // Restore reads in parallel (perf slice 1): these sealed stores are
+    // independent; sequential awaits serialised AES-GCM decrypts on open.
+    const [localLog, inflightRows, lastSeenRows, askRows, payrollRows, splitRows] = await Promise.all([
+      readActivity(lk.current), readInflight(lk.current), readLastSeen(lk.current),
+      readAsks(lk.current), readPayroll(lk.current), readPayroll(lk.current, "split"),
+    ]);
     setActivity(localLog);
-    setInflight(await writeInflight(lk.current, await readInflight(lk.current)));
-    setLastSeen(await readLastSeen(lk.current));
+    setInflight(await writeInflight(lk.current, inflightRows));
+    setLastSeen(lastSeenRows);
     syncLog(seed, localLog);
-    setAsks(await readAsks(lk.current));
-    setPayroll(await readPayroll(lk.current));
-    setSplit(await readPayroll(lk.current, "split"));
+    setAsks(askRows);
+    setPayroll(payrollRows);
+    setSplit(splitRows);
     setPhase("ready");
     getRelayer().catch(() => {});
     // Download + verify the ~18MB circuit artifacts in the background now,
     // so the first link/send/claim doesn't pay for it. Cached after once.
-    const warm = () => { warmProver().catch(() => {}); };
+    // Depth-27 first: Base/Robinhood (beta chains) prove at depth 27, but
+    // warmup used to load only depth-20 artifacts, so the first Base proof
+    // paid download+hash+compile inline. Depth 20 warms after, for legacy pools.
+    const warm = () => { warmProver(undefined, 27).then(() => warmProver(undefined, 20)).catch(() => {}); };
     if ("requestIdleCallback" in window) (window as any).requestIdleCallback(warm, { timeout: 4000 });
     else setTimeout(warm, 1500);
     doSync(w);
