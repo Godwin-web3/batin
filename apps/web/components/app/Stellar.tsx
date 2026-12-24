@@ -58,7 +58,7 @@ function StellarSendTrustCopy({ quote }: { quote: StellarSendQuote }) {
                 : <>This withdraws {stellarAmt(quote.payoutAmount, quote.asset)} publicly. Use a fresh address.</>}
 </p>
       <Info>
-        <p>Testnet only and unaudited. The proving key comes from a single-operator test setup.</p>
+        <p>Testnet only. The proving key comes from a single-operator test setup.</p>
         {cross ? <p>The solver learns the amount, the destination chain and timing{d.kind === "private" ? ", and their Batin address" : " and address"}. It does not learn your balance or who paid you.</p> : null}
       </Info>
     </div>
@@ -524,7 +524,7 @@ export function StellarAddForm({ back, header }: { back: () => void; header?: Re
         <div className="flow-head"><h2>Add money on Stellar</h2><p className="intro">Send USDC to your Stellar deposit address. It shields itself.</p></div>
         <div className="field"><span className="step-label"><span className="step-n" aria-hidden="true">1</span>Send to your Stellar deposit address</span></div>
         <DepositCard chain="stellar" say={say} />
-        <Info><p>Your deposit account comes from your Batin seed, so it&apos;s the same on every device. The deposit is public. Everything after it is private. Testnet only, unaudited.</p></Info>
+        <Info><p>Your deposit account comes from your Batin seed, so it&apos;s the same on every device. The deposit is public. Everything after it is private. Testnet only.</p></Info>
         <div className="field">
           <span className="lab">Your Stellar deposit address</span>
           {prep === "preparing" ? <p className="help" role="status">Setting up your Stellar deposit account…</p> : null}
@@ -600,7 +600,7 @@ export function StellarLinkClaimPanel({ linkUrl, amountLabel }: { linkUrl: strin
       <p className="intro">{amountLabel} on Stellar. It lands in your private Stellar balance, not Sei.</p>
       {op.view}
       <button className="btn block" disabled={op.running || !w.address} onClick={start}>Claim into my private Stellar balance</button>
-      <p className="tiny">Testnet only, unaudited.</p>
+      <p className="tiny">Testnet only.</p>
     </div>
   );
 }

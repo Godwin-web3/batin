@@ -19,8 +19,18 @@ import { b64url, fromB64url, randomBytes } from "../../../../packages/sdk/src/by
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 const store = (): Store => localStorage;
 
-async function aes(key: Uint8Array) {
-  return crypto.subtle.importKey("raw", key as BufferSource, "AES-GCM", false, ["encrypt", "decrypt"]);
+// Cache the imported CryptoKey per key-object identity: restore reads many
+// sealed stores with the same local key, and re-importing per read/write was
+// the dominant restore cost. WeakMap so the key material is not retained
+// beyond the caller's own reference (lock drops it).
+const keyCache = new WeakMap<Uint8Array, Promise<CryptoKey>>();
+function aes(key: Uint8Array) {
+  let hit = keyCache.get(key);
+  if (!hit) {
+    hit = crypto.subtle.importKey("raw", key as BufferSource, "AES-GCM", false, ["encrypt", "decrypt"]);
+    keyCache.set(key, hit);
+  }
+  return hit;
 }
 const ad = (slot: string) => new TextEncoder().encode(`batin-store-v2:${slot}`);
 const hwmKey = (slot: string) => `${slot}.hwm`;

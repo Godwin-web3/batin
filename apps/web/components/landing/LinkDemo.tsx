@@ -10,14 +10,14 @@ const CHAINS = [
 export function LinkDemo() {
   const [at, setAt] = useState(1), [state, setState] = useState<"open" | "claimed" | "back">("open");
   const c = CHAINS[at], open = state === "open";
-  const say = open ? `Unclaimed. The sender can still take it back.${c.mock ? ` On ${c.n} it lands as MockUSDC, a test token.` : ""}`
+  const say = open ? `Unclaimed. The sender can still take it back.${c.mock ? ` On ${c.n} it lands as USDC, a test token.` : ""}`
     : state === "claimed" ? `Landed on ${c.n}. The link is spent, and the sender can't take it back now.`
     : "Back with the sender. The link no longer works.";
   return (
     <div className="sf-link" style={{ "--at": at } as React.CSSProperties} data-state={state}>
       <div className="sf-air" aria-hidden="true">
         <div className="sf-hang"><div className="sf-slip">
-          <p><b>25.00</b> {c.mock ? "MockUSDC" : "USDC"}</p>
+          <p><b>25.00</b> {c.mock ? "USDC" : "USDC"}</p>
           <p>Someone sent you this link</p>
         </div></div>
       </div>

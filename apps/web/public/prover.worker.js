@@ -2,6 +2,13 @@
    /vendor/snarkjs-COPYING.txt and /docs/licences) and the circuit artifacts, checks their SHA-256
    against the build manifest, caches them with the Cache API and proves Groth16 off the main thread. */
 /* global snarkjs */
+// Perf diagnostic: count nested workers ffjavascript spawns for its thread
+// pool (blob workers + postMessage; no SharedArrayBuffer in this bundle),
+// so /bench/prove can prove threading actually engaged and at what count.
+let nestedWorkers = 0;
+const NativeWorker = self.Worker;
+self.Worker = function (...args) { nestedWorkers++; return new NativeWorker(...args); };
+self.Worker.prototype = NativeWorker.prototype;
 importScripts("/vendor/snarkjs-0.7.4.min.js");
 
 const CACHE = "batin-circuit-v1";
@@ -114,6 +121,12 @@ self.onmessage = async (ev) => {
       post({
         id, type: "bench-done",
         hardwareConcurrency: navigator.hardwareConcurrency || null,
+        diagnostics: {
+          workerCrossOriginIsolated: typeof crossOriginIsolated !== "undefined" ? crossOriginIsolated : "unknown",
+          workerSharedArrayBuffer: typeof SharedArrayBuffer !== "undefined",
+          nestedWorkers,
+          concurrencyCap: concurrencyCap || null,
+        },
         results: loaded.map((c) => ({ depth: c.depth, loadMs: c.loadMs, runs: c.runs })),
       });
       return;

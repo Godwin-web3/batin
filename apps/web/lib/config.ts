@@ -271,6 +271,11 @@ export interface ChainAsset {
   token: string | null;
   /** Test money with no value (MockUSDC). Never in any total. */
   mock?: boolean;
+  /** Not offered in the UI (Godwin 2026-12-24: USDG on Base doesn't make
+   *  sense). Registry entry stays so an existing balance is still shown
+   *  on Home and remains sendable/withdrawable/exitable, and the shield
+   *  watcher still sweeps public deposits; pickers/Add/Receive hide it. */
+  hidden?: boolean;
   /** Counts toward the unified dollar total. Dollar stablecoins only. */
   usdTotal?: boolean;
   /** Watcher auto-shield floor in raw units; absent = never auto-shield. */
@@ -296,7 +301,7 @@ export const CHAIN_ASSETS: Record<ChainKey, readonly ChainAsset[]> = {
   base: [
     { asset: 2, symbol: "USDC", token: BASE_CONTRACTS.usdc, usdTotal: true, autoShieldMin: 500_000n,
       escrow: { factory: "0xe631891AFb78EB35d3a3261c07D944B69aA5CBa5", poseidon5: "0xc479ABfb05501EBAdC2B11973Da8360641e98cd2", maxFeeAbs: 1_000_000n }, legacyEscrowFactory: "0x188F5828d11f6c9b3E093F6dd9e3CFf81E7Bc3A1" },
-    { asset: 3, symbol: "USDG", token: BASE_CONTRACTS.mockUsdg, mock: true, autoShieldMin: 500_000n,
+    { asset: 3, symbol: "USDG", token: BASE_CONTRACTS.mockUsdg, mock: true, hidden: true, autoShieldMin: 500_000n,
       escrow: { factory: "0x2627bA4E8CeFcC2DDBA44d18aFeB177f500345ee", poseidon5: "0xc479ABfb05501EBAdC2B11973Da8360641e98cd2", maxFeeAbs: 1_000_000n }, legacyEscrowFactory: "0xbE26214FF631b5D8BaBaaD3E80A0f5d96286f605" },
   ],
   // Stellar testnet pool: USDC + XLM, 7 decimals. XLM is never
@@ -306,10 +311,10 @@ export const CHAIN_ASSETS: Record<ChainKey, readonly ChainAsset[]> = {
     { asset: 1, symbol: "XLM", decimals: 7, token: STELLAR_CONTRACTS.xlmSac },
   ],
   elysium: [
-    { asset: 2, symbol: "MockUSDC", token: ELYSIUM_CONTRACTS.usdc, mock: true, autoShieldMin: 500_000n },
+    { asset: 2, symbol: "USDC", token: ELYSIUM_CONTRACTS.usdc, mock: true, autoShieldMin: 500_000n },
   ],
   bnb: [
-    { asset: 2, symbol: "MockUSDC", token: BNB_CONTRACTS.usdc, mock: true, autoShieldMin: 500_000n },
+    { asset: 2, symbol: "USDC", token: BNB_CONTRACTS.usdc, mock: true, autoShieldMin: 500_000n },
   ],
   celo: [
     { asset: 2, symbol: "USDC", token: CELO_CONTRACTS.usdc, usdTotal: true, autoShieldMin: 500_000n },
@@ -317,7 +322,7 @@ export const CHAIN_ASSETS: Record<ChainKey, readonly ChainAsset[]> = {
   // Robinhood Chain testnet depth-27 pool: MockUSDG only in UI (native
   // ETH is gas only, like SEI). Mock, never in totals.
   robinhood: [
-    { asset: 3, symbol: "MockUSDG", token: ROBINHOOD_CONTRACTS.mockUsdg, mock: true, autoShieldMin: 500_000n,
+    { asset: 3, symbol: "USDG", token: ROBINHOOD_CONTRACTS.mockUsdg, mock: true, autoShieldMin: 500_000n,
       escrow: { factory: "0x43c8FDADf76688C46234EF4f70f0aebb07612b77", poseidon5: "0x51e3bca940aebf614b994fcfac9ab2db6e0e792d", maxFeeAbs: 1_000_000n }, legacyEscrowFactory: "0x6c90875714f92934a0134b725d639ef83548897e" },
   ],
 };

@@ -101,7 +101,7 @@ export function BaseAddForm({ back, header }: { back: () => void; header?: React
           </>
         )}
       </div>
-      {pub ? <dl className="kv"><dt>Available ETH (gas)</dt><dd>{fmt(pub.eth, 1, 6)}</dd>{chainAssets("base").filter((a) => a.token).map((a) => <span key={a.asset} style={{ display: "contents" }}><dt>Available {a.symbol}</dt><dd>{fmt(pub.byAsset[a.asset] ?? 0n, a.asset)}</dd></span>)}</dl> : null}
+      {pub ? <dl className="kv"><dt>Available ETH (gas)</dt><dd>{fmt(pub.eth, 1, 6)}</dd>{chainAssets("base").filter((a) => a.token && (!a.hidden || (pub.byAsset[a.asset] ?? 0n) > 0n)).map((a) => <span key={a.asset} style={{ display: "contents" }}><dt>Available {a.symbol}</dt><dd>{fmt(pub.byAsset[a.asset] ?? 0n, a.asset)}</dd></span>)}</dl> : null}
       <AssetSeg value={reg.asset} assets={chainAssets("base")} onChange={(a) => { setAsset(a); setAmount(""); setErr(null); }} />
       <AmountField asset={reg.asset} value={amount} onChange={setAmount} max={pub?.byAsset[reg.asset]}
         help={<>{reg.symbol} on Base Sepolia only. Not Sei {reg.symbol}.{CAP_TEXT[reg.asset] ? <> Testnet limit: {CAP_TEXT[reg.asset]!.deposit} per deposit.</> : null} You need a little Base Sepolia ETH for gas{reg.asset === 2 ? "; testnet USDC comes from Circle's faucet (Base Sepolia)" : ""}.{reg.asset === 4 ? " cNGN is naira, not dollars." : ""}</>} />

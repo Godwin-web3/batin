@@ -44,7 +44,7 @@ export const KIND_LABEL: Record<Activity["kind"], string> = {
 
 
 export function Amount({ v, a, chain }: { v: bigint; a: AssetId; chain?: string }) {
-  // Chain-aware symbol: MockUSDC on a mock chain never reads as USDC.
+  // Chain-aware symbol: USDC on a mock chain never reads as USDC.
   const sym = chain ? chainAssetSymbol(chain as ChainKey, a) : ASSETS[a].symbol;
   return <>{fmt(v, a)} <span className="sym">{sym}</span></>;
 }

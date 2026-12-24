@@ -26,6 +26,15 @@ const TX = /^0x[0-9a-fA-F]{64}$/;
 
 const decBounded = (v: string | undefined, max: number) =>
   v !== undefined && DEC.test(v) && BigInt(v) < BigInt(max);
+// bytes32 args (commitments, nullifiers) arrive from viem as 0x-hex, while
+// older caches/contributions may hold decimal. Both are the same field;
+// validateLogs normalises to decimal so fingerprints/conflict checks and
+// every downstream BigInt() see one canonical form. (Rejecting hex here
+// silently dropped every real archive/cache and failed every sync.)
+const B32 = /^0x[0-9a-fA-F]{64}$/;
+const b32Ok = (v: string | undefined) =>
+  v !== undefined && (B32.test(v) || (DEC.test(v) && BigInt(v) < 2n ** 256n));
+const B32_FIELDS = ["commitment", "commitment0", "commitment1", "nullifier"];
 const encOk = (v: string | undefined) => v !== undefined && v.length <= MAX_ARG_CHARS && ENC.test(v);
 
 function argsOk(l: RawLog): boolean {
@@ -34,12 +43,12 @@ function argsOk(l: RawLog): boolean {
     case "DepositPending":
       return decBounded(x.id, MAX_EVENT_LEAVES) && ADDR.test(x.depositor ?? "")
         && DEC.test(x.assetId ?? "") && DEC.test(x.amount ?? "")
-        && DEC.test(x.commitment0 ?? "") && DEC.test(x.commitment1 ?? "")
+        && b32Ok(x.commitment0) && b32Ok(x.commitment1)
         && encOk(x.encryptedOutput0) && encOk(x.encryptedOutput1);
     case "Shielded":
       return ADDR.test(x.depositor ?? "") && DEC.test(x.assetId ?? "") && DEC.test(x.amount ?? "")
         && decBounded(x.firstLeafIndex, MAX_EVENT_LEAVES) && (x.outputCount === undefined || decBounded(x.outputCount, 3))
-        && DEC.test(x.commitment0 ?? "") && DEC.test(x.commitment1 ?? "")
+        && b32Ok(x.commitment0) && b32Ok(x.commitment1)
         && encOk(x.encryptedOutput0) && encOk(x.encryptedOutput1);
     case "DepositApproved":
       return decBounded(x.id, MAX_EVENT_LEAVES) && decBounded(x.firstLeafIndex, MAX_EVENT_LEAVES);
@@ -47,9 +56,9 @@ function argsOk(l: RawLog): boolean {
       return decBounded(x.id, MAX_EVENT_LEAVES) && ADDR.test(x.depositor ?? "")
         && DEC.test(x.assetId ?? "") && DEC.test(x.amount ?? "");
     case "NewCommitment":
-      return DEC.test(x.commitment ?? "") && decBounded(x.leafIndex, MAX_EVENT_LEAVES) && encOk(x.encryptedOutput);
+      return b32Ok(x.commitment) && decBounded(x.leafIndex, MAX_EVENT_LEAVES) && encOk(x.encryptedOutput);
     case "NewNullifier":
-      return DEC.test(x.nullifier ?? "");
+      return b32Ok(x.nullifier);
     default:
       return false;
   }
@@ -83,6 +92,7 @@ export function validateLogs(logs: unknown, opts: { minBlock?: number; maxBlock?
       || (opts.maxBlock !== undefined && l.b > opts.maxBlock)
       || !argsOk(l))
       return null;
+    for (const f of B32_FIELDS) if (l.a[f] !== undefined) l.a[f] = BigInt(l.a[f]).toString();
     const fp = logFingerprint(l);
     const prior = byKey.get(l.k);
     if (prior !== undefined) {

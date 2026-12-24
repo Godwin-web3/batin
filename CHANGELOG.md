@@ -2,6 +2,59 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-24 (branch perf/slice1-benchmark-wins) — Preview sync fix
+
+Preview phone check showed Base/Stellar/Elysium/BNB/Celo "Unavailable
+in this build" and Sei/Robinhood "Couldn't sync": the batin-preview
+project's env was branch-scoped to old feat/* branches (none applied to
+this branch), and the BATIN_API_ORIGIN proxy list predated the
+serverless solver/Stellar archive. Proxy list now also covers solver,
+stellar-events, handle, phone, activity-sync and checkout (passkey
+backup and status stay local); preview project env set unscoped for
+preview: BATIN_API_ORIGIN=https://batin.online plus
+NEXT_PUBLIC_SOLVER/STELLAR/ELYSIUM/BNB/CELO/ROBINHOOD_ENABLED=1.
+Preview shares production's testnet pools/solver state by design.
+Known residual: production's Sei event archive is empty (RPC pruned
+past pool deploy), so a fresh origin's Sei sync still needs a synced
+device to contribute the archive copy first. Preview only, no
+production change.
+
+## 2026-12-24 (branch perf/slice1-benchmark-wins) — Background proving UX
+
+Phone bench v3: 8 threads warmed median 12.56s (6 threads 13.83s, worse);
+circuit-trim analysis (workspace report) verdict: keep single circuit,
+shape-split as successor generation. This slice hides the proof wait
+instead: Send seals in the background on the review screen (address) or
+once a link amount sits stable; Withdraw seals on its review screen
+(Stellar quoted path excluded; claim stays explicit-tap only). Prepared
+proofs are keyed by every bound field (kind/chain/asset/amount/recipient/
+fee mode/fee), consumed once, invalidated on change/back/unmount, expire
+after 10 minutes, and re-check nullifiers on-chain before submit; any
+mismatch or background failure falls back to foreground proving. Preparing
+never submits. Web tests 148/148 (8 new prepared-proof), typecheck clean,
+no circuit change, preview only.
+
+## 2026-12-24 (branch perf/slice1-benchmark-wins) — Performance slice 3 diagnostic
+
+Phone slice 2 bench: depth-27 prove median 12.14s, 8 cores, no isolation
+line in summary. Found slice 2's COEP premise wrong: vendored
+snarkjs/ffjavascript has no SharedArrayBuffer; threading is blob workers
++ postMessage at hardwareConcurrency, so isolation never gated threads.
+COEP reverted. Bench v3: version/commit/diagnostics first, nested-worker
+count, depth-27-only 5 runs, 6/4-thread caps, warmed-median fix. VM
+profile: multiexp ~4.2s of ~4.7s prove, parse negligible. Preview only.
+See docs/performance.md.
+
+## 2026-12-24 (branch perf/slice1-benchmark-wins) — Performance slice 1
+
+Benchmark + safe wins, preview only, no circuit change: prover warmup
+loads depth-27 artifacts first, sealed-store CryptoKey caching (100
+reads 278ms -> 92ms VM), parallel restore reads, unchanged event-cache
+save skipped, scan sweep Map lookup, /bench/prove warmed median +
+scan/save/restore bench. VM depth-27 warmed proof ~4.9s (witness
+~0.17s); phone target <8s unproven until phone bench. See
+docs/performance.md.
+
 ## 2026-12-24 — Successor escrow factories for shield-address rotation
 
 The claim-gas BabyJubJub change rotated V2 shield addresses, so successor

@@ -515,7 +515,7 @@ export function payslipText(p: Payslip): string {
     `Date: ${p.date}`,
     p.tx ? `Transaction: ${p.tx}` : "",
     "Salary amount is hidden on-chain. This payslip is the employer's record; nobody else's pay is in it.",
-    "Testnet only, unaudited.",
+    "Testnet only.",
   ].filter(Boolean).join("\n");
 }
 

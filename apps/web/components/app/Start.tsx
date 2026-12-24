@@ -147,7 +147,7 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }
           <p className="tiny onboard-count" aria-label={`Step ${step + 1} of ${ONBOARDING.length}`}>{step + 1} of {ONBOARDING.length}</p>
           <h2>{current.head}</h2>
           <p className="intro" style={{ maxWidth: "26rem" }}>{current.body}</p>
-          <p className="tiny chains-line">Stablecoins on seven testnets: Sei, Base, Stellar, Elysium, BNB, Celo and Robinhood. MockUSDC on Elysium and BNB, MockUSDG on Robinhood. SEI is gas only.</p>
+          <p className="tiny chains-line">Stablecoins on seven testnets: Sei, Base, Stellar, Elysium, BNB, Celo and Robinhood. USDC on Elysium and BNB, USDG on Robinhood. SEI is gas only.</p>
           <div className="onboard-dots" aria-hidden="true">
             {ONBOARDING.map((_, i) => <span key={i} className={i === step ? "on" : undefined} />)}
           </div>
@@ -165,7 +165,7 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }
             {step > 0 ? <button className="btn ghost" type="button" onClick={() => setStep(step - 1)}>Back</button> : <span />}
             {!last ? <button className="btn ghost" type="button" onClick={() => setPhase("welcome")}>Skip</button> : null}
           </div>
-          <p className="tiny" style={{ marginTop: 8 }}>Testnet only. Use test funds. Not audited. <Link href="/docs/threat-model">What you trust</Link></p>
+          <p className="tiny" style={{ marginTop: 8 }}>Testnet only. Use test funds. <Link href="/docs/threat-model">What you trust</Link></p>
         </div>
       </div>
     );
@@ -190,7 +190,7 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }
           <>
             <h2>{head}</h2>
             <p className="intro" style={{ maxWidth: "26rem" }}>{body}</p>
-            <p className="tiny chains-line">Stablecoins on seven testnets: Sei, Base, Stellar, Elysium, BNB, Celo and Robinhood. MockUSDC on Elysium and BNB, MockUSDG on Robinhood. SEI is gas only.</p>
+            <p className="tiny chains-line">Stablecoins on seven testnets: Sei, Base, Stellar, Elysium, BNB, Celo and Robinhood. USDC on Elysium and BNB, USDG on Robinhood. SEI is gas only.</p>
           </>
         )}
       </div>
@@ -211,7 +211,7 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }
           <button className="btn ghost block" onPointerDown={onWarm} onClick={onRestore} disabled={busy}>Restore on this device</button>
         </>}
         {msg ? <p className="field err" role="alert">{msg}</p> : null}
-        <p className="tiny" style={{ marginTop: 8 }}>Testnet only. Use test funds. Not audited. <Link href="/docs/threat-model">What you trust</Link></p>
+        <p className="tiny" style={{ marginTop: 8 }}>Testnet only. Use test funds. <Link href="/docs/threat-model">What you trust</Link></p>
       </div>
     </div>
   );

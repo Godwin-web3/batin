@@ -49,7 +49,7 @@ export function HandlePay({ back }: { back?: () => void } = {}) {
       <button className="btn block" onClick={confirm}>{found.pin.status === "changed" ? "Yes, pay the new address" : `Yes, this is ${found.displayName}`}</button></div>}
     {payUrl && <ShareCopy value={payUrl} label="Open payment link" shareTitle="Pay privately on Batin" toast={say} copyWarning="Copied payment link." />}
     {err ? <p className="field err" role="alert">{err}</p> : null}
-    <p className="tiny">Testnet only, unaudited. Reserved names are blocked. Lookup is rate-limited. Anyone can claim an unclaimed handle first, so check the fingerprint with the person another way the first time.</p>
+    <p className="tiny">Testnet only. Reserved names are blocked. Lookup is rate-limited. Anyone can claim an unclaimed handle first, so check the fingerprint with the person another way the first time.</p>
     {toast}
   </div></main></div></div>;
 }

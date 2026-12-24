@@ -19,7 +19,7 @@
 // only submit what was proved. Withdrawal/checkout/cross-chain fees
 // fund the gas that keeps sends and claims free.
 import { sameUnresolved } from "@/lib/wallet/inflight-rules";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Hex } from "viem";
 import { useWallet } from "./WalletProvider";
 import { useOp } from "./op";
@@ -28,6 +28,10 @@ import {
   fmt, parseAmount, maxSpendable, noteCount, hiddenBalance, explain, OpError,
   withdraw, combine, withdrawBase, withdrawElysium, withdrawBnb, withdrawCelo, withdrawRobinhood,
   combineBase, combineElysium, combineBnb, combineCelo, combineRobinhood, type Reporter,
+  prepareWithdraw, submitPreparedSei, prepareWithdrawBase, submitPreparedBase,
+  prepareWithdrawElysium, submitPreparedElysium, prepareWithdrawBnb, submitPreparedBnb,
+  prepareWithdrawCelo, submitPreparedCelo, prepareWithdrawRobinhood, submitPreparedRobinhood,
+  type PreparedTx,
 } from "@/lib/wallet/engine";
 import { evmAddressProblem, stellarAddressProblem } from "@/lib/wallet/address";
 import { checkWithdrawAmount, maxWithdrawable } from "@/lib/wallet/withdraw";
@@ -35,6 +39,8 @@ import {
   getStellarAdapter, fmtStellar, parseStellarAmount, stellar7ToUsdc6,
   type StellarAsset, type StellarSendQuote,
 } from "@/lib/wallet/stellar-adapter";
+import { bindingKey } from "@/lib/wallet/prepared-proof";
+import { usePrepared, preparedLine } from "./usePrepared";
 import { ASSETS, txUrl, baseTxUrl, stellarTxUrl, elysiumTxUrl, bnbTxUrl, celoTxUrl, robinhoodTxUrl, chainAssets, type AssetId, type ChainKey } from "@/lib/config";
 
 export type WithdrawChain = "sei" | "base" | "stellar" | "elysium" | "bnb" | "celo" | "robinhood";
@@ -47,6 +53,7 @@ interface AssetOpt {
   /** Fixed fee taken from the private balance; null = priced by quote (Stellar). */
   fee: bigint | null;
   logAsset: AssetId;
+  hidden?: boolean;
 }
 
 const networkFeeHelp = (a: AssetOpt) =>
@@ -60,7 +67,7 @@ function registryAssets(chain: Exclude<ChainKey, "stellar">): AssetOpt[] {
     decimals: a.decimals ?? ASSETS[a.asset].decimals,
     presets: ASSETS[a.asset].presets,
     fee: ASSETS[a.asset].minUnshieldFee,
-    logAsset: a.asset,
+    logAsset: a.asset, hidden: a.hidden,
   }));
 }
 
@@ -96,14 +103,14 @@ const META: Record<WithdrawChain, {
     name: "Elysium", network: "Elysium testnet", explorer: "Elysium explorer", txUrl: elysiumTxUrl,
     assets: registryAssets("elysium"),
     addressLabel: "To (Elysium address)", addressPlaceholder: "0x…",
-    addressHelp: "A public Elysium address. MockUSDC is test money with no value.",
+    addressHelp: "A public Elysium address. USDC is test money with no value.",
     feeHelp: networkFeeHelp,
   },
   bnb: {
     name: "BNB", network: "BNB Smart Chain testnet", explorer: "BNB explorer", txUrl: bnbTxUrl,
     assets: registryAssets("bnb"),
     addressLabel: "To (BNB address)", addressPlaceholder: "0x…",
-    addressHelp: "A public BNB address on BNB Smart Chain testnet. MockUSDC is test money with no value.",
+    addressHelp: "A public BNB address on BNB Smart Chain testnet. USDC is test money with no value.",
     feeHelp: networkFeeHelp,
   },
   celo: {
@@ -117,7 +124,7 @@ const META: Record<WithdrawChain, {
     name: "Robinhood", network: "Robinhood Chain testnet", explorer: "Robinhood explorer", txUrl: robinhoodTxUrl,
     assets: registryAssets("robinhood"),
     addressLabel: "To (Robinhood address)", addressPlaceholder: "0x…",
-    addressHelp: "A public Robinhood Chain testnet address. MockUSDG is test money with no value, not Paxos USDG.",
+    addressHelp: "A public Robinhood Chain testnet address. USDG is test money with no value, testnet only.",
     feeHelp: networkFeeHelp,
   },
 };
@@ -177,6 +184,31 @@ export function WithdrawFlow({ chain, back, seg, onEmergencyExit }: { chain: Wit
     : null;
   const split = !!(check && !check.ok && check.kind === "split");
   const canCombine = chain !== "stellar";
+
+  // Background proving: seal the withdrawal while the user checks the
+  // review screen. Keyed by every bound field (incl. fee mode); changing
+  // anything discards it and confirm proves in the foreground. Stellar's
+  // quoted path is excluded. Preparing never submits.
+  const bg = usePrepared<PreparedTx>();
+  const withdrawKey = reviewAmt !== null && chain !== "stellar"
+    ? bindingKey({ kind: "withdraw", chain, asset: asset.logAsset, amount: reviewAmt.toString(), to: to.trim(), feeMode, fee: fee.toString() })
+    : null;
+  useEffect(() => {
+    if (phase !== "review" || !withdrawKey || reviewAmt === null || chain === "stellar" || result || op.steps) return;
+    const v = reviewAmt;
+    const dest = to.trim() as Hex;
+    bg.prepare(withdrawKey, async () => {
+      if (chain === "sei") {
+        const relayer = (w.relayer ?? (await w.getRelayer())).relayer;
+        return prepareWithdraw(w.wallet!, relayer, asset.logAsset, feeMode === "deducted" && fee > 0n ? v - fee : v, dest, () => {});
+      }
+      const wallet = chain === "base" ? w.baseWallet : chain === "elysium" ? w.elysiumWallet : chain === "bnb" ? w.bnbWallet : chain === "robinhood" ? w.robinhoodWallet : w.celoWallet;
+      if (!wallet) throw new OpError("Wallet is locked.");
+      const fn = chain === "base" ? prepareWithdrawBase : chain === "elysium" ? prepareWithdrawElysium : chain === "bnb" ? prepareWithdrawBnb : chain === "robinhood" ? prepareWithdrawRobinhood : prepareWithdrawCelo;
+      return fn(wallet, v, dest, () => {}, asset.logAsset, feeMode);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, withdrawKey]);
 
   const steps = [
     { id: "sync", label: `Read the ${m.name} pool` },
@@ -246,6 +278,19 @@ export function WithdrawFlow({ chain, back, seg, onEmergencyExit }: { chain: Wit
         }
         return { hash: r.payoutTxHash ?? r.stellarTxHash };
       }
+      const key = bindingKey({ kind: "withdraw", chain, asset: asset.logAsset, amount: v.toString(), to: dest, feeMode, fee: fee.toString() });
+      if (bg.stateFor(key) === "preparing" || bg.stateFor(key) === "ready") {
+        rep("sync", "done"); rep("prove", "active", "sealing in the background");
+        const p = await bg.take(key);
+        if (p) {
+          rep("prove", "done", "sealed while you reviewed");
+          if (chain === "sei") return submitPreparedSei(w.wallet!, p, rep);
+          const wallet = chain === "base" ? w.baseWallet : chain === "elysium" ? w.elysiumWallet : chain === "bnb" ? w.bnbWallet : chain === "robinhood" ? w.robinhoodWallet : w.celoWallet;
+          if (!wallet) throw new OpError("Wallet is locked.");
+          const submitP = chain === "base" ? submitPreparedBase : chain === "elysium" ? submitPreparedElysium : chain === "bnb" ? submitPreparedBnb : chain === "robinhood" ? submitPreparedRobinhood : submitPreparedCelo;
+          return submitP(wallet, p, rep);
+        }
+      }
       if (chain === "sei") {
         const relayer = (w.relayer ?? (await w.getRelayer())).relayer;
         return withdraw(w.wallet!, relayer, asset.logAsset, feeMode === "deducted" && fee > 0n ? v - fee : v, dest as Hex, rep);
@@ -309,7 +354,7 @@ export function WithdrawFlow({ chain, back, seg, onEmergencyExit }: { chain: Wit
     const from = chain !== "stellar" && feeMode === "exact" ? reviewAmt + fee : reviewAmt;
     return (
       <>
-        <Top title="Withdraw" onBack={() => { setPhase("form"); setQuote(null); }} />
+        <Top title="Withdraw" onBack={() => { setPhase("form"); setQuote(null); bg.invalidate(); }} />
         <div className="app-col"><div className="screen">
           {seg}
           <h2>Check before it goes public.</h2>
@@ -330,8 +375,9 @@ export function WithdrawFlow({ chain, back, seg, onEmergencyExit }: { chain: Wit
           <p className="help">Check the address. A withdrawal to the wrong address or network can&apos;t be undone.</p>
           {isFunding ? <p className="help" style={{ color: "var(--amber)" }}>This is your backup address, which made your deposits. Sending here links them in public.</p> : null}
           {err ? <p className="field err" role="alert">{err}</p> : null}
+          {withdrawKey && preparedLine(bg.stateFor(withdrawKey)) ? <p className="tiny" role="status">{preparedLine(bg.stateFor(withdrawKey))}</p> : null}
           <button className="btn block" onClick={confirm}>Confirm withdrawal</button>
-          <button className="btn ghost block" onClick={() => { setPhase("form"); setQuote(null); }}>Back</button>
+          <button className="btn ghost block" onClick={() => { setPhase("form"); setQuote(null); bg.invalidate(); }}>Back</button>
         </div></div>
         {toast}
       </>
@@ -345,9 +391,9 @@ export function WithdrawFlow({ chain, back, seg, onEmergencyExit }: { chain: Wit
       <div className="app-col"><div className="screen">
         {seg}
         <p className="intro">Send to any {m.name} address, like an exchange. This part is public.</p>
-        {m.assets.length > 1 ? (
+        {m.assets.filter((a) => !a.hidden || (evmState?.balances[String(a.logAsset)] ?? 0n) > 0n).length > 1 ? (
           <div className="seg" role="group" aria-label="Asset">
-            {m.assets.map((a) => (
+            {m.assets.filter((a) => !a.hidden || (evmState?.balances[String(a.logAsset)] ?? 0n) > 0n).map((a) => (
               <button key={a.key} type="button" aria-pressed={asset.key === a.key}
                 onClick={() => { setAssetKey(a.key); setAmount(""); setErr(null); }}>{a.symbol}</button>
             ))}

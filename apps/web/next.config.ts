@@ -30,6 +30,11 @@ const security = [
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), publickey-credentials-get=(self), publickey-credentials-create=(self)" },
   { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
   { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+  // Perf slice 3: COEP credentialless (slice 2) reverted. The vendored
+  // snarkjs/ffjavascript bundle contains no SharedArrayBuffer at all; its
+  // thread pool is blob Web Workers + postMessage with concurrency =
+  // navigator.hardwareConcurrency, so cross-origin isolation never gated
+  // proving threads. COEP only added RPC/passkey breakage risk.
   // Next injects its bootstrap without a nonce, and the prover runs wasm in a same-origin worker.
   // 'unsafe-inline' stays for those scripts and for style attributes. Third-party origins stay blocked.
   { key: "Content-Security-Policy", value: [
@@ -89,7 +94,15 @@ const config: NextConfig = {
     if (!origin) return [];
     // beforeFiles: these must win over the local API routes, which exist but
     // are unconfigured on a preview deployment.
-    const proxied = ["events", "relay", "asp", "sponsor", "names"];
+    // solver/stellar-events/handle/phone/activity-sync joined this list
+    // 2026-12-24: they became serverless services on production (solver
+    // relay/quotes, Stellar archive) that a preview deployment has no
+    // keys/state for, so preview balances showed "Unavailable in this
+    // build" / "Couldn't sync" even though the same pools serve fine on
+    // production. Same testnet pools and solver state as production —
+    // a preview send is a real testnet send, exactly like production.
+    // passkey-backup and status stay local (see above).
+    const proxied = ["events", "relay", "asp", "sponsor", "names", "solver", "stellar-events", "handle", "phone", "activity-sync", "checkout"];
     return {
       beforeFiles: proxied.map((s) => ({ source: `/api/${s}/:path*`, destination: `${origin}/api/${s}/:path*` })),
     };

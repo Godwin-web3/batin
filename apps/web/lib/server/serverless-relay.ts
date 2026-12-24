@@ -96,7 +96,7 @@ function relays(): Record<string, BaseRelay> | null {
       relayPrivateKey, budgetStore, chain: robinhoodChain, pool: ROBINHOOD_POOL,
       rpcUrl: rpc("ROBINHOOD_RPC_URL", "https://rpc.testnet.chain.robinhood.com"),
       label: "Robinhood Chain testnet", generation: 3, token: ROBINHOOD_MOCK_USDG,
-      publicAssetId: 3, assetLabel: "MockUSDG",
+      publicAssetId: 3, assetLabel: "USDG",
     }),
   };
   return g.__batinServerlessRelays;

@@ -45,7 +45,7 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
   const gc: GoChain = goChain ?? ((v) => go(v));
 
   // Per-asset balances per chain, driven by CHAIN_ASSETS. The unified
-  // total is dollars only (USDC and USDG with real value): cNGN, MockUSDC,
+  // total is dollars only (USDC and USDG with real value): cNGN, USDC,
   // native assets and unknown ids never count (lib/wallet/asset-rows).
   const chainBalances: Record<ChainKey, Record<string, bigint> | null> = {
     sei: st ? st.balances : null,
@@ -107,7 +107,7 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
       const a = listed[0];
       return [{ key: chain, chain: chain as ChainChoice, title: `${a.symbol} · ${CHAIN_LABEL[chain]}`, sub: "Unavailable in this build. Any balance there is not shown, not gone", amount: null, sym: a.symbol, zero: false, unavailable: true }];
     }
-    const out: AssetRow[] = listed.filter((a) => a.asset !== 1).map((a) => { // native gas assets (SEI/XLM) are never balance rows
+    const out: AssetRow[] = listed.filter((a) => a.asset !== 1 && (!a.hidden || (chainBalances[chain]?.[String(a.asset)] ?? 0n) > 0n)).map((a) => { // native gas assets (SEI/XLM) are never balance rows
       const isStellar = chain === "stellar";
       const raw = isStellar
         ? (w.stellarBalance ? (a.asset === 2 ? w.stellarBalance.usdc : w.stellarBalance.xlm) : null)
@@ -367,7 +367,7 @@ export function MoreHome({ go, onBusiness }: { go: Go; onBusiness?: () => void }
         {row("settings", IconGear, "Backup and settings", "Passkey backup, restore and wallet settings.")}
         <Link href="/docs" className="rowlink" style={{ textDecoration: "none" }}><span className="rl-i"><IconBook /></span><span className="rl-t"><b>Help and docs</b><small>How Batin works, its limits and testnet status.</small></span><IconChevron className="rl-c" /></Link>
         <button type="button" className="rowlink" onClick={() => w.lock()}><span className="rl-i"><IconLock /></span><span className="rl-t"><b>Lock</b><small>Lock Batin on this phone.</small></span><IconChevron className="rl-c" /></button>
-        <p className="tiny">Testnet only. Not audited. Use test funds.</p>
+        <p className="tiny">Testnet only. Use test funds.</p>
       </div></div>
     </>
   );
@@ -463,7 +463,7 @@ export function BaseBalanceCard({ goChain }: { goChain: GoChain }) {
   );
 }
 
-/** Robinhood Chain testnet pool: MockUSDG private balance, same wallet. */
+/** Robinhood Chain testnet pool: USDG private balance, same wallet. */
 export function RobinhoodBalanceCard({ goChain }: { goChain: GoChain }) {
   const w = useWallet();
   const bal = w.robinhoodState?.balances["3"] ?? 0n;
@@ -477,16 +477,16 @@ export function RobinhoodBalanceCard({ goChain }: { goChain: GoChain }) {
       </div>
       <div className="row">
         <span className="amt">{w.conceal ? <span className="concealed" aria-label="hidden" /> : w.robinhoodState ? fmt(bal, 3) : "…"}</span>
-        <span className="sym">MockUSDG</span>
+        <span className="sym">USDG</span>
       </div>
       <p className="tiny">
         {w.robinhoodSyncError
           ? "Couldn't read the Robinhood pool just now. Your money is safe. Tap Sync to retry."
-          : "On Robinhood Chain testnet, same wallet. MockUSDG is test money with no value, not Paxos USDG, and never counts in your dollar total. Instant shield, no approval wait."}
+          : "On Robinhood Chain testnet, same wallet. USDG is test money with no value, testnet only, and never counts in your dollar total. Instant shield, no approval wait."}
       </p>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("send", "robinhood"); }}>Send</button>
-        <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("add", "robinhood"); }}>Add MockUSDG</button>
+        <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("add", "robinhood"); }}>Add USDG</button>
         <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("withdraw", "robinhood"); }}>Withdraw</button>
       </div>
     </section>

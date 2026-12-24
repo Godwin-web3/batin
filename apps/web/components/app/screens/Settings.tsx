@@ -115,7 +115,7 @@ export function Settings({ back, go }: { back: () => void; go?: Go }) {
           <input className="input" value={confirm} onChange={(e) => setConfirm(e.target.value)} aria-label="Type remove to confirm" autoCapitalize="off" />
           <button className="btn danger block" disabled={confirm.trim().toLowerCase() !== "remove"} onClick={() => w.forget()}>Remove wallet</button>
         </section>
-        <p className="tiny">Batin testnet app. Unaudited. The proving key comes from a single-operator test setup. <Link href="/docs">Docs</Link> · <Link href="/docs/licences">Licences</Link></p>
+        <p className="tiny">Batin testnet app. The proving key comes from a single-operator test setup. <Link href="/docs">Docs</Link> · <Link href="/docs/licences">Licences</Link></p>
         <p className="tiny">Logos belong to their owners. None of them endorses Batin.</p>
       </div></div>
       {toast}

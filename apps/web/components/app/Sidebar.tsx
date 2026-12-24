@@ -100,7 +100,7 @@ export function WalletFrame({ view, go, reset, mode, onPersonal, onBusiness, chi
             <button type="button" className="iconbtn" aria-label="Close menu" onClick={close}><IconClose /></button>
           </div>
           <nav aria-label="Wallet"><NavList view={view} pick={pick} mode={mode} extrasOnly onPersonal={() => { setOpen(false); onPersonal(); }} onBusiness={() => { setOpen(false); onBusiness(); }} /></nav>
-          <p className="side-net"><span className="nq r" aria-hidden="true" /> Sei · Base · Stellar · Elysium · BNB · Celo testnets. Not audited.</p>
+          <p className="side-net"><span className="nq r" aria-hidden="true" /> Sei · Base · Stellar · Elysium · BNB · Celo · Robinhood testnets.</p>
         </Drawer>
       </div>
     </HatCtx.Provider>

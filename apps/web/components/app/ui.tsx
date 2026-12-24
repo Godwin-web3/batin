@@ -13,7 +13,7 @@ export function AssetSeg({ value, onChange, assets }: {
   value: AssetId; onChange: (a: AssetId) => void;
   assets?: readonly ChainAsset[];
 }) {
-  const list = assets ?? chainAssets("sei");
+  const list = (assets ?? chainAssets("sei")).filter((a) => !a.hidden);
   if (list.length < 2) return null;
   return (
     <div className="seg" role="group" aria-label="Asset">
@@ -204,7 +204,7 @@ export function Skeleton({ w = "100%", h = 14, r }: { w?: number | string; h?: n
 
 /** Token logo with the chain logo as a corner badge, the way real wallets show USDC-on-Base. */
 export function AssetMark({ chain, sym, size = 38 }: { chain: "sei" | "base" | "stellar" | "elysium" | "bnb" | "celo" | "robinhood"; sym: string; size?: number }) {
-  const token = sym === "SEI" ? "/tokens/sei.svg" : sym === "USDC" || sym === "MockUSDC" || sym === "USDG" || sym === "MockUSDG" ? "/tokens/usdc.svg" : null;
+  const token = sym === "SEI" ? "/tokens/sei.svg" : sym === "USDC" || sym === "USDC" || sym === "USDG" || sym === "USDG" ? "/tokens/usdc.svg" : null;
   const badge = Math.round(size * 0.44);
   return (
     <span className="assetmark" style={{ width: size, height: size }} aria-hidden="true">

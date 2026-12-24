@@ -139,7 +139,7 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
     let v: bigint;
     try { v = parseAmount(amount, asset); } catch (e) { return setErr(explain(e).message); }
     if (fixedAsset && BigInt(asset) !== req.tokenId) return setErr(`They asked for ${ASSETS[Number(req.tokenId) as AssetId].symbol}.`);
-    if (merchant && !merchantUsdc && !(asset === 3 && chain === "robinhood") && chain !== "sei") return setErr(`${ASSETS[asset].symbol} requests are paid from your Sei private balance${asset === 3 ? " or your Robinhood MockUSDG balance" : ""} for now. Nothing was paid.`);
+    if (merchant && !merchantUsdc && !(asset === 3 && chain === "robinhood") && chain !== "sei") return setErr(`${ASSETS[asset].symbol} requests are paid from your Sei private balance${asset === 3 ? " or your Robinhood USDG balance" : ""} for now. Nothing was paid.`);
     if (v > max) {
       if (splitBlocks(w.state ?? undefined, asset, v)) return setErr(`This amount is split across ${noteCount(w.state ?? undefined, asset)} notes. One payment can spend two.`);
       return setErr(max === 0n
@@ -254,7 +254,7 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
         <p className="tiny">Older request: Batin payment only. Ask for a new one to pay from any wallet.</p>
       ) : null}
       {merchant && !merchantUsdc ? (
-        <p className="tiny">This request asks for {ASSETS[Number(merchant.assetId) as AssetId].symbol}. Pay it from your Sei private balance{Number(merchant.assetId) === 3 ? " or your Robinhood MockUSDG balance" : ""}; the any-wallet deposit addresses only take USDC.</p>
+        <p className="tiny">This request asks for {ASSETS[Number(merchant.assetId) as AssetId].symbol}. Pay it from your Sei private balance{Number(merchant.assetId) === 3 ? " or your Robinhood USDG balance" : ""}; the any-wallet deposit addresses only take USDC.</p>
       ) : null}
       {merchant ? (
         <>
@@ -266,7 +266,7 @@ export function RequestShell({ boot, onExit }: { boot: Intent; onExit: () => voi
               </button>
             ))}
           </div>
-          <p className="tiny">It lands in their private {chain === "sei" ? "Sei" : chain === "base" ? "Base" : chain === "elysium" ? "Elysium (test MockUSDC)" : chain === "celo" ? "Celo" : chain === "robinhood" ? "Robinhood (test MockUSDG)" : "BNB (test MockUSDC)"} balance.</p>
+          <p className="tiny">It lands in their private {chain === "sei" ? "Sei" : chain === "base" ? "Base" : chain === "elysium" ? "Elysium (test USDC)" : chain === "celo" ? "Celo" : chain === "robinhood" ? "Robinhood (test USDG)" : "BNB (test USDC)"} balance.</p>
         </>
       ) : null}
       {self ? <div className="notice"><p>This request pays your own address. The money stays yours, in a new note.</p></div> : null}
@@ -351,8 +351,8 @@ const EXT: Record<ExtChain, { label: string; network: string; token: string; rpc
   sei: { label: "Sei", network: "Sei Atlantic-2 testnet", token: "USDC", rpc: NETWORK.rpc, usdc: CONTRACTS.usdc, chainId: NETWORK.chainId, native: "SEI", explorer: NETWORK.explorer, pool: CONTRACTS.pool, depth: 20, generation: 1 },
   base: { label: "Base", network: "Base Sepolia testnet", token: "USDC", rpc: BASE_NETWORK.rpc, usdc: BASE_CONTRACTS.usdc, chainId: BASE_NETWORK.chainId, native: "ETH", explorer: BASE_NETWORK.explorer, pool: BASE_CONTRACTS.pool, depth: 27, generation: 3 },
   stellar: { label: "Stellar", network: "Stellar testnet", token: "USDC" },
-  elysium: { label: "Elysium", network: "Elysium testnet", token: "MockUSDC (test, no value)", rpc: ELYSIUM_NETWORK.rpc, usdc: ELYSIUM_CONTRACTS.usdc, chainId: ELYSIUM_NETWORK.chainId, native: "HYPE", explorer: ELYSIUM_NETWORK.explorer, pool: ELYSIUM_CONTRACTS.pool, depth: 20, generation: 1 },
-  bnb: { label: "BNB", network: "BNB Smart Chain testnet", token: "MockUSDC (test, no value)", rpc: BNB_NETWORK.rpc, usdc: BNB_CONTRACTS.usdc, chainId: BNB_NETWORK.chainId, native: "tBNB", explorer: BNB_NETWORK.explorer, pool: BNB_CONTRACTS.pool, depth: 20, generation: 1 },
+  elysium: { label: "Elysium", network: "Elysium testnet", token: "USDC (test, no value)", rpc: ELYSIUM_NETWORK.rpc, usdc: ELYSIUM_CONTRACTS.usdc, chainId: ELYSIUM_NETWORK.chainId, native: "HYPE", explorer: ELYSIUM_NETWORK.explorer, pool: ELYSIUM_CONTRACTS.pool, depth: 20, generation: 1 },
+  bnb: { label: "BNB", network: "BNB Smart Chain testnet", token: "USDC (test, no value)", rpc: BNB_NETWORK.rpc, usdc: BNB_CONTRACTS.usdc, chainId: BNB_NETWORK.chainId, native: "tBNB", explorer: BNB_NETWORK.explorer, pool: BNB_CONTRACTS.pool, depth: 20, generation: 1 },
   celo: { label: "Celo", network: "Celo Sepolia testnet", token: "USDC", rpc: CELO_NETWORK.rpc, usdc: CELO_CONTRACTS.usdc, chainId: CELO_NETWORK.chainId, native: "CELO", explorer: CELO_NETWORK.explorer, pool: CELO_CONTRACTS.pool, depth: 20, generation: 1 },
 };
 

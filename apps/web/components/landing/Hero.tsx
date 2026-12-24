@@ -204,7 +204,7 @@ export function Hero() {
           <Link href="/app" className="sf-cta">Try the testnet app</Link>
           <Link href="#how" className="sf-hero-how">How it works</Link>
         </div>
-        <p className="sf-fine">Live today on seven testnets. Testnet only, not audited. MockUSDC on Elysium and BNB, MockUSDG on Robinhood.</p>
+        <p className="sf-fine">Live today on seven testnets. Testnet only. USDC on Elysium and BNB, USDG on Robinhood.</p>
       </div>
       <div className="sf-view" role="group" aria-label="Demo: choose whose view to show">
         <div className="sf-pool" ref={pool} aria-hidden="true" />
