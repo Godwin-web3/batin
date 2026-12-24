@@ -52,11 +52,76 @@ function blobStore(token: string): StellarArchiveStore {
   };
 }
 
+const SUPABASE_ARCHIVE_DOC = "stellar-archive-v1";
+
+/** Durable store in the existing Supabase solver_state table (service-role
+ *  PostgREST, same env as solver state). One doc, CAS on its version column
+ *  so concurrent extends cannot silently overwrite each other; a writer that
+ *  loses the race re-reads and keeps whichever archive reaches further.
+ *  Public chain data, integrity-checked on every read by the caller. */
+function supabaseStore(): StellarArchiveStore {
+  const url = (process.env.BATIN_SUPABASE_URL || process.env.SUPABASE_URL)!.trim().replace(/\/$/, "");
+  const key = (process.env.BATIN_SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY)!.trim();
+  const seed = fileStellarArchiveStore(stellarArchiveFilePath(), { allowTmpFallback: false });
+  const req = (pathQ: string, init: RequestInit) =>
+    fetch(`${url}/rest/v1/${pathQ}`, {
+      ...init,
+      headers: { apikey: key, authorization: `Bearer ${key}`, "content-type": "application/json", ...(init.headers ?? {}) },
+      cache: "no-store",
+      signal: AbortSignal.timeout(15_000),
+    });
+  const readDoc = async (): Promise<{ archive: StellarArchive; version: number } | null> => {
+    const r = await req(`solver_state?name=eq.${SUPABASE_ARCHIVE_DOC}&select=data,version`, { method: "GET" });
+    if (!r.ok) throw new Error(`stellar archive supabase read failed: ${r.status}`);
+    const rows = (await r.json()) as { data: StellarArchive; version: number }[];
+    return rows.length ? { archive: rows[0].data, version: rows[0].version } : null;
+  };
+  return {
+    async read() {
+      const [doc, bundled] = await Promise.all([readDoc(), seed.read()]);
+      const stored = doc?.archive ?? null;
+      if (!stored) return bundled;
+      if (!bundled) return stored;
+      return bundled.toLedger > stored.toLedger ? bundled : stored;
+    },
+    async write(archive) {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const cur = await readDoc();
+        if (cur && cur.archive.toLedger >= archive.toLedger) {
+          cache = { at: Date.now(), a: cur.archive };
+          return;
+        }
+        const r = cur
+          ? await req(`solver_state?name=eq.${SUPABASE_ARCHIVE_DOC}&version=eq.${cur.version}`, {
+              method: "PATCH",
+              headers: { prefer: "return=representation" },
+              body: JSON.stringify({ data: archive, version: cur.version + 1, updated_at: new Date().toISOString() }),
+            })
+          : await req("solver_state", {
+              method: "POST",
+              headers: { prefer: "return=representation" },
+              body: JSON.stringify({ name: SUPABASE_ARCHIVE_DOC, data: archive, version: 1 }),
+            });
+        if (r.status === 409) continue;
+        if (!r.ok) throw new Error(`stellar archive supabase write failed: ${r.status}`);
+        const rows = (await r.json()) as unknown[];
+        if (rows.length) {
+          cache = { at: Date.now(), a: archive };
+          return;
+        }
+        // CAS lost to a concurrent extend: loop re-reads and keeps the further archive.
+      }
+      throw new Error("stellar archive supabase write kept conflicting; nothing was saved");
+    },
+  };
+}
+
 let cachedStore: StellarArchiveStore | null | undefined;
 export function stellarArchiveStore(): StellarArchiveStore | null {
   if (cachedStore !== undefined) return cachedStore;
   const kind = stellarArchiveStoreKind();
   if (kind === "blob") cachedStore = blobStore(process.env.BATIN_STELLAR_ARCHIVE_BLOB_TOKEN!);
+  else if (kind === "supabase") cachedStore = supabaseStore();
   else if (kind === "file") cachedStore = fileStellarArchiveStore(stellarArchiveFilePath());
   else cachedStore = null;
   return cachedStore;

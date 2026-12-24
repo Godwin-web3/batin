@@ -15,6 +15,19 @@ reviews, verdicts, fixes and remaining gates, linking the full audit
 record rendered at `/docs/security-reviews`; nav, footer, landing and
 `/status` link to it (`/status` no longer says audit not started).
 Preview only, no main merge.
+## 2026-12-24 (branch fix/ci-stellar-archive) — CI green, Stellar archive durable
+
+CI: web imports solver source but CI never installed solver deps, so the
+Web step failed on every main push. Added a Solver install/test/typecheck
+step before Web and removed the CI deploy job (it needed a VERCEL_TOKEN
+secret that was never set; production deploys through the Vercel Git
+integration). Stellar archive: live store is now the existing Supabase
+solver-state backend (`stellar-archive-v1` doc, CAS) when no Blob token is
+set, seed refreshed to ledger 6416183 (112 events, 38 leaves, root
+matches), GitHub archive workflow hourly with a 6-hourly stale alarm.
+A private Blob store `batin-stellar-archive-prod` was created; connecting
+it still needs a prefixed env connection so it cannot clobber
+BLOB_READ_WRITE_TOKEN.
 
 ## 2026-12-24 (branch perf/slice1-benchmark-wins) — Preview sync fix
 

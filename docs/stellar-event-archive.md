@@ -1,7 +1,6 @@
 # Stellar event archive
 
-Testnet only. Production (batin.online) is untouched by this branch; nothing
-here deploys itself.
+Testnet only.
 
 ## Why
 
@@ -46,7 +45,10 @@ events unchanged.
 - `apps/web/lib/server/stellar-archive{,-core}.ts` — the web app's store:
   a **private** Vercel Blob store when `BATIN_STELLAR_ARCHIVE_BLOB_TOKEN` is
   set (its own store/token, like passkey backup — do not reuse the public
-  EVM archive store, which cannot hold private blobs, or the passkey store),
+  EVM archive store, which cannot hold private blobs, or the passkey store);
+  else the existing Supabase solver-state backend (`BATIN_SUPABASE_URL` +
+  `BATIN_SUPABASE_SERVICE_ROLE_KEY`, already set in production) as one
+  `stellar-archive-v1` doc in `solver_state`, CAS on its version column;
   a local file in dev / with `BATIN_STELLAR_ARCHIVE_STORE=file`, and
   explicitly unconfigured in production otherwise.
 - `apps/web/app/api/stellar-events/v1/route.ts` — serving. `GET` full
@@ -88,28 +90,33 @@ mistake is a loud 500.
 Two copies keep history alive:
 
 1. **Git copy (backstop, no infra):** `.github/workflows/stellar-archive.yml`
-   runs the script daily at 05:41 UTC and commits the refreshed seed
+   runs the script hourly and commits the refreshed seed
    `apps/web/.data/stellar-events/<pool>.json` to the branch it runs on, when
    events were added or the copy is ~2 days behind. Its pushes use
    `GITHUB_TOKEN`, so they never start the deploy job; the next normal deploy
    ships the fresher seed.
-2. **Private Blob store (the live store):** create a private Vercel Blob
-   store for the archive and set `BATIN_STELLAR_ARCHIVE_BLOB_TOKEN` in
-   production. An empty or older blob starts from the bundled seed, so the
-   first extend continues it rather than refetching from the deploy ledger
-   (which RPC retention has dropped). Then the daily cron keeps it current.
+2. **Supabase doc (the live store):** the daily Vercel extend cron writes the
+   archive to the `stellar-archive-v1` doc in the existing `solver_state`
+   table; no new env or table. An empty or older doc starts from the bundled
+   seed, so the first extend continues it rather than refetching from the
+   deploy ledger (which RPC retention has dropped). A private Blob store
+   (`batin-stellar-archive-prod`) also exists; connecting it needs a prefixed
+   env connection so it cannot clobber `BLOB_READ_WRITE_TOKEN`, after which
+   `BATIN_STELLAR_ARCHIVE_BLOB_TOKEN` takes precedence.
 
-Alert on a non-200 from extend. A gap error means retention passed the
-archive end and only another archive copy can heal it.
+The hourly workflow also alarms every 6 hours: it fails (and GitHub emails
+the owner) when `batin.online` serves an archive more than a day behind the
+chain tip (`packages/sdk/scripts/stellar-archive-health.ts`). A gap error
+means retention passed the archive end and only another archive copy can
+heal it.
 
 ## Limits
 
 - Single JSON document per pool, rewritten whole on extend (like the EVM
   archive). Fine at testnet scale (33 KB for the full history today);
   segmenting by ledger range is the scaling step if the pool gets busy.
-- Single scheduled writer assumed. Extend re-reads and re-merges before
-  writing, so a racing second writer's events are kept, but there is no
-  lock/CAS in Blob.
+- Single scheduled writer assumed. The Supabase store CAS-writes on the doc
+  version and keeps whichever archive reaches further; Blob has no CAS.
 - Integrity proves the leaves hash to a root the pool emitted; it does not
   prove every nullifier/deposit event is present (a missing nullifier would
   overstate a balance). The root check plus append-only-from-RPC fetching is
