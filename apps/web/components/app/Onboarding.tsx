@@ -12,20 +12,23 @@ export function RestoreFlow({ onDone, onBack }: { onDone: () => void; onBack: ()
   const [file, setFile] = useState<any>(null);
   const [name, setName] = useState<string | null>(null);
   const [pass, setPass] = useState("");
-  const [err, setErr] = useState<string | null>(null);
+  // Passkey and backup-file errors are separate: one shared state rendered
+  // the same passkey error twice, once under each restore method.
+  const [pkErr, setPkErr] = useState<string | null>(null);
+  const [fileErr, setFileErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const [pkBusy, setPkBusy] = useState(false);
   const [pkStep, setPkStep] = useState<string | null>(null);
   const viaPasskey = async () => {
-    setErr(null); setPkBusy(true); setPkStep("Waiting for your passkey…");
+    setPkErr(null); setPkBusy(true); setPkStep("Waiting for your passkey…");
     try {
       const r = await discoverPasskey();
-      if (r.kind === "cancelled") setErr("That didn't go through. Tap once more, or restore from your backup file below.");
-      else if (r.kind === "missing") setErr("No Batin passkey found on this device. It may not have synced here yet. Restore from your backup file below.");
-      else if (r.kind === "no-prf") setErr("This browser doesn't hand Batin the passkey secret it needs (WebAuthn PRF). Restore from your backup file below.");
+      if (r.kind === "cancelled") setPkErr("That didn't go through. Tap once more, or restore from your backup file below.");
+      else if (r.kind === "missing") setPkErr("No Batin passkey found on this device. It may not have synced here yet. Restore from your backup file below.");
+      else if (r.kind === "no-prf") setPkErr("This browser doesn't hand Batin the passkey secret it needs (WebAuthn PRF). Restore from your backup file below.");
       else { setPkStep("Passkey confirmed. Looking for your backup…"); await w.restorePasskeyBackup(r); onDone(); }
-    } catch (e2) { setErr(explain(e2).message); } finally { setPkBusy(false); setPkStep(null); }
+    } catch (e2) { setPkErr(explain(e2).message); } finally { setPkBusy(false); setPkStep(null); }
   };
   return (
     <>
@@ -36,13 +39,13 @@ export function RestoreFlow({ onDone, onBack }: { onDone: () => void; onBack: ()
         {w.phase === "locked" ? <p className="notice" role="note">Another wallet is locked on this device. Restoring replaces it here, so make sure you have its backup first.</p> : null}
         <p className="intro">If passkey backup was on, confirm with Face ID or your fingerprint to bring your wallet back.</p>
         <button className="btn block" onClick={viaPasskey} disabled={pkBusy}><IconLock className="ic" /> {pkBusy ? (pkStep ?? "Waiting for your passkey…") : "Restore with passkey"}</button>
-        {err ? <p className="restore-err" role="alert">{err}</p> : null}
+        {pkErr ? <p className="restore-err" role="alert">{pkErr}</p> : null}
       </div>
       <form className="screen" onSubmit={async (e) => {
-        e.preventDefault(); setErr(null);
-        if (!file) return setErr("Choose your backup file first.");
+        e.preventDefault(); setFileErr(null);
+        if (!file) return setFileErr("Choose your backup file first.");
         setBusy(true);
-        try { await w.restore(file, pass); onDone(); } catch (e2) { setErr(explain(e2).message); } finally { setBusy(false); }
+        try { await w.restore(file, pass); onDone(); } catch (e2) { setFileErr(explain(e2).message); } finally { setBusy(false); }
       }}>
         <h2>Or restore from a backup file</h2>
         <p className="intro">Your balance comes back after unlocking.</p>
@@ -51,7 +54,7 @@ export function RestoreFlow({ onDone, onBack }: { onDone: () => void; onBack: ()
           <input ref={input} type="file" accept="application/json,.json" className="visually-hidden" id="bf" onChange={async (e) => {
             const f = e.target.files?.[0]; if (!f) return;
             setName(f.name);
-            try { setFile(JSON.parse(await f.text())); setErr(null); } catch { setFile(null); setErr("That file isn't a Batin backup."); }
+            try { setFile(JSON.parse(await f.text())); setFileErr(null); } catch { setFile(null); setFileErr("That file isn't a Batin backup."); }
           }} />
           <button type="button" className="btn ghost block" onClick={() => input.current?.click()}>{name ?? "Choose file"}</button>
         </div>
@@ -59,7 +62,7 @@ export function RestoreFlow({ onDone, onBack }: { onDone: () => void; onBack: ()
           <label htmlFor="rp">Backup passphrase</label>
           <input id="rp" className="input" type="password" autoComplete="current-password" value={pass} onChange={(e) => setPass(e.target.value)} required />
         </div>
-        {err ? <p className="restore-err" role="alert">{err}</p> : null}
+        {fileErr ? <p className="restore-err" role="alert">{fileErr}</p> : null}
         <button className="btn block" type="submit" disabled={busy}>{busy ? "Unlocking…" : "Restore"}</button>
       </form></div>
     </>
@@ -76,6 +79,8 @@ export function Unlock({ onRestoreDifferent }: { onRestoreDifferent?: () => void
   const [busy, setBusy] = useState(false);
   // a passkey that came in a backup file from another phone often isn't here: lead with the passphrase
   const [usePass, setUsePass] = useState(canPass && (!pk || !pk.madeHere));
+  const [fresh, setFresh] = useState(false);
+  const [eraseWord, setEraseWord] = useState("");
   const passRef = useRef<HTMLInputElement>(null);
   const viaPasskey = async () => {
     setErr(null); setBusy(true);
@@ -113,6 +118,19 @@ export function Unlock({ onRestoreDifferent }: { onRestoreDifferent?: () => void
             </form>
           ) : canPass ? <button className="btn ghost block" onClick={() => setUsePass(true)}>Use backup passphrase instead</button> : null}
           {onRestoreDifferent ? <button className="textbtn" type="button" onClick={onRestoreDifferent}>Restore a different wallet</button> : null}
+          {!fresh ? (
+            <button className="textbtn" type="button" onClick={() => setFresh(true)}>Create new wallet / Erase this device wallet</button>
+          ) : (
+            <div className="notice rubric" role="alert" style={{ display: "grid", gap: 10, textAlign: "left" }}>
+              <p><strong>Erase this wallet from this device and start fresh?</strong></p>
+              <p>Back up first. If this wallet has money and you have no passkey backup and no backup file with its passphrase, erasing makes that money unrecoverable — Batin cannot restore it for you.</p>
+              <p>This clears only Batin&apos;s data in this browser and returns to onboarding to create a new wallet. It does not delete your passkey, any passkey cloud backup, or a backup file you saved, and it does not move or delete money on-chain.</p>
+              <label htmlFor="erase-word">Type <strong>ERASE</strong> to confirm</label>
+              <input id="erase-word" className="input" autoCapitalize="characters" autoComplete="off" value={eraseWord} onChange={(e) => setEraseWord(e.target.value)} placeholder="ERASE" />
+              <button className="btn danger block" type="button" disabled={eraseWord.trim() !== "ERASE"} onClick={() => w.forget()}>Erase this device wallet</button>
+              <button className="btn ghost block" type="button" onClick={() => { setFresh(false); setEraseWord(""); }}>Keep this wallet</button>
+            </div>
+          )}
         </div>
       </div></div>
     </>

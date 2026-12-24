@@ -49,7 +49,7 @@ export function forgetDevice() {
   // secret (batin.handle.secret.*) and event cache (batin.v2.events.*)
   // survived the old prefix. See lib/wallet/device-keys.ts.
   for (const k of Object.keys(localStorage)) if (k.startsWith("batin.") || k.startsWith("batin-")) localStorage.removeItem(k);
-  try { for (const k of Object.keys(sessionStorage)) if (k.startsWith("batin.")) sessionStorage.removeItem(k); } catch { /* ignore */ }
+  try { for (const k of Object.keys(sessionStorage)) if (k.startsWith("batin.") || k.startsWith("batin-")) sessionStorage.removeItem(k); } catch { /* ignore */ }
 }
 
 export type NewWallet = NewWalletHow;

@@ -12,8 +12,9 @@
 // "batin.handle.secret.*" (a bearer secret) and "batin.v2.events.*" behind.
 import { clearScanMemo } from "@batin/sdk";
 import { killProver } from "./prover";
+import { clearBatinStorage, isBatinStorageKey } from "./storage-keys";
 
-const isBatinKey = (k: string) => k.startsWith("batin.") || k.startsWith("batin-");
+const isBatinKey = isBatinStorageKey;
 
 function clearMatching(storage: Storage, pred: (k: string) => boolean): void {
   try {
@@ -41,7 +42,9 @@ export function clearOnForget(): void {
   clearScanMemo();
   killProver();
   try {
-    clearMatching(localStorage, isBatinKey);
-    clearMatching(sessionStorage, isBatinKey);
+    // Only Batin's own keys — never localStorage.clear(), which would wipe
+    // other apps sharing this browser profile.
+    clearBatinStorage(localStorage);
+    clearBatinStorage(sessionStorage);
   } catch { /* ignore */ }
 }
