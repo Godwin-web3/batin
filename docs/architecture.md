@@ -5,16 +5,17 @@ version; marketing copy must not contradict it.
 
 ## Shape
 
-- One shielded pool per chain (Sei, Base, Stellar, Elysium, BNB, Celo testnets). Each pool
+- One shielded pool per chain (Sei, Base, Stellar, Elysium, BNB, Celo, Robinhood testnets). Each pool
   is a separate anonymity set; notes do not move between pools, value does.
-- Join-split notes, Poseidon Merkle tree (depth 20 on deployed testnet pools;
-  depth-27 mainnet candidate in docs/depth27-antispam.md), Groth16 proofs generated
+- Join-split notes, Poseidon Merkle tree (depth 27 on all six EVM testnet pools;
+  Stellar remains depth 20; see docs/depth27-antispam.md), Groth16 proofs generated
   on the user's device. Same seed/keys/`batin1…` address across EVM and Stellar.
 - Claim links are bearer cash: secret in the URL fragment, payload binds chain,
   pool, token, amount. Anyone with the link can claim until a claim proof lands;
   sender reclaim and double-claim races resolve by nullifier, first included wins.
-- ASP (association-set provider) approves deposits before they become spendable;
-  pending deposits can ragequit-refund. Relayer/sponsor pays gas for private ops.
+- EVM deposits shield instantly with no ASP. On Stellar and old exit-only pools,
+  the ASP approves deposits before they become spendable; pending deposits can
+  ragequit-refund. Relayer/sponsor pays gas for private ops.
 - Shield address: per-user receiving address per chain (permissionless
   CREATE2 escrow on the EVM chains, operator account on Stellar testnet;
   see docs/permissionless-relayer-escrow.md). **EVM shield addresses are
