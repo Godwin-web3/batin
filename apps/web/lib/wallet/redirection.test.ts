@@ -62,7 +62,7 @@ test("shield binding: derived wins, solver mismatch ignored+warned, stellar pin 
   const mm = bindShieldAddress(derived, evil, null);
   assert.equal(mm.address, derived);
   assert.equal(mm.trust, "mismatch");
-  assert.match(mm.warning ?? "", /ignored/);
+  assert.equal(mm.warning, null, "derived wins silently; solver operator/legacy address is not a user warning");
   const s = fakeStore();
   confirmPin("shield", "recv:stellar:2", "GAAA", s);
   const pin = checkPin("shield", "recv:stellar:2", "GBBB", s);

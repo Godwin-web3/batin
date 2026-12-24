@@ -24,10 +24,10 @@ const RESERVE = 25n * 10n ** 16n;        // keep 0.25 SEI in the relayer for gas
 const g = globalThis as any;
 const s = (g.__batinSponsor ??= {
   perAddress: new RateLimiter(1, 24 * 3_600_000),
-  perClient: new RateLimiter(3, 24 * 3_600_000),
+  perClient: new RateLimiter(20, 24 * 3_600_000),
   daily: { day: "", count: 0 },
 });
-const DAILY_MAX = 25;
+const DAILY_MAX = 200;
 
 export async function POST(req: Request) {
   const acct = relayerAccount();
@@ -63,7 +63,7 @@ export async function POST(req: Request) {
     const budgetReq = [
       { key: "sponsor-sei:global", maxCount: DAILY_MAX, windowMs: 86_400_000, holdWei: drip.toString(), maxWei: (2n * 10n ** 18n).toString() },
       { key: `sponsor-sei:addr:${to.toLowerCase()}`, maxCount: 1, windowMs: 86_400_000 },
-      { key: `sponsor-sei:client:${clientHash}`, maxCount: 3, windowMs: 86_400_000 },
+      { key: `sponsor-sei:client:${clientHash}`, maxCount: 20, windowMs: 86_400_000 },
     ];
     if (!(await reserveDurableBudget(budgetReq))) {
       return j(429, { code: "DailyLimit", error: "Today's sponsored gas is used up." });

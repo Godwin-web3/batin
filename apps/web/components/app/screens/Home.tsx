@@ -61,14 +61,15 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
     elysium: ELYSIUM_ENABLED, bnb: BNB_ENABLED, celo: CELO_ENABLED, robinhood: ROBINHOOD_ENABLED,
   };
   const stellarUsdc6 = STELLAR_ENABLED ? (w.stellarBalance ? stellar7ToUsdc6(w.stellarBalance.usdc) : null) : null;
-  const { total, known: totalKnown } = sumUsdTotal([
+  const { total, known: totalKnown, partial: totalPartial } = sumUsdTotal([
     ...(Object.keys(chainBalances) as ChainKey[])
       .filter((c) => c !== "stellar" && chainOn[c])
       .flatMap((c) => chainAssets(c).map((a) => ({
         asset: a.asset, usdTotal: a.usdTotal, mock: a.mock,
         amount: chainBalances[c] ? (chainBalances[c]![String(a.asset)] ?? 0n) : null,
+        failed: !!(c === "sei" ? w.syncError : c === "base" ? w.baseSyncError : c === "elysium" ? w.elysiumSyncError : c === "bnb" ? w.bnbSyncError : c === "celo" ? w.celoSyncError : w.robinhoodSyncError),
       }))),
-    ...(STELLAR_ENABLED ? [{ asset: 2, usdTotal: true, amount: stellarUsdc6 }] : []),
+    ...(STELLAR_ENABLED ? [{ asset: 2, usdTotal: true, amount: stellarUsdc6, failed: !!w.stellarSyncError }] : []),
   ]);
   const seiUsdc = st ? bal(2) : null;
   const baseUsdc = chainBalances.base ? (chainBalances.base["2"] ?? 0n) : null;
@@ -83,7 +84,7 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
   const act = (v: View) => () => { haptic(); go(v); };
   // Send/Withdraw open on the chain holding the most USDC, never silently Sei.
   const richest: ChainChoice = ([["sei", seiUsdc], ["base", baseUsdc], ["stellar", stellarUsdc6], ["celo", celoUsdc]] as [ChainChoice, bigint | null][])
-    .filter(([c, v]) => chainAvailable(c) && v !== null)
+    .filter(([c, v]) => chainAvailable(c) && v !== null && v > 0n)
     .sort((a, b) => (b[1]! > a[1]! ? 1 : -1))[0]?.[0] ?? "sei";
   const payday = w.payroll.schedule && w.payroll.draft?.trim() ? duePayday(w.payroll.schedule) : null;
 
@@ -175,7 +176,7 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
           </div>
           <p className="tiny" style={{ color: "var(--vault-muted)", margin: 0 }}>
             {!totalKnown && w.lastSeen ? `Last seen ${when(w.lastSeen.at).replace(/^(Just|Today)/, (m) => m.toLowerCase())}. Updating every chain now. ` : null}
-            {totalKnown ? null : "Reading every network…"}
+            {totalKnown ? (totalPartial ? "One network couldn't sync, so this total may be missing it. Tap its row to retry." : null) : "Reading every network…"}
             {arrivingUsdc > 0n && !w.conceal ? <> <strong>{fmt(arrivingUsdc, 2, 2)} USDC on its way.</strong></> : null}
           </p>
           <SyncLine />

@@ -17,19 +17,25 @@ export interface UsdPart {
   mock?: boolean;
   /** Raw units (6dp for dollar stablecoins); null = not synced yet. */
   amount: bigint | null;
+  /** Sync failed for this chain: total settles without it (partial), never hangs. */
+  failed?: boolean;
 }
 
 /** Sum the dollar total. `known` is false while any counted part is still
  *  unsynced, so the UI never shows a partial sum as the total. */
-export function sumUsdTotal(parts: readonly UsdPart[]): { total: bigint; known: boolean } {
+export function sumUsdTotal(parts: readonly UsdPart[]): { total: bigint; known: boolean; partial: boolean } {
   let total = 0n;
   let known = true;
+  let partial = false;
   for (const p of parts) {
     if (!p.usdTotal || p.mock || p.asset === 4 || p.asset === 1) continue;
-    if (p.amount === null) { known = false; continue; }
+    if (p.amount === null) {
+      if (p.failed) partial = true; else known = false;
+      continue;
+    }
     total += p.amount;
   }
-  return { total, known };
+  return { total, known, partial };
 }
 
 export interface ExtraBalance { asset: number; amount: bigint }

@@ -108,6 +108,17 @@ export function useShieldAddress(chain: DepositChain | "sei", asset: AssetId = 2
     setWarning(null);
   };
 
+  // Poke the sweep watcher while a shield address is on screen: without
+  // this, arrivals wait for an opportunistic tick or the daily cron and
+  // look "not detected" for hours. Bounded server-side (15s throttle).
+  useEffect(() => {
+    if (!receiver) return;
+    const poke = () => { fetch("/api/solver/shield-tick", { method: "POST" }).catch(() => {}); };
+    poke();
+    const t = setInterval(poke, 25_000);
+    return () => clearInterval(t);
+  }, [receiver, chain, asset]);
+
   useEffect(() => {
     if (!receiver) return;
     const derived = derivedEscrowAddress(chain, receiver, asset);

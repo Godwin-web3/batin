@@ -12,6 +12,16 @@ test("dollar total counts USDC and USDG only", () => {
   assert.equal(known, true);
 });
 
+test("failed chain settles partial total, unsynced chain does not", () => {
+  const failed = sumUsdTotal([
+    { asset: 2, usdTotal: true, amount: 5_000_000n },
+    { asset: 2, usdTotal: true, amount: null, failed: true },
+  ]);
+  assert.deepEqual(failed, { total: 5_000_000n, known: true, partial: true });
+  const pending = sumUsdTotal([{ asset: 2, usdTotal: true, amount: null }]);
+  assert.deepEqual(pending, { total: 0n, known: false, partial: false });
+});
+
 test("cNGN never enters the dollar total, even if flagged", () => {
   const { total, known } = sumUsdTotal([
     { asset: 2, usdTotal: true, amount: 5_000_000n },

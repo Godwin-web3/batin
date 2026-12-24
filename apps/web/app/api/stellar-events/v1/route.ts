@@ -4,12 +4,13 @@
 // GET ?meta=1: size/coverage only.
 // Flag-gated: 404 unless NEXT_PUBLIC_STELLAR_ENABLED=1 (or the server-only
 // BATIN_STELLAR_ENABLED=1 override). Public chain data only; no secrets.
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import {
   readStellarArchive,
   stellarArchiveConfigured,
   stellarArchiveMeta,
   stellarArchiveServingEnabled,
+  extendStellarArchiveFromRpc,
 } from "@/lib/server/stellar-archive";
 import { sliceStellarArchive } from "../../../../../../packages/sdk/src/stellar-archive/index.ts";
 
@@ -27,6 +28,14 @@ export async function GET(req: Request) {
     a = await readStellarArchive();
   } catch (e) {
     return j(500, { code: "ArchiveInvalid", error: String((e as Error)?.message ?? e).slice(0, 200) });
+  }
+  // Self-heal staleness: daily cron alone leaves the archive hours behind,
+  // forcing every wallet into a long RPC tail. Extend in the background
+  // when stale (in-instance throttle; extend itself dedupes/integrity-checks).
+  const g = globalThis as any;
+  if (a && Date.now() - Date.parse(a.updatedAt) > 20 * 60_000 && Date.now() - (g.__batinStellarExtendAt ?? 0) > 10 * 60_000) {
+    g.__batinStellarExtendAt = Date.now();
+    after(() => extendStellarArchiveFromRpc().catch(() => {}));
   }
   if (params.has("meta")) return j(200, stellarArchiveMeta(a), "public, max-age=30");
   if (!a) return j(404, { code: "Empty", error: "no stellar archive yet", ...stellarArchiveMeta(a) });
