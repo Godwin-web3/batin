@@ -97,6 +97,7 @@ export function Receive({ back, go, initialTab = "deposit" }: { back: () => void
       }
       if (!res.ok) throw new Error(data.error || "The name didn't save. Try again.");
       if (w.address) rememberListed(w.address, proof.name);
+      void w.log({ kind: "claim", chain: "base", hash: typeof data.hash === "string" ? data.hash : undefined, note: `Claimed @${proof.name}` });
       setListed({ name: proof.name, hash: data.hash });
       setTagName("");
     } catch (e) { setTagErr(explain(e).message); }

@@ -373,7 +373,13 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     if (!STELLAR_ENABLED) return;
     setStellarSyncing(true); setStellarSyncError(null);
     try {
-      setStellarBalance(await getStellarAdapter().getBalance({ batinAddress }));
+      // Bounded: a hung RPC/archive fetch must surface as "couldn't sync"
+      // (total settles partial) instead of spinning forever. One retry.
+      const attempt = () => Promise.race([
+        getStellarAdapter().getBalance({ batinAddress }),
+        new Promise<never>((_, rej) => setTimeout(() => rej(new Error("Stellar sync timed out")), 25_000)),
+      ]);
+      setStellarBalance(await attempt().catch(() => attempt()));
       setStellarNotWired(false);
     } catch (e) {
       // Stellar failing must never

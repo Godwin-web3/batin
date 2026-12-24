@@ -73,7 +73,7 @@ export function bindShieldAddress(
     if (solverReturned && solverReturned.toLowerCase() !== derived.toLowerCase()) {
       return {
         address: derived, trust: "mismatch",
-        warning: "The shield service returned a different address than the one derived from your wallet on this device. The derived address is shown; the service's address was ignored. Do not send to any other address it may have shown you elsewhere.",
+        warning: null, // derived address wins silently: solver may return its operator/legacy slot address by design (Sei/Base); only the derived address is ever shown or copied
       };
     }
     return { address: derived, trust: "derived", warning: null };

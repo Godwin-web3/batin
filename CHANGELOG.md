@@ -2,6 +2,22 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-24 (branch fix/throwaway-test-friction) — throwaway-test friction fixes
+
+Stellar archive self-extends in the background when stale (daily cron left
+it hours behind); Stellar sync is bounded with one retry and a failed
+chain settles the home total as partial instead of spinning forever.
+Sei sponsored-gas caps raised (25→200/day global, 3→20/day per client)
+so a new wallet is not blocked by shared-IP test traffic. The app now
+pokes the shield sweep watcher while a shield address is on screen, so
+Base shield arrivals are detected in seconds, not at the daily cron.
+Withdraw opens on the richest chain only when it holds money (else Sei,
+not a zero-balance Celo). App always opens Personal; passkey notice
+dismissal persists; Copy-labelled buttons copy instead of opening a
+share sheet; name claims log to Activity; solver operator/legacy shield
+addresses no longer raise a scary mismatch warning when the derived
+address is shown. Web tests 154/154, typecheck clean.
+
 ## 2026-12-24 (branch fix/locked-wallet-fresh-start) — locked-wallet fresh start
 
 Throwaway testing found a locked wallet had no way to start over on the

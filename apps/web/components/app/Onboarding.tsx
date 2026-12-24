@@ -171,12 +171,12 @@ export function AddPasskeyButton({ say, primary }: { say: (m: string) => void; p
 /** After a restore: offer Face ID / fingerprint unlock instead of the passphrase every time. */
 export function AddPasskeyNotice({ say }: { say: (m: string) => void }) {
   const w = useWallet();
-  const [hide, setHide] = useState(false);
+  const [hide, setHide] = useState(() => { try { return localStorage.getItem("batin.v1.passkey-notice-dismissed") === "1"; } catch { return false; } });
   if (hide || !w.vault || w.vault.passkey?.madeHere || !w.vault.passWrapped) return null;
   return (
     <div className="notice">
       <p><strong>Unlock with Face ID or your fingerprint?</strong></p>
-      <div className="row"><AddPasskeyButton say={say} primary /><button className="btn ghost" onClick={() => setHide(true)}>Not now</button></div>
+      <div className="row"><AddPasskeyButton say={say} primary /><button className="btn ghost" onClick={() => { try { localStorage.setItem("batin.v1.passkey-notice-dismissed", "1"); } catch {} setHide(true); }}>Not now</button></div>
     </div>
   );
 }

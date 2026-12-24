@@ -103,10 +103,17 @@ export function ShareCopy({ value, label = "Share", shareTitle, toast, copyWarni
     <div className={tone === "vault" ? "share-row on-vault" : "share-row"}>
       <button className="btn" type="button" onClick={async () => {
         haptic();
+        // A button labelled Copy must copy. Opening a share sheet instead
+        // reads as broken; sharing is for Share-labelled buttons only.
+        if (/^copy\b/i.test(label)) {
+          try { await navigator.clipboard.writeText(value); setCopied(true); toast(copyWarning ?? "Copied"); }
+          catch { toast("Copy isn't allowed here. Select the text instead."); }
+          return;
+        }
         const r = await shareText(value.startsWith("http") ? { url: value, title: shareTitle } : { text: value, title: shareTitle });
-        if (r === "copied") toast("Copied. Your browser has no share sheet.");
+        if (r === "copied") toast("Copied");
         if (r === "failed") toast("Couldn't share or copy. Select the text instead.");
-      }}><IconShare className="ic" /> {label}</button>
+      }}>{/^copy\b/i.test(label) ? <IconCopy className="ic" /> : <IconShare className="ic" />} {label}</button>
       <button className="btn ghost sq" type="button" aria-label="Copy" title="Copy" onClick={async () => {
         try { await navigator.clipboard.writeText(value); haptic(); setCopied(true); toast(copyWarning ?? "Copied"); } catch { toast("Copy isn't allowed here. Select the text instead."); }
       }}>{copied ? <IconCheck className="ic" /> : <IconCopy className="ic" />}</button>

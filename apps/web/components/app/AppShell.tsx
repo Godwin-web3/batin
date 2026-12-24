@@ -70,10 +70,8 @@ export function AppShell({ intent, onExit, initialView = "home" }: { intent: Int
   const [sendMode, setSendMode] = useState<"address" | "link" | undefined>(undefined);
   // business mode swaps the tabs; a till or checkout link opens straight into it
   const [mode, setModeState] = useState<Mode>(BUSINESS_VIEWS.includes(initialView) ? "business" : "personal");
-  useEffect(() => {
-    if (initialView !== "home") return;
-    try { if (localStorage.getItem("batin.ui.mode") === "business") setModeState("business"); } catch {}
-  }, [initialView]);
+  // Always open Personal: a persisted Business hat from a previous wallet
+  // or session must not greet a new wallet. Business is one tap away.
   const setMode = (m: Mode) => { setModeState(m); try { localStorage.setItem("batin.ui.mode", m); } catch {} };
   // the hat follows the screen, so the back gesture across a switch lands in the right hat
   useEffect(() => {
