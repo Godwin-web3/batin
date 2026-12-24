@@ -17,7 +17,7 @@ const chains = [
 ] as const;
 
 const proof = [
-  ["Shield address", "Paused on EVM chains: the old addresses can be drained, so they are no longer shared. Payment requests and the backup address work meanwhile; Stellar is unaffected."],
+  ["Shield address", "Live on all seven chains: plain-send to your shield address and it lands in your private balance. Old escrow addresses are paused and must not be reused."],
   ["Passkey wallet", "Face ID or fingerprint. No seed phrase to write down."],
   ["Payment links and QR", "Anyone can claim. The receiver picks the chain."],
   ["Business till / POS", "Customers pay from any wallet. Takings stay private."],
@@ -28,7 +28,7 @@ const proof = [
 const live = [
   "Seven testnet pools: Sei, Base, Stellar, Elysium, BNB, Celo and Robinhood",
   "Depth-27 instant-shield pools on Base and Robinhood: deposits join at once, with no approval service (ASP). The other five pools are depth 20 and still ASP-approved",
-  "Fixed shield addresses on Base and Robinhood, plus Stellar; old shield addresses on Sei, Elysium, BNB and Celo stay paused",
+  "Fixed shield addresses live on all seven testnets; old escrow addresses stay paused",
   "Payment links and QR cash, with take-back until claimed",
   "Payment requests anyone can pay, wallet or no wallet first",
   "Passkey wallet with encrypted backup and restore",
@@ -49,7 +49,7 @@ const trust = [
   ["The test setup", "One operator ran it, and could forge proofs and drain the pool. Mainnet needs a public ceremony."],
   ["The approval service", "On the depth-20 pools (Sei, Stellar, Elysium, BNB and Celo) it can refuse or delay a deposit. Base and Robinhood have none: deposits shield instantly. It can't move your money or block a refund."],
   ["The relayer and solver", "They see timing. When money changes chain, they see the amount and where it goes. They can delay or refuse."],
-  ["The shield address service", "We run the watcher that moves arrivals into your private balance. Old shield addresses on Sei, Elysium, BNB and Celo are paused because they can be drained; do not reuse one. Fixed ones work on Base and Robinhood."],
+  ["The shield address service", "We run the watcher that moves arrivals into your private balance. Old shield addresses are paused because they can be drained; do not reuse one. Fixed per-asset shield addresses work on every chain."],
   ["Circle", "It can freeze the USDC a pool holds."],
   ["Your phone", "Malware on an unlocked phone can spend."],
 ];
@@ -120,7 +120,7 @@ function Screens() {
           <div className="sf-phone-body">
             <p className="sf-phone-h sm">Receive</p>
             <div className="sf-phone-tabs"><span data-on="true">Any wallet</span><span>Batin</span><span>Request</span></div>
-            <p>From any wallet: use the fixed shield address on Base, Robinhood or Stellar, or a payment request. Old shield addresses on the other chains stay paused.</p>
+            <p>From any wallet: use the fixed shield address shown in the app, or a payment request. Old shield addresses stay paused.</p>
             <div className="sf-phone-nets pick">
               {chains.map(([id, n]) => <span key={id}><img src={`/chains/${id}.svg`} alt="" width={22} height={22} />{n}</span>)}
             </div>

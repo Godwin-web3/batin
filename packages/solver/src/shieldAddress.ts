@@ -82,6 +82,10 @@ export const DEFAULT_ESCROW_REGISTRY: Record<string, EscrowChainCfg> = {
     pool: "0xd8048a234ad66586c70Fd71dCAe04049217e2330",
     assets: { "2": { factory: "0x8b3fF82D02C976FD1929e91249cF88419BA2120A", token: "0x6A57A748771f2d499E4B499B51075feB382218A2", poseidon5: "0x2ef273470de68ca8642112b82c61e61dbf8eccf4", maxFeeAbs: "1000000" } },
   },
+  celo: {
+    pool: "0xcDDFf1160357Ae8980364844A2a90bD7e875843c",
+    assets: { "2": { factory: "0xC06160e86f8a48893ae69a298Ad492E5103e8662", token: "0x01C5C0122039549AD1493B8220cABEdD739BC44E", poseidon5: "0xbca5205e087f3e7187a13e9c38ae8cf9faafa47f", maxFeeAbs: "1000000" } },
+  },
   base: {
     pool: "0xCbdDF68bb92B75e094533de26b0e287b9fB435BF",
     assets: {
@@ -185,7 +189,7 @@ const CHAINS: Record<string, { id: number; rpc: string; usdc: Hex; pool: Hex }> 
   base: { id: 84532, rpc: "https://base-sepolia-rpc.publicnode.com", usdc: "0x036CbD53842c5426634e7929541eC2318f3dCF7e", pool: "0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27" },
   elysium: { id: 99801, rpc: "https://testnet-rpc.elysium.kinetiq.xyz", usdc: "0x6A57A748771f2d499E4B499B51075feB382218A2", pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca" },
   bnb: { id: 97, rpc: "https://bsc-testnet-rpc.publicnode.com", usdc: "0x6A57A748771f2d499E4B499B51075feB382218A2", pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca" },
-  celo: { id: 11142220, rpc: "https://forno.celo-sepolia.celo-testnet.org", usdc: "0x01C5C0122039549AD1493B8220cABEdD739BC44E", pool: "0x4451f9364AC7CF3f4a1791b6C613F471A969AB45" },
+  celo: { id: 11142220, rpc: "https://forno.celo-sepolia.celo-testnet.org", usdc: "0x01C5C0122039549AD1493B8220cABEdD739BC44E", pool: "0xcDDFf1160357Ae8980364844A2a90bD7e875843c" },
   // usdc field = MockUSDG (asset 3); no legacy vault/escrow factory here,
   // this entry exists so the generic per-asset escrow watcher can build
   // clients for robinhood:3.

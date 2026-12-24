@@ -52,7 +52,7 @@ test("rules: per payment, daily, allowlists, links, expiry, revocation", () => {
 
 let policy: PolicyFile;
 let sent: string[];
-const CELO_POOL = "0x4451f9364AC7CF3f4a1791b6C613F471A969AB45";
+const CELO_POOL = "0xcDDFf1160357Ae8980364844A2a90bD7e875843c";
 function fakeDeps(fetchImpl?: typeof fetch, celo = false): Deps {
   const keys = deriveKeys(generateSeed());
   const chain = celo

@@ -39,6 +39,7 @@ export const LEGACY_DEPLOYMENTS = {
   sei: { chainId: 1328n, pool: "0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D" as Hex, deployBlock: 286080094n, treeDepth: 20 },
   elysium: { chainId: 99801n, pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca" as Hex, deployBlock: 36435780n, treeDepth: 20 },
   bnb: { chainId: 97n, pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca" as Hex, deployBlock: 148706406n, treeDepth: 20 },
+  celo: { chainId: 11142220n, pool: "0x4451f9364AC7CF3f4a1791b6C613F471A969AB45" as Hex, deployBlock: 44304227n, treeDepth: 20 },
 } as const;
 
 /** Relayer for DEPLOYMENT. Versioned under /v1. Deposits are not relayed. */
@@ -133,16 +134,20 @@ export const CELO_SEPOLIA: Chain = defineChain({
   testnet: true,
 });
 
-/** Celo Sepolia deployment (NOT FOR PRODUCTION). Separate anonymity set:
- *  pass pool/chainId/fromBlock and allowOtherPool to use it. ASP poster is
- *  the solver wallet. Deployed 2026-12-18 at block 44304227; record:
- *  deployments/celo-sepolia.json. */
+/** Celo Sepolia deployment (NOT FOR PRODUCTION), redeployed 2026-12-24:
+ *  depth-27 multi-asset pool (native CELO id 1, real USDC id 2), instant
+ *  shield, no ASP. Separate anonymity set: pass pool/chainId/fromBlock,
+ *  depth 27, variableOutputs and allowOtherPool. Legacy depth-20 pool in
+ *  LEGACY_DEPLOYMENTS. Record: deployments/celo-sepolia.json. */
 export const CELO_SEPOLIA_DEPLOYMENT = {
   chainId: 11142220n,
-  pool: "0x4451f9364AC7CF3f4a1791b6C613F471A969AB45" as Hex,
-  deployBlock: 44304227n,
+  pool: "0xcDDFf1160357Ae8980364844A2a90bD7e875843c" as Hex,
+  deployBlock: 44837591n,
   usdc: "0x01C5C0122039549AD1493B8220cABEdD739BC44E" as Hex,
-  treeDepth: 20,
+  verifier: "0xC28D17C4Eb14358E6c3fE7a2e4141d92BB1D8c71" as Hex,
+  escrowFactoryUsdc: "0xC06160e86f8a48893ae69a298Ad492E5103e8662" as Hex,
+  poseidon5: "0xbca5205e087f3e7187a13e9c38ae8cf9faafa47f" as Hex,
+  treeDepth: 27,
 } as const;
 
 export function publicClient(rpc?: string, chain: Chain = ATLANTIC_2): PublicClient {

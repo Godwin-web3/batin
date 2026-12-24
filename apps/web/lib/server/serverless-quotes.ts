@@ -205,7 +205,7 @@ function build(): Built {
           poolId: config.stellarPoolId,
           forwarderId: config.stellarForwarderId,
           relayerKp, aspKp,
-          prover: prover20,
+          prover: prover27,
           sponsorUrl: config.sponsorUrl,
           relayerUrl: config.relayerUrl,
           feeCapUsdc: config.cctpFeeCapUsdc,
@@ -231,7 +231,7 @@ function build(): Built {
       evmPrivateKey: loadRoleKey(config.keys, "inventory"),
       aspPrivateKey: loadRoleKey(config.keys, "asp"),
       rpcUrl: config.elysiumRpcUrl,
-      prover: prover20,
+      prover: prover27,
       receiptTimeoutMs: 25_000,
     }));
     const privateBnbAdapter = buildMode("private-bnb", () => new PrivateBnbExecutor({
@@ -239,7 +239,7 @@ function build(): Built {
       evmPrivateKey: loadRoleKey(config.keys, "inventory"),
       aspPrivateKey: loadRoleKey(config.keys, "asp"),
       rpcUrl: config.bnbRpcUrl,
-      prover: prover20,
+      prover: prover27,
       receiptTimeoutMs: 25_000,
     }));
     const privateCeloAdapter = buildMode("private-celo", () => new PrivateCeloExecutor({

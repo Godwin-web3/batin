@@ -1,61 +1,96 @@
 {
-    "WARNING": "TESTNET ONLY. Real Celo Sepolia testnet USDC (no mainnet value). Unaudited, single-party trusted setup, not for real funds.",
-    "caps": {
-        "perDepositCelo": "1",
-        "perDepositUsdc": "500",
-        "totalCelo": "10",
-        "totalUsdc": "25000"
+  "WARNING": "TESTNET ONLY. Real Celo Sepolia testnet USDC (no mainnet value). Unaudited, single-party trusted setup, not for real funds.",
+  "caps": {
+    "perDepositCelo": "1",
+    "perDepositUsdc": "500",
+    "totalCelo": "10",
+    "totalUsdc": "25000"
+  },
+  "chainId": 11142220,
+  "contracts": {
+    "batinPool": {
+      "address": "0xcDDFf1160357Ae8980364844A2a90bD7e875843c",
+      "block": 44837592,
+      "note": "depth-27 multi-asset no-ASP instant-shield pool, redeployed 2026-12-24, same circuit as Base; asset 1 native CELO (caps 1/10), asset 2 real Celo Sepolia USDC (caps 500/25000), leaf fee 0. Separate anonymity set.",
+      "tx": "0x61ed61bc686d46edd447404a1b952aa15412c9891901e000f5e2b56b48ac5a34"
     },
-    "chainId": 11142220,
-    "contracts": {
-        "batinPool": {
-            "address": "0x4451f9364AC7CF3f4a1791b6C613F471A969AB45",
-            "note": "separate anonymity set; asset id 1 is native CELO, asset id 2 is USDC below",
-            "tx": "0x4e5d09c084611a2a06bfdb2538c53907346f5bcc07f5b304d04ac80fa49c12a0"
-        },
-        "groth16Verifier": {
-            "address": "0x6A57A748771f2d499E4B499B51075feB382218A2",
-            "tx": "0x0576e26e33ce63704164d93ce76de7cbd3d82f8458dbde7dcdd19cebcb16668c"
-        },
-        "poseidonT3": {
-            "address": "0x7E2364aF14A317EdCc107ECbC64C6BeD10A62614",
-            "tx": "0xd4ce07c3c72b1d8d255fd587a155daa9dba0c483f2814ebc4446f8a9a07d1ba9"
-        },
-        "shieldVaultFactory": {
-            "address": "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca",
-            "tx": "0x18ae7e2a8dd6b555a4bcba2ba852aac248ab3a91ac202c5ee19ce63ef218bca2"
-        },
-        "usdc": {
-            "address": "0x01C5C0122039549AD1493B8220cABEdD739BC44E",
-            "decimals": 6,
-            "note": "real Celo Sepolia testnet USDC, verified on-chain at 6 decimals; NOT MockUSDC. Counted in the unified USDC total like Base Sepolia USDC, unlike Elysium/BNB MockUSDC.",
-            "tx": "n/a (existing token)"
-        }
+    "escrowShieldFactoryAsset2": {
+      "address": "0xC06160e86f8a48893ae69a298Ad492E5103e8662",
+      "note": "per-asset (USDC) successor factory; shield addresses live on Celo again",
+      "poseidon5": "0xbca5205e087f3e7187a13e9c38ae8cf9faafa47f",
+      "tx": "0x51190e60b0e38d84c5327c92c322aa5ec4054b9e0b6335131f88af7f62731805"
     },
+    "groth16Verifier": {
+      "address": "0xC28D17C4Eb14358E6c3fE7a2e4141d92BB1D8c71",
+      "block": 44837591,
+      "tx": "0x49d9dabc0ee967df1535590926aead408b40ad71121b6ec5e8a38ea47b5d963c"
+    },
+    "poseidonT3": {
+      "address": "0x7E2364aF14A317EdCc107ECbC64C6BeD10A62614",
+      "tx": "0xd4ce07c3c72b1d8d255fd587a155daa9dba0c483f2814ebc4446f8a9a07d1ba9"
+    },
+    "shieldVaultFactory": {
+      "address": "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca",
+      "tx": "0x18ae7e2a8dd6b555a4bcba2ba852aac248ab3a91ac202c5ee19ce63ef218bca2"
+    },
+    "usdc": {
+      "address": "0x01C5C0122039549AD1493B8220cABEdD739BC44E",
+      "decimals": 6,
+      "note": "real Celo Sepolia testnet USDC, verified on-chain at 6 decimals; NOT MockUSDC. Counted in the unified USDC total like Base Sepolia USDC, unlike Elysium/BNB MockUSDC.",
+      "tx": "n/a (existing token)"
+    }
+  },
+  "deployBlock": 44837591,
+  "deployedAt": "2026-12-24",
+  "deployerAndAspPoster": "0xd53802c416195560bdba2b63FfB91F657cDEC6ff",
+  "explorer": "https://celo-sepolia.blockscout.com",
+  "hackathon": "Prezenti Frontier, deadline 29 Dec 2026: requires a Celo MAINNET deployment plus ERC-8004 and Self Agent ID. This testnet pool is preparation only and is NOT eligible yet; nothing has been submitted.",
+  "legacyPool": {
+    "address": "0x4451f9364AC7CF3f4a1791b6C613F471A969AB45",
     "deployBlock": 44304227,
-    "deployedAt": "2026-12-18",
-    "deployerAndAspPoster": "0xd53802c416195560bdba2b63FfB91F657cDEC6ff",
-    "explorer": "https://celo-sepolia.blockscout.com",
-    "hackathon": "Prezenti Frontier, deadline 29 Dec 2026: requires a Celo MAINNET deployment plus ERC-8004 and Self Agent ID. This testnet pool is preparation only and is NOT eligible yet; nothing has been submitted.",
-    "network": "Celo Sepolia testnet",
-    "rpc": "https://forno.celo-sepolia.celo-testnet.org",
-    "smoke": {
-        "aspApproveBlock": 44304300,
-        "aspApproveTx": "0x05d63908a48e301217d54041011e78961885d50ca41747b5898a29a2dc82e313",
-        "depositId": 0,
-        "freshReceivedUsdc": "0.4",
-        "freshRecipient": "0xcb76343f43E8DB0a81358A78da81F0226Da92fac",
-        "fundEntryGasTx": "0xf0a4a27eea5b80562c06e344d29a53ab63816c73a4ce0f48c6885b37a11ccba6",
-        "fundEntryUsdcTx": "0x259572104182399ce1ecdd12385d93fee727f06db2b2b7e4f5a6c10156464935",
-        "privateLeftUsdc": "0.6",
-        "result": "PASS shield 1 USDC -> ASP approve deposit 0 -> private balance 1 -> unshield 0.4 to fresh address -> private left 0.6",
-        "script": "packages/e2e/scripts/celo-smoke.ts",
-        "shieldBlock": 44304295,
-        "shieldTx": "0x9ca2a934f39a1c5da080b9eec06c1b6f69d87d9971d50bbe459b34466483771e",
-        "unshieldBlock": 44304323,
-        "unshieldTx": "0x039d97ad8abc9f23e7f9736108648378ad1d683d80bc4824014b4b9723cf0724",
-        "usdcApproveTx": "0xcf273998872439c82c34b257ff8a0dae7aa283ee265cc0d5e8717260b7abe4f4"
-    },
-    "status": "deployed-smoke-proven",
-    "wiring": "SDK CELO_SEPOLIA + CELO_SEPOLIA_DEPLOYMENT (packages/sdk/src/chain.ts, deployBlock 44304227). Web app behind NEXT_PUBLIC_CELO_ENABLED=1: unified total, Add shield/deposit, Send, Withdraw, Activity, Receive/requests, QR cash, payroll with Celo logo, claim privately on Celo. Solver CELO_RELAY=1 sponsors sends/unshields/ASP approvals/gas drips; PRIVATE_CELO=1 lands Sei links from solver USDC inventory (20 USDC claimed from Circle faucet, 1 shielded in smoke, 19 left before later use). No CCTP route to Celo has been verified, so there is no CCTP leg and no on-chain refund path claimed; solver trust is disclosed in-app. MCP agent payments: BATIN_CHAIN=celo-sepolia (USDC only, SEI refused) + BATIN_RELAY_URL pointing at the solver celo-relay; escrows, daily limits, invoices and spend records are chain-bound so a Sei obligation cannot settle on Celo."
+    "depth": 20,
+    "escrowFactory": "0xfa9fb7bc847068e5edf177152a6c7c51c1c1ed5a",
+    "note": "exit-only frozen anonymity set; notes did not move; app exits via Settings -> Emergency exit -> Old pool; legacy escrow watcher/ASP approvals retained for continuity, never publish old shield addresses",
+    "tx": "0x4e5d09c084611a2a06bfdb2538c53907346f5bcc07f5b304d04ac80fa49c12a0",
+    "verifier": "0x6A57A748771f2d499E4B499B51075feB382218A2"
+  },
+  "network": "Celo Sepolia testnet",
+  "redeployProof20261224": {
+    "escrow": "0x1949925d2fa890ced47aa57c4b78c445b13e645c",
+    "gasNote": "proof txs paid gas in USDC via Celo fee abstraction (CIP-64 feeCurrency, FeeCurrencyDirectory USDC adapter 0xbf1441Ea57f43f35f713431001f35742c88071c7, adaptedToken verified on-chain) because solver CELO float was thin after deploys",
+    "result": "PASS shield 0.012 -> private send 0.005 -> claim link 0.002 -> withdraw 0.003 -> emergency exit 0.003 -> escrow sweep 0.002 USDC, balance asserts at each step",
+    "script": "packages/e2e/scripts/redeploy-pool-proof.ts celo",
+    "txs": {
+      "approveUsdc": "0x7b57c17b7e759cf139fe137fdf36b8c452fb9e25856f4f9ffbd41cd671e9a32c",
+      "claimLink": "0xba94cb6c5dfc2c8eb54ea8bc3552040c229b61ca01717637f5dc1fe0ce896564",
+      "createLink": "0xd84e2b6db5bd0548f50a04ad14711760f05109d218cc406bab43435623450163",
+      "deployEscrow": "0xea3499dbea152a50b77981d4c3d53f2aa2a2ceda51461f310d2d3aaf4f251e66",
+      "emergencyExit": "0x067a59438754de60be93c760d994ecae4673002474151b35cf708b47951ddc07",
+      "escrowSweep": "0x194a5c77592a6e922d4746aa9acc6acfc8ba46b615e2ceae0f7a58e8536ebcec",
+      "fundEscrow": "0x4fefeb53aedc6077f72182f6d0616c6659380e5dff1557d4b1429657c5be4ebc",
+      "privateSend": "0xe694e82b25fb015a68e469933d6eb594f6fee435cff5659d58917a7c0e8d1e6a",
+      "shield": "0x84f1f9d2d392ec10cf351f2ded8ebda91b7049f912873c5481173beaec1cae96",
+      "withdraw": "0x69f02b99c8fd90b62e0f8b9d3301f78e9dc0aa5aa4a8d2495f457d215b353d58"
+    }
+  },
+  "rpc": "https://forno.celo-sepolia.celo-testnet.org",
+  "smoke": {
+    "aspApproveBlock": 44304300,
+    "aspApproveTx": "0x05d63908a48e301217d54041011e78961885d50ca41747b5898a29a2dc82e313",
+    "depositId": 0,
+    "freshReceivedUsdc": "0.4",
+    "freshRecipient": "0xcb76343f43E8DB0a81358A78da81F0226Da92fac",
+    "fundEntryGasTx": "0xf0a4a27eea5b80562c06e344d29a53ab63816c73a4ce0f48c6885b37a11ccba6",
+    "fundEntryUsdcTx": "0x259572104182399ce1ecdd12385d93fee727f06db2b2b7e4f5a6c10156464935",
+    "privateLeftUsdc": "0.6",
+    "result": "PASS shield 1 USDC -> ASP approve deposit 0 -> private balance 1 -> unshield 0.4 to fresh address -> private left 0.6",
+    "script": "packages/e2e/scripts/celo-smoke.ts",
+    "shieldBlock": 44304295,
+    "shieldTx": "0x9ca2a934f39a1c5da080b9eec06c1b6f69d87d9971d50bbe459b34466483771e",
+    "unshieldBlock": 44304323,
+    "unshieldTx": "0x039d97ad8abc9f23e7f9736108648378ad1d683d80bc4824014b4b9723cf0724",
+    "usdcApproveTx": "0xcf273998872439c82c34b257ff8a0dae7aa283ee265cc0d5e8717260b7abe4f4"
+  },
+  "status": "depth27-redeployed-proof-passed",
+  "wiring": "SDK CELO_SEPOLIA_DEPLOYMENT (packages/sdk/src/chain.ts, deployBlock 44837591, depth 27) + LEGACY_DEPLOYMENTS.celo. Web CELO_CONTRACTS generation 3, LEGACY_POOLS.celo exit toggle, archive depth 27 pool-keyed, shield publishable via per-asset factory registry. Solver generation 3, instant shield (no ASP), private-Celo depth-27 prover, shield registry + legacy sweep/ASP continuity. No CCTP route to Celo verified; solver-inventory cross-chain leg trust disclosed in-app."
 }

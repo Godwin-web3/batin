@@ -26,7 +26,8 @@ description: Live Atlantic-2 addresses, verification status, and the pool's inte
 - Robinhood Chain testnet (46630) pool `0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca`, deployed 21 Dec 2026: depth-27 multi-asset pool, instant shield, no ASP. Asset shown in the app: MockUSDG (`0x6A57A748771f2d499E4B499B51075feB382218A2`, a test token — real Paxos USDG is a mainnet gate); ETH is gas only.
 - Elysium testnet (99801) pool `0x2E8E84011E50933a7e27dc34d36a3F6353dBE04e`, redeployed 24 Dec 2026 (block 38018803): MockUSDC escrow factory `0xC24E1B0963979b309faaA05F3B28E238E86cab47`. Old depth-20 pool exit-only.
 - BNB Chain testnet (97) pool `0xd8048a234ad66586c70Fd71dCAe04049217e2330`, redeployed 24 Dec 2026 (block 150343371): MockUSDC escrow factory `0x8b3fF82D02C976FD1929e91249cF88419BA2120A`. Old depth-20 pool exit-only.
-- Stellar and Celo remain depth 20 with ASP-approved deposits; Celo's redeploy is pending testnet gas, so Celo shield addresses stay paused.
+- Celo Sepolia (11142220) pool `0xcDDFf1160357Ae8980364844A2a90bD7e875843c`, redeployed 24 Dec 2026 (block 44837592): depth-27 multi-asset pool, instant shield, no ASP. Assets: native CELO (id 1, gas only in the app; caps 1 / 10 CELO) and real testnet USDC (id 2, `0x01C5C0122039549AD1493B8220cABEdD739BC44E`; caps 500 / 25,000 USDC). Verifier `0xC28D17C4Eb14358E6c3fE7a2e4141d92BB1D8c71`; USDC escrow factory `0xC06160e86f8a48893ae69a298Ad492E5103e8662`. Old depth-20 pool `0x4451f9364AC7CF3f4a1791b6C613F471A969AB45` (block 44304227) is exit-only.
+- Stellar remains depth 20 with ASP-approved deposits.
 - A superseded first pool, `0x4C10…c24A`, holds 0.15 SEI and 1 USDC of smoke-test change and isn't used.
 
 ## Retired pool (until 27 Nov 2026)

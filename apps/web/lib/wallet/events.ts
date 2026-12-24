@@ -110,7 +110,7 @@ const ARCHIVE_POOL_BY_CHAIN: Record<string, string> = {
   "84532:0xcbddf68bb92b75e094533de26b0e287b9fb435bf": "base",
   "99801:0x2e8e84011e50933a7e27dc34d36a3f6353dbe04e": "elysium",
   "97:0xd8048a234ad66586c70fd71dcae04049217e2330": "bnb",
-  "11142220:0x4451f9364ac7cf3f4a1791b6c613f471a969ab45": "celo",
+  "11142220:0xcddff1160357ae8980364844a2a90bd7e875843c": "celo",
   "46630:0x301e4ed96fa1a6c40e1d2e750c9687b0bfcf34ca": "robinhood",
 };
 const archiveUrl = (pool: string, chainId?: number) => `${ARCHIVE}?pool=${ARCHIVE_POOL_BY_CHAIN[`${chainId}:${pool.toLowerCase()}`] ?? "sei"}`;

@@ -9,6 +9,7 @@ import {
   createPublicClient, createWalletClient, defineChain, http, parseAbi, type Hex,
 } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { celoSepolia } from "viem/chains";
 import * as snarkjs from "snarkjs";
 import {
   BatinWallet, callArgs, deriveKeys, encodeAddress, escrowShieldAddressV2,
@@ -40,19 +41,26 @@ const CHAINS: Record<string, any> = {
   },
   celo: {
     id: 11142220, rpc: "https://forno.celo-sepolia.celo-testnet.org", name: "Celo Sepolia",
-    pool: process.env.CELO_POOL ?? "", deployBlock: BigInt(process.env.CELO_DEPLOY_BLOCK ?? "0"),
+    pool: "0xcDDFf1160357Ae8980364844A2a90bD7e875843c", deployBlock: 44837591n,
     token: "0x01C5C0122039549AD1493B8220cABEdD739BC44E", mock: false,
-    factory: process.env.CELO_FACTORY ?? "",
+    factory: "0xC06160e86f8a48893ae69a298Ad492E5103e8662",
     poseidon5: "0xbca5205e087f3e7187a13e9c38ae8cf9faafa47f", logChunk: 9000n,
   },
 };
 const D = CHAINS[process.argv[2]];
 if (D && process.env.PROOF_RPC) D.rpc = process.env.PROOF_RPC;
 if (!D?.pool) throw new Error("usage: redeploy-pool-proof.ts <sei|elysium|bnb|celo>");
-const chain = defineChain({
-  id: D.id, name: D.name, nativeCurrency: { name: "Native", symbol: "NATIVE", decimals: 18 },
-  rpcUrls: { default: { http: [D.rpc] } }, testnet: true,
-});
+// Celo: use viem's celoSepolia definition so CIP-64 feeCurrency txs
+// serialize; gas is paid in USDC via the FeeCurrencyDirectory adapter
+// for the Celo Sepolia USDC token (adaptedToken verified on-chain
+// 2026-12-24), because the solver CELO float is too thin for proof gas.
+const CELO_USDC_FEE_ADAPTER = "0xbf1441Ea57f43f35f713431001f35742c88071c7";
+const chain: any = process.argv[2] === "celo"
+  ? { ...celoSepolia, rpcUrls: { default: { http: [D.rpc] } } }
+  : defineChain({
+      id: D.id, name: D.name, nativeCurrency: { name: "Native", symbol: "NATIVE", decimals: 18 },
+      rpcUrls: { default: { http: [D.rpc] } }, testnet: true,
+    });
 const ERC20 = parseAbi([
   "function balanceOf(address) view returns (uint256)",
   "function approve(address,uint256) returns (bool)",
@@ -79,7 +87,10 @@ const prover27: Prover = async (input) =>
     new URL("../../circuits/build/joinsplit_final.zkey", import.meta.url).pathname);
 const txs: Record<string, string> = {};
 async function send(label: string, req: any): Promise<Hex> {
-  const hash = await wal.writeContract({ ...req, account, chain });
+  const hash = await wal.writeContract({
+    ...req, account, chain,
+    ...(process.argv[2] === "celo" ? { feeCurrency: CELO_USDC_FEE_ADAPTER } : {}),
+  } as any);
   const rc = await pub.waitForTransactionReceipt({ hash, timeout: 180_000 });
   if (rc.status !== "success") throw new Error(`${label} reverted ${hash}`);
   txs[label] = hash;
@@ -103,6 +114,23 @@ const mkWallet = (keys: typeof keysA) => new BatinWallet(keys, {
   fromBlock: D.deployBlock, allowOtherPool: true, useArchive: false, logChunk: D.logChunk,
   depth: 27, variableOutputs: true,
 });
+// Public RPCs lag a few blocks behind receipts; retry sync until the
+// expected private balance is visible instead of asserting on stale logs.
+async function syncUntil(w: any, want: bigint, label: string) {
+  for (let i = 0; i < 12; i++) {
+    await w.sync();
+    if (w.balance(2n) === want) { console.log(`assert ${label} = ${want} ok`); return; }
+    await new Promise((r) => setTimeout(r, 5_000));
+  }
+  assertEq(label, w.balance(2n), want);
+}
+async function balUntil(who: Hex, want: bigint, label: string) {
+  for (let i = 0; i < 12; i++) {
+    if ((await bal(who)) === want) { console.log(`assert ${label} = ${want} ok`); return; }
+    await new Promise((r) => setTimeout(r, 5_000));
+  }
+  assertEq(label, await bal(who), want);
+}
 const A = mkWallet(keysA);
 const B = mkWallet(keysB);
 
@@ -110,36 +138,39 @@ const B = mkWallet(keysB);
 // B exits 0.003, escrow sweep 0.002. Fits small real-USDC floats.
 if (D.mock) await send("mintMockUsdc", { address: D.token, abi: ERC20, functionName: "mint", args: [account.address, 1_000_000n] });
 await A.sync();
-await send("approveUsdc", { address: D.token, abi: ERC20, functionName: "approve", args: [D.pool, 12_000n] });
-await submitPool("shield", await A.shield(2n, 12_000n));
-await A.sync();
-assertEq("A private after shield", A.balance(2n), 12_000n);
+await send("approveUsdc", { address: D.token, abi: ERC20, functionName: "approve", args: [D.pool, 1_000_000n] });
+const shieldTx = await A.shield(2n, 12_000n);
+// Celo forno is load-balanced and lags receipts: let allowance/root settle.
+await new Promise((r) => setTimeout(r, 30_000));
+await submitPool("shield", shieldTx);
+await syncUntil(A, 12_000n, "A private after shield");
 
 await submitPool("privateSend", await A.payAddress(2n, 5_000n, addrB));
-await B.sync();
-assertEq("B private after send", B.balance(2n), 5_000n);
+await syncUntil(B, 5_000n, "B private after send");
 
 const { link, tx: linkTx } = await B.createPaymentLink(2n, 2_000n);
 await submitPool("createLink", linkTx);
-const claimed = await A.claim(link, async (tx) => ({ hash: await submitPool("claimLink", tx) }));
+let claimed: any;
+for (let i = 0; i < 12; i++) {
+  claimed = await A.claim(link, async (tx) => ({ hash: await submitPool("claimLink", tx) }));
+  if (claimed.status === "claimed") break;
+  await new Promise((r) => setTimeout(r, 5_000));
+}
 if (claimed.status !== "claimed") throw new Error(`claim status ${claimed.status}`);
-await A.sync();
-assertEq("A private after claim (12-5+2)", A.balance(2n), 9_000n);
+await syncUntil(A, 9_000n, "A private after claim (12-5+2)");
 
 const withdrawTo = privateKeyToAccount(generatePrivateKey()).address;
 await submitPool("withdraw", await A.unshield(2n, 3_000n, withdrawTo));
-assertEq("withdraw recipient public", await bal(withdrawTo), 3_000n);
-await A.sync();
-assertEq("A private after withdraw", A.balance(2n), 6_000n);
+await balUntil(withdrawTo, 3_000n, "withdraw recipient public");
+await syncUntil(A, 6_000n, "A private after withdraw");
 
-await B.sync();
-assertEq("B private before exit", B.balance(2n), 3_000n);
+await syncUntil(B, 3_000n, "B private before exit");
 const exitTo = privateKeyToAccount(generatePrivateKey()).address;
 const exitTx = await B.emergencyExit(2n, exitTo);
 if (poolFunctionName(exitTx) !== "emergencyExit" || exitTx.outputCount !== 0)
   throw new Error(`exit shape wrong: ${poolFunctionName(exitTx)} outputCount=${exitTx.outputCount}`);
 await submitPool("emergencyExit", exitTx);
-assertEq("exit recipient public", await bal(exitTo), 3_000n);
+await balUntil(exitTo, 3_000n, "exit recipient public");
 
 const escrow = escrowShieldAddressV2(
   { factory: D.factory, pool: D.pool, assetId: 2n, token: D.token, maxFeeAbs: 1_000_000n, poseidon5: D.poseidon5 },

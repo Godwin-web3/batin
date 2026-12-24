@@ -401,7 +401,7 @@ test("elysium relay enablement: ELYSIUM_RELAY=1 only, never in demo mode", () =>
 
 test("celo relay HTTP: info + approve pinned to Celo Sepolia; health/chains flags", async (t) => {
   const { base, server } = await startTestServer({ PRIVATE_CELO: "1" }, {
-    celoRelay: fakeRelay({ chain: celoChain, pool: CELO_POOL, label: "Celo Sepolia testnet" }),
+    celoRelay: fakeRelay({ chain: celoChain, pool: CELO_POOL, label: "Celo Sepolia testnet", generation: 3 }),
   });
   t.after(() => server.close());
 
@@ -422,14 +422,15 @@ test("celo relay HTTP: info + approve pinned to Celo Sepolia; health/chains flag
   const info = await jsonFetch(base, "/celo-relay/info");
   assert.equal(info.status, 200);
   assert.equal(info.body.chainId, 11142220);
-  assert.equal(info.body.pool, "0x4451f9364AC7CF3f4a1791b6C613F471A969AB45");
+  assert.equal(info.body.pool, "0xcDDFf1160357Ae8980364844A2a90bD7e875843c");
   assert.equal(info.body.label, "Celo Sepolia testnet");
   assert.equal(info.body.capabilities.privateSend, true);
   assert.equal(info.body.capabilities.shield, false);
 
+  assert.equal(info.body.capabilities.aspApprove, false); // gen-3 instant shield
   const approved = await jsonFetch(base, "/celo-relay/approve", postJson({ id: "7", commitments: [C0, C1] }));
   assert.equal(approved.status, 200);
-  assert.equal(approved.body.alreadyApproved, false);
+  assert.equal(approved.body.alreadyApproved, true); // gen-3: idempotent no-op
 });
 
 test("celo relay enablement: CELO_RELAY=1 only, never in demo mode", () => {
@@ -448,7 +449,7 @@ test("celo relay enablement: CELO_RELAY=1 only, never in demo mode", () => {
   const relay = buildCeloRelay(on);
   assert.ok(relay);
   assert.equal(relay.info().chainId, 11142220);
-  assert.equal(relay.info().pool, "0x4451f9364AC7CF3f4a1791b6C613F471A969AB45");
+  assert.equal(relay.info().pool, "0xcDDFf1160357Ae8980364844A2a90bD7e875843c");
   assert.equal(relay.info().relayer, TEST_ADDR);
 
   const noKey = loadConfig({ CELO_RELAY: "1" });

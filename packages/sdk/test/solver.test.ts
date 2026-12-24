@@ -401,9 +401,9 @@ test("Celo Sepolia chain + deployment constants", () => {
   assert.equal(CELO_SEPOLIA.rpcUrls.default.http[0], "https://forno.celo-sepolia.celo-testnet.org");
   assert.equal(CELO_SEPOLIA.blockExplorers?.default.url, "https://celo-sepolia.blockscout.com");
   assert.equal(CELO_SEPOLIA_DEPLOYMENT.chainId, 11142220n);
-  assert.equal(CELO_SEPOLIA_DEPLOYMENT.pool, "0x4451f9364AC7CF3f4a1791b6C613F471A969AB45");
+  assert.equal(CELO_SEPOLIA_DEPLOYMENT.pool, "0xcDDFf1160357Ae8980364844A2a90bD7e875843c");
   assert.equal(CELO_SEPOLIA_DEPLOYMENT.usdc, "0x01C5C0122039549AD1493B8220cABEdD739BC44E");
-  assert.equal(CELO_SEPOLIA_DEPLOYMENT.deployBlock, 44304227n, "pool deployed 2026-12-18");
+  assert.equal(CELO_SEPOLIA_DEPLOYMENT.deployBlock, 44837591n, "depth-27 pool redeployed 2026-12-24");
 });
 
 test("private-celo quote: chainId 11142220, mode+batinAddress, celo leg state", async () => {

@@ -33,8 +33,7 @@ const CHAINS: Record<string, ChainCfg> = {
   },
   elysium: { ...ELYSIUM_TESTNET_DEPLOYMENT, rpc: "https://testnet-rpc.elysium.kinetiq.xyz", depth: 27, generation: 3 },
   bnb: { ...BNB_TESTNET_DEPLOYMENT, rpc: "https://bsc-testnet-rpc.publicnode.com", depth: 27, generation: 3 },
-  // Pool deployed 2026-12-18 at block 44304227 (SDK deployBlock set).
-  celo: { ...CELO_SEPOLIA_DEPLOYMENT, rpc: "https://forno.celo-sepolia.celo-testnet.org" },
+  celo: { ...CELO_SEPOLIA_DEPLOYMENT, rpc: "https://forno.celo-sepolia.celo-testnet.org", depth: 27, generation: 3 },
   // Gen-3 depth-27 instant-shield pool (deployments/robinhood-testnet.json,
   // deployed 2026-12-21 at block 167618583). No USDC: MockUSDG id 3 only
   // (native ETH id 1 is not shield-requested here).
