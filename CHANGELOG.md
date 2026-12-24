@@ -2,6 +2,13 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-24 (branch fix/docs-depth27-cleanup) — stale depth-20 wording cleanup
+
+Landing, status, docs, README and architecture no longer claim only
+Base/Robinhood run depth-27 instant-shield pools. Correct state: all six
+EVM testnets depth 27, no ASP; Stellar depth 20 ASP-approved; old EVM
+pools exit-only.
+
 ## 2026-12-24 (branch feat/celo-pool-redeploy) — Celo depth-27 pool redeployed; shield live on all seven
 
 Godwin claimed 1 CELO from the Celo Sepolia faucet to the solver wallet,
