@@ -368,7 +368,7 @@ function PayrollInner({ back, lite = false }: { back?: () => void; lite?: boolea
               </li>
             ))}
           </ul>
-          <p className="tiny">{lite ? "Each person gets their own private payment, with no name and no amount on-chain. Nobody sees what the others got. A claim link is cash: send it only to that person." : <>Each person is a private transfer with no name and no amount on-chain. Staff cannot see each other\u2019s pay. A claim link is cash: share it and the payslip only with that person.</>}</p>
+          <p className="tiny">{lite ? "Each person gets their own private payment, with no name and no amount on-chain. Nobody sees what the others got. A claim link is cash: send it only to that person." : <>Each person is a private transfer with no name and no amount on-chain. Staff cannot see each other’s pay. A claim link is cash: share it and the payslip only with that person.</>}</p>
           <div className="pay-cta">
             <button className="btn block" type="button" onClick={() => { setReview(false); start(); }}>Pay {rows.length} {rows.length === 1 ? "person" : "people"}</button>
           </div>
@@ -382,7 +382,7 @@ function PayrollInner({ back, lite = false }: { back?: () => void; lite?: boolea
     <>
       <Top title={lite ? "Pay several people" : "Pay a team"} onBack={back} />
       <div className="app-col"><div className="screen pay">
-        {lite ? <p className="intro">Split a bill or pay helpers in one go. Nobody sees what the others got.</p> : <p className="intro">Pay your team privately. Each person gets a payslip, and nobody sees anyone else\u2019s pay.</p>}
+        {lite ? <p className="intro">Split a bill or pay helpers in one go. Nobody sees what the others got.</p> : <p className="intro">Pay your team privately. Each person gets a payslip, and nobody sees anyone else’s pay.</p>}
         <div className="seg" role="group" aria-label="Payroll chain">
           {PAYROLL_CHAINS.map((c) => (
             <button key={c.id} type="button" aria-pressed={chain === c.id} onClick={() => { setChain(c.id); setResolved({}); }}><ChainMark chain={c.id} size={18} /> {c.label}</button>
@@ -425,7 +425,7 @@ function PayrollInner({ back, lite = false }: { back?: () => void; lite?: boolea
             })}
             onAdd={() => setLines((prev) => prev.length >= PAYROLL_CAP ? prev : [...prev, { name: "", address: "", amount: "" }])}
           />
-          {lite ? <p className="help">An address can be $handle, +phone, batin1… or blank for a claim link.</p> : <p className="help">CSV columns: name, address, amount. Address can be $handle, +phone, batin1\u2026 or blank for a claim link.</p>}
+          {lite ? <p className="help">An address can be $handle, +phone, batin1… or blank for a claim link.</p> : <p className="help">CSV columns: name, address, amount. Address can be $handle, +phone, batin1… or blank for a claim link.</p>}
         </section>
 
         <section className="pay-sum" aria-label="Summary">

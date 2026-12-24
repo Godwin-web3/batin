@@ -28,7 +28,7 @@ version; marketing copy must not contradict it.
   money). Payer pays privately from Batin, or connects an injected wallet and
   pays public USDC against a Batin-proven receiver note (proof binds
   chain/token/amount/receiver; payer approves and submits), or plain-sends
-  to the backup address (EVM shield addresses paused; Stellar shield address
+  to the backup address (shield addresses live on Base/Stellar/Robinhood, paused on Sei/Elysium/BNB/Celo pending new pools; Stellar shield address
   still works). WalletConnect deferred.
 - Address validation: strict per-chain format + checksum (EIP-55, Stellar
   StrKey), exact length, zero-address and cross-format rejection, QR/paste

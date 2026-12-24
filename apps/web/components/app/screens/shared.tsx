@@ -9,7 +9,7 @@ import type { Activity } from "@/lib/wallet/activity";
 import { Add } from "./Add";
 import { Send } from "./Send";
 
-export type View = "home" | "pay" | "more" | "chain" | "receive" | "request" | "add" | "send" | "withdraw" | "exit" | "activity" | "settings" | "payroll" | "cash" | "pos" | "checkout" | "phone" | "handle" | "merchant" | "split";
+export type View = "home" | "pay" | "more" | "chain" | "receive" | "request" | "add" | "send" | "withdraw" | "exit" | "activity" | "settings" | "payroll" | "cash" | "scan" | "pos" | "checkout" | "phone" | "handle" | "merchant" | "split";
 
 /** Personal is the wallet; business swaps the tabs for the till, sales, checkout and payroll. */
 export type Mode = "personal" | "business";

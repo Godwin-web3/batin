@@ -165,7 +165,7 @@ export async function contribute(body: unknown, k: ArchivePool = "sei"): Promise
  * server-side once instead of on every fresh phone.
  */
 const extending = new Map<ArchivePool, Promise<any>>();
-export function extendFromRpc(maxRanges = 2000, k: ArchivePool = "sei"): Promise<{ ok: boolean; reason?: string; to?: number; leaves?: number }> {
+export function extendFromRpc(maxRanges = 2000, k: ArchivePool = "sei", budgetMs = 45_000): Promise<{ ok: boolean; reason?: string; to?: number; leaves?: number; partial?: boolean }> {
   const running = extending.get(k);
   if (running) return running;
   const job = (async () => {
@@ -175,13 +175,20 @@ export function extendFromRpc(maxRanges = 2000, k: ArchivePool = "sei"): Promise
     const c = poolClient(k);
     const head = await c.getBlockNumber();
     if (cur && head - BigInt(cur.to) <= cfg.chunk * 2n) return { ok: true, to: cur.to, leaves: leavesOf(cur.logs)?.length ?? 0 };
-    const fresh: RawLog[] = [];
+    const t0 = Date.now();
+    let logsSoFar = cur?.logs ?? [];
     let a = cur ? BigInt(cur.to) - 40n : BigInt(cfg.deployBlock);
     if (a < BigInt(cfg.deployBlock)) a = BigInt(cfg.deployBlock);
     const starts: bigint[] = [];
     for (let x = a; x <= head && starts.length < maxRanges; x += cfg.chunk) starts.push(x);
     const width = 8;
+    // Incremental: write progress every 32 ranges. The old all-or-nothing
+    // extend lost everything when a stale archive (Sei: 463k blocks /
+    // 232 ranges on 2026-12-24) hit the 60s function limit, so the archive
+    // never caught up and every phone paid the full extend on read.
+    let covered = a - 1n;
     for (let i = 0; i < starts.length; i += width) {
+      const fresh: RawLog[] = [];
       const batch = starts.slice(i, i + width);
       const results = await Promise.all(batch.map(async (from) => {
         const to = from + cfg.chunk - 1n > head ? head : from + cfg.chunk - 1n;
@@ -199,19 +206,26 @@ export function extendFromRpc(maxRanges = 2000, k: ArchivePool = "sei"): Promise
         for (const [n, v] of Object.entries(l.args ?? {})) args[n] = typeof v === "bigint" ? v.toString() : String(v);
         fresh.push({ k: `${l.blockNumber}:${l.logIndex}`, b: Number(l.blockNumber), i: Number(l.logIndex), e: l.eventName, a: args, tx: l.transactionHash });
       }
+      const batchTo = starts[Math.min(i + width, starts.length) - 1] + cfg.chunk - 1n;
+      const to = Number(batchTo > head ? head : batchTo);
+      // RPC authoritative on the overlap window (H7): stored logs in the
+      // window RPC does not report are removed. A leaf gap refuses the
+      // write instead of truncating history.
+      const applied = applyRpcWindow(logsSoFar, fresh, Number(starts[i]), to);
+      const leaves = leavesOf(applied.logs);
+      if (!leaves) return { ok: false, reason: "gap in leaves: the RPC no longer has the blocks after the archive's end" };
+      logsSoFar = applied.logs;
+      covered = BigInt(to);
+      const last = i + width >= starts.length;
+      if (last || (i / width) % 4 === 3 || Date.now() - t0 > budgetMs) {
+        await writeArchive(k, { v: 1, pool: cfg.pool.toLowerCase(), to, logs: logsSoFar });
+      }
+      if (!last && Date.now() - t0 > budgetMs) {
+        return { ok: true, partial: true, to, leaves: leaves.length };
+      }
     }
-    const coveredTo = starts.length ? starts[starts.length - 1] + cfg.chunk - 1n : a - 1n;
-    const to = Number(coveredTo > head ? head : coveredTo);
-    // RPC authoritative on the overlap window: stored logs in [a, to]
-    // that RPC does not report (or reports differently) are removed, so a
-    // poisoned stored archive is corrected, not preserved (H7). If the
-    // correction would leave a leaf gap, refuse to write a truncated
-    // archive and surface it instead.
-    const applied = applyRpcWindow(cur?.logs ?? [], fresh, Number(a), to);
-    const leaves = leavesOf(applied.logs);
-    if (!leaves) return { ok: false, reason: "gap in leaves: the RPC no longer has the blocks after the archive's end" };
-    await writeArchive(k, { v: 1, pool: cfg.pool.toLowerCase(), to, logs: applied.logs });
-    return { ok: true, to, leaves: leaves.length, ...(applied.conflict ? { correctedConflict: true } : {}) };
+    const to = Number(covered > head ? head : covered);
+    return { ok: true, to, leaves: leavesOf(logsSoFar)?.length ?? 0 };
   })().finally(() => extending.delete(k));
   extending.set(k, job);
   return job;

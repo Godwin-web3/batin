@@ -25,7 +25,7 @@ export function Top({ title, onBack, right }: { title?: string; onBack?: () => v
           : menu ? <button className="iconbtn menu-only" aria-label="Open menu" aria-haspopup="dialog" onClick={menu} style={{ marginLeft: -12 }}><IconMenu /></button> : null}
         {title ? <h1 className="grow">{title}</h1> : <><Lockup className="wm lockup" /><span className="grow" /></>}
         <HatSwitch />
-        <span className="net" title="Testnet only. Sei, Base, Stellar, Elysium, BNB and Celo">Testnet</span>
+        <span className="net" title="Testnet only. Sei, Base, Stellar, Elysium, BNB, Celo and Robinhood">Testnet</span>
         {right}
       </div>
     </header>

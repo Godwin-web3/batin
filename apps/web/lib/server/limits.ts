@@ -9,7 +9,7 @@ export const limits = (g.__batinLimits ??= {
   paid: new RateLimiter(DEFAULT_LIMITS.paidPerClientPerHour, 3_600_000),
   asp: new RateLimiter(20, 3_600_000),
   names: new RateLimiter(5, 3_600_000),
-  archive: new RateLimiter(6, 3_600_000),
+  archive: new RateLimiter(60, 3_600_000), // 6 chains x retries per app open; extend is deduped + early-returns when fresh
   backupRead: new RateLimiter(60, 3_600_000),
   backupWrite: new RateLimiter(20, 3_600_000),
   activityRead: new RateLimiter(240, 3_600_000),

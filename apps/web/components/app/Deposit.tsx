@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { useWallet } from "./WalletProvider";
 import { useAuto, type DepositChain } from "./AutoShield";
 import { ShareCopy, Steps } from "./ui";
+import { RequestQr } from "./Merchant";
 import type { Step } from "@/lib/wallet/engine";
 import { fmt } from "@/lib/wallet/engine";
 import { fmtStellar } from "@/lib/wallet/stellar-adapter";
@@ -132,9 +133,9 @@ export function useShieldAddress(chain: DepositChain | "sei", asset: AssetId = 2
         setSlots(j.slots ?? []);
         try { localStorage.setItem(SHIELD_CACHE, JSON.stringify({ receiver, vaults: j.shieldAddresses })); } catch {}
       } else if (!shield && !derivedEscrowAddress(chain, receiver, asset)) {
-        setError("Shield address couldn't load. Check connection and reopen Add. The fallback address below still works.");
+        setError(`Shield address couldn't load${typeof j.error === "string" ? `: ${j.error}` : ""}. Tap Retry. The fallback address below still works.`);
       }
-    }).catch(() => { if (live && !shield && !derivedEscrowAddress(chain, receiver, asset)) setError("Shield address couldn't load. Check connection and reopen Add. The fallback address below still works."); });
+    }).catch(() => { if (live && !shield && !derivedEscrowAddress(chain, receiver, asset)) setError("Shield address couldn't load. Check connection and tap Retry. The fallback address below still works."); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [receiver, chain, asset, attempt]);
@@ -331,6 +332,7 @@ function ShieldAssetRow({ chain, asset, say }: { chain: DepositChain; asset: Ass
           ? <><p className="field err" role="alert">{error}</p><button className="btn ghost" type="button" onClick={retry}>Retry</button></>
           : <p className="tiny">Loading your {sym} shield address…</p>}
       {warning ? <p className="field err" role="alert">{warning} <button type="button" className="textbtn" onClick={acceptNew}>I rotated it, use the new address</button></p> : null}
+      {shield ? <div style={{ textAlign: "center" }}><RequestQr url={shield} alt={`QR code for your ${NAME[chain]} ${sym} shield address`} /></div> : null}
       {shield ? <ShareCopy value={shield} toast={say} label={`Copy ${NAME[chain]} ${sym} shield address`} /> : null}
     </div>
   );
@@ -388,6 +390,7 @@ export function DepositCard({ chain, say, compact, minimal }: {
           {address
             ? <p className="addr evm" style={{ wordBreak: "break-all" }}>{address}</p>
             : <p className="tiny">Unlock the wallet to see your backup address.</p>}
+          {address ? <div style={{ textAlign: "center" }}><RequestQr url={address} alt={`QR code for your ${name} backup address`} /></div> : null}
           {address ? <ShareCopy value={address} toast={say} label={`Copy ${name} backup address`} /> : null}
           {minimal ? null : <ShieldRotation chain={chain} say={say} hook={shieldHook} />}
         </>
@@ -403,6 +406,7 @@ export function DepositCard({ chain, say, compact, minimal }: {
               ? <><p className="field err" role="alert">{shieldError}</p><button className="btn ghost" type="button" onClick={retryShield}>Retry</button></>
               : <p className="tiny">Loading your shield address…</p>}
           {shieldWarning ? <p className="field err" role="alert">{shieldWarning} <button type="button" className="textbtn" onClick={acceptShield}>I rotated it, use the new address</button></p> : null}
+          {shield ? <div style={{ textAlign: "center" }}><RequestQr url={shield} alt={`QR code for your ${name} shield address`} /></div> : null}
           {shield ? <ShareCopy value={shield} toast={say} label={`Copy ${name} address`} /> : null}
           {minimal ? null : <ShieldRotation chain={chain} say={say} hook={shieldHook} />}
           {minimal ? null : <details>

@@ -72,7 +72,7 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }
   const ask = useRef<AbortController | null>(null);
   useEffect(() => {
     if (phase !== "asking") { setSlow(false); return; }
-    const t = setTimeout(() => setSlow(true), 15_000);
+    const t = setTimeout(() => setSlow(true), 8_000);
     return () => clearTimeout(t);
   }, [phase]);
   const stopAsking = (to: "welcome" | "pass") => {
@@ -103,7 +103,7 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }
       ac.abort(); ask.current = null;
       setPhase("welcome"); setOfferPass(true);
       setMsg("No passkey prompt came up on this device. Try again, or use a passphrase.");
-    }, 60_000);
+    }, 30_000);
     const r = await createPasskey(ac.signal);
     clearTimeout(quit);
     if (ask.current !== ac) return; // the person stopped waiting; this answer is stale
@@ -181,7 +181,7 @@ export function StartFlow({ context, onWallet, onRestore, onWarm, notice, lead }
     : context === "request" ? "Tap Start and confirm with Face ID or your fingerprint. That makes your wallet on this phone. Nothing moves until you choose to pay."
     : context === "pos" ? "Make your wallet with one tap and the till opens next. Customers pay from any wallet. Sales settle in your private balance."
     : context === "checkout" ? "Make your wallet with one tap and your checkout opens next. Shoppers pay from any wallet. Sales land in your private balance."
-    : "A private payment and settlement layer for people, businesses, and applications. Get paid from any wallet with a payment request, and hold what arrives privately. EVM shield addresses are paused until fixed ones are deployed.";
+    : "A private payment and settlement layer for people, businesses, and applications. Get paid from any wallet with a payment request, and hold what arrives privately. Shield addresses are live on Base, Stellar and Robinhood; Sei, Elysium, BNB and Celo use a backup address for now.";
   return (
     <div className="welcome start-ssr">
       <div style={{ display: "grid", gap: 20 }}>

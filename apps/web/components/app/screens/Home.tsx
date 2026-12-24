@@ -188,7 +188,7 @@ export function Home({ go, goChain }: { go: Go; goChain?: GoChain }) {
           <button className="action" onClick={act("pay")}><span className="ab"><IconSend /></span>Pay</button>
           <button className="action" onClick={act("receive")}><span className="ab"><IconReceive /></span>Receive</button>
           <button className="action" onClick={act("request")}><span className="ab"><IconLink /></span>Request</button>
-          <button className="action" onClick={act("cash")}><span className="ab"><IconScan /></span>Scan</button>
+          <button className="action" onClick={act("scan")}><span className="ab"><IconScan /></span>Scan</button>
         </nav>
         <DepositTrackerBanner />
         {empty ? (
@@ -323,7 +323,7 @@ export function PayHome({ go, payTo, payLink }: { go: Go; payTo: (to: string) =>
             {found.warning ? <p className="field err" role="alert">{found.warning}</p> : <p className="tiny">Check it&apos;s the right person.</p>}
             <button className="btn block" type="button" onClick={() => { confirmPin(found.pinKind, found.pinKey, found.address); location.assign(found.url); }}>Yes, pay {found.name}</button></div>
         ) : <button className="btn block" type="button" onClick={() => void submit()} disabled={busy}>{busy ? "Looking up…" : "Continue"}</button>}
-        <button className="btn ghost block" type="button" onClick={() => go("cash")}><IconScan width={18} height={18} /> Scan QR code</button>
+        <button className="btn ghost block" type="button" onClick={() => go("scan")}><IconScan width={18} height={18} /> Scan QR code</button>
         {recent.length ? (<>
           <div className="h-sec"><h3>Recent people</h3></div>
           <ul className="list">
