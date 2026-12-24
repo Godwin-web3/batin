@@ -63,6 +63,7 @@ export default function BenchProve() {
           cap4 ? "Depth-27, worker threads capped at 4." : "Depth 20 vs 27, real worker path, interleaved runs.",
           ...lines,
           `Phone: ${model || "(model not entered)"}. Cores reported: ${hardwareConcurrency ?? "unknown"}.`,
+          `Cross-origin isolated: ${typeof crossOriginIsolated !== "undefined" ? crossOriginIsolated : "unknown"}; SharedArrayBuffer: ${typeof SharedArrayBuffer !== "undefined"}.`,
           "Screenshot this and send it to Broski with your phone model.",
         ].join("\n"),
       );

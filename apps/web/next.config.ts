@@ -30,6 +30,11 @@ const security = [
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), publickey-credentials-get=(self), publickey-credentials-create=(self)" },
   { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
   { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+  // Perf slice 2: COOP alone does not make the page cross-origin isolated,
+  // so SharedArrayBuffer was unavailable and ffjavascript proving ran
+  // single-threaded on phones. credentialless enables isolation (and the
+  // prover thread pool) without requiring CORP headers from RPC endpoints.
+  { key: "Cross-Origin-Embedder-Policy", value: "credentialless" },
   // Next injects its bootstrap without a nonce, and the prover runs wasm in a same-origin worker.
   // 'unsafe-inline' stays for those scripts and for style attributes. Third-party origins stay blocked.
   { key: "Content-Security-Policy", value: [

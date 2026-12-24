@@ -25,3 +25,20 @@ zkey inside groth16.prove with no public parsed-key cache; options are
 a WASM/native prover (rapidsnark-style) or a forked snarkjs with cached
 parsed proving key. That is the only path likely to move phone proof
 from ~13s toward <5s; batching/caching cannot.
+
+## Slice 2 — prover threading (preview)
+
+Found: COOP same-origin was set but no COEP, so pages were not
+cross-origin isolated, SharedArrayBuffer was unavailable, and
+ffjavascript multiexp ran single-threaded on phones. Added
+Cross-Origin-Embedder-Policy: credentialless and bench diagnostics
+(crossOriginIsolated / SharedArrayBuffer). Phone effect unproven until
+Godwin re-runs /bench/prove; if isolation breaks RPC/passkey on his
+phone, revert this header only.
+
+Faster-prover options checked 2026-12-24: rapidsnark (iden3) is
+C++/assembly native (host/Android/iOS), no maintained browser WASM
+package found; mopro/rust-rapidsnark is native mobile. So for the web
+app the lever is threaded snarkjs via cross-origin isolation (above),
+not rapidsnark, unless Batin ships a native app. Witness optimisation
+is not the bottleneck (~0.17s VM vs ~4.8s prove).
