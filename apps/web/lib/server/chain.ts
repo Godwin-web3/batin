@@ -4,11 +4,13 @@ import "server-only";
 import { createPublicClient, createWalletClient, http, keccak256, encodeAbiParameters, type Hex, type PublicClient } from "viem";
 import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 import { ATLANTIC_2, BATIN_POOL_ABI, BATIN_POOL_ABI_V2, callArgs, isKnownRoot, isSpent, poolAbiFor, poolFunctionName, type ProvedTx } from "@batin/sdk";
-import { CONTRACTS, NETWORK } from "@/lib/config";
+import { CONTRACTS, LEGACY_POOLS, NETWORK } from "@/lib/config";
 import { readLeafFeeWei, transactValue } from "@/lib/wallet/leaf-fee";
 import { isProductionEnv, keyRolesHealth, resolveRoleKey, seedSeparationHealth, WEB_ROLE_ENV } from "./key-separation-core";
 
 export const POOL = CONTRACTS.pool as Hex;
+/** Legacy depth-20 Sei pool: ASP approval exists only for pending deposits there. */
+export const LEGACY_POOL = LEGACY_POOLS.sei.pool as Hex;
 let _client: PublicClient | null = null;
 export function client(): PublicClient {
   return (_client ??= createPublicClient({ chain: ATLANTIC_2, transport: http(NETWORK.rpc, { retryCount: 2, timeout: 15_000 }) }) as PublicClient);
@@ -112,7 +114,7 @@ export const relayChain = {
 
 export type DepositState = 0 | 1 | 2 | 3;
 export async function readDeposit(id: bigint) {
-  const d = (await client().readContract({ address: POOL, abi: BATIN_POOL_ABI, functionName: "deposits", args: [id] })) as any;
+  const d = (await client().readContract({ address: LEGACY_POOL, abi: BATIN_POOL_ABI, functionName: "deposits", args: [id] })) as any;
   const arr = Array.isArray(d) ? d : [d.commitmentsHash, d.depositor, d.assetId, d.state, d.amount];
   return { commitmentsHash: arr[0] as Hex, depositor: arr[1] as Hex, assetId: Number(arr[2]), state: Number(arr[3]) as DepositState, amount: BigInt(arr[4]) };
 }
@@ -153,7 +155,7 @@ export async function approveDeposits(items: { id: bigint; c0: Hex; c1: Hex; out
   const wallet = createWalletClient({ chain: ATLANTIC_2, transport: http(NETWORK.rpc), account: acct });
   const variable = items.some((i) => i.outputCount !== undefined);
   const { request } = await client().simulateContract({
-    address: POOL, abi: variable ? BATIN_POOL_ABI_V2 : BATIN_POOL_ABI, functionName: "approve", account: acct,
+    address: LEGACY_POOL, abi: variable ? BATIN_POOL_ABI_V2 : BATIN_POOL_ABI, functionName: "approve", account: acct,
     args: (variable
       ? [items.map((i) => i.id), items.map((i) => [i.c0, i.c1]), items.map((i) => i.outputCount ?? 2n)]
       : [items.map((i) => i.id), items.map((i) => [i.c0, i.c1])]) as any,

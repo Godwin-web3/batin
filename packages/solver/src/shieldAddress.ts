@@ -69,6 +69,19 @@ export const ESCROW_FACTORIES: Record<string, { factory: Hex; poseidon5: Hex }> 
 export interface EscrowAssetCfg { factory: Hex; token: Hex; poseidon5: Hex; maxFeeAbs: string }
 export interface EscrowChainCfg { pool: Hex; assets: Record<string, EscrowAssetCfg> }
 export const DEFAULT_ESCROW_REGISTRY: Record<string, EscrowChainCfg> = {
+  // Redeployed 2026-12-24 depth-27 pools (asset 2 USDC factories).
+  sei: {
+    pool: "0x5c21f349Ce0C2e3156aAc55a094B84789d46F673",
+    assets: { "2": { factory: "0x3a80A5ed68f886A32f1ead4F00D8a80Af4150A9B", token: "0x4fCF1784B31630811181f670Aea7A7bEF803eaED", poseidon5: "0xd87c6a7530d172f84053fd8e78be031523c3749b", maxFeeAbs: "1000000" } },
+  },
+  elysium: {
+    pool: "0x2E8E84011E50933a7e27dc34d36a3F6353dBE04e",
+    assets: { "2": { factory: "0xC24E1B0963979b309faaA05F3B28E238E86cab47", token: "0x6A57A748771f2d499E4B499B51075feB382218A2", poseidon5: "0x7a19d4b82bd07d778dccffbecdd2ebb7106f955b", maxFeeAbs: "1000000" } },
+  },
+  bnb: {
+    pool: "0xd8048a234ad66586c70Fd71dCAe04049217e2330",
+    assets: { "2": { factory: "0x8b3fF82D02C976FD1929e91249cF88419BA2120A", token: "0x6A57A748771f2d499E4B499B51075feB382218A2", poseidon5: "0x2ef273470de68ca8642112b82c61e61dbf8eccf4", maxFeeAbs: "1000000" } },
+  },
   base: {
     pool: "0xCbdDF68bb92B75e094533de26b0e287b9fB435BF",
     assets: {
@@ -159,8 +172,16 @@ export function escrowFeeAction(input: {
   }
   return "wait"; // None: RPC lag right after the sweep; look again next cycle
 }
+/** Legacy depth-20 pools: old escrow/vault sweeps still land here. */
+const LEGACY_POOLS: Record<string, Hex> = {
+  sei: "0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D",
+  base: "0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27",
+  elysium: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca",
+  bnb: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca",
+  celo: "0x4451f9364AC7CF3f4a1791b6C613F471A969AB45",
+};
 const CHAINS: Record<string, { id: number; rpc: string; usdc: Hex; pool: Hex }> = {
-  sei: { id: 1328, rpc: "https://evm-rpc-testnet.sei-apis.com", usdc: "0x4fCF1784B31630811181f670Aea7A7bEF803eaED", pool: "0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D" },
+  sei: { id: 1328, rpc: "https://evm-rpc-testnet.sei-apis.com", usdc: "0x4fCF1784B31630811181f670Aea7A7bEF803eaED", pool: "0x5c21f349Ce0C2e3156aAc55a094B84789d46F673" }, // depth-27 pool 2026-12-24; legacy escrows derive from ESCROW_FACTORIES + legacy pool below
   base: { id: 84532, rpc: "https://base-sepolia-rpc.publicnode.com", usdc: "0x036CbD53842c5426634e7929541eC2318f3dCF7e", pool: "0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27" },
   elysium: { id: 99801, rpc: "https://testnet-rpc.elysium.kinetiq.xyz", usdc: "0x6A57A748771f2d499E4B499B51075feB382218A2", pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca" },
   bnb: { id: 97, rpc: "https://bsc-testnet-rpc.publicnode.com", usdc: "0x6A57A748771f2d499E4B499B51075feB382218A2", pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca" },
@@ -447,7 +468,7 @@ export class ShieldAddresses {
     const out: Record<string, string> = {};
     for (const [name, cfg] of Object.entries(ESCROW_FACTORIES)) {
       out[name] = escrowShieldAddress(
-        { factory: cfg.factory, pool: CHAINS[name].pool, usdc: CHAINS[name].usdc, poseidon5: cfg.poseidon5 },
+        { factory: cfg.factory, pool: LEGACY_POOLS[name] ?? CHAINS[name].pool, usdc: CHAINS[name].usdc, poseidon5: cfg.poseidon5 },
         ownerPub, decoded.viewPub, BigInt(slot));
     }
     return out;
@@ -1021,7 +1042,7 @@ export class ShieldAddresses {
     }).then((v) => v as bigint).catch(() => bal);
     if (available < MIN) return;
     const amount = available > MAX ? MAX : available;
-    const leafFeeWei = await readLeafFeeWei(pub as never, cfg.pool);
+    const leafFeeWei = await readLeafFeeWei(pub as never, LEGACY_POOLS[chainName] ?? cfg.pool);
     const blinding = randomField();
     const proof = await this.#prover.prove({ chain: chainName, amount: amount.toString(), receiver }, blinding);
     const [pr, ar, ex] = proof.callArgs as any;
@@ -1033,7 +1054,7 @@ export class ShieldAddresses {
     });
     const rc = await pub.waitForTransactionReceipt({ hash: sh });
     if (rc.status !== "success") throw new Error(`escrow sweep reverted ${sh}`);
-    const depId = this.#depositId(rc.logs, cfg.pool, proof.commitments[0]);
+    const depId = this.#depositId(rc.logs, LEGACY_POOLS[chainName] ?? cfg.pool, proof.commitments[0]);
     console.log(`shield-address escrow swept ${amount} on ${chainName} escrow=${escrow} tx=${sh} deposit=${depId}`);
     this.#record(receiver, chainName, 2, amount, sh, depId);
     if (depId !== null)
@@ -1104,14 +1125,14 @@ export class ShieldAddresses {
     }
     // ShieldVault.sweep is payable: front the pool leaf fee, forwarded
     // verbatim to pool.shield (wrong value reverts in the pool).
-    const leafFeeWei = await readLeafFeeWei(pub as never, cfg.pool);
+    const leafFeeWei = await readLeafFeeWei(pub as never, LEGACY_POOLS[chainName] ?? cfg.pool);
     const sh = await wal.writeContract({
       address: vault, abi: VAULT_ABI, functionName: "sweep", args: [proof.calldata as Hex, amount],
       value: shieldValue(2n, amount, leafFeeWei),
     });
     const rc = await pub.waitForTransactionReceipt({ hash: sh });
     if (rc.status !== "success") throw new Error(`sweep reverted ${sh}`);
-    const depId = this.#depositId(rc.logs, cfg.pool, proof.commitments[0]);
+    const depId = this.#depositId(rc.logs, LEGACY_POOLS[chainName] ?? cfg.pool, proof.commitments[0]);
     console.log(`shield-address swept ${amount} on ${chainName} vault=${vault} tx=${sh} deposit=${depId}`); this.#record(receiver,chainName,2,amount,sh,depId);
     if (depId !== null) await this.#approveOrQueue(chainName, depId, proof.commitments);
   }
@@ -1151,7 +1172,7 @@ export class ShieldAddresses {
     if (rc.status !== "success") throw new Error(`sei sweep reverted ${sh}`);
     const depId = this.#depositId(rc.logs, cfg.pool, proof.commitments[0]);
     console.log(`shield-address swept ${amount} on sei eoa=${acct.address} tx=${sh} deposit=${depId}`); this.#record(receiver,"sei",2,amount,sh,depId);
-    if (depId !== null) await this.#approveOrQueue("sei", depId, proof.commitments);
+    // Instant shield on the depth-27 Sei pool: no ASP approval stage.
   }
 
   /** Stellar: operator account shields to the receiver, ASP auto-approves. */

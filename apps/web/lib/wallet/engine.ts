@@ -14,7 +14,7 @@ import { depositIdFromLogs } from "./deposit-log";
 import { readAmount } from "./amount-text";
 import { syncPoolEvents, type SyncInfo } from "./events";
 import { workerProver, type ProveProgress } from "./prover";
-import { CONTRACTS, NETWORK, BASE_CONTRACTS, BASE_NETWORK, ELYSIUM_CONTRACTS, ELYSIUM_NETWORK, BNB_CONTRACTS, BNB_NETWORK, CELO_CONTRACTS, CELO_NETWORK, CELO_SEPOLIA, ROBINHOOD_CONTRACTS, ROBINHOOD_NETWORK, ASSETS, chainAsset, chainAssets, chainAssetSymbol, type AssetId, type ChainKey } from "@/lib/config";
+import { CONTRACTS, LEGACY_POOLS, NETWORK, BASE_CONTRACTS, BASE_NETWORK, ELYSIUM_CONTRACTS, ELYSIUM_NETWORK, BNB_CONTRACTS, BNB_NETWORK, CELO_CONTRACTS, CELO_NETWORK, CELO_SEPOLIA, ROBINHOOD_CONTRACTS, ROBINHOOD_NETWORK, ASSETS, chainAsset, chainAssets, chainAssetSymbol, type AssetId, type ChainKey } from "@/lib/config";
 import { capProblem } from "./caps";
 import { readLeafFeeWei, shieldValue } from "./leaf-fee";
 export { readLeafFeeWei } from "./leaf-fee";
@@ -156,8 +156,38 @@ export class AppWallet extends BatinWallet {
 
 export function openWallet(seed: Uint8Array, client: PublicClient, onProve?: (p: ProveProgress) => void) {
   const keys = deriveKeys(seed);
-  const w = new AppWallet(keys, { client, prover: workerProver(onProve), pool: POOL, chainId: BigInt(NETWORK.chainId), fromBlock: BigInt(CONTRACTS.deployBlock) });
+  // Sei pool redeployed 2026-12-24: depth-27 multi-asset, instant shield.
+  const w = new AppWallet(keys, {
+    client, prover: workerProver(onProve, CONTRACTS.depth), pool: POOL,
+    chainId: BigInt(NETWORK.chainId), fromBlock: BigInt(CONTRACTS.deployBlock),
+    depth: CONTRACTS.depth, variableOutputs: true,
+  });
+  w.syncOpts = { chunk: 2000n, archive: true, depth: CONTRACTS.depth };
+  w.escrowChain = "sei";
+  w.generation = 3;
   return { wallet: w, address: encodeAddress({ ownerPub: keys.ownerPub, viewPub: keys.viewPub }) };
+}
+
+/** Legacy depth-20 pool wallet (Sei/Elysium/BNB, superseded 2026-12-24),
+ *  for emergency-exit rescue of old notes only. Same keys, old pool,
+ *  depth-20 prover. Old notes never move to the new pool by themselves;
+ *  exit to a public address, then shield into the new pool if wanted. */
+export function openLegacyWallet(chain: "sei" | "elysium" | "bnb", keys: AccountKeys, onProve?: (p: ProveProgress) => void): AppWallet {
+  const legacy = LEGACY_POOLS[chain];
+  const spec = {
+    sei: { chain: ATLANTIC_2, rpc: NETWORK.rpc, chainId: NETWORK.chainId, chunk: 2000n },
+    elysium: { chain: ELYSIUM_TESTNET, rpc: ELYSIUM_NETWORK.rpc, chainId: ELYSIUM_NETWORK.chainId, chunk: 2000n },
+    bnb: { chain: BNB_TESTNET, rpc: BNB_NETWORK.rpc, chainId: BNB_NETWORK.chainId, chunk: 9000n },
+  }[chain];
+  const client = createPublicClient({ chain: spec.chain, transport: http(spec.rpc, { retryCount: 2, timeout: 20_000 }) }) as PublicClient;
+  const w = new AppWallet(keys, {
+    client, prover: workerProver(onProve, 20), pool: legacy.pool as Hex,
+    chainId: BigInt(spec.chainId), fromBlock: BigInt(legacy.deployBlock),
+    allowOtherPool: true, useArchive: false, logChunk: spec.chunk, depth: 20,
+  });
+  w.syncOpts = { chunk: spec.chunk, archive: false, depth: 20 };
+  w.generation = 1;
+  return w;
 }
 
 /**
@@ -460,10 +490,12 @@ const baseOps = makeEvmChainOps({
 const elysiumOps = makeEvmChainOps({
   id: "elysium", label: "Elysium", article: "an",
   chain: ELYSIUM_TESTNET, network: ELYSIUM_NETWORK, contracts: ELYSIUM_CONTRACTS, logChunk: 2000n, gasName: "Elysium testnet HYPE",
+  depth: ELYSIUM_CONTRACTS.depth, generation: ELYSIUM_CONTRACTS.generation,
 });
 const bnbOps = makeEvmChainOps({
   id: "bnb", label: "BNB", article: "a",
   chain: BNB_TESTNET, network: BNB_NETWORK, contracts: BNB_CONTRACTS, logChunk: 9000n, gasName: "BNB testnet tBNB",
+  depth: BNB_CONTRACTS.depth, generation: BNB_CONTRACTS.generation,
 });
 // Celo Sepolia uses real testnet USDC, counted in the unified total like Base.
 const celoOps = makeEvmChainOps({
@@ -772,33 +804,24 @@ export async function deposit(
     report("allow", "done");
   }
 
+  // Instant shield (depth-27 multi-asset pool, no ASP): leaves insert in
+  // this same transaction; no pending state, no approval service, and so
+  // no refund hold either (holdForRefundTest is legacy-pool only now).
   report("submit", "active");
-  const hash = await send(f, client, { address: POOL, abi: BATIN_POOL_ABI, functionName: "shield", args: callArgs(tx) as any, value: shieldValue(BigInt(asset), amount, leafFeeWei) });
+  const hash = await send(f, client, { address: POOL, abi: poolAbiFor(tx, 3), functionName: "shield", args: callArgs(tx) as any, value: shieldValue(BigInt(asset), amount, leafFeeWei) });
   const rc = await client.waitForTransactionReceipt({ hash });
   if (rc.status !== "success") throw new OpError("The deposit transaction reverted.", hash);
-  const id = depositIdFromLogs(rc.logs, BATIN_POOL_ABI as Abi);
-  report("submit", "done", "pending");
-
-  if (opts.holdForRefundTest) {
-    report("approve", "skipped", "held for a refund test");
-    await w.sync(rc.blockNumber);
-    return { id, hash };
-  }
-  report("approve", "active", "asking the testnet approval service");
-  const approvedHash = await requestApproval(id, tx.commitments);
-  for (let i = 0; i < 60; i++) {
-    const d = (await client.readContract({ address: POOL, abi: BATIN_POOL_ABI, functionName: "deposits", args: [id] })) as any;
-    const state = Number(Array.isArray(d) ? d[3] : d.state);
-    if (state === 2) break;
-    if (state === 3) throw new OpError("This deposit was refunded instead.");
-    await new Promise((r) => setTimeout(r, 1500));
-    if (i === 59) throw new OpError("Approval is taking longer than usual.", "Your deposit is safe and pending. You can wait, or refund it from Activity.");
-  }
-  report("approve", "done");
+  const shielded = rc.logs
+    .map((l) => { try { return decodeEventLog({ abi: poolAbiFor(tx, 3) as Abi, data: l.data, topics: l.topics }); } catch { return null; } })
+    .find((d) => d?.eventName === "Shielded");
+  const id = shielded ? BigInt((shielded.args as any).firstLeafIndex) : -1n;
+  if (id < 0n) throw new OpError("The deposit landed but its leaf index couldn't be read.", `Deposit transaction ${hash}. Sync to see your private balance.`);
+  report("submit", "done", "shielded");
+  report("approve", "done", "instant — no approval wait");
   report("final", "active");
-  await w.sync();
+  await w.sync(rc.blockNumber);
   report("final", "done");
-  return { id, hash, approvedHash };
+  return { id, hash };
 }
 
 const fmtEth = (v: bigint) => Number(formatUnits(v, 18)).toFixed(6).replace(/0+$/, "").replace(/\.$/, ".0");
@@ -1060,32 +1083,22 @@ export async function depositElysium(
     if (rc.status !== "success") throw new OpError(`The ${reg.symbol} approval failed on-chain.`);
   }
   report("allow", "done");
+  // Instant shield (depth-27 multi-asset pool, no ASP).
   report("submit", "active");
-  const hash = await sendEly({ address: ELYSIUM_POOL, abi: BATIN_POOL_ABI, functionName: "shield", args: callArgs(tx) as any, value: shieldValue(BigInt(asset), amount, leafFeeWei) });
+  const hash = await sendEly({ address: ELYSIUM_POOL, abi: poolAbiFor(tx, 3), functionName: "shield", args: callArgs(tx) as any, value: shieldValue(BigInt(asset), amount, leafFeeWei) });
   const rc = await client.waitForTransactionReceipt({ hash });
   if (rc.status !== "success") throw new OpError("The deposit transaction reverted on Elysium.", hash);
-  const id = depositIdFromLogs(rc.logs, BATIN_POOL_ABI as Abi);
-  if (id < 0n) {
-    throw new OpError("The deposit landed on Elysium but its id couldn't be read, so approval wasn't requested.", `Deposit transaction ${hash}. Your ${reg.symbol} is pending in the pool, not lost; only the account that deposited can refund it.`);
-  }
-  report("submit", "done", "pending");
-  report("approve", "active", "asking the testnet approval service");
-  const approvedHash = await requestElysiumApproval(id, tx.commitments);
-  for (let i = 0; i < 60; i++) {
-    const d = (await client.readContract({ address: ELYSIUM_POOL, abi: BATIN_POOL_ABI, functionName: "deposits", args: [id] })) as any;
-    const state = Number(Array.isArray(d) ? d[3] : d.state);
-    if (state === 2) break;
-    if (state === 3) throw new OpError("This deposit was refunded instead.");
-    if (i === 59) {
-      throw new OpError("Approval is taking longer than usual.", `Your deposit (#${id}) is safe and pending on Elysium. It becomes spendable once approved; only the account that deposited can refund it meanwhile.`);
-    }
-    await new Promise((r) => setTimeout(r, 1500));
-  }
-  report("approve", "done");
+  const shielded = rc.logs
+    .map((l) => { try { return decodeEventLog({ abi: poolAbiFor(tx, 3) as Abi, data: l.data, topics: l.topics }); } catch { return null; } })
+    .find((d) => d?.eventName === "Shielded");
+  const id = shielded ? BigInt((shielded.args as any).firstLeafIndex) : -1n;
+  if (id < 0n) throw new OpError("The deposit landed on Elysium but its leaf index couldn't be read.", `Deposit transaction ${hash}. Sync to see your private balance.`);
+  report("submit", "done", "shielded");
+  report("approve", "done", "instant — no approval wait");
   report("final", "active");
-  await w.sync();
+  await w.sync(rc.blockNumber);
   report("final", "done");
-  return { id, hash, approvedHash, from };
+  return { id, hash, from };
 }
 
 /** Asks the solver (Elysium ASP poster) to admit a pending Elysium deposit. Idempotent. */
@@ -1170,32 +1183,22 @@ export async function depositBnb(
     if (rc.status !== "success") throw new OpError(`The ${reg.symbol} approval failed on-chain.`);
   }
   report("allow", "done");
+  // Instant shield (depth-27 multi-asset pool, no ASP).
   report("submit", "active");
-  const hash = await sendBnb({ address: BNB_POOL, abi: BATIN_POOL_ABI, functionName: "shield", args: callArgs(tx) as any, value: shieldValue(BigInt(asset), amount, leafFeeWei) });
+  const hash = await sendBnb({ address: BNB_POOL, abi: poolAbiFor(tx, 3), functionName: "shield", args: callArgs(tx) as any, value: shieldValue(BigInt(asset), amount, leafFeeWei) });
   const rc = await client.waitForTransactionReceipt({ hash });
   if (rc.status !== "success") throw new OpError("The deposit transaction reverted on BNB.", hash);
-  const id = depositIdFromLogs(rc.logs, BATIN_POOL_ABI as Abi);
-  if (id < 0n) {
-    throw new OpError("The deposit landed on BNB but its id couldn't be read, so approval wasn't requested.", `Deposit transaction ${hash}. Your ${reg.symbol} is pending in the pool, not lost; only the account that deposited can refund it.`);
-  }
-  report("submit", "done", "pending");
-  report("approve", "active", "asking the testnet approval service");
-  const approvedHash = await requestBnbApproval(id, tx.commitments);
-  for (let i = 0; i < 60; i++) {
-    const d = (await client.readContract({ address: BNB_POOL, abi: BATIN_POOL_ABI, functionName: "deposits", args: [id] })) as any;
-    const state = Number(Array.isArray(d) ? d[3] : d.state);
-    if (state === 2) break;
-    if (state === 3) throw new OpError("This deposit was refunded instead.");
-    if (i === 59) {
-      throw new OpError("Approval is taking longer than usual.", `Your deposit (#${id}) is safe and pending on BNB. It becomes spendable once approved; only the account that deposited can refund it meanwhile.`);
-    }
-    await new Promise((r) => setTimeout(r, 1500));
-  }
-  report("approve", "done");
+  const shielded = rc.logs
+    .map((l) => { try { return decodeEventLog({ abi: poolAbiFor(tx, 3) as Abi, data: l.data, topics: l.topics }); } catch { return null; } })
+    .find((d) => d?.eventName === "Shielded");
+  const id = shielded ? BigInt((shielded.args as any).firstLeafIndex) : -1n;
+  if (id < 0n) throw new OpError("The deposit landed on BNB but its leaf index couldn't be read.", `Deposit transaction ${hash}. Sync to see your private balance.`);
+  report("submit", "done", "shielded");
+  report("approve", "done", "instant — no approval wait");
   report("final", "active");
-  await w.sync();
+  await w.sync(rc.blockNumber);
   report("final", "done");
-  return { id, hash, approvedHash, from };
+  return { id, hash, from };
 }
 
 /** Asks the solver (Bnb ASP poster) to admit a pending Bnb deposit. Idempotent. */

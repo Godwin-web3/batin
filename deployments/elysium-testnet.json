@@ -1,16 +1,34 @@
 {
   "WARNING": "TESTNET ONLY. NOT FOR PRODUCTION: single-party hackathon/testnet trusted setup, unaudited, MockUSDC (no canonical testnet USDC). Separate anonymity set.",
+  "redeploy20261224": {
+    "note": "Depth-27 multi-asset pool, instant shield, no ASP. Same circuit/verifier generation as Base Sepolia. Asset 1 native, asset 2 MockUSDC. Legacy depth-20 pool below is exit-only: notes did not move, separate frozen anonymity set, app exits via Settings > Emergency exit > Old pool.",
+    "BatinPool": "0x2E8E84011E50933a7e27dc34d36a3F6353dBE04e",
+    "Groth16Verifier": "0xB98fC3CbE461A0f2Fbb6a2F11E812A2FA3973a94",
+    "deployBlock": 38018803,
+    "poolDeployTx": "0xbdd1624818b4aaca57833d8251d77b25c4ae34dcedcc4ac76e47bbf94fbf699a",
+    "verifierDeployTx": "0x2190eec7f33e529da4af09ca0a8935b3b1e653d252872b1705b75c13a7e3d6e9",
+    "escrowFactoryAsset2": "0xC24E1B0963979b309faaA05F3B28E238E86cab47",
+    "escrowFactoryTx": "0x1b2fdc972a22688164a09fe4f648e0b387e2bf2af77f61c536c523eef72e7a3d",
+    "poseidon5": "0x7a19d4b82bd07d778dccffbecdd2ebb7106f955b",
+    "MockUSDC": "0x6A57A748771f2d499E4B499B51075feB382218A2",
+    "script": "packages/contracts/script/DeployRedeployTestnetPool.s.sol + DeployEscrowFactories.s.sol",
+    "proofScript": "packages/e2e/scripts/redeploy-pool-proof.ts",
+    "proof": {
+      "note": "redeploy-pool-proof.ts elysium: all asserts passed (shield 0.012, send, claim link, withdraw, emergency exit, escrow sweep + scan recovery).",
+      "txs": {
+        "shield": "0x35c4812a74096111dadab1391eaf260178040f33176a5d678ff10d8475e86f9e",
+        "privateSend": "0xc2e9a847b97c3c4d4d8ab7dce88ecfbcb2b7272c492d90770bb15a2fc3acce2a",
+        "claimLink": "0x6673aaaa04ecdb27689fc0f1d11738ad2ba3d8aeb54a6cfeba9c744f50a51a90",
+        "withdraw": "0x57bab8bcf2619ad5a009daf40eb14788bf018ee64f2bea26eab51785c20c51d6",
+        "emergencyExit": "0xae7a4b72f64e9c56621f960948f174986647b97e5390f1d9530e2336daa7f0b0",
+        "escrowSweep": "0xe64ed90f2bc176b159034f46cc63ce11fada13cf4c5faffa21fe6fc12b62735f"
+      }
+    }
+  },
   "chainId": 99801,
   "network": "Elysium testnet",
   "deployedAt": "2026-12-15",
   "rpc": "https://testnet-rpc.elysium.kinetiq.xyz",
-  "current": {
-    "BatinPool": "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca",
-    "MockUSDC": "0x6A57A748771f2d499E4B499B51075feB382218A2",
-    "Groth16Verifier": "0x4451f9364AC7CF3f4a1791b6C613F471A969AB45",
-    "PoseidonT3": "0x7E2364aF14A317EdCc107ECbC64C6BeD10A62614",
-    "deployTx": "0x564cbd79f8bcba105164974109b2bb6bb28f83bf6bc71b4e341455a01b32f012"
-  },
   "funding": {
     "note": "0.1 test HYPE sent on HyperEVM testnet (998), 0.01 bridged via canonical Inbox depositEth, credited ~1 min",
     "inbox": "0x11178Df40CBf87a4343f4B3F8B09B366ceFA8Ec0",
@@ -37,5 +55,12 @@
   "relay": {
     "note": "Solver Elysium relay sponsors private sends (extAmount<=0) behind ELYSIUM_RELAY=1, MockUSDC, solver-only, no web UI yet. Proof: link 0.2 created 0xf82905dc\u2026, claimed 0xd5c73adc\u2026 (full hashes in solver run records outside repo)."
   },
-  "source": "Spike + deploy script history: batin-elysium-spike/SPIKE-REPORT.md (outside this repo)"
+  "source": "Spike + deploy script history: batin-elysium-spike/SPIKE-REPORT.md (outside this repo)",
+  "legacyDepth20Pool": {
+    "BatinPool": "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca",
+    "MockUSDC": "0x6A57A748771f2d499E4B499B51075feB382218A2",
+    "Groth16Verifier": "0x4451f9364AC7CF3f4a1791b6C613F471A969AB45",
+    "PoseidonT3": "0x7E2364aF14A317EdCc107ECbC64C6BeD10A62614",
+    "deployTx": "0x564cbd79f8bcba105164974109b2bb6bb28f83bf6bc71b4e341455a01b32f012"
+  }
 }

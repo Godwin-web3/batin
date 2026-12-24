@@ -21,7 +21,7 @@ description: What is built, what has been tested, and what has not started.
 | Independent audit | Not started. Required before mainnet. |
 | Public setup ceremony | Not started. Required before mainnet. |
 | Batin token | Not launched. No official token exists. |
-| WalletConnect | Not built. Deferred to late in the roadmap; injected wallets work on request pages today. Plain transfers go to the backup address while EVM shield addresses are paused. |
+| WalletConnect | Not built. Deferred to late in the roadmap; injected wallets work on request pages today. Plain transfers go to the backup address while Celo shield addresses are paused (new ones are live on the other EVM chains). |
 | Mainnet | Not live — NO-GO. Gated on audit, ceremony, stable solver hosting, screening at the edges, emergency exit, and the full go/no-go list in the repo's `docs/mainnet-freeze-checklist.md`. No audit or ceremony has started. |
 | Live health | [/status](/status) details the Sei pool; other pools report in the app sync line. |
 

@@ -15,7 +15,7 @@
 // Ciphertexts of brand-new leaves still cannot be verified server-side;
 // clients treat the archive as a hint and RPC-check the overlap.
 import "server-only";
-import { put, list } from "@vercel/blob";
+import { put, get } from "@vercel/blob";
 import { createPublicClient, http, encodeAbiParameters, keccak256, parseAbiItem, type Hex, type PublicClient } from "viem";
 import { ATLANTIC_2, BASE_SEPOLIA, ELYSIUM_TESTNET, BNB_TESTNET, ROBINHOOD_TESTNET, BATIN_POOL_ABI, fullTreeRoot, TREE_DEPTH } from "@batin/sdk";
 import { CONTRACTS, NETWORK, BASE_CONTRACTS, BASE_NETWORK, ELYSIUM_CONTRACTS, ELYSIUM_NETWORK, BNB_CONTRACTS, BNB_NETWORK, CELO_CONTRACTS, CELO_NETWORK, CELO_SEPOLIA, ROBINHOOD_CONTRACTS, ROBINHOOD_NETWORK } from "@/lib/config";
@@ -26,14 +26,14 @@ export interface Archive { v: 1; pool: string; to: number; logs: RawLog[] }
 
 export type ArchivePool = "sei" | "base" | "elysium" | "bnb" | "celo" | "robinhood";
 export const ARCHIVE_POOLS: Record<ArchivePool, { pool: Hex; deployBlock: number; rpc: string; chain: any; chunk: bigint; depth?: number }> = {
-  sei: { pool: CONTRACTS.pool as Hex, deployBlock: CONTRACTS.deployBlock, rpc: NETWORK.rpc, chain: ATLANTIC_2, chunk: 2000n },
+  sei: { pool: CONTRACTS.pool as Hex, deployBlock: CONTRACTS.deployBlock, rpc: NETWORK.rpc, chain: ATLANTIC_2, chunk: 2000n, depth: 27 },
   // Base archive extends via PublicNode (10,000-block log ranges). With the
   // official 200-block cap the archive fell ~295k blocks behind and extend
   // timed out before writing, so phones faced ~1,500 ranges and sync stalled.
   base: { pool: BASE_CONTRACTS.pool as Hex, deployBlock: BASE_CONTRACTS.deployBlock, rpc: BASE_NETWORK.rpc, chain: BASE_SEPOLIA, chunk: 10_000n, depth: 27 },
-  elysium: { pool: ELYSIUM_CONTRACTS.pool as Hex, deployBlock: ELYSIUM_CONTRACTS.deployBlock, rpc: ELYSIUM_NETWORK.rpc, chain: ELYSIUM_TESTNET, chunk: 2000n },
+  elysium: { pool: ELYSIUM_CONTRACTS.pool as Hex, deployBlock: ELYSIUM_CONTRACTS.deployBlock, rpc: ELYSIUM_NETWORK.rpc, chain: ELYSIUM_TESTNET, chunk: 2000n, depth: 27 },
   // BNB testnet RPC caps eth_getLogs at 10,000 blocks; pool address equals Elysium's (same deployer/nonce, different chain).
-  bnb: { pool: BNB_CONTRACTS.pool as Hex, deployBlock: BNB_CONTRACTS.deployBlock, rpc: BNB_NETWORK.rpc, chain: BNB_TESTNET, chunk: 9000n },
+  bnb: { pool: BNB_CONTRACTS.pool as Hex, deployBlock: BNB_CONTRACTS.deployBlock, rpc: BNB_NETWORK.rpc, chain: BNB_TESTNET, chunk: 9000n, depth: 27 },
   // Celo Sepolia pool (real USDC). Chain-prefixed archive path below.
   celo: { pool: CELO_CONTRACTS.pool as Hex, deployBlock: CELO_CONTRACTS.deployBlock, rpc: CELO_NETWORK.rpc, chain: CELO_SEPOLIA, chunk: 9000n },
   robinhood: { pool: ROBINHOOD_CONTRACTS.pool as Hex, deployBlock: ROBINHOOD_CONTRACTS.deployBlock, rpc: ROBINHOOD_NETWORK.rpc, chain: ROBINHOOD_TESTNET, chunk: 9000n, depth: 27 },
@@ -67,16 +67,17 @@ export async function readArchive(k: ArchivePool = "sei"): Promise<Archive | nul
   if (!archiveConfigured()) return null;
   let a: Archive | null = null;
   try {
-    const { blobs } = await list({ prefix: pathFor(k), limit: 1 });
-    if (blobs[0]) {
-      const r = await fetch(blobs[0].url + "?t=" + Date.now(), { cache: "no-store" });
-      if (r.ok) {
-        const raw = (await r.json()) as Archive;
+    // Direct pathname get(), never list(): list() is a Blob "advanced
+    // request" and the Hobby quota (2,000/month, shared across stores) was
+    // 75% burned by 2026-12-24, largely from this read path (6 pools,
+    // 60s cache, cold instances). get() is a simple operation.
+    const r = await get(pathFor(k), { access: "public", useCache: false });
+    if (r && r.statusCode === 200) {
+        const raw = (await new Response(r.stream).json()) as Archive;
         // Never serve a stored copy that fails bounds/shape/conflict
         // validation; a poisoned blob is treated as no archive (H7).
         const logs = raw?.v === 1 && Number.isInteger(raw.to) ? validateLogs(raw.logs, { maxBlock: raw.to }) : null;
         a = logs ? { ...raw, logs } : null;
-      }
     }
   } catch { a = null; }
   (g.__batinArchives ??= {})[k] = { at: Date.now(), a };

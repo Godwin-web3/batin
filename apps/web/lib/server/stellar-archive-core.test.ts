@@ -7,6 +7,7 @@ import {
   fileStellarArchiveStore,
   stellarArchiveBlobToken,
   stellarArchiveServingEnabled,
+  stellarArchiveBlobSnapshotDue,
   stellarArchiveStoreKind,
 } from "./stellar-archive-core.ts";
 import type { StellarArchive } from "../../../../packages/sdk/src/stellar-archive/index.ts";
@@ -18,7 +19,7 @@ test("serving is flag-gated (public flag or server override)", () => {
   assert.equal(stellarArchiveServingEnabled({ BATIN_STELLAR_ENABLED: "1" }), true);
 });
 
-test("store selection: blob token wins, then supabase, file in dev, unconfigured in prod", () => {
+test("store selection: supabase primary, blob fallback/snapshot, file in dev, unconfigured in prod", () => {
   assert.equal(
     stellarArchiveStoreKind({
       BATIN_SUPABASE_URL: "https://x.supabase.co",
@@ -34,13 +35,13 @@ test("store selection: blob token wins, then supabase, file in dev, unconfigured
       BATIN_SUPABASE_SERVICE_ROLE_KEY: "k",
       NODE_ENV: "production",
     }),
-    "blob",
+    "supabase",
   );
   assert.equal(
     stellarArchiveStoreKind({ BATIN_STELLAR_ARCHIVE_BLOB_TOKEN: "x", NODE_ENV: "production" }),
     "blob",
   );
-  // Vercel's prefixed connection name selects Blob too, and wins over Supabase.
+  // Vercel's prefixed connection name is recognised, but Supabase stays primary.
   assert.equal(
     stellarArchiveStoreKind({
       BATIN_STELLAR_ARCHIVE_READ_WRITE_TOKEN: "x",
@@ -48,7 +49,7 @@ test("store selection: blob token wins, then supabase, file in dev, unconfigured
       BATIN_SUPABASE_SERVICE_ROLE_KEY: "k",
       NODE_ENV: "production",
     }),
-    "blob",
+    "supabase",
   );
   assert.equal(
     stellarArchiveBlobToken({
@@ -100,4 +101,12 @@ test("file store in production refuses the tmpdir fallback instead of losing wri
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("blob snapshot throttle: weekly, only when archive advanced", () => {
+  const week = 7 * 24 * 60 * 60 * 1000;
+  assert.equal(stellarArchiveBlobSnapshotDue(null, 100, 0), true);
+  assert.equal(stellarArchiveBlobSnapshotDue({ at: 0, toLedger: 100 }, 101, week - 1), false);
+  assert.equal(stellarArchiveBlobSnapshotDue({ at: 0, toLedger: 100 }, 101, week), true);
+  assert.equal(stellarArchiveBlobSnapshotDue({ at: 0, toLedger: 100 }, 100, week * 2), false);
 });

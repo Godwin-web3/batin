@@ -24,15 +24,15 @@ type ChainCfg = {
   defaultAssetId?: number;
 };
 const CHAINS: Record<string, ChainCfg> = {
-  sei: { ...DEPLOYMENT, rpc: "https://evm-rpc-testnet.sei-apis.com" },
+  sei: { ...DEPLOYMENT, rpc: "https://evm-rpc-testnet.sei-apis.com", depth: 27, generation: 3 },
   // Depth-27 multi-asset redeploy (2026-12-21): USDC 2 + MockUSDG 3.
   base: {
     ...BASE_SEPOLIA_DEPLOYMENT, rpc: "https://base-sepolia-rpc.publicnode.com",
     depth: 27, generation: 3,
     tokens: { 2: BASE_SEPOLIA_DEPLOYMENT.usdc, 3: BASE_SEPOLIA_DEPLOYMENT.mockUsdg },
   },
-  elysium: { ...ELYSIUM_TESTNET_DEPLOYMENT, rpc: "https://testnet-rpc.elysium.kinetiq.xyz" },
-  bnb: { ...BNB_TESTNET_DEPLOYMENT, rpc: "https://bsc-testnet-rpc.publicnode.com" },
+  elysium: { ...ELYSIUM_TESTNET_DEPLOYMENT, rpc: "https://testnet-rpc.elysium.kinetiq.xyz", depth: 27, generation: 3 },
+  bnb: { ...BNB_TESTNET_DEPLOYMENT, rpc: "https://bsc-testnet-rpc.publicnode.com", depth: 27, generation: 3 },
   // Pool deployed 2026-12-18 at block 44304227 (SDK deployBlock set).
   celo: { ...CELO_SEPOLIA_DEPLOYMENT, rpc: "https://forno.celo-sepolia.celo-testnet.org" },
   // Gen-3 depth-27 instant-shield pool (deployments/robinhood-testnet.json,

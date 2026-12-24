@@ -2,6 +2,38 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-24 (branch feat/redeploy-pools-4chains) — Depth-27 pools redeployed Sei/Elysium/BNB; Celo pending gas
+
+Godwin approved redeploying the four pools that predated instant shield.
+Sei (`0x5c21f349…F673`, block 291722173), Elysium (`0x2E8E8401…04e`,
+38018803) and BNB (`0xd8048a23…330`, 150343371) now run depth-27
+multi-asset no-ASP pools, same circuit/verifier generation as Base, with
+per-asset USDC escrow factories — shield addresses are live on those
+chains again. Celo's deploy is blocked on testnet gas: base fee ~93 gwei
+makes pool+verifier ~0.43 CELO and the deployer held 0.0165; the Celo
+faucet needs a browser/captcha or API key, so Celo stays on its depth-20
+pool with shield addresses paused until funded (~0.5 CELO to the solver
+wallet) and redeployed with the same scripts. SDK/web/solver/archives/
+docs wired to the new pools; deposits shield instantly (no ASP wait),
+relays report generation 3, cross-chain private adapters prove depth 27.
+Old depth-20 notes did not move: each old pool is a separate frozen
+anonymity set, balances exit in-app via Settings → Emergency exit →
+"Old pool", legacy escrow/vault sweeps and ASP approvals for old pending
+deposits keep working. Proof (`packages/e2e/scripts/redeploy-pool-proof.ts`,
+throwaway keys): Elysium + BNB passed shield/send/claim-link/withdraw/
+emergency-exit/escrow-sweep with balance asserts; Sei landed the same
+txs with asserts through exit, final scan assert hit Sei RPC lag.
+Testnet only, unaudited, no circuit change.
+## 2026-12-24 (branch fix/supabase-archive-primary) — Supabase archive primary
+
+Vercel warned Blob Advanced Requests at 75% of the 2,000/month Hobby
+quota (shared across stores). Audit: the Stellar archive's hourly Blob
+write was minor; the EVM archive read path called Blob `list()` (an
+advanced request) per pool on cache miss. Stellar archive is back on
+Supabase as primary (one `stellar-archive-v1` doc, CAS), Blob demoted
+to read fallback + weekly snapshot only, and EVM archive reads use a
+direct-pathname `get()` — no `list()` anywhere in the archive paths.
+
 ## 2026-12-24 (branch fix/archive-sync-cron) — Sync fix + QA pass
 
 Sei/Stellar "Couldn't sync" on device: the Sei event archive had fallen

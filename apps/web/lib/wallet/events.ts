@@ -106,10 +106,10 @@ async function getLogsRetry(client: PublicClient, address: Hex, fromBlock: bigin
 const ARCHIVE = "/api/events/v1";
 // Keyed by chainId:pool — Elysium (99801) and BNB (97) pools share an address.
 const ARCHIVE_POOL_BY_CHAIN: Record<string, string> = {
-  "1328:0xc0a0d2e64cb30afd4128748a34c767fd5cf1598d": "sei",
+  "1328:0x5c21f349ce0c2e3156aac55a094b84789d46f673": "sei",
   "84532:0xcbddf68bb92b75e094533de26b0e287b9fb435bf": "base",
-  "99801:0x301e4ed96fa1a6c40e1d2e750c9687b0bfcf34ca": "elysium",
-  "97:0x301e4ed96fa1a6c40e1d2e750c9687b0bfcf34ca": "bnb",
+  "99801:0x2e8e84011e50933a7e27dc34d36a3f6353dbe04e": "elysium",
+  "97:0xd8048a234ad66586c70fd71dcae04049217e2330": "bnb",
   "11142220:0x4451f9364ac7cf3f4a1791b6c613f471a969ab45": "celo",
   "46630:0x301e4ed96fa1a6c40e1d2e750c9687b0bfcf34ca": "robinhood",
 };

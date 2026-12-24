@@ -73,12 +73,12 @@ export interface WalletOptions {
   useArchive?: boolean;
   /** eth_getLogs block range per request (default 2000). Base Sepolia's public RPC caps it at 200. */
   logChunk?: bigint;
-  /** Pool Merkle depth. Default LEGACY_TREE_DEPTH (20, deployed testnet pools).
-   *  Set MAINNET_TREE_DEPTH (27) only for a depth-27 pool + matching prover. */
+  /** Pool Merkle depth. Default: the shared Sei pool's depth
+   *  (DEPLOYMENT.treeDepth, 27 since the 2026-12-24 redeploy); pass 20
+   *  explicitly for a legacy depth-20 pool, with matching prover artifacts. */
   depth?: number;
   /** 12-input-circuit pool (outputCount / variable insertion / emergency exit).
-   *  Default false: deployed pools are legacy 11-input and always insert both
-   *  outputs. Set true only with a matching pool + prover artifacts. */
+   *  Default: true at depth 27, false at legacy depth 20. */
   variableOutputs?: boolean;
   /** Keep the uniform two-leaf shape for exact private payments/claims
    *  (default true). False saves a leaf and leaks the exact-spend shape bit. */
@@ -124,8 +124,8 @@ export class BatinWallet {
     this.cache = o.cache;
     this.useArchive = o.useArchive ?? (!o.allowOtherPool && o.fromBlock === undefined);
     this.logChunk = o.logChunk;
-    this.depth = o.depth ?? LEGACY_TREE_DEPTH;
-    this.variableOutputs = o.variableOutputs ?? false;
+    this.depth = o.depth ?? (this.pool.toLowerCase() === DEPLOYMENT.pool.toLowerCase() ? DEPLOYMENT.treeDepth : LEGACY_TREE_DEPTH);
+    this.variableOutputs = o.variableOutputs ?? this.depth === 27;
     this.padOutputs = o.padOutputs ?? true;
     assertSharedPool(this.pool, this.chainId, o.allowOtherPool);
   }

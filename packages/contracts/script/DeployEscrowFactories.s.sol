@@ -65,7 +65,11 @@ contract DeployEscrowFactories is Script {
     }
 
     function run() external returns (address poseidon5, address factoryId2, address factoryId3, address batinNames) {
-        require(block.chainid == 84532 || block.chainid == 46630, "Base Sepolia 84532 or Robinhood testnet 46630 only");
+        require(
+            block.chainid == 84532 || block.chainid == 46630 || block.chainid == 1328 || block.chainid == 99801
+                || block.chainid == 97 || block.chainid == 11142220,
+            "supported testnet only"
+        );
         address pool = vm.envAddress("BATIN_POOL");
         require(pool.code.length > 0, "BATIN_POOL has no code");
         uint256 maxFeeAbs = vm.envOr("ESCROW_MAX_FEE_ABS", uint256(1e6));
@@ -139,9 +143,13 @@ contract DeployEscrowFactories is Script {
             assets = new Asset[](2);
             assets[0] = Asset(2, vm.envOr("TOKEN_ID2", BASE_SEPOLIA_USDC));
             assets[1] = Asset(3, vm.envAddress("TOKEN_ID3"));
-        } else {
+        } else if (block.chainid == 46630) {
             assets = new Asset[](1);
             assets[0] = Asset(3, vm.envAddress("TOKEN_ID3"));
+        } else {
+            // Sei / Elysium / BNB / Celo redeploy generation: asset 2 USDC only.
+            assets = new Asset[](1);
+            assets[0] = Asset(2, vm.envAddress("TOKEN_ID2"));
         }
     }
 
