@@ -3,21 +3,17 @@
 // (packages/sdk/src/stellar-archive); this file only decides where the web
 // app keeps its copy and whether the feature is switched on.
 //
-// Storage, mirroring passkey cloud backup:
-//  - BATIN_STELLAR_ARCHIVE_READ_WRITE_TOKEN (the name Vercel creates when a
-//    Blob store is connected with the BATIN_STELLAR_ARCHIVE prefix) or the
-//    legacy BATIN_STELLAR_ARCHIVE_BLOB_TOKEN set: a PRIVATE Vercel Blob
-//    store (its
-//    own store/token — the public EVM archive store cannot hold private
-//    blobs, and the passkey-backup store should not be shared either). The
-//    events themselves are public chain data; private storage just means the
-//    only way out is this app's flag-gated API route, never a raw blob URL.
-//  - else Supabase (BATIN_SUPABASE_URL + BATIN_SUPABASE_SERVICE_ROLE_KEY,
+// Storage (2026-12-24, Godwin's call after the Blob quota warning):
+//  - Supabase first (BATIN_SUPABASE_URL + BATIN_SUPABASE_SERVICE_ROLE_KEY,
 //    already set for solver state): the archive is one doc in the existing
-//    solver_state table. This is the live durable store until a Blob token
-//    is connected under its own env name; connecting a Blob store with the
-//    default BLOB_READ_WRITE_TOKEN would clobber the EVM archive/backup
-//    fallback, so that route needs a prefixed connection.
+//    solver_state table and is the PRIMARY store. Vercel Hobby Blob allows
+//    only 2,000 advanced requests/month shared across every store, so hourly
+//    archive writes there risk blocking passkey/EVM Blob access.
+//  - Blob second: BATIN_STELLAR_ARCHIVE_READ_WRITE_TOKEN (the name Vercel
+//    creates when a Blob store is connected with the BATIN_STELLAR_ARCHIVE
+//    prefix) or the legacy BATIN_STELLAR_ARCHIVE_BLOB_TOKEN: a PRIVATE
+//    Vercel Blob store used as read fallback and a WEEKLY snapshot only
+//    (see stellarArchiveBlobSnapshotDue), never the hourly write path.
 //  - BATIN_STELLAR_ARCHIVE_STORE=file, or non-production: a local JSON file
 //    under .data/stellar-events (dev / manual seeding).
 //    A blob store with nothing in it yet starts from the bundled seed file,
@@ -59,11 +55,26 @@ export function stellarArchiveBlobToken(
 export function stellarArchiveStoreKind(
   env: Record<string, string | undefined> = process.env,
 ): StellarArchiveStoreKind {
-  if (stellarArchiveBlobToken(env)) return "blob";
+  // Supabase is primary even when a Blob token is set: Blob is the weekly
+  // snapshot / read fallback (quota, see header). Blob-only still works.
   if ((env.BATIN_SUPABASE_URL || env.SUPABASE_URL) &&
       (env.BATIN_SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SERVICE_ROLE_KEY)) return "supabase";
+  if (stellarArchiveBlobToken(env)) return "blob";
   if (env.BATIN_STELLAR_ARCHIVE_STORE === "file" || env.NODE_ENV !== "production") return "file";
   return null;
+}
+
+/** Blob snapshot throttle: at most one snapshot put() per week, and only
+ *  when the archive actually advanced since the last snapshot. */
+export const STELLAR_ARCHIVE_BLOB_SNAPSHOT_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
+export function stellarArchiveBlobSnapshotDue(
+  last: { at: number; toLedger: number } | null,
+  archiveToLedger: number,
+  now: number = Date.now(),
+): boolean {
+  if (!last) return true;
+  if (archiveToLedger <= last.toLedger) return false;
+  return now - last.at >= STELLAR_ARCHIVE_BLOB_SNAPSHOT_INTERVAL_MS;
 }
 
 export const stellarArchiveFilePath = (env: Record<string, string | undefined> = process.env) =>
@@ -117,7 +128,7 @@ export function fileStellarArchiveStore(
         if (!allowTmpFallback)
           throw new Error(
             `Stellar archive file store is read-only on this deployment (${String((e as NodeJS.ErrnoException)?.code ?? e)}); ` +
-              "nothing was saved. Set BATIN_STELLAR_ARCHIVE_READ_WRITE_TOKEN (or BATIN_STELLAR_ARCHIVE_BLOB_TOKEN) or the Supabase env for a durable store.",
+              "nothing was saved. Set the Supabase env (primary) or BATIN_STELLAR_ARCHIVE_READ_WRITE_TOKEN for a durable store.",
           );
         await writeJson(tmpCopy, archive);
       }

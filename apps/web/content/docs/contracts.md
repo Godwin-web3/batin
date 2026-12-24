@@ -9,22 +9,24 @@ description: Live Atlantic-2 addresses, verification status, and the pool's inte
 
 | Contract | Address | Verification |
 |---|---|---|
-| BatinPool | [`0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D`](https://testnet.seiscan.io/address/0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D) | Sourcify exact match |
-| Groth16Verifier | [`0x47a494a1D490c719A310c5371E2edd199f49eEB0`](https://testnet.seiscan.io/address/0x47a494a1D490c719A310c5371E2edd199f49eEB0) | Sourcify match (bytecode matches, metadata hash differs) |
+| BatinPool | [`0x5c21f349Ce0C2e3156aAc55a094B84789d46F673`](https://testnet.seiscan.io/address/0x5c21f349Ce0C2e3156aAc55a094B84789d46F673) | source in the repo; not yet on Sourcify |
+| Groth16Verifier | [`0xabe9158801C1FD7C4D4e550c2A44DB324EBb92Cb`](https://testnet.seiscan.io/address/0xabe9158801C1FD7C4D4e550c2A44DB324EBb92Cb) | source in the repo; not yet on Sourcify |
 | PoseidonT3 | [`0x7E2364aF14A317EdCc107ECbC64C6BeD10A62614`](https://testnet.seiscan.io/address/0x7E2364aF14A317EdCc107ECbC64C6BeD10A62614) | Sourcify exact match |
 | USDC (Circle, testnet) | [`0x4fCF1784B31630811181f670Aea7A7bEF803eaED`](https://testnet.seiscan.io/address/0x4fCF1784B31630811181f670Aea7A7bEF803eaED) | — |
 | BatinNames (legacy Sei, not canonical) | [`0x31d63959a43a2F9d823DCA1DA1B52457a4b1AECF`](https://testnet.seiscan.io/address/0x31d63959a43a2F9d823DCA1DA1B52457a4b1AECF) | source in the repo; not yet on Sourcify |
 
-- Deployed 27 Nov 2026. Deploy block (start event scans here): 286080094. Pool deploy tx: [`0x8d37…0f96`](https://testnet.seiscan.io/tx/0x8d3732f3bc9a5c0f9f5563aa230de1a761c8bd6654bb7f733ca32f38d8bc0f96).
-- Circuit: 11 public inputs (`aspRoot` removed). Proofs for this pool do not verify on the retired pool, and the other way round.
-- ASP poster: `0x0D95C73Fb35C8a42b4A812F7E9cc142cB9436D6c` (the deployer; testnet approves everything).
-- Tree depth 20. Caps: 100 SEI or 500 USDC per deposit; 10,000 SEI and 25,000 USDC in the pool. (SEI is gas only in the app — stablecoin-first; the cap is a legacy pool fact.)
+- Redeployed 24 Dec 2026. Deploy block (start event scans here): 291722173. Pool deploy tx: [`0x1584…7458`](https://testnet.seiscan.io/tx/0x158480566e23119436330460be85ea58ce543ca529445657b95d2b3544a37458).
+- Depth-27 multi-asset pool, instant shield, no ASP poster. Assets: native SEI (id 1, gas only in the app) and USDC (id 2). Caps: 100 SEI or 500 USDC per deposit; 10,000 SEI and 25,000 USDC in the pool.
+- USDC escrow factory (shield addresses): `0x3a80A5ed68f886A32f1ead4F00D8a80Af4150A9B`.
+- The previous depth-20 pool `0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D` (deploy block 286080094) is exit-only: notes there did not move, it is a separate frozen anonymity set, and the app exits it via Settings → Emergency exit → "Old pool".
 
-## Base Sepolia and Robinhood Chain testnet (depth 27, no ASP)
+## Other depth-27 pools (no ASP)
 
 - Base Sepolia (84532) pool `0xCbdDF68bb92B75e094533de26b0e287b9fB435BF`, redeployed 21 Dec 2026: depth-27 multi-asset pool, deposits shield instantly with no approval service. Assets: USDC and MockUSDG (`0xE7fC362c1389BfbA9c799E312f31F2F746a53361`, a test token); ETH is gas only. The old depth-20 pool `0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27` is rescue only.
 - Robinhood Chain testnet (46630) pool `0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca`, deployed 21 Dec 2026: depth-27 multi-asset pool, instant shield, no ASP. Asset shown in the app: MockUSDG (`0x6A57A748771f2d499E4B499B51075feB382218A2`, a test token — real Paxos USDG is a mainnet gate); ETH is gas only.
-- Sei, Stellar, Elysium, BNB and Celo remain depth 20 with ASP-approved deposits until they are redeployed.
+- Elysium testnet (99801) pool `0x2E8E84011E50933a7e27dc34d36a3F6353dBE04e`, redeployed 24 Dec 2026 (block 38018803): MockUSDC escrow factory `0xC24E1B0963979b309faaA05F3B28E238E86cab47`. Old depth-20 pool exit-only.
+- BNB Chain testnet (97) pool `0xd8048a234ad66586c70Fd71dCAe04049217e2330`, redeployed 24 Dec 2026 (block 150343371): MockUSDC escrow factory `0x8b3fF82D02C976FD1929e91249cF88419BA2120A`. Old depth-20 pool exit-only.
+- Stellar and Celo remain depth 20 with ASP-approved deposits; Celo's redeploy is pending testnet gas, so Celo shield addresses stay paused.
 - A superseded first pool, `0x4C10…c24A`, holds 0.15 SEI and 1 USDC of smoke-test change and isn't used.
 
 ## Retired pool (until 27 Nov 2026)

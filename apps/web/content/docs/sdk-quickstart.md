@@ -13,7 +13,7 @@ npm install batin-sdk
 
 Testnet only (Sei Atlantic-2). The SDK, circuit and pool are not audited.
 
-The live pool is `DEPLOYMENT` (Atlantic-2, chain 1328, `0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D`, from block 286080094). `BatinWallet` refuses any other pool unless a local test passes `allowOtherPool`. A second pool would be a separate anonymity set. Assets are `1n` (SEI) and `2n` (USDC).
+The live pool is `DEPLOYMENT` (Atlantic-2, chain 1328, `0x5c21f349Ce0C2e3156aAc55a094B84789d46F673`, from block 291722173, depth 27, instant shield, no ASP). Legacy depth-20 pools are in `LEGACY_DEPLOYMENTS` for exit-only rescue. `BatinWallet` refuses any other pool unless a local test passes `allowOtherPool`. A second pool would be a separate anonymity set. Assets are `1n` (SEI) and `2n` (USDC).
 
 > The SDK does **not** bundle a prover. `snarkjs` is GPL-3.0; you pass in a function with the same shape as `snarkjs.groth16.fullProve`. See [Licences](/docs/licences). The circuit does not prove note ciphertexts. `buildTx` runs that check, so build payments through `BatinWallet` rather than a witness of your own.
 

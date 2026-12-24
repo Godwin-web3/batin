@@ -1,9 +1,10 @@
-// Daily backstop for the testnet ASP poster (Vercel cron). Approves deposits left pending in roughly the
+// Daily backstop for the testnet ASP poster (legacy depth-20 Sei pool only;
+// the live pool shields instantly) (Vercel cron). Approves deposits left pending in roughly the
 // last three days, e.g. if a phone lost its connection before asking. Protected by CRON_SECRET.
 import { NextResponse } from "next/server";
 import { parseAbiItem, type Hex } from "viem";
-import { client, approveDeposits, aspAccount, POOL } from "@/lib/server/chain";
-import { CONTRACTS } from "@/lib/config";
+import { client, approveDeposits, aspAccount, LEGACY_POOL } from "@/lib/server/chain";
+import { LEGACY_POOLS } from "@/lib/config";
 import { DEPOSIT_CAP } from "@/lib/wallet/caps";
 import { extendFromRpc, archiveConfigured } from "@/lib/server/archive";
 
@@ -24,12 +25,12 @@ export async function GET(req: Request) {
   const c = client();
   const latest = await c.getBlockNumber();
   let from = latest - 3n * 86_400n * 2n; // ~2.5 blocks/s upper bound, 3 days
-  if (from < BigInt(CONTRACTS.deployBlock)) from = BigInt(CONTRACTS.deployBlock);
+  if (from < BigInt(LEGACY_POOLS.sei.deployBlock)) from = BigInt(LEGACY_POOLS.sei.deployBlock);
   const ranges: [bigint, bigint][] = [];
   for (let a = from; a <= latest; a += 2000n) ranges.push([a, a + 1999n > latest ? latest : a + 1999n]);
   const logs: any[] = [];
   for (let i = 0; i < ranges.length; i += 8) {
-    const part = await Promise.all(ranges.slice(i, i + 8).map(([a, b]) => c.getLogs({ address: POOL, events: EV as any, fromBlock: a, toBlock: b, strict: true })));
+    const part = await Promise.all(ranges.slice(i, i + 8).map(([a, b]) => c.getLogs({ address: LEGACY_POOL, events: EV as any, fromBlock: a, toBlock: b, strict: true })));
     for (const p of part) logs.push(...p);
   }
   const done = new Set(logs.filter((l) => l.eventName !== "DepositPending").map((l) => String(l.args.id)));

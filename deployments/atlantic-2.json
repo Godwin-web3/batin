@@ -1,50 +1,36 @@
 {
   "WARNING": "TESTNET ONLY. NOT FOR PRODUCTION: the verifier comes from a single-party hackathon/testnet trusted setup that its operator could use to forge proofs; contracts are unaudited.",
+  "redeploy20261224": {
+    "note": "Depth-27 multi-asset pool, instant shield, no ASP. Same circuit/verifier generation as Base Sepolia. Asset 1 native, asset 2 USDC. Legacy depth-20 pool below is exit-only: notes did not move, separate frozen anonymity set, app exits via Settings > Emergency exit > Old pool.",
+    "BatinPool": "0x5c21f349Ce0C2e3156aAc55a094B84789d46F673",
+    "Groth16Verifier": "0xabe9158801C1FD7C4D4e550c2A44DB324EBb92Cb",
+    "deployBlock": 291722173,
+    "poolDeployTx": "0x158480566e23119436330460be85ea58ce543ca529445657b95d2b3544a37458",
+    "verifierDeployTx": "0xf15cb8571ab327a2b7e5eee56993ff142ae7ed02365e046e7d66af3ed0c004e2",
+    "escrowFactoryAsset2": "0x3a80A5ed68f886A32f1ead4F00D8a80Af4150A9B",
+    "escrowFactoryTx": "0xc59eea5f05f1a720ad038a6290d909e60a0a2d99535c0073c2df818904f2ab1e",
+    "poseidon5": "0xd87c6a7530d172f84053fd8e78be031523c3749b",
+    "USDC": "0x4fCF1784B31630811181f670Aea7A7bEF803eaED",
+    "script": "packages/contracts/script/DeployRedeployTestnetPool.s.sol + DeployEscrowFactories.s.sol",
+    "proofScript": "packages/e2e/scripts/redeploy-pool-proof.ts",
+    "proof": {
+      "note": "redeploy-pool-proof.ts sei: shield/send/claim/withdraw/exit/sweep txs landed with balance asserts through emergency exit; final escrow-scan assert hit Sei RPC lag/hang (sweep tx landed, second run also reached sweep). Elysium/BNB same script passed every assert including scan recovery.",
+      "txs": {
+        "privateSend": "0x381df78ffff93da886ae30e76b25a6a6f27b0bee0c4e36e92e4d2ec134a22404",
+        "createLink": "0x2a38fea410b470a79311eae5ffd2f924702a488b0bc4ef4c002b213aa577f8a8",
+        "claimLink": "0x856c240bdd45f78b08a5707db51305b610f54674c0f4c3590ffe08427eb7ef18",
+        "withdraw": "0x928937a00db83af36c77924374ed25867092b7bb50933bc823f5e4e27ec4cc27",
+        "emergencyExit": "0x932f86eca7a0601a8f9dbcc2d4ced1b61ef49569129b333ffcab7e1f757ec282",
+        "escrowSweep": "0xe4e199445f283a013d1f4ddf6125b11c48b7d75c4783a35b9bbd36311d6c8288"
+      }
+    }
+  },
   "network": "Sei Atlantic-2 testnet",
   "chainId": 1328,
   "rpc": "https://evm-rpc-testnet.sei-apis.com",
   "deployer": "0x0D95C73Fb35C8a42b4A812F7E9cc142cB9436D6c",
   "aspPoster": "0x0D95C73Fb35C8a42b4A812F7E9cc142cB9436D6c",
   "usdc": "0x4fCF1784B31630811181f670Aea7A7bEF803eaED",
-  "current": {
-    "BatinPool": "0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D",
-    "Groth16Verifier": "0x47a494a1D490c719A310c5371E2edd199f49eEB0",
-    "PoseidonT3": "0x7E2364aF14A317EdCc107ECbC64C6BeD10A62614",
-    "BatinNames": "0x31d63959a43a2F9d823DCA1DA1B52457a4b1AECF",
-    "levels": 20,
-    "publicInputs": 11,
-    "caps": {
-      "maxDepositSei": "100 SEI",
-      "maxDepositUsdc": "500 USDC",
-      "poolCapSei": "10000 SEI",
-      "poolCapUsdc": "25000 USDC"
-    },
-    "deployedAt": "2026-11-27",
-    "txs": [
-      {
-        "contract": "Groth16Verifier",
-        "address": "0x47a494a1d490c719a310c5371e2edd199f49eeb0",
-        "tx": "0xc0dce31ccfb8590a13916e7c54ac2794299f584b1f8714fe96d120c795757d03",
-        "gasUsed": 550705,
-        "block": 286080088
-      },
-      {
-        "contract": "BatinPool",
-        "address": "0xc0a0d2e64cb30afd4128748a34c767fd5cf1598d",
-        "tx": "0x8d3732f3bc9a5c0f9f5563aa230de1a761c8bd6654bb7f733ca32f38d8bc0f96",
-        "gasUsed": 2658677,
-        "block": 286080094
-      },
-      {
-        "contract": "BatinNames",
-        "address": "0x31d63959a43a2f9d823dca1da1b52457a4b1aecf",
-        "tx": "0x434213dc779d32c297a60966dbba1f099a50d1506d9df5f6c09ffdfa39ae3bf6",
-        "gasUsed": 1230816,
-        "block": 291606657,
-        "note": "Extended-coordinate BabyJubJub generation: claim verification no longer exceeds the Sei block gas limit. Reserved official names unseeded on testnet; they cannot be claimed and do not resolve. Live test claim gastest1224 tx 0xcacc236ed51b443efdf7ae19dd0df3ec6732f19662bc686dfab05c9ec0b130a5 gasUsed 1439532 block 291606778. Supersedes 0x30ffc3e98934ba31ce386aa9c0dc7af4158661e6 (claims unlandable, 13-14m gas)."
-      }
-    ]
-  },
   "retired": {
     "BatinPool": "0x5cCd205EED235d74f31A3c350Ece94AF11E07E72",
     "Groth16Verifier": "0x7dd09F80AF704A475caaDB45cB723C1F944B44F1",
@@ -111,5 +97,44 @@
       }
     ]
   },
-  "namesRegistryNote": "Legacy only from 2026-12-24: canonical BatinNames registry moved to Base Sepolia 0xb0b9a375564402ee8e231d87c8c5b0ccec65a96e. This Sei registry is not read for resolution; claiming a name never needs SEI."
+  "namesRegistryNote": "Legacy only from 2026-12-24: canonical BatinNames registry moved to Base Sepolia 0xb0b9a375564402ee8e231d87c8c5b0ccec65a96e. This Sei registry is not read for resolution; claiming a name never needs SEI.",
+  "legacyDepth20Pool": {
+    "BatinPool": "0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D",
+    "Groth16Verifier": "0x47a494a1D490c719A310c5371E2edd199f49eEB0",
+    "PoseidonT3": "0x7E2364aF14A317EdCc107ECbC64C6BeD10A62614",
+    "BatinNames": "0x31d63959a43a2F9d823DCA1DA1B52457a4b1AECF",
+    "levels": 20,
+    "publicInputs": 11,
+    "caps": {
+      "maxDepositSei": "100 SEI",
+      "maxDepositUsdc": "500 USDC",
+      "poolCapSei": "10000 SEI",
+      "poolCapUsdc": "25000 USDC"
+    },
+    "deployedAt": "2026-11-27",
+    "txs": [
+      {
+        "contract": "Groth16Verifier",
+        "address": "0x47a494a1d490c719a310c5371e2edd199f49eeb0",
+        "tx": "0xc0dce31ccfb8590a13916e7c54ac2794299f584b1f8714fe96d120c795757d03",
+        "gasUsed": 550705,
+        "block": 286080088
+      },
+      {
+        "contract": "BatinPool",
+        "address": "0xc0a0d2e64cb30afd4128748a34c767fd5cf1598d",
+        "tx": "0x8d3732f3bc9a5c0f9f5563aa230de1a761c8bd6654bb7f733ca32f38d8bc0f96",
+        "gasUsed": 2658677,
+        "block": 286080094
+      },
+      {
+        "contract": "BatinNames",
+        "address": "0x31d63959a43a2f9d823dca1da1b52457a4b1aecf",
+        "tx": "0x434213dc779d32c297a60966dbba1f099a50d1506d9df5f6c09ffdfa39ae3bf6",
+        "gasUsed": 1230816,
+        "block": 291606657,
+        "note": "Extended-coordinate BabyJubJub generation: claim verification no longer exceeds the Sei block gas limit. Reserved official names unseeded on testnet; they cannot be claimed and do not resolve. Live test claim gastest1224 tx 0xcacc236ed51b443efdf7ae19dd0df3ec6732f19662bc686dfab05c9ec0b130a5 gasUsed 1439532 block 291606778. Supersedes 0x30ffc3e98934ba31ce386aa9c0dc7af4158661e6 (claims unlandable, 13-14m gas)."
+      }
+    ]
+  }
 }

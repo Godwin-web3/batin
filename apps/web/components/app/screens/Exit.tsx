@@ -15,7 +15,7 @@ import { Top, AddressField, BalanceStrip, Summary, Success, short, useToast } fr
 import {
   fmt, parseAmount, maxSpendable, noteCount, hiddenBalance, explain, OpError,
   emergencyExitSei, emergencyExitBase, emergencyExitElysium, emergencyExitBnb, emergencyExitCelo, emergencyExitRobinhood,
-  type Reporter,
+  openLegacyWallet, type AppWallet, type Reporter,
 } from "@/lib/wallet/engine";
 import { evmAddressProblem } from "@/lib/wallet/address";
 import { checkExitAmount, exitRemainder, exitRoute, isExactExit, DRILL_USDC } from "@/lib/wallet/exit";
@@ -23,8 +23,9 @@ import { sameUnresolved } from "@/lib/wallet/inflight-rules";
 import {
   txUrl, baseTxUrl, elysiumTxUrl, bnbTxUrl, celoTxUrl, robinhoodTxUrl,
   ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, ROBINHOOD_ENABLED, STELLAR_ENABLED,
-  chainAssets, chainAsset, type AssetId,
+  chainAssets, chainAsset, LEGACY_POOLS, type AssetId,
 } from "@/lib/config";
+import type { ScanResult } from "@batin/sdk";
 
 type ExitChain = "sei" | "base" | "elysium" | "bnb" | "celo" | "robinhood";
 
@@ -65,12 +66,36 @@ export function EmergencyExit({ back }: { back: () => void }) {
   const [err, setErr] = useState<string | null>(null);
   const [phase, setPhase] = useState<"form" | "review">("form");
   const [result, setResult] = useState<{ hash: string; amount: bigint; to: string; route: string } | null>(null);
+  // Old-pool rescue: Sei/Elysium/BNB pools were redeployed 2026-12-24.
+  // Notes in the old depth-20 pool do not move by themselves; this mode
+  // syncs that pool and exits from it. Separate frozen anonymity set.
+  const [oldPool, setOldPool] = useState(false);
+  const [legacyWallet, setLegacyWallet] = useState<AppWallet | null>(null);
+  const [legacyState, setLegacyState] = useState<ScanResult | null>(null);
+  const [legacyError, setLegacyError] = useState<string | null>(null);
+  const hasLegacy = chain === "sei" || chain === "elysium" || chain === "bnb";
+  const useLegacy = oldPool && hasLegacy;
 
-  const wallet = chain === "sei" ? w.wallet : chain === "base" ? w.baseWallet : chain === "elysium" ? w.elysiumWallet : chain === "bnb" ? w.bnbWallet : chain === "robinhood" ? w.robinhoodWallet : w.celoWallet;
-  const state = chain === "sei" ? w.state : chain === "base" ? w.baseState : chain === "elysium" ? w.elysiumState : chain === "bnb" ? w.bnbState : chain === "robinhood" ? w.robinhoodState : w.celoState;
-  const syncError = chain === "sei" ? w.syncError : chain === "base" ? w.baseSyncError : chain === "elysium" ? w.elysiumSyncError : chain === "bnb" ? w.bnbSyncError : chain === "robinhood" ? w.robinhoodSyncError : w.celoSyncError;
-  const sync = chain === "sei" ? w.sync : chain === "base" ? w.syncBase : chain === "elysium" ? w.syncElysium : chain === "bnb" ? w.syncBnb : chain === "robinhood" ? w.syncRobinhood : w.syncCelo;
-  const refresh = chain === "sei" ? w.refresh : chain === "base" ? w.refreshBase : chain === "elysium" ? w.refreshElysium : chain === "bnb" ? w.refreshBnb : chain === "robinhood" ? w.refreshRobinhood : w.refreshCelo;
+  const liveWallet = chain === "sei" ? w.wallet : chain === "base" ? w.baseWallet : chain === "elysium" ? w.elysiumWallet : chain === "bnb" ? w.bnbWallet : chain === "robinhood" ? w.robinhoodWallet : w.celoWallet;
+  const liveState = chain === "sei" ? w.state : chain === "base" ? w.baseState : chain === "elysium" ? w.elysiumState : chain === "bnb" ? w.bnbState : chain === "robinhood" ? w.robinhoodState : w.celoState;
+  const liveSyncError = chain === "sei" ? w.syncError : chain === "base" ? w.baseSyncError : chain === "elysium" ? w.elysiumSyncError : chain === "bnb" ? w.bnbSyncError : chain === "robinhood" ? w.robinhoodSyncError : w.celoSyncError;
+  const liveSync = chain === "sei" ? w.sync : chain === "base" ? w.syncBase : chain === "elysium" ? w.syncElysium : chain === "bnb" ? w.syncBnb : chain === "robinhood" ? w.syncRobinhood : w.syncCelo;
+  const liveRefresh = chain === "sei" ? w.refresh : chain === "base" ? w.refreshBase : chain === "elysium" ? w.refreshElysium : chain === "bnb" ? w.refreshBnb : chain === "robinhood" ? w.refreshRobinhood : w.refreshCelo;
+  const wallet = useLegacy ? legacyWallet : liveWallet;
+  const state = useLegacy ? legacyState : liveState;
+  const syncError = useLegacy ? legacyError : liveSyncError;
+  const syncLegacy = async () => {
+    if (!hasLegacy || !w.wallet) return;
+    setLegacyError(null);
+    try {
+      const lw = legacyWallet && legacyWallet.pool === LEGACY_POOLS[chain as "sei" | "elysium" | "bnb"].pool
+        ? legacyWallet : openLegacyWallet(chain as "sei" | "elysium" | "bnb", w.wallet.keys);
+      setLegacyWallet(lw);
+      setLegacyState(await lw.sync());
+    } catch (e) { setLegacyError(explain(e).message); }
+  };
+  const sync = useLegacy ? syncLegacy : liveSync;
+  const refresh = useLegacy ? syncLegacy : liveRefresh;
   const ready = !!state;
   const bal = hiddenBalance(state ?? undefined, logAsset);
   const max = maxSpendable(state ?? undefined, logAsset);
@@ -80,7 +105,7 @@ export function EmergencyExit({ back }: { back: () => void }) {
   const fmtAmt = (v: bigint) => fmt(v, logAsset);
 
   // The exit must not depend on the home screen having synced this pool.
-  useEffect(() => { if (!state) void sync(); }, [chain]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!state) void sync(); }, [chain, useLegacy]); // eslint-disable-line react-hooks/exhaustive-deps
 
   let typed: bigint | null = null;
   try { typed = amount.trim() ? parseAmount(amount, logAsset) : null; } catch { typed = null; }
@@ -93,7 +118,7 @@ export function EmergencyExit({ back }: { back: () => void }) {
   const route = exitRoute(variableOutputs, isExactExit(sweep ? null : typed, max));
   const remainder = exitAmt !== null ? exitRemainder(bal, exitAmt) : null;
 
-  const pick = (c: ExitChain) => { setChain(c); setAmount(""); setSweep(false); setErr(null); setPhase("form"); };
+  const pick = (c: ExitChain) => { setChain(c); setAmount(""); setSweep(false); setErr(null); setPhase("form"); setOldPool(false); setLegacyState(null); setLegacyWallet(null); setLegacyError(null); };
 
   const toReview = () => {
     setErr(null);
@@ -204,6 +229,13 @@ export function EmergencyExit({ back }: { back: () => void }) {
             ))}
           </div>
         ) : null}
+        {hasLegacy ? (
+          <div className="seg" role="group" aria-label="Pool">
+            <button type="button" aria-pressed={!oldPool} onClick={() => { setOldPool(false); setAmount(""); setSweep(false); }}>Current pool</button>
+            <button type="button" aria-pressed={oldPool} onClick={() => { setOldPool(true); setAmount(""); setSweep(false); }}>Old pool (before 24 Dec)</button>
+          </div>
+        ) : null}
+        {useLegacy ? <p className="help" role="status">This reads the old {m.name} pool from before the 24 December redeploy. Money there did not move to the new pool — exit it here to a public address, then shield it into the new pool if you want it private again. The old pool is its own separate anonymity set.</p> : null}
         {chainAssets(chain).length > 1 ? (
           <div className="seg" role="group" aria-label="Asset">
             {chainAssets(chain).map((a) => (

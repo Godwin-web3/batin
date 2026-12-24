@@ -508,7 +508,7 @@ export async function buildSolver(config: SolverConfig): Promise<Solver> {
         relayerUrl: config.relayerUrl,
         feeCapUsdc: config.cctpFeeCapUsdc,
         prover: baseProver(config),
-        seiProver: createSnarkjsProver({ wasmPath: config.circuitWasmPath, zkeyPath: config.circuitZkeyPath }),
+        seiProver: baseProver(config), // Sei pool is depth-27 since 2026-12-24
       });
     }
   }
@@ -598,7 +598,7 @@ export async function buildSolver(config: SolverConfig): Promise<Solver> {
         evmPrivateKey: loadRoleKey(config.keys, "inventory"),
         aspPrivateKey: loadRoleKey(config.keys, "asp"),
         rpcUrl: config.elysiumRpcUrl,
-        prover: createSnarkjsProver({ wasmPath: config.circuitWasmPath, zkeyPath: config.circuitZkeyPath }),
+        prover: baseProver(config),
       });
       console.log("private-Elysium enabled: solver-inventory MockUSDC shield (no CCTP on Elysium)");
     }
@@ -616,7 +616,7 @@ export async function buildSolver(config: SolverConfig): Promise<Solver> {
         evmPrivateKey: loadRoleKey(config.keys, "inventory"),
         aspPrivateKey: loadRoleKey(config.keys, "asp"),
         rpcUrl: config.bnbRpcUrl,
-        prover: createSnarkjsProver({ wasmPath: config.circuitWasmPath, zkeyPath: config.circuitZkeyPath }),
+        prover: baseProver(config),
       });
       console.log("private-BNB enabled: solver-inventory MockUSDC shield (no CCTP on BNB)");
     }
@@ -647,7 +647,7 @@ export async function buildSolver(config: SolverConfig): Promise<Solver> {
     evmPrivateKey: (() => { try { return loadRoleKey(config.keys, "cctp"); } catch { return null; } })(),
     seiRpcUrl: config.seiRpcUrl,
     relayerUrl: config.relayerUrl,
-    prover: createSnarkjsProver({ wasmPath: config.circuitWasmPath, zkeyPath: config.circuitZkeyPath }),
+    prover: baseProver(config),
   }); } catch { return null; } })();
   const solver = new Solver({
     config, payoutAdapter, seiWatcher, privateBaseAdapter, privateStellarAdapter, privateElysiumAdapter, privateBnbAdapter, privateCeloAdapter, refundAdapter, ledger,
@@ -678,11 +678,13 @@ export function buildElysiumRelay(config: SolverConfig): BaseRelay | null {
   if (!config.elysiumRelayEnabled || config.demoMode) return null;
   return new BaseRelay({
     relayPrivateKey: loadRoleKey(config.keys, "relay"),
+    // ASP key retained for legacy-pool pending approvals only.
     aspPrivateKey: loadRoleKey(config.keys, "asp"),
     chain: elysiumChain,
     pool: ELYSIUM_POOL,
     rpcUrl: config.elysiumRpcUrl,
     label: "Elysium testnet",
+    generation: 3,
   });
 }
 
@@ -695,6 +697,7 @@ export function buildBnbRelay(config: SolverConfig): BaseRelay | null {
     pool: BNB_POOL,
     rpcUrl: config.bnbRpcUrl,
     label: "BNB Smart Chain testnet",
+    generation: 3,
   });
 }
 
@@ -804,7 +807,7 @@ export function buildShieldAddresses(
         return;
       }
       const relay = byChain[chain];
-      if (relay) await relay.approveDeposit(id.toString(), commitments);
+      if (relay) await relay.approveLegacyDeposit(id.toString(), commitments);
     },
   });
   svc.start();

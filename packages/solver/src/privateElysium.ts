@@ -17,7 +17,7 @@ import {
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import {
-  BatinWallet, BATIN_POOL_ABI, callArgs, decodeAddress, deriveKeys,
+  BatinWallet, BATIN_POOL_ABI, poolAbiFor, callArgs, decodeAddress, deriveKeys,
   ELYSIUM_TESTNET, ELYSIUM_TESTNET_DEPLOYMENT, publicClient,
   type Prover,
 } from "../../sdk/src/index.ts";
@@ -139,7 +139,7 @@ export class PrivateElysiumExecutor implements PrivateElysiumAdapter {
       const w = new BatinWallet(keys, {
         client: this.#pub, prover: this.#o.prover, pool: ELYSIUM_POOL,
         chainId: 99801n, fromBlock: ELYSIUM_TESTNET_DEPLOYMENT.deployBlock,
-        allowOtherPool: true, useArchive: false, logChunk: 2000n,
+        allowOtherPool: true, useArchive: false, logChunk: 2000n, depth: 27, variableOutputs: true,
       });
       await w.sync();
       const tx = await w.shieldTo(2n, amount, decodeAddress(quote.destinationAddress));
@@ -150,7 +150,7 @@ export class PrivateElysiumExecutor implements PrivateElysiumAdapter {
         intent: { stage: "shielding", at: new Date().toISOString() },
       });
       const hash = await walletClient.writeContract({
-        address: ELYSIUM_POOL, abi: BATIN_POOL_ABI, functionName: "shield",
+        address: ELYSIUM_POOL, abi: poolAbiFor(tx, 3), functionName: "shield",
         args: callArgs(tx) as any, value: shieldValue(2n, amount, leafFeeWei),
       });
       const rc = await this.#pub.waitForTransactionReceipt({ hash, timeout: this.#o.receiptTimeoutMs ?? 120_000 });
@@ -162,8 +162,8 @@ export class PrivateElysiumExecutor implements PrivateElysiumAdapter {
       let id = -1n;
       for (const l of rc.logs) {
         try {
-          const d = decodeEventLog({ abi: BATIN_POOL_ABI, data: l.data, topics: l.topics }) as any;
-          if (d.eventName === "DepositPending") id = d.args.id;
+          const d = decodeEventLog({ abi: poolAbiFor(tx, 3), data: l.data, topics: l.topics }) as any;
+          if (d.eventName === "Shielded") id = d.args.firstLeafIndex;
         } catch {}
       }
       if (id < 0n) throw new Error(`Elysium shield landed but deposit id unreadable: ${hash}`);
@@ -172,20 +172,8 @@ export class PrivateElysiumExecutor implements PrivateElysiumAdapter {
       await onStage({ stage: "shielded", txs: { ...st.txs }, depositId: st.depositId, intent: null });
     }
 
-    if (!st.txs.aspApprove) {
-      if (!st.depositId || !st.commitments) throw new Error("Elysium state missing deposit/commitments for ASP approve.");
-      await onStage({ stage: "approving" });
-      const hash = await approveDeposits({
-        pool: ELYSIUM_POOL,
-        privateKey: this.#o.aspPrivateKey ?? this.#o.evmPrivateKey,
-        items: [{ id: BigInt(st.depositId), c0: st.commitments[0] as Hex, c1: st.commitments[1] as Hex }],
-        chain: elysiumChain, chainId: 99801,
-        rpcUrl: this.#o.rpcUrl ?? ELYSIUM_TESTNET.rpcUrls.default.http[0],
-      });
-      st.txs.aspApprove = hash;
-      await onStage({ stage: "approved", txs: { ...st.txs } });
-    }
-    return { txHash: st.txs.aspApprove ?? st.txs.shield! };
+    // Instant shield (depth-27 pool, no ASP): spendable already.
+    return { txHash: st.txs.shield! };
   }
 }
 

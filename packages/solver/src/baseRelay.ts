@@ -55,7 +55,8 @@ const BYTES32_RE = /^0x[0-9a-fA-F]{64}$/;
 
 /** Elysium testnet pool (second relay instance, enabled by ELYSIUM_RELAY=1). */
 export const ELYSIUM_CHAIN_ID = 99801;
-export const ELYSIUM_POOL = "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca" as Hex;
+export const ELYSIUM_POOL = ELYSIUM_TESTNET_DEPLOYMENT.pool;
+export const ELYSIUM_LEGACY_POOL = "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca" as Hex;
 export const ELYSIUM_RPC_URL = "https://testnet-rpc.elysium.kinetiq.xyz";
 export const elysiumChain: Chain = defineChain({
   id: ELYSIUM_CHAIN_ID,
@@ -69,7 +70,8 @@ export const elysiumChain: Chain = defineChain({
 
 /** BNB Smart Chain testnet pool (relay instance, enabled by BNB_RELAY=1). */
 export const BNB_CHAIN_ID = 97;
-export const BNB_POOL = "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca" as Hex;
+export const BNB_POOL = BNB_TESTNET_DEPLOYMENT.pool;
+export const BNB_LEGACY_POOL = "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca" as Hex;
 export const BNB_RPC_URL = "https://bsc-testnet-rpc.publicnode.com";
 export const bnbChain: Chain = defineChain({
   id: BNB_CHAIN_ID,
@@ -293,7 +295,7 @@ export class BaseRelay {
       : this.chainId === CELO_CHAIN_ID ? CELO_SEPOLIA_DEPLOYMENT.usdc
       : this.chainId === ROBINHOOD_CHAIN_ID ? ROBINHOOD_MOCK_USDG : BASE_SEPOLIA_DEPLOYMENT.usdc);
     this.#dripWei = opts.dripWei ?? 10n ** 15n; // 0.001 native: approve+shield with headroom
-    this.generation = opts.generation ?? (this.chainId === 84532 || this.chainId === ROBINHOOD_CHAIN_ID ? 3 : 1);
+    this.generation = opts.generation ?? (this.chainId === 84532 || this.chainId === ROBINHOOD_CHAIN_ID || this.chainId === ELYSIUM_CHAIN_ID || this.chainId === BNB_CHAIN_ID ? 3 : 1);
     this.publicAssetId = opts.publicAssetId ?? (this.chainId === ROBINHOOD_CHAIN_ID ? 3 : 2);
     this.#budgetStore = opts.budgetStore ?? null;
     this.assetLabel = opts.assetLabel ?? ({ 2: "USDC", 3: "USDG", 4: "cNGN" } as Record<number, string>)[this.publicAssetId] ?? "stablecoin";
@@ -302,7 +304,9 @@ export class BaseRelay {
   info() {
     return {
       relayer: this.relayer,
-      aspPoster: this.generation === 3 ? null : this.aspPoster,
+      // Gen-3 pools need no ASP; Elysium/BNB still publish the poster
+      // because legacy-pool pending deposits are approved by it.
+      aspPoster: this.generation === 3 && this.chainId !== ELYSIUM_CHAIN_ID && this.chainId !== BNB_CHAIN_ID ? null : this.aspPoster,
       chainId: this.chainId,
       pool: this.pool,
       label: this.label,
@@ -561,6 +565,28 @@ export class BaseRelay {
         await new Promise((r) => setTimeout(r, 3000));
         return this.#approveOnce(item);
       }
+      throw e;
+    }
+  }
+
+  /** Approve a pending deposit on the LEGACY depth-20 pool (Elysium/BNB
+   *  pre-2026-12-24). The live pool shields instantly; old escrow/vault
+   *  sweeps still land pending there and need the ASP poster. */
+  async approveLegacyDeposit(id: unknown, commitments: unknown): Promise<{ hash: Hex | null; alreadyApproved: boolean; id: string }> {
+    const legacyPool = this.chainId === ELYSIUM_CHAIN_ID ? ELYSIUM_LEGACY_POOL
+      : this.chainId === BNB_CHAIN_ID ? BNB_LEGACY_POOL : null;
+    if (!legacyPool) return this.approveDeposit(id, commitments);
+    if (!this.#aspPrivateKey) throw new SolverError("ASP_NOT_CONFIGURED", `No ASP poster key configured for ${this.label}.`, 503);
+    const item = parseApproveDepositInput(id, commitments);
+    try {
+      const hash = await this.#approve({
+        pool: legacyPool, privateKey: this.#aspPrivateKey, items: [item],
+        rpcUrl: this.#rpcUrl, chain: this.#chain, chainId: this.chainId,
+      });
+      return { hash, alreadyApproved: false, id: item.id.toString() };
+    } catch (e: any) {
+      if (/^AlreadyApproved:/.test(String(e?.message ?? e)))
+        return { hash: null, alreadyApproved: true, id: item.id.toString() };
       throw e;
     }
   }

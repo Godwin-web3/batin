@@ -321,12 +321,13 @@ test("base + elysium relay HTTP: info, approve, idempotent approve, gate errors"
   const elyInfo = await jsonFetch(base, "/elysium-relay/info");
   assert.equal(elyInfo.status, 200);
   assert.equal(elyInfo.body.chainId, 99801);
-  assert.equal(elyInfo.body.pool, "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca");
+  assert.equal(elyInfo.body.pool, "0x2E8E84011E50933a7e27dc34d36a3F6353dBE04e");
   assert.equal(elyInfo.body.capabilities.privateSend, true);
 
   const elyApproved = await jsonFetch(base, "/elysium-relay/approve", postJson({ id: "7", commitments: [C0, C1] }));
   assert.equal(elyApproved.status, 200);
-  assert.equal(elyApproved.body.alreadyApproved, false);
+  assert.equal(elyApproved.body.alreadyApproved, true);
+  assert.equal(elyApproved.body.instantShield, true);
 });
 
 test("base-relay transact gate rejects shields and junk before any RPC", async (t) => {
@@ -391,7 +392,7 @@ test("elysium relay enablement: ELYSIUM_RELAY=1 only, never in demo mode", () =>
   const relay = buildElysiumRelay(on);
   assert.ok(relay);
   assert.equal(relay.info().chainId, 99801);
-  assert.equal(relay.info().pool, "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca");
+  assert.equal(relay.info().pool, "0x2E8E84011E50933a7e27dc34d36a3F6353dBE04e");
   assert.equal(relay.info().relayer, TEST_ADDR);
 
   const noKey = loadConfig({ ELYSIUM_RELAY: "1" });

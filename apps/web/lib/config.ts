@@ -9,8 +9,10 @@ export const NETWORK = {
 } as const;
 
 export const CONTRACTS = {
-  pool: "0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D",
-  verifier: "0x47a494a1D490c719A310c5371E2edd199f49eEB0",
+  // Redeployed 2026-12-24: depth-27 multi-asset pool, instant shield, no
+  // ASP (native SEI 1, USDC 2). Legacy depth-20 pool below stays exitable.
+  pool: "0x5c21f349Ce0C2e3156aAc55a094B84789d46F673",
+  verifier: "0xabe9158801C1FD7C4D4e550c2A44DB324EBb92Cb",
   poseidon: "0x7E2364aF14A317EdCc107ECbC64C6BeD10A62614",
   usdc: "0x4fCF1784B31630811181f670Aea7A7bEF803eaED",
   aspPoster: "0x0D95C73Fb35C8a42b4A812F7E9cc142cB9436D6c",
@@ -18,7 +20,9 @@ export const CONTRACTS = {
    *  (NAMES_REGISTRY below) so claiming never needs SEI. Kept for records. */
   names: "0x31d63959a43a2F9d823DCA1DA1B52457a4b1AECF",
   namesFromBlock: 291606657,
-  deployBlock: 286080094,
+  deployBlock: 291722173,
+  depth: 27,
+  generation: 3,
 } as const;
 
 /** The first pool (12-input circuit, with aspRoot). Retired 27 Nov 2026; notes in it do not move to the new pool. */
@@ -27,6 +31,17 @@ export const LEGACY_POOL = {
   verifier: "0x7dd09F80AF704A475caaDB45cB723C1F944B44F1",
   deployBlock: 284163530,
   retired: "27 Nov 2026",
+} as const;
+
+/** Legacy depth-20 pools superseded 2026-12-24 (Sei/Elysium/BNB; Celo
+ *  redeploy pending gas). Notes there do not move to the new pools and
+ *  each old pool is its own frozen anonymity set — but balances stay
+ *  exitable: Settings → Emergency exit → "Old pool" syncs these and
+ *  self-submits the exit. Never deposit/shield into them. */
+export const LEGACY_POOLS = {
+  sei: { pool: "0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D", deployBlock: 286080094, depth: 20 },
+  elysium: { pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca", deployBlock: 36435780, depth: 20 },
+  bnb: { pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca", deployBlock: 148706406, depth: 20 },
 } as const;
 
 export const DEPLOY_TXS = {
@@ -155,9 +170,12 @@ export const ELYSIUM_NETWORK = {
   explorer: "https://elysium.kinetiq.xyz/testnet-explorer",
 } as const;
 export const ELYSIUM_CONTRACTS = {
-  pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca",
+  // Redeployed 2026-12-24: depth-27 multi-asset, instant shield, no ASP.
+  pool: "0x2E8E84011E50933a7e27dc34d36a3F6353dBE04e",
   usdc: "0x6A57A748771f2d499E4B499B51075feB382218A2",
-  deployBlock: 36435780,
+  deployBlock: 38018803,
+  depth: 27,
+  generation: 3,
 } as const;
 export const elysiumTxUrl = (h: string) => `${ELYSIUM_NETWORK.explorer}/tx/${h}`;
 
@@ -178,9 +196,12 @@ export const BNB_NETWORK = {
   explorer: "https://testnet.bscscan.com",
 } as const;
 export const BNB_CONTRACTS = {
-  pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca",
+  // Redeployed 2026-12-24: depth-27 multi-asset, instant shield, no ASP.
+  pool: "0xd8048a234ad66586c70Fd71dCAe04049217e2330",
   usdc: "0x6A57A748771f2d499E4B499B51075feB382218A2",
-  deployBlock: 148706406,
+  deployBlock: 150343371,
+  depth: 27,
+  generation: 3,
 } as const;
 export const bnbTxUrl = (h: string) => `${BNB_NETWORK.explorer}/tx/${h}`;
 
@@ -292,7 +313,8 @@ export const CHAIN_ASSETS: Record<ChainKey, readonly ChainAsset[]> = {
   // Stablecoin-first: native SEI is gas/network label only, never a
   // user-facing asset row/picker (legacy SEI notes still exit via Exit).
   sei: [
-    { asset: 2, symbol: "USDC", token: CONTRACTS.usdc, usdTotal: true, autoShieldMin: 500_000n },
+    { asset: 2, symbol: "USDC", token: CONTRACTS.usdc, usdTotal: true, autoShieldMin: 500_000n,
+      escrow: { factory: "0x3a80A5ed68f886A32f1ead4F00D8a80Af4150A9B", poseidon5: "0xd87c6a7530d172f84053fd8e78be031523c3749b", maxFeeAbs: 1_000_000n } },
   ],
   // Base Sepolia depth-27 multi-asset pool (2026-12-21): Circle testnet
   // USDC + MockUSDG (mock, never in totals), each with its per-asset
@@ -311,10 +333,12 @@ export const CHAIN_ASSETS: Record<ChainKey, readonly ChainAsset[]> = {
     { asset: 1, symbol: "XLM", decimals: 7, token: STELLAR_CONTRACTS.xlmSac },
   ],
   elysium: [
-    { asset: 2, symbol: "USDC", token: ELYSIUM_CONTRACTS.usdc, mock: true, autoShieldMin: 500_000n },
+    { asset: 2, symbol: "USDC", token: ELYSIUM_CONTRACTS.usdc, mock: true, autoShieldMin: 500_000n,
+      escrow: { factory: "0xC24E1B0963979b309faaA05F3B28E238E86cab47", poseidon5: "0x7a19d4b82bd07d778dccffbecdd2ebb7106f955b", maxFeeAbs: 1_000_000n } },
   ],
   bnb: [
-    { asset: 2, symbol: "USDC", token: BNB_CONTRACTS.usdc, mock: true, autoShieldMin: 500_000n },
+    { asset: 2, symbol: "USDC", token: BNB_CONTRACTS.usdc, mock: true, autoShieldMin: 500_000n,
+      escrow: { factory: "0x8b3fF82D02C976FD1929e91249cF88419BA2120A", poseidon5: "0x2ef273470de68ca8642112b82c61e61dbf8eccf4", maxFeeAbs: 1_000_000n } },
   ],
   celo: [
     { asset: 2, symbol: "USDC", token: CELO_CONTRACTS.usdc, usdTotal: true, autoShieldMin: 500_000n },

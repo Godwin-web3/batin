@@ -1,1 +1,89 @@
-{"WARNING":"TESTNET ONLY, unaudited. Permissionless escrow shield factories + Poseidon5, deployed 2026-12-18. Anyone can sweep an escrow into the pool for a fee capped at 2% of gross / 1 USDC; the note is bound to the receiver ownerPub on-chain. ASP approval of pending deposits remains an operator step (delay-only).","chains":{"base":{"chainId":84532,"deployBlock":73461317,"escrowShieldFactory":"0x7831446973ee1b2cac98350aa84a0fd3f9e0d912","factoryTx":"0x96c5c96aab58e1c3047ff002474b493e1b000d0210660ead54c097032a0b393b","pool":"0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27","poseidon5":"0xd35e3ca3766cf55c67e1324868d4408d1ed706c0","poseidon5Tx":"0x668b8556f704c8ac4700d9588929742d762ebce8760b4805fc4a40001e4a7f0c","usdc":"0x036CbD53842c5426634e7929541eC2318f3dCF7e"},"bnb":{"chainId":97,"deployBlock":149231900,"escrowShieldFactory":"0xd6fcd7ecd8b59039746d7c2c2e8168ba07577f0f","factoryTx":"0xed85b112dcb23ef56fdd65e7e08ce0a6b96aa7958e07bd5caf57173aea3c9ab9","pool":"0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca","poseidon5":"0x2ef273470de68ca8642112b82c61e61dbf8eccf4","poseidon5Tx":"0xc536bfb46572477aa7d21eb851a295e33e16963e78f48920c70d607835f6fec1","usdc":"0x6A57A748771f2d499E4B499B51075feB382218A2"},"celo":{"chainId":11142220,"deployBlock":44330154,"escrowShieldFactory":"0xfa9fb7bc847068e5edf177152a6c7c51c1c1ed5a","factoryTx":"0x7caab75ec1d9d51de56ae04d8f775564ef19f1f4183f85dca314144e92b1ff12","pool":"0x4451f9364AC7CF3f4a1791b6C613F471A969AB45","poseidon5":"0xbca5205e087f3e7187a13e9c38ae8cf9faafa47f","poseidon5Tx":"0xb74ca11f7e98f72abf2c02e135480cb4d57e582c19a7cbb9aabb79c056137120","usdc":"0x01C5C0122039549AD1493B8220cABEdD739BC44E"},"elysium":{"chainId":99801,"deployBlock":36917269,"escrowShieldFactory":"0xac9307943e9a873cc76a963f3fea8c1185c73e5d","factoryTx":"0xbb2b2ade83f0045a1b9a7ef8d6718ecc8beba5e2fd0d42e589e997cded1f34c9","pool":"0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca","poseidon5":"0x7a19d4b82bd07d778dccffbecdd2ebb7106f955b","poseidon5Tx":"0xd4f615605323eb80f74dad2c917cd0de0d27f1567e667a4fa6822781ee66d56a","usdc":"0x6A57A748771f2d499E4B499B51075feB382218A2"},"sei":{"chainId":1328,"deployBlock":290509824,"escrowShieldFactory":"0x5fd3ef1d3ba08ead04c2b1b8ed330d0d4cc740fb","factoryTx":"0xc54b6159a41246d47267c74c3b48945bdce87739b0e22c9d7b7ca0af1f0aa70d","pool":"0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D","poseidon5":"0xd87c6a7530d172f84053fd8e78be031523c3749b","poseidon5Tx":"0x1c5397b269161656ebd8451b95666c54b02f661e66c87d2cf8f16967fed104a4","usdc":"0x4fCF1784B31630811181f670Aea7A7bEF803eaED"}},"contract":"packages/contracts/src/EscrowShield.sol","doc":"docs/permissionless-relayer-escrow.md","proof":{"chain":"Base Sepolia","note":"Fresh non-Batin sweeper/relayer key. Client-derived escrow matched factory view. Gross 0.04 USDC (solver Base float was low), sweep fee 0.0008, net private 0.0392 verified by receiver scan; deducted-mode unshield 0.02 total, recipient 0.019, relayer fee 0.001 proof-bound.","script":"packages/e2e/scripts/escrow-shield-proof.ts","txs":{"anyoneSweep":"0xef5c6e02e30a0f4f8bc11239506de1b60e61983ebc474c75eaccc73f26dc2a42","deployEscrow":"0x823557e54f321f6559a6337f7bfb4ecc60f7c7813b4b469562adb007eca19248","fundEscrow":"0x50f9d62f548a923fd9cc2ec60e6059fa31401a457799c32ddf41142113be28b5","relayerUnshield":"0x063b805458626c21f16982bb9342cb0bf8f2e9a4d27f424a8a9fddf029923b59"}}}
+{
+  "WARNING": "TESTNET ONLY, unaudited. Permissionless escrow shield factories + Poseidon5, deployed 2026-12-18. Anyone can sweep an escrow into the pool for a fee capped at 2% of gross / 1 USDC; the note is bound to the receiver ownerPub on-chain. ASP approval of pending deposits remains an operator step (delay-only).",
+  "chains": {
+    "base": {
+      "chainId": 84532,
+      "deployBlock": 73461317,
+      "escrowShieldFactory": "0x7831446973ee1b2cac98350aa84a0fd3f9e0d912",
+      "factoryTx": "0x96c5c96aab58e1c3047ff002474b493e1b000d0210660ead54c097032a0b393b",
+      "pool": "0x8C60C3469BBE0Ef30f8cD4bE892b41fD4aeecB27",
+      "poseidon5": "0xd35e3ca3766cf55c67e1324868d4408d1ed706c0",
+      "poseidon5Tx": "0x668b8556f704c8ac4700d9588929742d762ebce8760b4805fc4a40001e4a7f0c",
+      "usdc": "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
+    },
+    "bnb": {
+      "chainId": 97,
+      "deployBlock": 149231900,
+      "escrowShieldFactory": "0xd6fcd7ecd8b59039746d7c2c2e8168ba07577f0f",
+      "factoryTx": "0xed85b112dcb23ef56fdd65e7e08ce0a6b96aa7958e07bd5caf57173aea3c9ab9",
+      "pool": "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca",
+      "poseidon5": "0x2ef273470de68ca8642112b82c61e61dbf8eccf4",
+      "poseidon5Tx": "0xc536bfb46572477aa7d21eb851a295e33e16963e78f48920c70d607835f6fec1",
+      "usdc": "0x6A57A748771f2d499E4B499B51075feB382218A2"
+    },
+    "celo": {
+      "chainId": 11142220,
+      "deployBlock": 44330154,
+      "escrowShieldFactory": "0xfa9fb7bc847068e5edf177152a6c7c51c1c1ed5a",
+      "factoryTx": "0x7caab75ec1d9d51de56ae04d8f775564ef19f1f4183f85dca314144e92b1ff12",
+      "pool": "0x4451f9364AC7CF3f4a1791b6C613F471A969AB45",
+      "poseidon5": "0xbca5205e087f3e7187a13e9c38ae8cf9faafa47f",
+      "poseidon5Tx": "0xb74ca11f7e98f72abf2c02e135480cb4d57e582c19a7cbb9aabb79c056137120",
+      "usdc": "0x01C5C0122039549AD1493B8220cABEdD739BC44E"
+    },
+    "elysium": {
+      "chainId": 99801,
+      "deployBlock": 36917269,
+      "escrowShieldFactory": "0xac9307943e9a873cc76a963f3fea8c1185c73e5d",
+      "factoryTx": "0xbb2b2ade83f0045a1b9a7ef8d6718ecc8beba5e2fd0d42e589e997cded1f34c9",
+      "pool": "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca",
+      "poseidon5": "0x7a19d4b82bd07d778dccffbecdd2ebb7106f955b",
+      "poseidon5Tx": "0xd4f615605323eb80f74dad2c917cd0de0d27f1567e667a4fa6822781ee66d56a",
+      "usdc": "0x6A57A748771f2d499E4B499B51075feB382218A2"
+    },
+    "sei": {
+      "chainId": 1328,
+      "deployBlock": 290509824,
+      "escrowShieldFactory": "0x5fd3ef1d3ba08ead04c2b1b8ed330d0d4cc740fb",
+      "factoryTx": "0xc54b6159a41246d47267c74c3b48945bdce87739b0e22c9d7b7ca0af1f0aa70d",
+      "pool": "0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D",
+      "poseidon5": "0xd87c6a7530d172f84053fd8e78be031523c3749b",
+      "poseidon5Tx": "0x1c5397b269161656ebd8451b95666c54b02f661e66c87d2cf8f16967fed104a4",
+      "usdc": "0x4fCF1784B31630811181f670Aea7A7bEF803eaED"
+    }
+  },
+  "contract": "packages/contracts/src/EscrowShield.sol",
+  "doc": "docs/permissionless-relayer-escrow.md",
+  "proof": {
+    "chain": "Base Sepolia",
+    "note": "Fresh non-Batin sweeper/relayer key. Client-derived escrow matched factory view. Gross 0.04 USDC (solver Base float was low), sweep fee 0.0008, net private 0.0392 verified by receiver scan; deducted-mode unshield 0.02 total, recipient 0.019, relayer fee 0.001 proof-bound.",
+    "script": "packages/e2e/scripts/escrow-shield-proof.ts",
+    "txs": {
+      "anyoneSweep": "0xef5c6e02e30a0f4f8bc11239506de1b60e61983ebc474c75eaccc73f26dc2a42",
+      "deployEscrow": "0x823557e54f321f6559a6337f7bfb4ecc60f7c7813b4b469562adb007eca19248",
+      "fundEscrow": "0x50f9d62f548a923fd9cc2ec60e6059fa31401a457799c32ddf41142113be28b5",
+      "relayerUnshield": "0x063b805458626c21f16982bb9342cb0bf8f2e9a4d27f424a8a9fddf029923b59"
+    }
+  },
+  "successorFactories20261224": {
+    "note": "Per-asset escrow factories for the depth-27 redeployed pools (asset 2 USDC/MockUSDC). Celo pending: pool redeploy blocked on testnet CELO gas (~0.45 CELO at 93 gwei base fee; deployer held 0.0165).",
+    "sei": {
+      "pool": "0x5c21f349Ce0C2e3156aAc55a094B84789d46F673",
+      "factory": "0x3a80A5ed68f886A32f1ead4F00D8a80Af4150A9B",
+      "factoryTx": "0xc59eea5f05f1a720ad038a6290d909e60a0a2d99535c0073c2df818904f2ab1e",
+      "poseidon5": "0xd87c6a7530d172f84053fd8e78be031523c3749b"
+    },
+    "elysium": {
+      "pool": "0x2E8E84011E50933a7e27dc34d36a3F6353dBE04e",
+      "factory": "0xC24E1B0963979b309faaA05F3B28E238E86cab47",
+      "factoryTx": "0x1b2fdc972a22688164a09fe4f648e0b387e2bf2af77f61c536c523eef72e7a3d",
+      "poseidon5": "0x7a19d4b82bd07d778dccffbecdd2ebb7106f955b"
+    },
+    "bnb": {
+      "pool": "0xd8048a234ad66586c70Fd71dCAe04049217e2330",
+      "factory": "0x8b3fF82D02C976FD1929e91249cF88419BA2120A",
+      "factoryTx": "0x93160f1285da77f30166a08cbab735a3f396fbd69016717ebc101805ec2fa780",
+      "poseidon5": "0x2ef273470de68ca8642112b82c61e61dbf8eccf4"
+    }
+  }
+}

@@ -15,14 +15,30 @@ export const ATLANTIC_2: Chain = defineChain({
   testnet: true,
 });
 
-/** Atlantic-2 deployment (NOT FOR PRODUCTION), 11-input circuit, 27 Nov 2026. One pool: every client joins this set.
- *  The first pool, 0x5cCd205EED235d74f31A3c350Ece94AF11E07E72, is retired; batin-sdk 0.2.0 still targets it. */
+/** Atlantic-2 deployment (NOT FOR PRODUCTION). Redeployed 2026-12-24:
+ *  depth-27 multi-asset pool (native SEI id 1, USDC id 2), instant shield,
+ *  no ASP — same circuit/verifier generation as Base Sepolia. One pool:
+ *  every client joins this set. The 27 Nov depth-20 pool
+ *  0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D is legacy: notes there do
+ *  not move; they stay exitable from that pool (see LEGACY_DEPLOYMENTS). */
 export const DEPLOYMENT = {
   chainId: 1328n,
-  pool: "0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D" as Hex,
-  deployBlock: 286080094n,
+  pool: "0x5c21f349Ce0C2e3156aAc55a094B84789d46F673" as Hex,
+  deployBlock: 291722173n,
   usdc: "0x4fCF1784B31630811181f670Aea7A7bEF803eaED" as Hex,
-  treeDepth: 20, // legacy depth-20 pool; depth-27 is for new pools only
+  verifier: "0xabe9158801C1FD7C4D4e550c2A44DB324EBb92Cb" as Hex,
+  escrowFactoryUsdc: "0x3a80A5ed68f886A32f1ead4F00D8a80Af4150A9B" as Hex,
+  poseidon5: "0xd87c6a7530d172f84053fd8e78be031523c3749b" as Hex,
+  treeDepth: 27,
+} as const;
+
+/** Legacy depth-20 pools superseded by the 2026-12-24 redeploy. Kept so
+ *  clients can still sync + emergency-exit old notes; never deposit here.
+ *  Each is a separate, frozen anonymity set. */
+export const LEGACY_DEPLOYMENTS = {
+  sei: { chainId: 1328n, pool: "0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D" as Hex, deployBlock: 286080094n, treeDepth: 20 },
+  elysium: { chainId: 99801n, pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca" as Hex, deployBlock: 36435780n, treeDepth: 20 },
+  bnb: { chainId: 97n, pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca" as Hex, deployBlock: 148706406n, treeDepth: 20 },
 } as const;
 
 /** Relayer for DEPLOYMENT. Versioned under /v1. Deposits are not relayed. */
@@ -67,15 +83,20 @@ export const ELYSIUM_TESTNET: Chain = defineChain({
   testnet: true,
 });
 
-/** Elysium testnet deployment (NOT FOR PRODUCTION), 15 Dec 2026. Separate anonymity
- *  set: pass pool/chainId/fromBlock and allowOtherPool to use it. ASP poster is the
- *  solver wallet. Record: deployments/elysium-testnet.json. */
+/** Elysium testnet deployment (NOT FOR PRODUCTION), redeployed 2026-12-24:
+ *  depth-27 multi-asset pool (native HYPE id 1, MockUSDC id 2), instant
+ *  shield, no ASP. Separate anonymity set: pass pool/chainId/fromBlock,
+ *  depth 27, variableOutputs and allowOtherPool. Legacy depth-20 pool in
+ *  LEGACY_DEPLOYMENTS. Record: deployments/elysium-testnet.json. */
 export const ELYSIUM_TESTNET_DEPLOYMENT = {
   chainId: 99801n,
-  pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca" as Hex,
-  deployBlock: 36435780n,
+  pool: "0x2E8E84011E50933a7e27dc34d36a3F6353dBE04e" as Hex,
+  deployBlock: 38018803n,
   usdc: "0x6A57A748771f2d499E4B499B51075feB382218A2" as Hex,
-  treeDepth: 20,
+  verifier: "0xB98fC3CbE461A0f2Fbb6a2F11E812A2FA3973a94" as Hex,
+  escrowFactoryUsdc: "0xC24E1B0963979b309faaA05F3B28E238E86cab47" as Hex,
+  poseidon5: "0x7a19d4b82bd07d778dccffbecdd2ebb7106f955b" as Hex,
+  treeDepth: 27,
 } as const;
 
 /** BNB Smart Chain testnet (97). Asset id 1 is native tBNB; asset id 2 is MockUSDC
@@ -87,15 +108,20 @@ export const BNB_TESTNET: Chain = defineChain({
   testnet: true,
 });
 
-/** BNB testnet deployment (NOT FOR PRODUCTION), 16 Dec 2026. Separate anonymity
- *  set: pass pool/chainId/fromBlock and allowOtherPool to use it. ASP poster is the
- *  solver wallet. Record: deployments/bnb-testnet.json. */
+/** BNB testnet deployment (NOT FOR PRODUCTION), redeployed 2026-12-24:
+ *  depth-27 multi-asset pool (native tBNB id 1, MockUSDC id 2), instant
+ *  shield, no ASP. Separate anonymity set: pass pool/chainId/fromBlock,
+ *  depth 27, variableOutputs and allowOtherPool. Legacy depth-20 pool in
+ *  LEGACY_DEPLOYMENTS. Record: deployments/bnb-testnet.json. */
 export const BNB_TESTNET_DEPLOYMENT = {
   chainId: 97n,
-  pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca" as Hex,
-  deployBlock: 148706406n,
+  pool: "0xd8048a234ad66586c70Fd71dCAe04049217e2330" as Hex,
+  deployBlock: 150343371n,
   usdc: "0x6A57A748771f2d499E4B499B51075feB382218A2" as Hex,
-  treeDepth: 20,
+  verifier: "0xAcA1Ba3c300BC8a464f7b1E6511821BB9cea5cEe" as Hex,
+  escrowFactoryUsdc: "0x8b3fF82D02C976FD1929e91249cF88419BA2120A" as Hex,
+  poseidon5: "0x2ef273470de68ca8642112b82c61e61dbf8eccf4" as Hex,
+  treeDepth: 27,
 } as const;
 
 /** Celo Sepolia testnet (11142220). Asset id 1 is native CELO; asset id 2 is

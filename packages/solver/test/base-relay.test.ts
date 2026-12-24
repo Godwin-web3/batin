@@ -198,22 +198,26 @@ test("approveDeposit validates before any RPC/approval call", async () => {
   assert.equal(calls.length, 0);
 });
 
-test("Elysium instance: same class, Elysium chain/pool, approve pinned to 99801", async () => {
+test("Elysium instance: depth-27 pool, instant shield, legacy approve pinned to 99801", async () => {
   const hash = ("0x" + "ef".repeat(32)) as Hex;
   const { relay, calls } = relayWithApprove(async () => hash, {
-    chain: elysiumChain, pool: ELYSIUM_POOL, label: "Elysium testnet",
+    chain: elysiumChain, pool: ELYSIUM_POOL, label: "Elysium testnet", generation: 3,
   });
   const info = relay.info();
   assert.equal(info.chainId, ELYSIUM_CHAIN_ID);
-  assert.equal(info.pool, "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca");
+  assert.equal(info.pool, "0x2E8E84011E50933a7e27dc34d36a3F6353dBE04e");
   assert.equal(info.label, "Elysium testnet");
   assert.equal(info.capabilities.privateSend, true);
-  assert.equal(info.capabilities.aspApprove, true);
+  assert.equal(info.capabilities.aspApprove, false);
+  assert.equal(info.instantShield, true);
   assert.deepEqual(await relay.approveDeposit("3", [C0, C1]), {
+    hash: null, alreadyApproved: true, id: "3", instantShield: true, aspRequired: false,
+  });
+  assert.deepEqual(await relay.approveLegacyDeposit("3", [C0, C1]), {
     hash, alreadyApproved: false, id: "3",
   });
   assert.equal(calls[0].chainId, 99801);
-  assert.equal(calls[0].pool, ELYSIUM_POOL);
+  assert.equal(calls[0].pool, "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca");
   assert.equal(calls[0].rpcUrl, "https://testnet-rpc.elysium.kinetiq.xyz");
 });
 
