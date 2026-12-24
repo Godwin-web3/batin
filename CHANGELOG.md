@@ -2,6 +2,23 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-24 (branch perf/slice1-benchmark-wins) — Preview sync fix
+
+Preview phone check showed Base/Stellar/Elysium/BNB/Celo "Unavailable
+in this build" and Sei/Robinhood "Couldn't sync": the batin-preview
+project's env was branch-scoped to old feat/* branches (none applied to
+this branch), and the BATIN_API_ORIGIN proxy list predated the
+serverless solver/Stellar archive. Proxy list now also covers solver,
+stellar-events, handle, phone, activity-sync and checkout (passkey
+backup and status stay local); preview project env set unscoped for
+preview: BATIN_API_ORIGIN=https://batin.online plus
+NEXT_PUBLIC_SOLVER/STELLAR/ELYSIUM/BNB/CELO/ROBINHOOD_ENABLED=1.
+Preview shares production's testnet pools/solver state by design.
+Known residual: production's Sei event archive is empty (RPC pruned
+past pool deploy), so a fresh origin's Sei sync still needs a synced
+device to contribute the archive copy first. Preview only, no
+production change.
+
 ## 2026-12-24 (branch perf/slice1-benchmark-wins) — Background proving UX
 
 Phone bench v3: 8 threads warmed median 12.56s (6 threads 13.83s, worse);

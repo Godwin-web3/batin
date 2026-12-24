@@ -94,7 +94,15 @@ const config: NextConfig = {
     if (!origin) return [];
     // beforeFiles: these must win over the local API routes, which exist but
     // are unconfigured on a preview deployment.
-    const proxied = ["events", "relay", "asp", "sponsor", "names"];
+    // solver/stellar-events/handle/phone/activity-sync joined this list
+    // 2026-12-24: they became serverless services on production (solver
+    // relay/quotes, Stellar archive) that a preview deployment has no
+    // keys/state for, so preview balances showed "Unavailable in this
+    // build" / "Couldn't sync" even though the same pools serve fine on
+    // production. Same testnet pools and solver state as production —
+    // a preview send is a real testnet send, exactly like production.
+    // passkey-backup and status stay local (see above).
+    const proxied = ["events", "relay", "asp", "sponsor", "names", "solver", "stellar-events", "handle", "phone", "activity-sync", "checkout"];
     return {
       beforeFiles: proxied.map((s) => ({ source: `/api/${s}/:path*`, destination: `${origin}/api/${s}/:path*` })),
     };
