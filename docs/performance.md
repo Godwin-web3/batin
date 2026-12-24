@@ -42,3 +42,33 @@ package found; mopro/rust-rapidsnark is native mobile. So for the web
 app the lever is threaded snarkjs via cross-origin isolation (above),
 not rapidsnark, unless Batin ships a native app. Witness optimisation
 is not the bottleneck (~0.17s VM vs ~4.8s prove).
+
+## Slice 3 — diagnostic correction (2026-12-24, preview)
+
+Godwin's phone (slice 2 preview): depth 27 totals 14.78/13.31/12.13s,
+prove median 12.14s, witness 1.24s, 8 cores; summary showed no
+isolation line. Investigation:
+
+- Slice 2's premise was wrong. The vendored snarkjs 0.7.4 /
+  ffjavascript bundle contains no SharedArrayBuffer and no Atomics.
+  Its thread pool is blob Web Workers + postMessage transfer, with
+  concurrency = navigator.hardwareConcurrency (cap 64), built when the
+  BN128 curve is first created. Cross-origin isolation never gated
+  proving threads, so COEP credentialless could not speed proving; it
+  only added RPC/passkey breakage risk. Reverted in slice 3.
+- The missing diagnostics line means the phone ran pre-slice-2 page JS
+  (stale tab/cache or the slice 1 preview link). Bench v3 prints
+  version + commit + diagnostics as the first lines so a stale page is
+  identifiable from the screenshot alone.
+- Bench now counts nested workers ffjavascript actually spawns
+  (prover.worker.js wraps the Worker constructor), reports page/worker
+  isolation + SAB, defaults to depth-27-only 5 runs (no depth-20 load
+  or interleaving heat), adds 6-thread and 4-thread caps, and fixes the
+  warmed-median calculation (slice 1/2 took the larger of two runs).
+- VM phase profile (node, depth 27): prove ~4.7s warmed of which
+  multiexp ~4.2s (B2 alone ~1.8s); zkey/witness reading ~0.15s. A
+  parsed-proving-key cache therefore saves little; phone ~12s prove is
+  multiexp on phone CPU, already threaded. Real levers left: native
+  prover, circuit trimming before ceremony freeze, or UX (prove in
+  background during review). Thread-count caps are the only remaining
+  web knob worth measuring on the phone (8 vs 6 vs 4).

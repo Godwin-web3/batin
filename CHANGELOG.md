@@ -2,6 +2,17 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-24 (branch perf/slice1-benchmark-wins) — Performance slice 3 diagnostic
+
+Phone slice 2 bench: depth-27 prove median 12.14s, 8 cores, no isolation
+line in summary. Found slice 2's COEP premise wrong: vendored
+snarkjs/ffjavascript has no SharedArrayBuffer; threading is blob workers
++ postMessage at hardwareConcurrency, so isolation never gated threads.
+COEP reverted. Bench v3: version/commit/diagnostics first, nested-worker
+count, depth-27-only 5 runs, 6/4-thread caps, warmed-median fix. VM
+profile: multiexp ~4.2s of ~4.7s prove, parse negligible. Preview only.
+See docs/performance.md.
+
 ## 2026-12-24 (branch perf/slice1-benchmark-wins) — Performance slice 1
 
 Benchmark + safe wins, preview only, no circuit change: prover warmup
