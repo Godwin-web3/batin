@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   fileStellarArchiveStore,
+  stellarArchiveBlobToken,
   stellarArchiveServingEnabled,
   stellarArchiveStoreKind,
 } from "./stellar-archive-core.ts";
@@ -39,6 +40,25 @@ test("store selection: blob token wins, then supabase, file in dev, unconfigured
     stellarArchiveStoreKind({ BATIN_STELLAR_ARCHIVE_BLOB_TOKEN: "x", NODE_ENV: "production" }),
     "blob",
   );
+  // Vercel's prefixed connection name selects Blob too, and wins over Supabase.
+  assert.equal(
+    stellarArchiveStoreKind({
+      BATIN_STELLAR_ARCHIVE_READ_WRITE_TOKEN: "x",
+      BATIN_SUPABASE_URL: "https://x.supabase.co",
+      BATIN_SUPABASE_SERVICE_ROLE_KEY: "k",
+      NODE_ENV: "production",
+    }),
+    "blob",
+  );
+  assert.equal(
+    stellarArchiveBlobToken({
+      BATIN_STELLAR_ARCHIVE_READ_WRITE_TOKEN: "prefixed",
+      BATIN_STELLAR_ARCHIVE_BLOB_TOKEN: "legacy",
+    }),
+    "prefixed",
+  );
+  assert.equal(stellarArchiveBlobToken({ BATIN_STELLAR_ARCHIVE_BLOB_TOKEN: "legacy" }), "legacy");
+  assert.equal(stellarArchiveBlobToken({}), undefined);
   assert.equal(stellarArchiveStoreKind({ NODE_ENV: "production" }), null);
   assert.equal(
     stellarArchiveStoreKind({ NODE_ENV: "production", BATIN_STELLAR_ARCHIVE_STORE: "file" }),

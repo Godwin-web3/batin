@@ -43,8 +43,12 @@ events unchanged.
   history from RPC and compares counts/root (only possible while retention
   still covers the deploy ledger).
 - `apps/web/lib/server/stellar-archive{,-core}.ts` — the web app's store:
-  a **private** Vercel Blob store when `BATIN_STELLAR_ARCHIVE_BLOB_TOKEN` is
-  set (its own store/token, like passkey backup — do not reuse the public
+  a **private** Vercel Blob store when
+  `BATIN_STELLAR_ARCHIVE_READ_WRITE_TOKEN` (the env name Vercel creates for
+  a store connected with the `BATIN_STELLAR_ARCHIVE` prefix; the legacy
+  `BATIN_STELLAR_ARCHIVE_BLOB_TOKEN` alias is also read, prefixed name
+  first) is set — Blob takes precedence over Supabase. Its own store/token,
+  like passkey backup — do not reuse the public
   EVM archive store, which cannot hold private blobs, or the passkey store);
   else the existing Supabase solver-state backend (`BATIN_SUPABASE_URL` +
   `BATIN_SUPABASE_SERVICE_ROLE_KEY`, already set in production) as one
@@ -65,7 +69,8 @@ events unchanged.
 |---|---|---|
 | `NEXT_PUBLIC_STELLAR_ENABLED=1` | web | Turns on Stellar UI + archive serving |
 | `BATIN_STELLAR_ENABLED=1` | web server | Serving override without the UI flag |
-| `BATIN_STELLAR_ARCHIVE_BLOB_TOKEN` | web server | Private Blob store token for the archive |
+| `BATIN_STELLAR_ARCHIVE_READ_WRITE_TOKEN` | web server | Private Blob store token (Vercel prefixed connection); wins over Supabase |
+| `BATIN_STELLAR_ARCHIVE_BLOB_TOKEN` | web server | Legacy/manual alias for the same Blob token |
 | `BATIN_STELLAR_ARCHIVE_STORE=file` | web server | Force the local file store |
 | `BATIN_STELLAR_ARCHIVE_DIR` / `BATIN_STELLAR_ARCHIVE_FILE` | web/script | File store location |
 | `BATIN_STELLAR_RPC_URL` | web/script | Override the testnet RPC endpoint |
@@ -95,14 +100,14 @@ Two copies keep history alive:
    events were added or the copy is ~2 days behind. Its pushes use
    `GITHUB_TOKEN`, so they never start the deploy job; the next normal deploy
    ships the fresher seed.
-2. **Supabase doc (the live store):** the daily Vercel extend cron writes the
-   archive to the `stellar-archive-v1` doc in the existing `solver_state`
-   table; no new env or table. An empty or older doc starts from the bundled
-   seed, so the first extend continues it rather than refetching from the
-   deploy ledger (which RPC retention has dropped). A private Blob store
-   (`batin-stellar-archive-prod`) also exists; connecting it needs a prefixed
-   env connection so it cannot clobber `BLOB_READ_WRITE_TOKEN`, after which
-   `BATIN_STELLAR_ARCHIVE_BLOB_TOKEN` takes precedence.
+2. **Private Blob store (the live store):** `batin-stellar-archive-prod`,
+   connected to the production project with the `BATIN_STELLAR_ARCHIVE`
+   env prefix, so its token is `BATIN_STELLAR_ARCHIVE_READ_WRITE_TOKEN`
+   and cannot clobber `BLOB_READ_WRITE_TOKEN`. Blob takes precedence over
+   Supabase. An empty or older blob starts from the bundled seed, so the
+   first extend continues it rather than refetching from the deploy ledger
+   (which RPC retention has dropped). The Supabase `stellar-archive-v1`
+   doc in `solver_state` remains the fallback when no Blob token is set.
 
 The hourly workflow also alarms every 6 hours: it fails (and GitHub emails
 the owner) when `batin.online` serves an archive more than a day behind the

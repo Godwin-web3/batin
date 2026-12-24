@@ -11,7 +11,7 @@
 // .data/stellar-events/<pool>.json under the CWD, override with
 // BATIN_STELLAR_ARCHIVE_FILE. In deployment the same core runs in the web app
 // against a private Vercel Blob store (apps/web/lib/server/stellar-archive.ts,
-// BATIN_STELLAR_ARCHIVE_BLOB_TOKEN); this script is the dev/manual path and
+// BATIN_STELLAR_ARCHIVE_READ_WRITE_TOKEN); this script is the dev/manual path and
 // the seed for the first archive copy. Public chain data only; no keys.
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
