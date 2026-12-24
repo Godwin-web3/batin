@@ -53,6 +53,7 @@ interface AssetOpt {
   /** Fixed fee taken from the private balance; null = priced by quote (Stellar). */
   fee: bigint | null;
   logAsset: AssetId;
+  hidden?: boolean;
 }
 
 const networkFeeHelp = (a: AssetOpt) =>
@@ -66,7 +67,7 @@ function registryAssets(chain: Exclude<ChainKey, "stellar">): AssetOpt[] {
     decimals: a.decimals ?? ASSETS[a.asset].decimals,
     presets: ASSETS[a.asset].presets,
     fee: ASSETS[a.asset].minUnshieldFee,
-    logAsset: a.asset,
+    logAsset: a.asset, hidden: a.hidden,
   }));
 }
 
@@ -102,14 +103,14 @@ const META: Record<WithdrawChain, {
     name: "Elysium", network: "Elysium testnet", explorer: "Elysium explorer", txUrl: elysiumTxUrl,
     assets: registryAssets("elysium"),
     addressLabel: "To (Elysium address)", addressPlaceholder: "0x…",
-    addressHelp: "A public Elysium address. MockUSDC is test money with no value.",
+    addressHelp: "A public Elysium address. USDC is test money with no value.",
     feeHelp: networkFeeHelp,
   },
   bnb: {
     name: "BNB", network: "BNB Smart Chain testnet", explorer: "BNB explorer", txUrl: bnbTxUrl,
     assets: registryAssets("bnb"),
     addressLabel: "To (BNB address)", addressPlaceholder: "0x…",
-    addressHelp: "A public BNB address on BNB Smart Chain testnet. MockUSDC is test money with no value.",
+    addressHelp: "A public BNB address on BNB Smart Chain testnet. USDC is test money with no value.",
     feeHelp: networkFeeHelp,
   },
   celo: {
@@ -123,7 +124,7 @@ const META: Record<WithdrawChain, {
     name: "Robinhood", network: "Robinhood Chain testnet", explorer: "Robinhood explorer", txUrl: robinhoodTxUrl,
     assets: registryAssets("robinhood"),
     addressLabel: "To (Robinhood address)", addressPlaceholder: "0x…",
-    addressHelp: "A public Robinhood Chain testnet address. MockUSDG is test money with no value, not Paxos USDG.",
+    addressHelp: "A public Robinhood Chain testnet address. USDG is test money with no value, testnet only.",
     feeHelp: networkFeeHelp,
   },
 };
@@ -390,9 +391,9 @@ export function WithdrawFlow({ chain, back, seg, onEmergencyExit }: { chain: Wit
       <div className="app-col"><div className="screen">
         {seg}
         <p className="intro">Send to any {m.name} address, like an exchange. This part is public.</p>
-        {m.assets.length > 1 ? (
+        {m.assets.filter((a) => !a.hidden || (evmState?.balances[String(a.logAsset)] ?? 0n) > 0n).length > 1 ? (
           <div className="seg" role="group" aria-label="Asset">
-            {m.assets.map((a) => (
+            {m.assets.filter((a) => !a.hidden || (evmState?.balances[String(a.logAsset)] ?? 0n) > 0n).map((a) => (
               <button key={a.key} type="button" aria-pressed={asset.key === a.key}
                 onClick={() => { setAssetKey(a.key); setAmount(""); setErr(null); }}>{a.symbol}</button>
             ))}

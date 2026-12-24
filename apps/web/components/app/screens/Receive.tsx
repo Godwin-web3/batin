@@ -157,7 +157,7 @@ export function Receive({ back, go, initialTab = "deposit" }: { back: () => void
                   </button>
                 ))}
               </div>
-              <p className="help">Only send on {CHAIN_NAME[on]}. Money sent on another network won&apos;t arrive.{on === "robinhood" ? " MockUSDG is test money." : mock ? " MockUSDC is test money." : ""}</p>
+              <p className="help">Only send on {CHAIN_NAME[on]}. Money sent on another network won&apos;t arrive.{on === "robinhood" ? " USDG is test money." : mock ? " USDC is test money." : ""}</p>
             </div>
             {on === "sei" ? <FundingCard compact say={say} minimal />
               : on === "base" && SOLVER_URL ? <DepositCard chain="base" say={say} compact minimal />

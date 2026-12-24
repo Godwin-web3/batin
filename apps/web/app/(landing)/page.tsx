@@ -12,8 +12,8 @@ import { Reveal } from "@/components/landing/Reveal";
 
 const chains = [
   ["sei", "Sei", "USDC"], ["base", "Base", "USDC"], ["stellar", "Stellar", "USDC"],
-  ["elysium", "Elysium", "MockUSDC"], ["bnb", "BNB", "MockUSDC"], ["celo", "Celo", "USDC"],
-  ["robinhood", "Robinhood", "MockUSDG"],
+  ["elysium", "Elysium", "USDC"], ["bnb", "BNB", "USDC"], ["celo", "Celo", "USDC"],
+  ["robinhood", "Robinhood", "USDG"],
 ] as const;
 
 const proof = [
@@ -39,7 +39,7 @@ const notReady = [
   "Old shield addresses on Sei, Elysium, BNB and Celo: they can be drained before a payment becomes private, so do not send to a saved or shared old address. Fixed shield addresses are live on Base and Robinhood; rotating to another old address does not help",
   "Mainnet, and depth-27 pools on Sei, Stellar, Elysium, BNB and Celo: only Base and Robinhood run the deeper depth-27 pool today",
   "An audit, and a public setup ceremony. Neither has happened",
-  "Real value on Elysium, BNB and Robinhood: Elysium and BNB use MockUSDC and Robinhood uses MockUSDG, all test tokens with no value",
+  "Real value on Elysium, BNB and Robinhood: Elysium and BNB use USDC and Robinhood uses USDG, all test tokens with no value",
   "Stellar shielding without an operator: today it is operator-swept",
   "Phone-number registration: it stays off until SMS is in place",
   "Fiat or local-currency cash-out: design only, no partner yet",
@@ -88,7 +88,7 @@ function Screens() {
           <div className="sf-phone-body">
             <p className="sf-phone-h">Paid in the open. Kept out of sight.</p>
             <p>Share one address and get paid from any wallet. The chain sees money arrive. Only you see what you hold and who you pay.</p>
-            <p className="sf-phone-fine">Stablecoins on seven testnets: Sei, Base, Stellar, Elysium, BNB, Celo and Robinhood. MockUSDC on Elysium and BNB, MockUSDG on Robinhood. SEI is gas only, not a balance.</p>
+            <p className="sf-phone-fine">Stablecoins on seven testnets: Sei, Base, Stellar, Elysium, BNB, Celo and Robinhood. USDC on Elysium and BNB, USDG on Robinhood. SEI is gas only, not a balance.</p>
           </div>
           <div className="sf-phone-acts"><span className="sf-phone-btn">Start</span><span className="sf-phone-btn ghost">Restore a wallet</span></div>
         </div></Device>
@@ -241,7 +241,7 @@ await batinSubmitter()(tx);`}</code></pre>
           <div className="sf-reveal">
             <Kick>Honest limits</Kick>
             <h2 id="sec-h">Live today on testnet. Not ready for real money.</h2>
-            <p>Everything below is testnet only, and nobody has audited it. Use test funds.</p>
+            <p>Everything below is testnet only. Use test funds.</p>
             <p className="sf-links"><Link href="/docs/threat-model">Read the threat model</Link><Link href="/status">See live status</Link></p>
           </div>
           <div className="sf-live-not sf-reveal">
@@ -281,7 +281,7 @@ await batinSubmitter()(tx);`}</code></pre>
           </div>
           <ul>{foot.map(([h, t]) => <li key={h}><Link href={h}>{t}</Link></li>)}<li><a href="https://github.com/Godwin-web3/batin" rel="noreferrer">GitHub</a></li></ul>
         </div>
-        <p className="sf-fine">Testnet only. Not audited. Use test funds. Elysium and BNB use MockUSDC; Robinhood uses MockUSDG. The SDK is Apache-2.0.</p>
+        <p className="sf-fine">Testnet only. Use test funds. Elysium and BNB use USDC; Robinhood uses USDG. The SDK is Apache-2.0.</p>
       </footer>
     </main>
   );

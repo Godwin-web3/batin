@@ -55,7 +55,7 @@ export function QrCash({ back }: { back: () => void }) {
   };
   const max = spendable[chain];
   const chainName = { sei: "Sei", base: "Base", stellar: "Stellar", elysium: "Elysium", bnb: "BNB", celo: "Celo", robinhood: "Robinhood" }[chain];
-  const symbol = chain === "robinhood" ? "MockUSDG" : chain === "elysium" || chain === "bnb" ? "MockUSDC" : "USDC";
+  const symbol = chain === "robinhood" ? "USDG" : chain === "elysium" || chain === "bnb" ? "USDC" : "USDC";
   const chains = (["sei", "base", "stellar", "elysium", "bnb", "celo", "robinhood"] as ChainChoice[])
     .filter((c) => c === "sei" || (c === "base" && !!SOLVER_URL) || (c === "stellar" && STELLAR_ENABLED) || (c === "elysium" && ELYSIUM_ENABLED) || (c === "bnb" && BNB_ENABLED) || (c === "celo" && CELO_ENABLED) || (c === "robinhood" && ROBINHOOD_ENABLED));
   const amount = BigInt(denom) * 1_000_000n;
@@ -69,7 +69,7 @@ export function QrCash({ back }: { back: () => void }) {
     const real = chains.filter((c) => c !== "elysium" && c !== "bnb" && c !== "robinhood");
     const best = [...real, ...chains.filter((c) => c === "elysium" || c === "bnb" || c === "robinhood")]
       .sort((a, b) => (spendable[b] > spendable[a] ? 1 : spendable[b] < spendable[a] ? -1 : 0))[0];
-    // Only auto-pick a real chain; MockUSDC test money needs an explicit tap
+    // Only auto-pick a real chain; USDC test money needs an explicit tap
     // unless it is the only funded chain.
     if (best && spendable[best] >= minNote && ((best !== "elysium" && best !== "bnb" && best !== "robinhood") || real.every((c) => spendable[c] < minNote))) setChain(best);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -230,7 +230,7 @@ export function QrCash({ back }: { back: () => void }) {
           <ul className="asset-rows" role="group" aria-label="Choose which chain pays for the note">
             {chains.map((c) => {
               const name = { sei: "Sei", base: "Base", stellar: "Stellar", elysium: "Elysium", bnb: "BNB", celo: "Celo", robinhood: "Robinhood" }[c];
-              const sym = c === "elysium" || c === "bnb" ? "MockUSDC" : "USDC";
+              const sym = c === "elysium" || c === "bnb" ? "USDC" : "USDC";
               const enough = spendable[c] >= minNote;
               return (
                 <li key={c}>
@@ -251,7 +251,7 @@ export function QrCash({ back }: { back: () => void }) {
               );
             })}
           </ul>
-          <p className="help">From your {chainName} balance.{chain === "elysium" || chain === "bnb" ? " MockUSDC is test money." : ""}</p>
+          <p className="help">From your {chainName} balance.{chain === "elysium" || chain === "bnb" ? " USDC is test money." : ""}</p>
         </div>
         <div className="field">
           <span className="lab">2. Denomination ({symbol} from {chainName}, testnet)</span>

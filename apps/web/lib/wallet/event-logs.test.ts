@@ -66,3 +66,20 @@ test("B-04: validated total above 100k logs/leaves; sparse leaf refused", () => 
   assert.equal(leavesOfLogs(logs)?.length, 100_001);
   assert.equal(leavesOfLogs([cm(10, 0, "50000000")]), null);
 });
+
+test("real viem bytes32 hex args validate and normalise to decimal", () => {
+  const hex = "0x" + "ab".repeat(32);
+  const logs = [
+    { k: "10:0", b: 10, i: 0, e: "NewCommitment", a: { commitment: hex, leafIndex: "0", encryptedOutput: "0x0102" }, tx: TX },
+    { k: "11:0", b: 11, i: 0, e: "NewNullifier", a: { nullifier: hex }, tx: TX },
+    { k: "12:0", b: 12, i: 0, e: "Shielded", a: { depositor: "0x" + "1".repeat(40), assetId: "2", amount: "5", firstLeafIndex: "1", outputCount: "1", commitment0: hex, commitment1: "0x" + "cd".repeat(32), encryptedOutput0: "0x0102", encryptedOutput1: "0x0102" }, tx: TX },
+  ] as RawLog[];
+  const v = validateLogs(logs);
+  assert.equal(v?.length, 3);
+  assert.equal(v?.[0].a.commitment, BigInt(hex).toString());
+  assert.equal(leavesOfLogs(v!)?.[0], BigInt(hex));
+  // hex and decimal copies of the same log are the same history, not a conflict
+  const dec = [{ ...logs[0], a: { ...logs[0].a, commitment: BigInt(hex).toString() } }] as RawLog[];
+  assert.equal(mergeHintLogs(dec, [logs[0]])?.length, 1);
+  assert.equal(validateLogs([{ ...logs[1], a: { nullifier: "0xzz" } }]), null);
+});

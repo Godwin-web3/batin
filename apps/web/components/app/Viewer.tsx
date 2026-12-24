@@ -11,7 +11,7 @@ import { disclosureStatementRows, disclosureTotals } from "@/lib/wallet/disclosu
 import { addr, CONTRACTS } from "@/lib/config";
 import { addressFingerprint } from "@/lib/wallet/redirection";
 
-const SYM: Record<string, string> = { "2": "USDC", "3": "MockUSDG" }; // native SEI (asset 1) is gas only, never shown as a balance
+const SYM: Record<string, string> = { "2": "USDC", "3": "USDG" }; // native SEI (asset 1) is gas only, never shown as a balance
 
 export function Viewer() {
   const [d, setD] = useState<Disclosure | null>(null);

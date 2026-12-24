@@ -36,6 +36,6 @@ export function MerchantDashboard({ back }: { back?: () => void } = {}) {
     {rows.map((r: any, i: number) => <div key={i} className="notice"><p><strong>{r.label}</strong> , {fmtUsdc(r.amount)} USDC · {r.status} · {r.chain}</p>
       <p className="tiny">{new Date(r.at).toLocaleString()}</p>
       <button className="btn ghost" type="button" onClick={() => receipt(r)}>Copy receipt</button></div>)}
-    <p className="tiny">Testnet only, unaudited. Receipts copy as plain text for customers.</p>
+    <p className="tiny">Testnet only. Receipts copy as plain text for customers.</p>
   </div></main></div></div>;
 }

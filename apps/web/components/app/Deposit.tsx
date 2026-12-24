@@ -58,7 +58,7 @@ export const shieldPublishable = (chain: string, asset: AssetId): boolean =>
   !!chainAsset(chain as ChainKey, asset)?.escrow;
 
 const NAME: Record<DepositChain, string> = { base: "Base", elysium: "Elysium", stellar: "Stellar", bnb: "BNB", celo: "Celo", robinhood: "Robinhood" };
-const tokenList = (chain: ChainKey): string => chainAssets(chain).filter((a) => a.token).map((a) => a.mock ? `${a.symbol} (test, no value)` : a.symbol).join(" or ");
+const tokenList = (chain: ChainKey): string => chainAssets(chain).filter((a) => a.token && !a.hidden).map((a) => a.mock ? `${a.symbol} (test, no value)` : a.symbol).join(" or ");
 
 
 /** Shield address (all seven chains): plain-send USDC from any exchange or
@@ -351,7 +351,7 @@ export function DepositCard({ chain, say, compact, minimal }: {
   // Per-asset shield addresses: publishable only where a fixed per-asset
   // factory is in the registry. Everywhere else the old escrow stays
   // paused and unpublished; the watcher still registers per asset.
-  const tokenAssets = chainAssets(chain).filter((x) => x.token);
+  const tokenAssets = chainAssets(chain).filter((x) => x.token && !x.hidden);
   const publishable = chain === "stellar" ? [] : tokenAssets.filter((x) => shieldPublishable(chain, x.asset));
   const paused = chain !== "stellar" && publishable.length < tokenAssets.length;
   const oldEscrow = paused;

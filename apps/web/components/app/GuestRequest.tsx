@@ -35,7 +35,7 @@ export function GuestRequest() {
         <MerchantRequestCard initial={draft} linkFirst />
         <RequestList />
         <Link href="/app" className="btn ghost block">Open your wallet</Link>
-        <p className="tiny">Testnet only. Not audited. Your passkey is your wallet.</p>
+        <p className="tiny">Testnet only. Your passkey is your wallet.</p>
       </div></main></div></div>
     );
   }
@@ -89,7 +89,7 @@ export function GuestRequest() {
         setErr(null); setStep("passkey");
       }}>Create my payment link</button>
       <button className="btn ghost block" type="button" onClick={() => setStep("restore")}>I already have a Batin wallet</button>
-      <p className="tiny">Testnet only. Use test funds. Not audited. The link holds no secret. Anyone can pay it, and only you can spend what arrives.</p>
+      <p className="tiny">Testnet only. Use test funds. The link holds no secret. Anyone can pay it, and only you can spend what arrives.</p>
     </div></main></div></div>
   );
 }

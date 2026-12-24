@@ -388,7 +388,7 @@ function PayrollInner({ back, lite = false }: { back?: () => void; lite?: boolea
             <button key={c.id} type="button" aria-pressed={chain === c.id} onClick={() => { setChain(c.id); setResolved({}); }}><ChainMark chain={c.id} size={18} /> {c.label}</button>
           ))}
         </div>
-        {chain !== "stellar" && chainAssets(chain).length > 1 ? <AssetSeg value={payAsset} assets={chainAssets(chain)} onChange={setAsset} /> : <p className="tiny">Paying {sym} from your private {PAYROLL_CHAINS.find((c) => c.id === chain)?.label} balance.{chain === "robinhood" ? " MockUSDG is test money." : chain === "elysium" || chain === "bnb" ? " MockUSDC is test money." : ""}{payAsset === 4 ? " cNGN is naira, not dollars." : ""}</p>}
+        {chain !== "stellar" && chainAssets(chain).length > 1 ? <AssetSeg value={payAsset} assets={chainAssets(chain)} onChange={setAsset} /> : <p className="tiny">Paying {sym} from your private {PAYROLL_CHAINS.find((c) => c.id === chain)?.label} balance.{chain === "robinhood" ? " USDG is test money." : chain === "elysium" || chain === "bnb" ? " USDC is test money." : ""}{payAsset === 4 ? " cNGN is naira, not dollars." : ""}</p>}
         {lite ? null : <><div className="field"><label htmlFor="payroll-employer">Employer name on payslips</label>
           <input id="payroll-employer" className="input" placeholder="Your company or name" value={employer} onChange={(e) => setEmployer(e.target.value)} /></div>
         <div className="field"><label htmlFor="payroll-period">Pay period</label>
@@ -656,7 +656,7 @@ function PayslipShare({ run, line, say }: { run: PayrollRun; line: StoredLine; s
   const lite = useContext(LiteCtx);
   const w = useWallet();
   if (lite) return null;
-  const sym = run.chain === "robinhood" ? "MockUSDG" : run.chain === "elysium" || run.chain === "bnb" ? "MockUSDC" : ASSETS[run.asset].symbol;
+  const sym = run.chain === "robinhood" ? "USDG" : run.chain === "elysium" || run.chain === "bnb" ? "USDC" : ASSETS[run.asset].symbol;
   const slip = payslipFor(run, line, sym);
   if (!slip) return null;
   // Sign with the employer's view key so the slip cannot be forged by
@@ -688,7 +688,7 @@ function RunCard({ run, onResume, say }: { run: PayrollRun; onResume?: () => voi
       <div className="rc-head">
         <div>
           <p className="rc-when">{when}</p>
-          <p className="rc-total"><ChainMark chain={run.chain ?? "sei"} size={20} /> {fmt(paid, run.asset)} <small>{run.chain === "robinhood" ? "MockUSDG" : run.chain === "elysium" || run.chain === "bnb" ? "MockUSDC" : ASSETS[run.asset].symbol}</small></p>
+          <p className="rc-total"><ChainMark chain={run.chain ?? "sei"} size={20} /> {fmt(paid, run.asset)} <small>{run.chain === "robinhood" ? "USDG" : run.chain === "elysium" || run.chain === "bnb" ? "USDC" : ASSETS[run.asset].symbol}</small></p>
         </div>
         <span className={`pill ${all ? "ok" : "wait"}`}>{count} of {run.lines.length} paid</span>
       </div>

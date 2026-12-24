@@ -158,9 +158,9 @@ export function SolverDestinationChoice({ chains, amount, onSei, onChain, onPriv
   onPrivateStellar?: () => void;
   /** Adapter is still a stub: the choice is shown, honestly labelled, and leads to a screen that says so — never a silent Sei claim instead. */
   stellarNotWired?: boolean;
-  /** Claim privately on Elysium (preview flag only; MockUSDC, solver inventory). */
+  /** Claim privately on Elysium (preview flag only; USDC, solver inventory). */
   onPrivateElysium?: (chain: SolverChain) => void;
-  /** Claim privately on BNB (flag only; MockUSDC, solver inventory). */
+  /** Claim privately on BNB (flag only; USDC, solver inventory). */
   onPrivateBnb?: (chain: SolverChain) => void;
   /** Claim privately on Celo (flag only; real USDC, solver inventory). */
   onPrivateCelo?: (chain: SolverChain) => void;
@@ -199,7 +199,7 @@ export function SolverDestinationChoice({ chains, amount, onSei, onChain, onPriv
             <ChainMark chain="elysium" size={20} />Claim privately on Elysium
           </button>
           <p className="tiny">
-            Private, no gas needed. Pays MockUSDC, which has no value.
+            Private, no gas needed. Pays USDC, which has no value.
           </p>
         </div>
       ) : null}
@@ -209,7 +209,7 @@ export function SolverDestinationChoice({ chains, amount, onSei, onChain, onPriv
             <ChainMark chain="bnb" size={20} />Claim privately on BNB
           </button>
           <p className="tiny">
-            Private, no gas needed. Pays MockUSDC, which has no value.
+            Private, no gas needed. Pays USDC, which has no value.
           </p>
         </div>
       ) : null}
@@ -284,9 +284,9 @@ const CCTP_STAGE_WORDS: Record<string, string> = {
 
 const ELYSIUM_STAGE_WORDS: Record<string, string> = {
   quoted: "Waiting for your Sei claim to land…",
-  minting: "Solver saw your claim. Minting MockUSDC inventory…",
-  minted: "MockUSDC ready. Shielding it into your private Elysium balance…",
-  shielding: "Shielding MockUSDC into your private Elysium balance…",
+  minting: "Solver saw your claim. Minting USDC inventory…",
+  minted: "USDC ready. Shielding it into your private Elysium balance…",
+  shielding: "Shielding USDC into your private Elysium balance…",
   shielded: "Shielded. Waiting for approval…",
   approving: "Approving your private Elysium deposit…",
   approved: "In your private Elysium balance.",
@@ -294,9 +294,9 @@ const ELYSIUM_STAGE_WORDS: Record<string, string> = {
 
 const BNB_STAGE_WORDS: Record<string, string> = {
   quoted: "Waiting for your Sei claim to land…",
-  minting: "Solver saw your claim. Minting MockUSDC inventory…",
-  minted: "MockUSDC ready. Shielding it into your private BNB balance…",
-  shielding: "Shielding MockUSDC into your private BNB balance…",
+  minting: "Solver saw your claim. Minting USDC inventory…",
+  minted: "USDC ready. Shielding it into your private BNB balance…",
+  shielding: "Shielding USDC into your private BNB balance…",
   shielded: "Shielded. Waiting for approval…",
   approving: "Approving your private BNB deposit…",
   approved: "In your private BNB balance.",
@@ -399,7 +399,7 @@ export function SolverClaimPanel({ link, chain, mode = "public", onBack, onUseSe
         { id: "find", label: "Find the payment in the pool" },
         { id: "prove", label: "Prove the claim on this device" },
         { id: "submit", label: "Claim privately on Sei, into the solver's address" },
-        { id: "payout", label: celo ? "Shield USDC into your private Celo balance" : mock ? `Shield MockUSDC into your private ${mockName} balance` : base ? "Move it to your private Base balance" : `Wait for the payout on ${chain.name}` },
+        { id: "payout", label: celo ? "Shield USDC into your private Celo balance" : mock ? `Shield USDC into your private ${mockName} balance` : base ? "Move it to your private Base balance" : `Wait for the payout on ${chain.name}` },
       ],
       async (report) => {
         const claim = await claimLinkForSolver(w.wallet!, relayer, link, quote, report);
@@ -457,7 +457,7 @@ export function SolverClaimPanel({ link, chain, mode = "public", onBack, onUseSe
     </div>
   ) : mock ? (
     <div className="notice" role="note">
-      <p><strong>You trust Batin&apos;s solver for this.</strong> It takes {usdc(quote.amount)} on Sei and pays {formatUsdcAmount(quote.payoutAmount)} MockUSDC, which has <strong>no value</strong>, into your private {mockName} balance. There is no automatic refund if it fails.</p>
+      <p><strong>You trust Batin&apos;s solver for this.</strong> It takes {usdc(quote.amount)} on Sei and pays {formatUsdcAmount(quote.payoutAmount)} USDC, which has <strong>no value</strong>, into your private {mockName} balance. There is no automatic refund if it fails.</p>
       <Info label="What the solver sees">
         <p>{mockName} has no real USDC and no Circle link, so the payout is the solver&apos;s own move. The shielded deposit shows the amount, but the note hides that it is yours.</p>
         <p>The solver learns the amount, your Batin address and the timing. It does not learn who sent the link. The {mockName} pool is small on testnet.</p>
@@ -492,7 +492,7 @@ export function SolverClaimPanel({ link, chain, mode = "public", onBack, onUseSe
         <p className="big">{celo
           ? `${usdc(quote.payoutAmount)} is in your private Celo balance.`
           : mock
-          ? `${formatUsdcAmount(quote.payoutAmount)} MockUSDC is in your private ${mockName} balance.`
+          ? `${formatUsdcAmount(quote.payoutAmount)} USDC is in your private ${mockName} balance.`
           : base
           ? `${usdc(quote.payoutAmount)} is in your private Base balance.`
           : `${usdc(quote.payoutAmount)} landed on ${chain.name}.`}</p>
@@ -500,7 +500,7 @@ export function SolverClaimPanel({ link, chain, mode = "public", onBack, onUseSe
           {celo
             ? "It shows on Home under USDC · Celo."
             : mock
-            ? `MockUSDC has no value. It shows on Home.`
+            ? `USDC has no value. It shows on Home.`
             : base
             ? "It shows on Home."
             : `Sent to ${short(quote.destinationAddress)}.`}
@@ -557,7 +557,7 @@ export function SolverClaimPanel({ link, chain, mode = "public", onBack, onUseSe
           </p>
         ) : mock ? (
           <p className="help">
-            Lands in your private {mockName} balance as MockUSDC, which has no value. Nothing to enter.
+            Lands in your private {mockName} balance as USDC, which has no value. Nothing to enter.
           </p>
         ) : base ? (
           <p className="help">
@@ -595,7 +595,7 @@ export function SolverClaimPanel({ link, chain, mode = "public", onBack, onUseSe
           <dl className="kv">
             <dt>You claim on Sei</dt><dd>{usdc(quote.amount)}</dd>
             <dt>{celo || mock ? "Fee" : base ? "Fee (Circle's move to Base)" : "Solver fee"}</dt><dd>{usdc(quote.fee)}</dd>
-            <dt>{celo ? "Into your private Celo balance" : mock ? `Into your private ${mockName} balance` : base ? "Into your private Base balance" : `You receive on ${chain.name}`}</dt><dd>{mock ? `${formatUsdcAmount(quote.payoutAmount)} MockUSDC (no value)` : usdc(quote.payoutAmount)}</dd>
+            <dt>{celo ? "Into your private Celo balance" : mock ? `Into your private ${mockName} balance` : base ? "Into your private Base balance" : `You receive on ${chain.name}`}</dt><dd>{mock ? `${formatUsdcAmount(quote.payoutAmount)} USDC (no value)` : usdc(quote.payoutAmount)}</dd>
             <dt>To</dt><dd className="mono">{celo ? "your private Celo balance" : mock ? `your private ${mockName} balance` : base ? "your private Base balance" : short(quote.destinationAddress)}</dd>
             {phase === "quoted" ? <><dt>Quote holds for</dt><dd>{quoteExpired ? "expired" : `${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, "0")}`}</dd></> : null}
             {phase === "watching" || phase === "claiming" ? <><dt>Status</dt><dd>{statusWords(quote)}</dd></> : null}

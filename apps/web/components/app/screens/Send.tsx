@@ -44,7 +44,7 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode, 
   const publicAddr = /^0x[0-9a-fA-F]{40}$/.test(to.trim()) || /^G[A-Z2-7]{55}$/.test(to.trim());
   const [result, setResult] = useState<{ url?: string; hash: string; chain: ChainChoice } | null>(null);
   // Asset list comes from the chain's registry (CHAIN_ASSETS): today Sei
-  // holds USDC only (SEI is gas) and Robinhood holds MockUSDG; a
+  // holds USDC only (SEI is gas) and Robinhood holds USDG; a
   // redeploy that adds USDG/cNGN shows up here with no screen change.
   const evm = chain === "base" || chain === "elysium" || chain === "bnb" || chain === "celo" || chain === "robinhood";
   const base = evm; // legacy name below: "the sponsored EVM pool screen"

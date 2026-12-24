@@ -39,6 +39,6 @@ export function Checkout({ back }: { back?: () => void } = {}){
     <RequestList/>
     {p.successUrl&&successOrigin?<a className="btn ghost block" href={p.successUrl} rel="noreferrer">Return to shop at {successOrigin} (leaves Batin)</a>:null}
     {p.cancelUrl&&cancelOrigin?<a className="btn ghost block" href={p.cancelUrl} rel="noreferrer">Cancel and return to {cancelOrigin} (leaves Batin)</a>:null}
-    <p className="tiny">Testnet only. Not audited. Developers can track status and webhooks with /api/checkout/v1. <a href="/docs/checkout">Checkout docs</a></p>
+    <p className="tiny">Testnet only. Developers can track status and webhooks with /api/checkout/v1. <a href="/docs/checkout">Checkout docs</a></p>
   </div></main></div></div>;
 }

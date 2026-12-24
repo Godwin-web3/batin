@@ -164,7 +164,7 @@ export function openWallet(seed: Uint8Array, client: PublicClient, onProve?: (p:
  * Private operations on the non-Sei EVM pools (Base Sepolia, Elysium, BNB testnet, Celo Sepolia).
  * Which assets each pool holds is the registry's call (CHAIN_ASSETS in
  * lib/config): today asset 2 everywhere (real testnet USDC on Base and
- * Celo, MockUSDC on Elysium and BNB); every operation takes the asset id
+ * Celo, USDC on Elysium and BNB); every operation takes the asset id
  * and refuses one the registry doesn't list for that chain.
  * Proofs are made on this device; submission of extAmount<=0 transactions is sponsored by the
  * Batin solver (it pays the gas; sends/claims fee 0, withdrawals carry the quoted network fee) via /api/solver/<chain>-relay, so sending, linking,
@@ -456,7 +456,7 @@ const baseOps = makeEvmChainOps({
   chain: BASE_SEPOLIA, network: BASE_NETWORK, contracts: BASE_CONTRACTS, logChunk: 10_000n, gasName: "Base Sepolia ETH",
   depth: BASE_CONTRACTS.depth, generation: BASE_CONTRACTS.generation,
 });
-// Elysium and BNB have no canonical USDC and are not CCTP domains: asset 2 is MockUSDC (no value).
+// Elysium and BNB have no canonical USDC and are not CCTP domains: asset 2 is USDC (no value).
 const elysiumOps = makeEvmChainOps({
   id: "elysium", label: "Elysium", article: "an",
   chain: ELYSIUM_TESTNET, network: ELYSIUM_NETWORK, contracts: ELYSIUM_CONTRACTS, logChunk: 2000n, gasName: "Elysium testnet HYPE",
@@ -470,7 +470,7 @@ const celoOps = makeEvmChainOps({
   id: "celo", label: "Celo", article: "a",
   chain: CELO_SEPOLIA, network: CELO_NETWORK, contracts: CELO_CONTRACTS, logChunk: 9000n, gasName: "Celo Sepolia CELO",
 });
-// Robinhood Chain testnet: depth-27 multi-asset pool, MockUSDG (asset 3),
+// Robinhood Chain testnet: depth-27 multi-asset pool, USDG (asset 3),
 // instant shield, no ASP. Real Paxos USDG is a mainnet gate.
 const robinhoodOps = makeEvmChainOps({
   id: "robinhood", label: "Robinhood", article: "a",
@@ -607,14 +607,14 @@ export async function connectInjected(): Promise<Funder> {
 }
 
 /** Browser wallet switched to Base Sepolia, for shielding public Base USDC in. */
-/** Browser wallet switched to Elysium testnet, for shielding MockUSDC in. */
+/** Browser wallet switched to Elysium testnet, for shielding USDC in. */
 export async function connectInjectedElysium(): Promise<Funder> {
-  return connectInjectedOn(ELYSIUM_TESTNET, "Shielding on Elysium needs a browser wallet (for example MetaMask) with a little Elysium testnet HYPE for gas. MockUSDC itself is a free public mint. Open Batin inside your wallet app's browser. Receiving and sending privately on Elysium need no wallet at all.");
+  return connectInjectedOn(ELYSIUM_TESTNET, "Shielding on Elysium needs a browser wallet (for example MetaMask) with a little Elysium testnet HYPE for gas. USDC itself is a free public mint. Open Batin inside your wallet app's browser. Receiving and sending privately on Elysium need no wallet at all.");
 }
 
-/** Browser wallet switched to BNB testnet, for shielding MockUSDC in. */
+/** Browser wallet switched to BNB testnet, for shielding USDC in. */
 export async function connectInjectedBnb(): Promise<Funder> {
-  return connectInjectedOn(BNB_TESTNET, "Shielding on BNB needs a browser wallet (for example MetaMask) with a little BNB testnet tBNB for gas. MockUSDC itself is a free public mint. Open Batin inside your wallet app's browser. Receiving and sending privately on BNB need no wallet at all.");
+  return connectInjectedOn(BNB_TESTNET, "Shielding on BNB needs a browser wallet (for example MetaMask) with a little BNB testnet tBNB for gas. USDC itself is a free public mint. Open Batin inside your wallet app's browser. Receiving and sending privately on BNB need no wallet at all.");
 }
 
 /** Browser wallet switched to Celo Sepolia, for shielding USDC in. */
@@ -623,7 +623,7 @@ export async function connectInjectedCelo(): Promise<Funder> {
 }
 
 export async function connectInjectedRobinhood(): Promise<Funder> {
-  return connectInjectedOn(ROBINHOOD_TESTNET, "Shielding on Robinhood needs a browser wallet (for example MetaMask) with a little Robinhood testnet ETH for gas. MockUSDG itself is a free public mint. Open Batin inside your wallet app's browser. Receiving and sending privately on Robinhood need no wallet at all.");
+  return connectInjectedOn(ROBINHOOD_TESTNET, "Shielding on Robinhood needs a browser wallet (for example MetaMask) with a little Robinhood testnet ETH for gas. USDG itself is a free public mint. Open Batin inside your wallet app's browser. Receiving and sending privately on Robinhood need no wallet at all.");
 }
 
 export async function connectInjectedBase(): Promise<Funder> {
@@ -641,7 +641,7 @@ function funderWallet(f: Funder, chain: typeof ATLANTIC_2 = ATLANTIC_2): WalletC
 }
 
 /** Ask the solver for a tiny native gas drip for a deposit account holding
- *  public USDC/MockUSDC (Base/Elysium/BNB/Celo mirror of the Sei sponsor). Returns the code. */
+ *  public USDC/USDC (Base/Elysium/BNB/Celo mirror of the Sei sponsor). Returns the code. */
 export async function requestDepositGas(chain: "base" | "elysium" | "bnb" | "celo" | "robinhood", address: Hex): Promise<string> {
   const r = await fetch(`/api/solver/${chain}-relay/gas`, {
     method: "POST", headers: { "content-type": "application/json" },
@@ -687,7 +687,7 @@ export async function publicBaseBalances(client: PublicClient, a: Hex) {
 export const ELYSIUM_POOL = ELYSIUM_CONTRACTS.pool as Hex;
 export const ELYSIUM_USDC = ELYSIUM_CONTRACTS.usdc as Hex;
 
-/** Public Elysium testnet balances of an address: HYPE for gas, MockUSDC to shield. */
+/** Public Elysium testnet balances of an address: HYPE for gas, USDC to shield. */
 export async function publicElysiumBalances(client: PublicClient, a: Hex) {
   const { native, byAsset } = await publicAssetBalances(client, "elysium", a);
   return { hype: native, usdc: byAsset[2] ?? 0n, byAsset };
@@ -696,7 +696,7 @@ export async function publicElysiumBalances(client: PublicClient, a: Hex) {
 export const BNB_POOL = BNB_CONTRACTS.pool as Hex;
 export const BNB_USDC = BNB_CONTRACTS.usdc as Hex;
 
-/** Public BNB testnet balances of an address: tBNB for gas, MockUSDC to shield. */
+/** Public BNB testnet balances of an address: tBNB for gas, USDC to shield. */
 export async function publicBnbBalances(client: PublicClient, a: Hex) {
   const { native, byAsset } = await publicAssetBalances(client, "bnb", a);
   return { bnb: native, usdc: byAsset[2] ?? 0n, byAsset };
@@ -714,7 +714,7 @@ export async function publicCeloBalances(client: PublicClient, a: Hex) {
 export const ROBINHOOD_POOL = ROBINHOOD_CONTRACTS.pool as Hex;
 export const ROBINHOOD_MOCK_USDG = ROBINHOOD_CONTRACTS.mockUsdg as Hex;
 
-/** Public Robinhood testnet balances: ETH for gas, MockUSDG to shield. */
+/** Public Robinhood testnet balances: ETH for gas, USDG to shield. */
 export async function publicRobinhoodBalances(client: PublicClient, a: Hex) {
   const { native, byAsset } = await publicAssetBalances(client, "robinhood", a);
   return { eth: native, mockUsdg: byAsset[3] ?? 0n, byAsset };
@@ -898,9 +898,9 @@ export async function depositBase(
 
 
 /**
- * Shield MockUSDG into the private Robinhood balance. Instant shield
+ * Shield USDG into the private Robinhood balance. Instant shield
  * (depth-27, no ASP), self-submitted from browser wallet or entry
- * deposit address. MockUSDG is a public mint: short balance topped up.
+ * deposit address. USDG is a public mint: short balance topped up.
  */
 export async function depositRobinhood(
   w: AppWallet, amount: bigint, report: Reporter, entry?: Account, asset: AssetId = 3,
@@ -947,7 +947,7 @@ export async function depositRobinhood(
     const mintAbi = parseAbi(["function mint(address,uint256)"]);
     const mh = await sendRh({ address: token, abi: mintAbi, functionName: "mint", args: [from, amount - (bal.byAsset[asset] ?? 0n)] });
     const mrc = await client.waitForTransactionReceipt({ hash: mh });
-    if (mrc.status !== "success") throw new OpError("The MockUSDG mint failed on-chain.");
+    if (mrc.status !== "success") throw new OpError("The USDG mint failed on-chain.");
   }
   const allowance = (await client.readContract({ address: token, abi: ERC20, functionName: "allowance", args: [from, ROBINHOOD_POOL] })) as bigint;
   if (allowance < amount) {
@@ -998,8 +998,8 @@ export async function requestBaseApproval(id: bigint, commitments: readonly bigi
 }
 
 /**
- * Shield MockUSDC into the private Elysium balance. Self-submitted from the
- * user's browser wallet (switched to Elysium testnet), like Base. MockUSDC
+ * Shield USDC into the private Elysium balance. Self-submitted from the
+ * user's browser wallet (switched to Elysium testnet), like Base. USDC
  * is a public mint with no value, so a short balance is topped up by minting
  * the difference first. Admission via the solver elysium-relay approve.
  */
@@ -1051,7 +1051,7 @@ export async function depositElysium(
     const mintAbi = parseAbi(["function mint(address,uint256)"]);
     const mh = await sendEly({ address: token, abi: mintAbi, functionName: "mint", args: [from, amount - (bal.byAsset[asset] ?? 0n)] });
     const mrc = await client.waitForTransactionReceipt({ hash: mh });
-    if (mrc.status !== "success") throw new OpError("The MockUSDC mint failed on-chain.");
+    if (mrc.status !== "success") throw new OpError("The USDC mint failed on-chain.");
   }
   const allowance = (await client.readContract({ address: token, abi: ERC20, functionName: "allowance", args: [from, ELYSIUM_POOL] })) as bigint;
   if (allowance < amount) {
@@ -1108,8 +1108,8 @@ export async function requestElysiumApproval(id: bigint, commitments: readonly b
 }
 
 /**
- * Shield MockUSDC into the private BNB balance. Self-submitted from the
- * user's browser wallet (switched to BNB testnet), like Base. MockUSDC
+ * Shield USDC into the private BNB balance. Self-submitted from the
+ * user's browser wallet (switched to BNB testnet), like Base. USDC
  * is a public mint with no value, so a short balance is topped up by minting
  * the difference first. Admission via the solver bnb-relay approve.
  */
@@ -1161,7 +1161,7 @@ export async function depositBnb(
     const mintAbi = parseAbi(["function mint(address,uint256)"]);
     const mh = await sendBnb({ address: token, abi: mintAbi, functionName: "mint", args: [from, amount - (bal.byAsset[asset] ?? 0n)] });
     const mrc = await client.waitForTransactionReceipt({ hash: mh });
-    if (mrc.status !== "success") throw new OpError("The MockUSDC mint failed on-chain.");
+    if (mrc.status !== "success") throw new OpError("The USDC mint failed on-chain.");
   }
   const allowance = (await client.readContract({ address: token, abi: ERC20, functionName: "allowance", args: [from, BNB_POOL] })) as bigint;
   if (allowance < amount) {

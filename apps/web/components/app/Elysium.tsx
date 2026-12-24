@@ -1,6 +1,6 @@
 "use client";
-// Private Elysium balance UI (testnet, MockUSDC). Mirrors the Base card/add
-// form: same seed, separate pool. MockUSDC has no value — there is no
+// Private Elysium balance UI (testnet, USDC). Mirrors the Base card/add
+// form: same seed, separate pool. USDC has no value — there is no
 // canonical USDC on Elysium testnet and Elysium is not a CCTP domain.
 import { useState } from "react";
 import type { Hex } from "viem";
@@ -31,7 +31,7 @@ export function ElysiumBalanceCard({ goChain }: { goChain: GoChain }) {
       </div>
       <div className="row">
         <span className="amt">{w.conceal ? <span className="concealed" aria-label="hidden" /> : w.elysiumState ? fmt(bal, 2) : "…"}</span>
-        <span className="sym">MockUSDC</span>
+        <span className="sym">USDC</span>
       </div>
       {chainAssets("elysium").filter((a) => a.asset !== 2).map((a) => (w.elysiumState?.balances[String(a.asset)] ?? 0n) > 0n
         ? <p className="tiny" key={a.asset}>Plus {w.conceal ? "•••" : fmt(w.elysiumState!.balances[String(a.asset)] ?? 0n, a.asset)} {a.symbol} private{a.asset === 4 ? " · naira, not in your dollar total" : ""}. </p> : null)}
@@ -41,11 +41,11 @@ export function ElysiumBalanceCard({ goChain }: { goChain: GoChain }) {
       <p className="tiny">
         {w.elysiumSyncError
           ? "Couldn't read the Elysium pool just now. Your money is safe. Tap Sync to retry."
-          : "On Elysium testnet, same wallet. MockUSDC is test money with no value. Links claimed privately on Elysium land here; you can also send from here or shield MockUSDC in. The pool is small, so this hides you among few people for now."}
+          : "On Elysium testnet, same wallet. USDC is test money with no value. Links claimed privately on Elysium land here; you can also send from here or shield USDC in. The pool is small, so this hides you among few people for now."}
       </p>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("send", "elysium"); }}>Send</button>
-        <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("add", "elysium"); }}>Add MockUSDC</button>
+        <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("add", "elysium"); }}>Add USDC</button>
         <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("withdraw", "elysium"); }}>Withdraw</button>
       </div>
     </section>
@@ -83,7 +83,7 @@ export function ElysiumAddForm({ back, header }: { back: () => void; header?: Re
     if (!w.elysiumWallet) return setErr("Wallet is locked.");
     const defs = [
       { id: "check", label: "Check your Elysium wallet" }, { id: "sync", label: "Read the Elysium pool" }, { id: "prove", label: "Prove the deposit on this device" },
-      { id: "allow", label: "Mint/allow MockUSDC (free testnet mint)" }, { id: "submit", label: "Submit the deposit from your wallet" },
+      { id: "allow", label: "Mint/allow USDC (free testnet mint)" }, { id: "submit", label: "Submit the deposit from your wallet" },
       { id: "approve", label: "Approval (testnet service)" }, { id: "final", label: "Update your Elysium balance" },
     ];
     const r = await op.run(defs, (rep) => depositElysium(w.elysiumWallet!, v, rep, undefined, reg.asset));
@@ -106,7 +106,7 @@ export function ElysiumAddForm({ back, header }: { back: () => void; header?: Re
         <div className="result">
           <Success />
           <p className="big">{amount} {reg.symbol} is now private on Elysium.</p>
-          <p className="muted">MockUSDC has no value. This is testnet practice money. The deposit itself is public: anyone can see that {short(done.from)} put {amount} MockUSDC into the Elysium pool. What you do with it from here is not, though the pool is small for now. <a href={elysiumTxUrl(done.hash)}>View the deposit</a>.</p>
+          <p className="muted">USDC has no value. This is testnet practice money. The deposit itself is public: anyone can see that {short(done.from)} put {amount} USDC into the Elysium pool. What you do with it from here is not, though the pool is small for now. <a href={elysiumTxUrl(done.hash)}>View the deposit</a>.</p>
           <button className="btn block" onClick={back}>Done</button>
         </div>
       ) : op.error && !op.running ? <button className="btn block" onClick={() => op.reset()}>Back to the form</button> : null}
@@ -120,14 +120,14 @@ export function ElysiumAddForm({ back, header }: { back: () => void; header?: Re
     <div className="app-col"><div className="screen">
       {header}
       <DepositCard chain="elysium" say={() => {}} />
-      <p className="intro">Shield MockUSDC on Elysium testnet into your private Elysium balance. MockUSDC is a free public mint with no value. There is no real USDC on Elysium testnet yet. The deposit itself is public on Elysium; everything afterwards is private, in a pool that is still small.</p>
+      <p className="intro">Shield USDC on Elysium testnet into your private Elysium balance. USDC is a free public mint with no value. There is no real USDC on Elysium testnet yet. The deposit itself is public on Elysium; everything afterwards is private, in a pool that is still small.</p>
       <div className="field">
         <span className="lab">Or from a wallet app (optional)</span>
         {connected ? <p className="help">Connected: <span className="mono">{short(connected)}</span> on Elysium testnet. Refunds, if ever needed, go back to this account.</p> : (
           <>
             <p className="help">{hasInjected
-              ? "Uses the wallet built into this browser (for example MetaMask). It switches to Elysium testnet; you approve the deposit there and pay the HYPE gas yourself. The sponsor only pays for private sends and claims. Short on MockUSDC? It mints the difference free."
-              : "No wallet app on this page. You don't need one. Send MockUSDC to your deposit address above and it shields by itself."}</p>
+              ? "Uses the wallet built into this browser (for example MetaMask). It switches to Elysium testnet; you approve the deposit there and pay the HYPE gas yourself. The sponsor only pays for private sends and claims. Short on USDC? It mints the difference free."
+              : "No wallet app on this page. You don't need one. Send USDC to your deposit address above and it shields by itself."}</p>
             <button className="btn ghost block" disabled={!hasInjected} onClick={connect}>Connect wallet app</button>
           </>
         )}
@@ -135,7 +135,7 @@ export function ElysiumAddForm({ back, header }: { back: () => void; header?: Re
       {pub ? <dl className="kv"><dt>Available HYPE (gas)</dt><dd>{fmt(pub.hype, 1, 6)}</dd>{chainAssets("elysium").filter((a) => a.token).map((a) => <span key={a.asset} style={{ display: "contents" }}><dt>Available {a.symbol}</dt><dd>{fmt(pub.byAsset[a.asset] ?? 0n, a.asset)}</dd></span>)}</dl> : null}
       <AssetSeg value={reg.asset} assets={chainAssets("elysium")} onChange={(a) => { setAsset(a); setAmount(""); setErr(null); }} />
       <AmountField asset={reg.asset} value={amount} onChange={setAmount} max={pub?.byAsset[reg.asset]}
-        help={<>MockUSDC on Elysium testnet only. Not Sei or Base USDC, and it has no value. {CAP_TEXT[reg.asset] ? <>Testnet limit: {CAP_TEXT[reg.asset]!.deposit} per deposit. </> : null} You need a little Elysium testnet HYPE for gas.</>} />
+        help={<>USDC on Elysium testnet only. Not Sei or Base USDC, and it has no value. {CAP_TEXT[reg.asset] ? <>Testnet limit: {CAP_TEXT[reg.asset]!.deposit} per deposit. </> : null} You need a little Elysium testnet HYPE for gas.</>} />
       {err ? <p className="field err" role="alert">{err}</p> : null}
       <button className="btn block" onClick={start} disabled={!connected}>Deposit {amount || ""} {reg.symbol} on Elysium</button>
       {!connected ? <p className="tiny">Manual deposit needs a connected wallet app. The deposit address above needs none.</p> : null}

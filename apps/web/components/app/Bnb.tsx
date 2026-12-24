@@ -1,6 +1,6 @@
 "use client";
-// Private BNB balance UI (testnet, MockUSDC). Mirrors the Base card/add
-// form: same seed, separate pool. MockUSDC has no value — there is no
+// Private BNB balance UI (testnet, USDC). Mirrors the Base card/add
+// form: same seed, separate pool. USDC has no value — there is no
 // canonical USDC on BNB testnet and Bnb is not a CCTP domain.
 import { useState } from "react";
 import type { Hex } from "viem";
@@ -31,7 +31,7 @@ export function BNBBalanceCard({ goChain }: { goChain: GoChain }) {
       </div>
       <div className="row">
         <span className="amt">{w.conceal ? <span className="concealed" aria-label="hidden" /> : w.bnbState ? fmt(bal, 2) : "…"}</span>
-        <span className="sym">MockUSDC</span>
+        <span className="sym">USDC</span>
       </div>
       {chainAssets("bnb").filter((a) => a.asset !== 2).map((a) => (w.bnbState?.balances[String(a.asset)] ?? 0n) > 0n
         ? <p className="tiny" key={a.asset}>Plus {w.conceal ? "•••" : fmt(w.bnbState!.balances[String(a.asset)] ?? 0n, a.asset)} {a.symbol} private{a.asset === 4 ? " · naira, not in your dollar total" : ""}. </p> : null)}
@@ -41,11 +41,11 @@ export function BNBBalanceCard({ goChain }: { goChain: GoChain }) {
       <p className="tiny">
         {w.bnbSyncError
           ? "Couldn't read the BNB pool just now. Your money is safe. Tap Sync to retry."
-          : "On BNB Smart Chain testnet, same wallet. MockUSDC is test money with no value. Links claimed privately on BNB land here; you can also send from here or shield MockUSDC in. The pool is small, so this hides you among few people for now."}
+          : "On BNB Smart Chain testnet, same wallet. USDC is test money with no value. Links claimed privately on BNB land here; you can also send from here or shield USDC in. The pool is small, so this hides you among few people for now."}
       </p>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("send", "bnb"); }}>Send</button>
-        <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("add", "bnb"); }}>Add MockUSDC</button>
+        <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("add", "bnb"); }}>Add USDC</button>
         <button className="btn ghost" style={{ flex: "1 1 30%" }} onClick={() => { haptic(); goChain("withdraw", "bnb"); }}>Withdraw</button>
       </div>
     </section>
@@ -83,7 +83,7 @@ export function BNBAddForm({ back, header }: { back: () => void; header?: React.
     if (!w.bnbWallet) return setErr("Wallet is locked.");
     const defs = [
       { id: "check", label: "Check your BNB wallet" }, { id: "sync", label: "Read the BNB pool" }, { id: "prove", label: "Prove the deposit on this device" },
-      { id: "allow", label: "Mint/allow MockUSDC (free testnet mint)" }, { id: "submit", label: "Submit the deposit from your wallet" },
+      { id: "allow", label: "Mint/allow USDC (free testnet mint)" }, { id: "submit", label: "Submit the deposit from your wallet" },
       { id: "approve", label: "Approval (testnet service)" }, { id: "final", label: "Update your BNB balance" },
     ];
     const r = await op.run(defs, (rep) => depositBnb(w.bnbWallet!, v, rep, undefined, reg.asset));
@@ -106,7 +106,7 @@ export function BNBAddForm({ back, header }: { back: () => void; header?: React.
         <div className="result">
           <Success />
           <p className="big">{amount} {reg.symbol} is now private on BNB.</p>
-          <p className="muted">MockUSDC has no value. This is testnet practice money. The deposit itself is public: anyone can see that {short(done.from)} put {amount} MockUSDC into the BNB pool. What you do with it from here is not, though the pool is small for now. <a href={bnbTxUrl(done.hash)}>View the deposit</a>.</p>
+          <p className="muted">USDC has no value. This is testnet practice money. The deposit itself is public: anyone can see that {short(done.from)} put {amount} USDC into the BNB pool. What you do with it from here is not, though the pool is small for now. <a href={bnbTxUrl(done.hash)}>View the deposit</a>.</p>
           <button className="btn block" onClick={back}>Done</button>
         </div>
       ) : op.error && !op.running ? <button className="btn block" onClick={() => op.reset()}>Back to the form</button> : null}
@@ -120,14 +120,14 @@ export function BNBAddForm({ back, header }: { back: () => void; header?: React.
     <div className="app-col"><div className="screen">
       {header}
       <DepositCard chain="bnb" say={() => {}} />
-      <p className="intro">Shield MockUSDC on BNB testnet into your private BNB balance. MockUSDC is a free public mint with no value. There is no real USDC on BNB testnet yet. The deposit itself is public on BNB; everything afterwards is private, in a pool that is still small.</p>
+      <p className="intro">Shield USDC on BNB testnet into your private BNB balance. USDC is a free public mint with no value. There is no real USDC on BNB testnet yet. The deposit itself is public on BNB; everything afterwards is private, in a pool that is still small.</p>
       <div className="field">
         <span className="lab">Or from a wallet app (optional)</span>
         {connected ? <p className="help">Connected: <span className="mono">{short(connected)}</span> on BNB testnet. Refunds, if ever needed, go back to this account.</p> : (
           <>
             <p className="help">{hasInjected
-              ? "Uses the wallet built into this browser (for example MetaMask). It switches to BNB testnet; you approve the deposit there and pay the tBNB gas yourself. The sponsor only pays for private sends and claims. Short on MockUSDC? It mints the difference free."
-              : "No wallet app on this page. You don't need one. Send MockUSDC to your deposit address above and it shields by itself."}</p>
+              ? "Uses the wallet built into this browser (for example MetaMask). It switches to BNB testnet; you approve the deposit there and pay the tBNB gas yourself. The sponsor only pays for private sends and claims. Short on USDC? It mints the difference free."
+              : "No wallet app on this page. You don't need one. Send USDC to your deposit address above and it shields by itself."}</p>
             <button className="btn ghost block" disabled={!hasInjected} onClick={connect}>Connect wallet app</button>
           </>
         )}
@@ -135,7 +135,7 @@ export function BNBAddForm({ back, header }: { back: () => void; header?: React.
       {pub ? <dl className="kv"><dt>Available tBNB (gas)</dt><dd>{fmt(pub.bnb, 1, 6)}</dd>{chainAssets("bnb").filter((a) => a.token).map((a) => <span key={a.asset} style={{ display: "contents" }}><dt>Available {a.symbol}</dt><dd>{fmt(pub.byAsset[a.asset] ?? 0n, a.asset)}</dd></span>)}</dl> : null}
       <AssetSeg value={reg.asset} assets={chainAssets("bnb")} onChange={(a) => { setAsset(a); setAmount(""); setErr(null); }} />
       <AmountField asset={reg.asset} value={amount} onChange={setAmount} max={pub?.byAsset[reg.asset]}
-        help={<>MockUSDC on BNB testnet only. Not Sei or Base USDC, and it has no value. {CAP_TEXT[reg.asset] ? <>Testnet limit: {CAP_TEXT[reg.asset]!.deposit} per deposit. </> : null} You need a little BNB testnet tBNB for gas.</>} />
+        help={<>USDC on BNB testnet only. Not Sei or Base USDC, and it has no value. {CAP_TEXT[reg.asset] ? <>Testnet limit: {CAP_TEXT[reg.asset]!.deposit} per deposit. </> : null} You need a little BNB testnet tBNB for gas.</>} />
       {err ? <p className="field err" role="alert">{err}</p> : null}
       <button className="btn block" onClick={start} disabled={!connected}>Deposit {amount || ""} {reg.symbol} on BNB</button>
       {!connected ? <p className="tiny">Manual deposit needs a connected wallet app. The deposit address above needs none.</p> : null}

@@ -40,7 +40,7 @@ export function Chrome() {
       <header className="sf-nav" data-on={ground} data-top={top}>
         <Link href="/" className="sf-mark-link" aria-label="Batin home"><Wordmark /></Link>
         <nav aria-label="Main">{NAV.map((l) => <Link key={l.href} href={l.href}>{l.label}</Link>)}</nav>
-        <span className="sf-state">Testnet, not audited</span>
+        <span className="sf-state">Testnet only</span>
         <Link href="/app" className="sf-open">Open app<svg viewBox="0 0 11 11" aria-hidden="true"><path d="M1.5 9.5l8-8M3 1.5h6.5V8" /></svg></Link>
         <SiteMenu />
       </header>

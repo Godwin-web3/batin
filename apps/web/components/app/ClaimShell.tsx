@@ -17,7 +17,7 @@ import { IconWarn } from "./icons";
 
 /** Why a link can't be claimed here, naming what the chain's pool holds. */
 function chainLinkBad(chain: ChainKey, label: string, tokenId: bigint): string {
-  const held = chainAssets(chain).map((a) => a.symbol).join(" and ");
+  const held = chainAssets(chain).filter((a) => !a.hidden).map((a) => a.symbol).join(" and ");
   const id = Number(tokenId);
   if (isAssetId(id) && !chainAsset(chain, id)) {
     return `This link pays ${ASSETS[id].symbol}, which the ${label} pool doesn't hold yet. On ${label}, Batin holds ${held}. It will not be claimed as another asset instead.`;
@@ -53,8 +53,8 @@ export function ClaimShell() {
   // A Base link (Base Sepolia pool, USDC) claims on Base, never onto Sei,
   // and never automatically: the receiver picks where it lands first.
   const baseLink = !!link && !bad && isBaseLink(link);
-  // An Elysium link (Elysium testnet pool, MockUSDC) claims on Elysium only,
-  // never onto Sei, never automatically. MockUSDC has no value.
+  // An Elysium link (Elysium testnet pool, USDC) claims on Elysium only,
+  // never onto Sei, never automatically. USDC has no value.
   const elysiumLink = !!link && !bad && isElysiumLink(link);
   const bnbLink = !!link && !bad && isBnbLink(link);
   // A Celo link (Celo Sepolia pool, real USDC) claims on Celo only, never
@@ -155,10 +155,10 @@ export function ClaimShell() {
     return <div className="app"><Top title="Payment link" /><div className="app-col">
           <div className="gift"><img src="/art/claim.webp" width={120} height={120} alt="" /><div><p className="label">Someone sent you</p><p className="gift-amt">{amount}</p></div></div>
           {baseLink ? <p className="intro">This link pays out on Base, not Sei.</p> : null}
-          {elysiumLink ? <p className="intro">This link pays out on Elysium, not Sei. MockUSDC has no value.</p> : null}
-          {bnbLink ? <p className="intro">This link pays out on BNB, not Sei. MockUSDC has no value.</p> : null}
+          {elysiumLink ? <p className="intro">This link pays out on Elysium, not Sei. USDC has no value.</p> : null}
+          {bnbLink ? <p className="intro">This link pays out on BNB, not Sei. USDC has no value.</p> : null}
           {celoLink ? <p className="intro">This link pays out on Celo, not Sei.</p> : null}
-          {robinhoodLink ? <p className="intro">This link pays out on Robinhood, not Sei. MockUSDG is test money.</p> : null}
+          {robinhoodLink ? <p className="intro">This link pays out on Robinhood, not Sei. USDG is test money.</p> : null}
           {stellarLink ? <p className="intro">This link pays out on Stellar, not Sei.</p> : null}
           {stellarPossible ? <p className="intro">You&apos;ll choose Sei or Stellar after setup{stellarNotWired ? " (Stellar claiming isn't connected yet)" : ""}.</p> : null}
           <StartFlow context="claim" onWallet={(how) => w.create(how)} onRestore={() => setOb("restore")} />

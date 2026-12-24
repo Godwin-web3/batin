@@ -108,7 +108,7 @@ export { linkCommitment };
 /**
  * Claiming an Elysium link (used by /c). Never auto-started. Private lands
  * in the private Elysium balance; public is claim-then-withdraw, so a failed
- * withdrawal leaves the money safe privately. MockUSDC has no value.
+ * withdrawal leaves the money safe privately. USDC has no value.
  */
 export function useElysiumClaim(link: ReturnType<typeof parseLink> | null) {
   const w = useWallet();
@@ -171,7 +171,7 @@ export function useElysiumClaim(link: ReturnType<typeof parseLink> | null) {
 /**
  * Claiming an Bnb link (used by /c). Never auto-started. Private lands
  * in the private BNB balance; public is claim-then-withdraw, so a failed
- * withdrawal leaves the money safe privately. MockUSDC has no value.
+ * withdrawal leaves the money safe privately. USDC has no value.
  */
 export function useBnbClaim(link: ReturnType<typeof parseLink> | null) {
   const w = useWallet();
@@ -235,7 +235,7 @@ export function useBnbClaim(link: ReturnType<typeof parseLink> | null) {
 /**
  * Claiming a Celo link (used by /c). Never auto-started. Private lands
  * in the private Celo balance; public is claim-then-withdraw, so a failed
- * withdrawal leaves the money safe privately. MockUSDC has no value.
+ * withdrawal leaves the money safe privately. USDC has no value.
  */
 export function useCeloClaim(link: ReturnType<typeof parseLink> | null) {
   const w = useWallet();
@@ -297,7 +297,7 @@ export function useCeloClaim(link: ReturnType<typeof parseLink> | null) {
 /**
  * Claiming a Robinhood link (used by /c). Never auto-started. Private lands
  * in the private Robinhood balance; public is claim-then-withdraw, so a failed
- * withdrawal leaves the money safe privately. MockUSDG has no value.
+ * withdrawal leaves the money safe privately. USDG has no value.
  */
 export function useRobinhoodClaim(link: ReturnType<typeof parseLink> | null) {
   const w = useWallet();

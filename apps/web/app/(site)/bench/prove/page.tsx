@@ -109,7 +109,7 @@ export default function BenchProve() {
     <main style={{ maxWidth: 640, margin: "0 auto", padding: 24 }}>
       <h1>Proof benchmark: depth 27</h1>
       <p>
-        Testnet only, unaudited. This measures how long a private-payment proof takes on this phone,
+        Testnet only. This measures how long a private-payment proof takes on this phone,
         through the same worker the wallet uses. No wallet is created and no money moves.
       </p>
       <label style={{ display: "block", margin: "16px 0" }}>

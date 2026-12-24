@@ -79,8 +79,8 @@ interface Ctx {
   baseSyncError: string | null;
   syncBase: () => Promise<void>;
   refreshBase: () => void;
-  /** Private Elysium balance: same seed, fourth pool (Elysium testnet, MockUSDC), behind NEXT_PUBLIC_ELYSIUM_ENABLED. Null until unlocked. */
-  /** Private Bnb balance: same seed, fourth pool (Bnb testnet, MockUSDC), behind NEXT_PUBLIC_BNB_ENABLED. Null until unlocked. */
+  /** Private Elysium balance: same seed, fourth pool (Elysium testnet, USDC), behind NEXT_PUBLIC_ELYSIUM_ENABLED. Null until unlocked. */
+  /** Private Bnb balance: same seed, fourth pool (Bnb testnet, USDC), behind NEXT_PUBLIC_BNB_ENABLED. Null until unlocked. */
   elysiumWallet: AppWallet | null;
   bnbWallet: AppWallet | null;
   /** Private Celo balance: same seed, sixth pool (Celo Sepolia, USDC), behind NEXT_PUBLIC_CELO_ENABLED. Null until unlocked. */
