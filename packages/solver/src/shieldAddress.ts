@@ -24,7 +24,7 @@ import {
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import * as StellarSdk from "@stellar/stellar-sdk";
-import { decodeAddress, escrowShieldAddress, escrowShieldAddressV2, randomField, verifyShieldAuth, BatinStellarWallet, type Prover } from "../../sdk/src/index.ts";
+import { decodeAddress, escrowShieldAddress, escrowShieldAddressV2, escrowShieldAddressV2Legacy, randomField, verifyShieldAuth, BatinStellarWallet, type Prover } from "../../sdk/src/index.ts";
 import type { StellarKeypair } from "../../sdk/src/stellar/pool.ts";
 import { SolverError } from "./errors.ts";
 import type { ShieldRequester } from "./shieldRequest.ts";
@@ -72,8 +72,8 @@ export const DEFAULT_ESCROW_REGISTRY: Record<string, EscrowChainCfg> = {
   base: {
     pool: "0xCbdDF68bb92B75e094533de26b0e287b9fB435BF",
     assets: {
-      "2": { factory: "0x188F5828d11f6c9b3E093F6dd9e3CFf81E7Bc3A1", token: "0x036CbD53842c5426634e7929541eC2318f3dCF7e", poseidon5: "0xc479ABfb05501EBAdC2B11973Da8360641e98cd2", maxFeeAbs: "1000000" },
-      "3": { factory: "0xbE26214FF631b5D8BaBaaD3E80A0f5d96286f605", token: "0xE7fC362c1389BfbA9c799E312f31F2F746a53361", poseidon5: "0xc479ABfb05501EBAdC2B11973Da8360641e98cd2", maxFeeAbs: "1000000" },
+      "2": { factory: "0xe631891AFb78EB35d3a3261c07D944B69aA5CBa5", token: "0x036CbD53842c5426634e7929541eC2318f3dCF7e", poseidon5: "0xc479ABfb05501EBAdC2B11973Da8360641e98cd2", maxFeeAbs: "1000000" },
+      "3": { factory: "0x2627bA4E8CeFcC2DDBA44d18aFeB177f500345ee", token: "0xE7fC362c1389BfbA9c799E312f31F2F746a53361", poseidon5: "0xc479ABfb05501EBAdC2B11973Da8360641e98cd2", maxFeeAbs: "1000000" },
     },
   },
   // Robinhood Chain testnet gen-3 pool, MockUSDG asset 3 only
@@ -82,10 +82,31 @@ export const DEFAULT_ESCROW_REGISTRY: Record<string, EscrowChainCfg> = {
   robinhood: {
     pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca",
     assets: {
+      "3": { factory: "0x43c8FDADf76688C46234EF4f70f0aebb07612b77", token: "0x6A57A748771f2d499E4B499B51075feB382218A2", poseidon5: "0x51e3bca940aebf614b994fcfac9ab2db6e0e792d", maxFeeAbs: "1000000" },
+    },
+  },
+};
+
+/** Previous V2 factories (pre-2026-12-24 BabyJubJub rotation). Shield
+ *  addresses published under these keep forwarding: the watcher derives
+ *  them with the legacy creation-code pin and sweeps them exactly like
+ *  current escrows. Never publish new addresses from this registry. */
+export const LEGACY_ESCROW_REGISTRY: Record<string, EscrowChainCfg> = {
+  base: {
+    pool: "0xCbdDF68bb92B75e094533de26b0e287b9fB435BF",
+    assets: {
+      "2": { factory: "0x188F5828d11f6c9b3E093F6dd9e3CFf81E7Bc3A1", token: "0x036CbD53842c5426634e7929541eC2318f3dCF7e", poseidon5: "0xc479ABfb05501EBAdC2B11973Da8360641e98cd2", maxFeeAbs: "1000000" },
+      "3": { factory: "0xbE26214FF631b5D8BaBaaD3E80A0f5d96286f605", token: "0xE7fC362c1389BfbA9c799E312f31F2F746a53361", poseidon5: "0xc479ABfb05501EBAdC2B11973Da8360641e98cd2", maxFeeAbs: "1000000" },
+    },
+  },
+  robinhood: {
+    pool: "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca",
+    assets: {
       "3": { factory: "0x6c90875714f92934a0134b725d639ef83548897e", token: "0x6A57A748771f2d499E4B499B51075feB382218A2", poseidon5: "0x51e3bca940aebf614b994fcfac9ab2db6e0e792d", maxFeeAbs: "1000000" },
     },
   },
 };
+
 export function parseEscrowRegistry(json: string | null | undefined): Record<string, EscrowChainCfg> {
   const out: Record<string, EscrowChainCfg> = JSON.parse(JSON.stringify(DEFAULT_ESCROW_REGISTRY));
   if (!json) return out;
@@ -433,12 +454,12 @@ export class ShieldAddresses {
   }
 
   /** Per-(chain, asset) fixed escrow addresses, keyed "chain:assetId". */
-  #escrowV2For(receiver: string, slot: number): Record<string, string> {
+  #escrowV2For(receiver: string, slot: number, registry: Record<string, EscrowChainCfg> = this.#escrowRegistry, legacy = false): Record<string, string> {
     const decoded = decodeAddress(receiver);
     const out: Record<string, string> = {};
-    for (const [chain, cfg] of Object.entries(this.#escrowRegistry)) {
+    for (const [chain, cfg] of Object.entries(registry)) {
       for (const [assetId, a] of Object.entries(cfg.assets)) {
-        out[`${chain}:${assetId}`] = escrowShieldAddressV2(
+        out[`${chain}:${assetId}`] = (legacy ? escrowShieldAddressV2Legacy : escrowShieldAddressV2)(
           { factory: a.factory, pool: cfg.pool, assetId: BigInt(assetId), token: a.token, maxFeeAbs: BigInt(a.maxFeeAbs), poseidon5: a.poseidon5 },
           decoded.ownerPub, decoded.viewPub, BigInt(slot));
       }
@@ -894,10 +915,11 @@ export class ShieldAddresses {
           // Fixed per-asset escrows: watch every registered (chain, asset)
           // token balance at the receiver's derived escrow for this slot.
           if (t.escrowSlot !== undefined) {
-            for (const [chainName, cfg] of Object.entries(this.#escrowRegistry)) {
+            for (const [registry, legacy] of [[this.#escrowRegistry, false], [LEGACY_ESCROW_REGISTRY, true]] as const) {
+             for (const [chainName, cfg] of Object.entries(registry)) {
               for (const [assetId, a] of Object.entries(cfg.assets)) {
-                const addr = this.#escrowV2For(entry.receiver, t.escrowSlot)[`${chainName}:${assetId}`] as Hex;
-                const run = () => this.#sweepEscrowV2(chainName, Number(assetId), entry.receiver, addr, t.escrowSlot!);
+                const addr = this.#escrowV2For(entry.receiver, t.escrowSlot, registry, legacy)[`${chainName}:${assetId}`] as Hex;
+                const run = () => this.#sweepEscrowV2(chainName, Number(assetId), entry.receiver, addr, t.escrowSlot!, registry);
                 const checkKey = `${entry.receiver}|${chainName}:${assetId}|${addr.toLowerCase()}`;
                 checks.push(async (): Promise<Job | null> => {
                   if (!backoffDue(checkKey)) return null;
@@ -915,6 +937,7 @@ export class ShieldAddresses {
                   }
                 });
               }
+             }
             }
           }
         }
@@ -1021,8 +1044,8 @@ export class ShieldAddresses {
    *  (no ASP approval stage). Deploys the escrow via its factory first if
    *  needed. Proof binds (assetId, amount, receiver) via the escrow's
    *  on-chain commitment check. */
-  async #sweepEscrowV2(chainName: string, assetId: number, receiver: string, escrow: Hex, slot: number) {
-    const reg = this.#escrowRegistry[chainName];
+  async #sweepEscrowV2(chainName: string, assetId: number, receiver: string, escrow: Hex, slot: number, registry: Record<string, EscrowChainCfg> = this.#escrowRegistry) {
+    const reg = registry[chainName];
     const a = reg?.assets[String(assetId)];
     if (!reg || !a) return;
     const { pub, wal } = this.#clients(chainName);

@@ -277,6 +277,9 @@ export interface ChainAsset {
   autoShieldMin?: bigint;
   /** Per-asset escrow factory, once deployed. See rules above. */
   escrow?: { factory: string; poseidon5: string; maxFeeAbs: bigint };
+  /** Previous-generation factory (pre-2026-12-24 rotation): sweep-event
+   *  recovery only, never publish addresses from it. */
+  legacyEscrowFactory?: string;
 }
 
 export const CHAIN_ASSETS: Record<ChainKey, readonly ChainAsset[]> = {
@@ -292,9 +295,9 @@ export const CHAIN_ASSETS: Record<ChainKey, readonly ChainAsset[]> = {
   // escrow/UI route yet, so it is not listed as a holdable asset here.
   base: [
     { asset: 2, symbol: "USDC", token: BASE_CONTRACTS.usdc, usdTotal: true, autoShieldMin: 500_000n,
-      escrow: { factory: "0x188F5828d11f6c9b3E093F6dd9e3CFf81E7Bc3A1", poseidon5: "0xc479ABfb05501EBAdC2B11973Da8360641e98cd2", maxFeeAbs: 1_000_000n } },
+      escrow: { factory: "0xe631891AFb78EB35d3a3261c07D944B69aA5CBa5", poseidon5: "0xc479ABfb05501EBAdC2B11973Da8360641e98cd2", maxFeeAbs: 1_000_000n }, legacyEscrowFactory: "0x188F5828d11f6c9b3E093F6dd9e3CFf81E7Bc3A1" },
     { asset: 3, symbol: "USDG", token: BASE_CONTRACTS.mockUsdg, mock: true, autoShieldMin: 500_000n,
-      escrow: { factory: "0xbE26214FF631b5D8BaBaaD3E80A0f5d96286f605", poseidon5: "0xc479ABfb05501EBAdC2B11973Da8360641e98cd2", maxFeeAbs: 1_000_000n } },
+      escrow: { factory: "0x2627bA4E8CeFcC2DDBA44d18aFeB177f500345ee", poseidon5: "0xc479ABfb05501EBAdC2B11973Da8360641e98cd2", maxFeeAbs: 1_000_000n }, legacyEscrowFactory: "0xbE26214FF631b5D8BaBaaD3E80A0f5d96286f605" },
   ],
   // Stellar testnet pool: USDC + XLM, 7 decimals. XLM is never
   // auto-shielded (the deposit account needs its reserve).
@@ -315,7 +318,7 @@ export const CHAIN_ASSETS: Record<ChainKey, readonly ChainAsset[]> = {
   // ETH is gas only, like SEI). Mock, never in totals.
   robinhood: [
     { asset: 3, symbol: "MockUSDG", token: ROBINHOOD_CONTRACTS.mockUsdg, mock: true, autoShieldMin: 500_000n,
-      escrow: { factory: "0x6c90875714f92934a0134b725d639ef83548897e", poseidon5: "0x51e3bca940aebf614b994fcfac9ab2db6e0e792d", maxFeeAbs: 1_000_000n } },
+      escrow: { factory: "0x43c8FDADf76688C46234EF4f70f0aebb07612b77", poseidon5: "0x51e3bca940aebf614b994fcfac9ab2db6e0e792d", maxFeeAbs: 1_000_000n }, legacyEscrowFactory: "0x6c90875714f92934a0134b725d639ef83548897e" },
   ],
 };
 

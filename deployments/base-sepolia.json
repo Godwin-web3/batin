@@ -384,5 +384,33 @@
       "gasUsed": 1190724,
       "resolves": true
     }
+  },
+  "successorEscrowFactories20261224": {
+    "note": "BabyJubJub extended-coordinate rotation (BatinNames claim-gas fix) changed EscrowShield creation code, so V2 shield addresses rotate. Successor factories deployed 2026-12-24 and published atomically with the merge; SDK derivation verified against factory escrowAddress. Previous factories remain sweepable via legacy creation-code pin (watcher + wallet recovery). Addresses derived 2026-12-23..24 under the Slice-D pin against the old factories do not match any factory deploy address; testnet only, do not send to them.",
+    "deployedAt": "2026-12-24",
+    "escrowFactories": {
+      "2": "0xe631891AFb78EB35d3a3261c07D944B69aA5CBa5",
+      "3": "0x2627bA4E8CeFcC2DDBA44d18aFeB177f500345ee"
+    },
+    "legacyEscrowFactories": {
+      "2": "0x188F5828d11f6c9b3E093F6dd9e3CFf81E7Bc3A1",
+      "3": "0xbE26214FF631b5D8BaBaaD3E80A0f5d96286f605"
+    },
+    "txs": [
+      {
+        "contract": "EscrowShieldFactory asset2 successor",
+        "address": "0xe631891AFb78EB35d3a3261c07D944B69aA5CBa5",
+        "tx": "0x29d53c1ce7bd66e8d0306925d8af990e73a36d893f768ede4310dafedd2bd35f",
+        "block": 75833221,
+        "gasUsed": 2353334
+      },
+      {
+        "contract": "EscrowShieldFactory asset3 successor",
+        "address": "0x2627bA4E8CeFcC2DDBA44d18aFeB177f500345ee",
+        "tx": "0x47c23c42cbbb978970a01d538882a78205236cec986516189f3c567f5157c2b1",
+        "block": 75833221,
+        "gasUsed": 2353334
+      }
+    ]
   }
 }

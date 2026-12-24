@@ -2,6 +2,20 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-24 — Successor escrow factories for shield-address rotation
+
+The claim-gas BabyJubJub change rotated V2 shield addresses, so successor
+`EscrowShieldFactory` contracts were deployed before publishing the new
+addresses: Base Sepolia asset 2 `0xe631891AFb78EB35d3a3261c07D944B69aA5CBa5`
+and asset 3 `0x2627bA4E8CeFcC2DDBA44d18aFeB177f500345ee` (block 75833221),
+Robinhood testnet asset 3 `0x43c8FDADf76688C46234EF4f70f0aebb07612b77`
+(block 168484515). SDK derivation was verified against each factory's
+on-chain `escrowAddress`. Previous factories stay sweepable: the watcher
+and wallet derive legacy addresses with the creation-code pin that matches
+the 2026-12-21 factories. Honest residual: shield addresses derived
+2026-12-23 to 2026-12-24 under the Slice-D pin against the old factories
+match no factory deploy address and must not be sent to (testnet only).
+
 ## 2026-12-24 (branch feat/names-desk-base) — Base canonical names registry + names desk
 
 Canonical `BatinNames` registry moved to Base: deployed on Base Sepolia

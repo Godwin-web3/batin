@@ -52,8 +52,8 @@ export const BASE_SEPOLIA_DEPLOYMENT = {
   verifier: "0x5248725894242467dE2e81acff983C37D0fE5C8E" as Hex,
   cctpWrapper: "0x3aeA3E8a51e4A8724c7aC6dbAEaB12Be4e8Bdf28" as Hex,
   poseidon5: "0xc479ABfb05501EBAdC2B11973Da8360641e98cd2" as Hex,
-  escrowFactoryUsdc: "0x188F5828d11f6c9b3E093F6dd9e3CFf81E7Bc3A1" as Hex,
-  escrowFactoryUsdg: "0xbE26214FF631b5D8BaBaaD3E80A0f5d96286f605" as Hex,
+  escrowFactoryUsdc: "0xe631891AFb78EB35d3a3261c07D944B69aA5CBa5" as Hex,
+  escrowFactoryUsdg: "0x2627bA4E8CeFcC2DDBA44d18aFeB177f500345ee" as Hex,
   treeDepth: 27,
 } as const;
 

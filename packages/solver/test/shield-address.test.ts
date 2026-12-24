@@ -44,10 +44,10 @@ test("standing returns slots; expire marks expired but keeps the slot (forwardin
 });
 
 test("escrow registry: default Base factories, env override merges per chain", () => {
-  assert.equal(DEFAULT_ESCROW_REGISTRY.base.assets["2"].factory, "0x188F5828d11f6c9b3E093F6dd9e3CFf81E7Bc3A1");
+  assert.equal(DEFAULT_ESCROW_REGISTRY.base.assets["2"].factory, "0xe631891AFb78EB35d3a3261c07D944B69aA5CBa5");
   assert.equal(DEFAULT_ESCROW_REGISTRY.robinhood.pool, "0x301e4ed96FA1a6c40e1D2e750c9687b0BFCF34Ca");
   assert.equal(DEFAULT_ESCROW_REGISTRY.robinhood.assets["3"].token, "0x6A57A748771f2d499E4B499B51075feB382218A2");
-  assert.equal(DEFAULT_ESCROW_REGISTRY.robinhood.assets["3"].factory, "0x6c90875714f92934a0134b725d639ef83548897e");
+  assert.equal(DEFAULT_ESCROW_REGISTRY.robinhood.assets["3"].factory, "0x43c8FDADf76688C46234EF4f70f0aebb07612b77");
   const merged = parseEscrowRegistry(JSON.stringify({
     robinhood: { pool: "0x" + "33".repeat(20), assets: { "3": { factory: "0x" + "44".repeat(20), token: "0x" + "55".repeat(20), poseidon5: "0x" + "66".repeat(20), maxFeeAbs: "1000000" } } },
   }));

@@ -282,6 +282,25 @@ is in-process plus on-chain record checks. No circuit change, no
 production deploy; production still uses the old Sei registry until
 Godwin approves merging the stack.
 
+### Successor escrow factories (2026-12-24, merge of Duke + names stack)
+
+Successor factories deployed before publishing rotated V2 shield
+addresses: Base Sepolia asset 2
+`0xe631891AFb78EB35d3a3261c07D944B69aA5CBa5`, asset 3
+`0x2627bA4E8CeFcC2DDBA44d18aFeB177f500345ee` (block 75833221);
+Robinhood testnet asset 3 `0x43c8FDADf76688C46234EF4f70f0aebb07612b77`
+(block 168484515). SDK derivation verified against each factory's
+on-chain `escrowAddress`. Previous factories remain sweepable: watcher
+and wallet derive legacy addresses with
+`ESCROW_CREATION_CODE_V2_LEGACY`, the creation code matching the
+2026-12-21 factories (verified against factory `escrowAddress`).
+Finding during merge preflight: the Slice-D pin (8,264 B) never matched
+the deployed 2026-12-21 factories, so shield addresses derived
+2026-12-23 to 2026-12-24 under that pin against the old factories match
+no factory deploy address; anything sent to such an address is stranded
+(testnet only). Do not publish or send to them. New addresses derive
+from successor factories only.
+
 ## Residual risk, honestly
 
 1. **Not independently audited.** Dave's review and this record are

@@ -7,7 +7,7 @@ import {
 import {
   BatinWallet, ATLANTIC_2, BASE_SEPOLIA, ELYSIUM_TESTNET, BNB_TESTNET, ROBINHOOD_TESTNET, BATIN_POOL_ABI, callArgs, scanEvents, scanEventsAsync, leavesOfEvents, deriveKeys, encodeAddress, decodeAddress,
   relayerSubmitter, provedTxToJSON, formatLink, parseLink, ZERO_ADDRESS, claimLinkToSolver, poolAbiFor, poolFunctionName,
-  fetchEscrowSweeps, escrowShieldAddressV2,
+  fetchEscrowSweeps, escrowShieldAddressV2, escrowShieldAddressV2Legacy,
   type ScanResult, type ProvedTx, type Link, type OwnedNote, type SolverQuote, type AccountKeys,
 } from "@batin/sdk";
 import { depositIdFromLogs } from "./deposit-log";
@@ -105,6 +105,12 @@ export class AppWallet extends BatinWallet {
             { factory: entry.escrow.factory, pool: this.pool, assetId: BigInt(entry.asset), token: entry.token, maxFeeAbs: entry.escrow.maxFeeAbs, poseidon5: entry.escrow.poseidon5 },
             this.keys.ownerPub, this.keys.viewPub, 0n) as Hex;
           sweeps.push(...await fetchEscrowSweeps(this.client, escrow, this.fromBlock, this.syncOpts.chunk ?? 2000n));
+          if (entry.legacyEscrowFactory) {
+            const legacyEscrow = escrowShieldAddressV2Legacy(
+              { factory: entry.legacyEscrowFactory, pool: this.pool, assetId: BigInt(entry.asset), token: entry.token, maxFeeAbs: entry.escrow.maxFeeAbs, poseidon5: entry.escrow.poseidon5 },
+              this.keys.ownerPub, this.keys.viewPub, 0n) as Hex;
+            sweeps.push(...await fetchEscrowSweeps(this.client, legacyEscrow, this.fromBlock, this.syncOpts.chunk ?? 2000n));
+          }
         } catch { /* recovery is best-effort; ciphertext scan still runs */ }
       }
       if (sweeps.length) events.escrowSweeps = sweeps;
