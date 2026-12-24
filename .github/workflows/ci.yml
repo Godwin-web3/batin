@@ -1,4 +1,4 @@
-name: Test and deploy
+name: Test
 on:
   push:
     branches: [main]
@@ -28,51 +28,13 @@ jobs:
       - name: Relayer
         working-directory: packages/relayer
         run: npm ci && npm test && npx tsc --noEmit
+      - name: Solver
+        working-directory: packages/solver
+        run: npm ci && npm test && npx tsc --noEmit
       - name: Web
         working-directory: apps/web
-        # next build, not only tsc: a typecheck can pass while the production bundle is broken
         run: npm ci && npm test && npm run build && npx tsc --noEmit
       - uses: foundry-rs/foundry-toolchain@v1
       - name: Contracts
         working-directory: packages/contracts
-        # Invariant suite is 256 runs deep; it stays a local gate. This is the unit suite.
         run: forge test --nmt invariant
-
-  deploy:
-    # Production deploys from CI with the Vercel CLI (the same commands as a manual deploy).
-    # Needs one repository secret: VERCEL_TOKEN (a Vercel access token scoped to the team).
-    # Without it the job fails loudly instead of skipping, so a missing deploy is never silent.
-    needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    concurrency:
-      group: deploy-production
-      cancel-in-progress: false
-    env:
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-      VERCEL_ORG_ID: team_6H3ZldkO0v0t7URJWzU86x7t
-      VERCEL_PROJECT_ID: prj_wX5S0i1D5aMwWjhmDcWHGBjcFAh5
-    steps:
-      - name: Require the deploy token
-        run: |
-          if [ -z "$VERCEL_TOKEN" ]; then
-            echo "::error::Repository secret VERCEL_TOKEN is not set, so this push was not deployed."
-            exit 1
-          fi
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - name: Install the Vercel CLI
-        run: npm i -g vercel@latest
-      - name: Pull production settings
-        run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
-      - name: Build
-        run: vercel build --prod --token="$VERCEL_TOKEN"
-      - name: Deploy
-        run: |
-          url=$(vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN")
-          echo "Deployed $url" >> "$GITHUB_STEP_SUMMARY"
