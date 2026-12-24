@@ -12,7 +12,7 @@
 import "server-only";
 import { erc20Abi, formatUnits, parseAbi, type Hex } from "viem";
 import { BATIN_POOL_ABI } from "@batin/sdk";
-import { ASSETS, CONTRACTS, chainAssets } from "@/lib/config";
+import { ASSETS, CONTRACTS, NAMES_REGISTRY, chainAssets } from "@/lib/config";
 import { client, relayerAccount, aspAccount, webKeySeparation, POOL } from "./chain";
 import { readMetrics, sponsorState } from "./metrics";
 
@@ -44,6 +44,7 @@ export interface StatusReport {
   relayer: { address: Hex | null; balanceSei: string | null; health: Health };
   asp: { address: Hex | null; onChainPoster: Hex | null; matches: boolean; balanceSei: string | null; pending: number | null; health: Health };
   keySeparation: ReturnType<typeof webKeySeparation>;
+  names: { registry: string; chainId: number; canonical: string; firstBasicNameFree: boolean };
 }
 
 const sei = (w: bigint) => formatUnits(w, 18);
@@ -136,5 +137,6 @@ export async function readStatus(): Promise<StatusReport> {
     relayer: { address: r?.address ?? null, balanceSei: relBal !== null ? sei(relBal) : null, health: relHealth },
     asp: { address: a?.address ?? null, onChainPoster: (poster as Hex) ?? null, matches, balanceSei: aspBal !== null ? sei(aspBal) : null, pending: metrics?.pending ?? null, health: aspHealth },
     keySeparation: webKeySeparation(),
+    names: { registry: NAMES_REGISTRY.address, chainId: NAMES_REGISTRY.chainId, canonical: "base", firstBasicNameFree: true },
   };
 }

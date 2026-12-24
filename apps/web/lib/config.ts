@@ -14,9 +14,9 @@ export const CONTRACTS = {
   poseidon: "0x7E2364aF14A317EdCc107ECbC64C6BeD10A62614",
   usdc: "0x4fCF1784B31630811181f670Aea7A7bEF803eaED",
   aspPoster: "0x0D95C73Fb35C8a42b4A812F7E9cc142cB9436D6c",
-  /** BatinNames on Atlantic-2. The name and the receive address are public. The sender is not stored. */
+  /** Legacy BatinNames on Atlantic-2. NOT canonical: names moved to Base
+   *  (NAMES_REGISTRY below) so claiming never needs SEI. Kept for records. */
   names: "0x31d63959a43a2F9d823DCA1DA1B52457a4b1AECF",
-  /** First block that can contain a BatinNames log. */
   namesFromBlock: 291606657,
   deployBlock: 286080094,
 } as const;
@@ -95,6 +95,23 @@ export const BASE_CONTRACTS = {
   generation: 3,
 } as const;
 export const baseTxUrl = (h: string) => `${BASE_NETWORK.explorer}/tx/${h}`;
+
+/**
+ * Canonical BatinNames registry: Base (Base Sepolia testnet; Base mainnet
+ * for beta). One registry for every chain — a name resolves to the same
+ * Batin identity everywhere, and the names desk submits claims on Base so
+ * users claim with whatever supported private balance they hold, with no
+ * SEI and no registry-chain gas. First basic name free in beta.
+ * Legacy Sei registry (CONTRACTS.names) is not read for resolution.
+ */
+export const NAMES_REGISTRY = {
+  chainId: BASE_NETWORK.chainId,
+  rpc: BASE_NETWORK.rpc,
+  explorer: BASE_NETWORK.explorer,
+  address: "0xb0b9a375564402ee8e231d87c8c5b0ccec65a96e",
+  fromBlock: 75730474,
+  deployTx: "0x1085123efb9349c4d21ec562e85713e9133af9279b135d08d28653eee7eda89f",
+} as const;
 
 /**
  * Private Stellar balance (testnet prototype): a third Batin pool, a Soroban

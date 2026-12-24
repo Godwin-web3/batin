@@ -110,5 +110,6 @@
         "block": 284163103
       }
     ]
-  }
+  },
+  "namesRegistryNote": "Legacy only from 2026-12-24: canonical BatinNames registry moved to Base Sepolia 0xb0b9a375564402ee8e231d87c8c5b0ccec65a96e. This Sei registry is not read for resolution; claiming a name never needs SEI."
 }

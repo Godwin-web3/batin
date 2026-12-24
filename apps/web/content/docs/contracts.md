@@ -13,7 +13,7 @@ description: Live Atlantic-2 addresses, verification status, and the pool's inte
 | Groth16Verifier | [`0x47a494a1D490c719A310c5371E2edd199f49eEB0`](https://testnet.seiscan.io/address/0x47a494a1D490c719A310c5371E2edd199f49eEB0) | Sourcify match (bytecode matches, metadata hash differs) |
 | PoseidonT3 | [`0x7E2364aF14A317EdCc107ECbC64C6BeD10A62614`](https://testnet.seiscan.io/address/0x7E2364aF14A317EdCc107ECbC64C6BeD10A62614) | Sourcify exact match |
 | USDC (Circle, testnet) | [`0x4fCF1784B31630811181f670Aea7A7bEF803eaED`](https://testnet.seiscan.io/address/0x4fCF1784B31630811181f670Aea7A7bEF803eaED) | — |
-| BatinNames | [`0x31d63959a43a2F9d823DCA1DA1B52457a4b1AECF`](https://testnet.seiscan.io/address/0x31d63959a43a2F9d823DCA1DA1B52457a4b1AECF) | source in the repo; not yet on Sourcify |
+| BatinNames (legacy Sei, not canonical) | [`0x31d63959a43a2F9d823DCA1DA1B52457a4b1AECF`](https://testnet.seiscan.io/address/0x31d63959a43a2F9d823DCA1DA1B52457a4b1AECF) | source in the repo; not yet on Sourcify |
 
 - Deployed 27 Nov 2026. Deploy block (start event scans here): 286080094. Pool deploy tx: [`0x8d37…0f96`](https://testnet.seiscan.io/tx/0x8d3732f3bc9a5c0f9f5563aa230de1a761c8bd6654bb7f733ca32f38d8bc0f96).
 - Circuit: 11 public inputs (`aspRoot` removed). Proofs for this pool do not verify on the retired pool, and the other way round.
@@ -36,15 +36,13 @@ The pool before this one, [`0x5cCd205EED235d74f31A3c350Ece94AF11E07E72`](https:/
 
 ## Names
 
-BatinNames is a separate contract. A name is 3–16 characters, a letter then letters or digits, and it points at one Batin receive address (`ownerPub`, viewing key). The first valid viewing-key signature keeps it. That key can later move it. There is no fee and no expiry.
+BatinNames is a separate contract and the canonical registry is on **Base** (Base Sepolia testnet): [`0xb0b9a375564402ee8e231d87c8c5b0ccec65a96e`](https://sepolia.basescan.org/address/0xb0b9a375564402ee8e231d87c8c5b0ccec65a96e), deploy tx [`0x1085…da89f`](https://sepolia.basescan.org/tx/0x1085123efb9349c4d21ec562e85713e9133af9279b135d08d28653eee7eda89f), block 75730474. One registry for every chain: a name resolves to the same Batin identity whichever chain you pay from, and claiming never needs SEI or registry-chain gas.
 
-The contract does not store the Sei account that sent the transaction. The testnet sponsor may broadcast the claim and pay the gas; it learns the name and the receive address, which are public anyway, and it cannot spend the notes. Reads are a direct `eth_call` to Sei. Nothing about the list is stored on a server.
+A name is 3–16 characters, a letter then letters or digits, and points at one Batin receive address (`ownerPub`, viewing key), bound to a dedicated auth key that alone can move it. The names desk submits claims on Base with its own small-float key; the claim signature binds label, chain id, registry, node, nonce and owner keys, so the desk cannot redirect a name. **First basic name is free in beta.** Short/premium, extra and business names are a paid class, but final pricing is not set yet and private-payment watching is not wired, so paid claims fail closed and no payment is taken. Reserved official names were not seeded on this testnet deployment, so they cannot be claimed and do not resolve. The contract has no owner and no expiry. Live proof: `basedesk1224` claimed on Base Sepolia (tx `0x58d35eb770bc0f813fa28918e5af1d49763a68ae5915d0201ae5069c8cb7b0b9`, 1,190,724 gas) and resolves to the claiming address.
 
-A tag link is the alternative that is not written on Sei. If the same name is listed, the chain wins.
+The old Sei registry (`0x31d63959a43a2F9d823DCA1DA1B52457a4b1AECF`) is legacy and is not read for resolution. A tag link is the alternative that is not written on-chain. If the same name is claimed in the Base registry, the registry wins, and the send review shows the resolved address fingerprint before paying.
 
-Address: [`0x31d63959a43a2F9d823DCA1DA1B52457a4b1AECF`](https://testnet.seiscan.io/address/0x31d63959a43a2F9d823DCA1DA1B52457a4b1AECF). Deploy tx: [`0x4342…e3bf6`](https://testnet.seiscan.io/tx/0x434213dc779d32c297a60966dbba1f099a50d1506d9df5f6c09ffdfa39ae3bf6), block 291606657. This generation uses extended-coordinate BabyJubJub arithmetic, so a claim fits easily in a Sei block (measured 1,439,532 gas for a live testnet claim). Reserved official names were not seeded on this testnet deployment, so they do not resolve. The contract has no owner.
-
-Records: `deployments/atlantic-2.json` and `deployments/atlantic-2-verification.json`.
+Records: `deployments/base-sepolia.json` and `deployments/atlantic-2.json`.
 
 ## Interface
 

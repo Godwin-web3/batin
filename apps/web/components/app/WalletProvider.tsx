@@ -16,7 +16,7 @@ import { readAsks, writeAsks, applyMatch, ownNotes, leafHigh, type PaymentAsk, t
 import { readPayroll, writePayroll, EMPTY_PAYROLL } from "@/lib/wallet/payroll-store";
 import type { PayrollBook } from "@/lib/wallet/payroll";
 import { txIndex } from "@/lib/wallet/events";
-import { CONTRACTS, NETWORK, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, ROBINHOOD_ENABLED, type AssetId } from "@/lib/config";
+import { CONTRACTS, NAMES_REGISTRY, NETWORK, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, ROBINHOOD_ENABLED, type AssetId } from "@/lib/config";
 import { getStellarAdapter, isStellarNotWired, registerStellarWallet, type StellarBalance } from "@/lib/wallet/stellar-adapter";
 import { workerProver, warmProver } from "@/lib/wallet/prover";
 import type { ProveProgress } from "@/lib/wallet/prover";
@@ -647,7 +647,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     },
     signName: (name) => {
       if (!seedRef.current || !address) throw new Error("Unlock the wallet first.");
-      return signName(deriveKeys(seedRef.current), name, address, { chainId: BigInt(NETWORK.chainId), contract: CONTRACTS.names, nonce: 0n });
+      return signName(deriveKeys(seedRef.current), name, address, { chainId: BigInt(NAMES_REGISTRY.chainId), contract: NAMES_REGISTRY.address, nonce: 0n });
     },
     signShield: (action, slotId = "") => {
       if (!seedRef.current || !address) throw new Error("Unlock the wallet first.");

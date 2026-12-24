@@ -2,6 +2,29 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-24 (branch feat/names-desk-base) — Base canonical names registry + names desk
+
+Canonical `BatinNames` registry moved to Base: deployed on Base Sepolia
+at `0xb0b9a375564402ee8e231d87c8c5b0ccec65a96e` (tx
+`0x1085123efb9349c4d21ec562e85713e9133af9279b135d08d28653eee7eda89f`,
+block 75730474, 1,230,816 gas, runtime 5,257 B). Reserved official names
+unseeded, unclaimable, resolve empty. Legacy Sei registry is no longer
+read for resolution; claiming a name never needs SEI. Names desk
+(`/api/names/v1` quote/claim/status): availability, reserved and
+lookalike checks, signed quotes binding name/owner keys/registry/nonce/
+price/expiry/refund address, first basic name free in beta, dedicated
+`BATIN_NAMES_DESK_KEY` role that fails closed on duplicate role address,
+idempotent/fenced claim submission, resolution everywhere from Base with
+fingerprint confirmation in send review. Live proof: `basedesk1224`
+claimed through the desk key on Base Sepolia (tx
+`0x58d35eb770bc0f813fa28918e5af1d49763a68ae5915d0201ae5069c8cb7b0b9`,
+1,190,724 gas) and resolves correctly. Honest limit: premium/short/
+extra/business names are a paid class with pricing deliberately unset
+(`beta_unpriced`) and private-payment watching not wired, so paid
+claims fail closed with no payment taken; refund state machine is
+implemented and tested but no paid payment can strand yet. No circuit
+change, no production deploy.
+
 ## 2026-12-24 (branch fix/batinnames-claim-gas) — BatinNames claim gas fix
 
 BabyJubJub arithmetic moved from affine coordinates (two modexp inversions

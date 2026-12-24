@@ -366,5 +366,23 @@
       "oldAspApprove": "0x73eee7698a599f850323640be75dcac2e8e33b994b406e744462dac73c787133",
       "oldUnshieldUsdc": "0x8f58895ab39cd02dc9dbc29560b0de3cb74b98c30a8fc491c577bbe1a014a6dd"
     }
+  },
+  "batinNamesCanonical": {
+    "address": "0xb0b9a375564402ee8e231d87c8c5b0ccec65a96e",
+    "chainId": 84532,
+    "deployTx": "0x1085123efb9349c4d21ec562e85713e9133af9279b135d08d28653eee7eda89f",
+    "deployBlock": 75730474,
+    "gasUsed": 1230816,
+    "runtimeBytes": 5257,
+    "namesDesk": "0x35D19F6C6Ff3D3133be94d2417a65dc7A4b53F5a",
+    "reservedSeeded": false,
+    "note": "Canonical BatinNames registry for every chain (2026-12-24). Reserved official names unseeded: cannot be claimed, resolve empty. First basic name free in beta via names desk; premium/short/extra/business paid class, pricing not set, payment watching not wired, paid claims fail closed. Legacy Sei registry 0x31d63959a43a2F9d823DCA1DA1B52457a4b1AECF is not canonical and not read for resolution.",
+    "liveClaimProof": {
+      "name": "basedesk1224",
+      "tx": "0x58d35eb770bc0f813fa28918e5af1d49763a68ae5915d0201ae5069c8cb7b0b9",
+      "block": 75730868,
+      "gasUsed": 1190724,
+      "resolves": true
+    }
   }
 }

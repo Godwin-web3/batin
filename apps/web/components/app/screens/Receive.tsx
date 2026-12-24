@@ -8,7 +8,7 @@ import { FundingCard } from "../Funding";
 import { DepositCard } from "../Deposit";
 import { MerchantRequestCard, RequestList, RequestQr } from "../Merchant";
 import { parseAmount, deposit, explain } from "@/lib/wallet/engine";
-import { NETWORK, CONTRACTS, txUrl, addr, SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, ROBINHOOD_ENABLED, type AssetId } from "@/lib/config";
+import { NETWORK, CONTRACTS, NAMES_REGISTRY, baseTxUrl, txUrl, addr, SOLVER_URL, STELLAR_ENABLED, ELYSIUM_ENABLED, BNB_ENABLED, CELO_ENABLED, ROBINHOOD_ENABLED, type AssetId } from "@/lib/config";
 import { formatRequest, requestFor, formatTag } from "@batin/sdk";
 import { findTag, myListedName, myTagName, rememberListed } from "@/lib/wallet/tags";
 import { ownName, readName } from "@/lib/names";
@@ -82,8 +82,12 @@ export function Receive({ back, go, initialTab = "deposit" }: { back: () => void
     setTagBusy(true);
     try {
       const proof = w.signName(tagName);
-      const body = JSON.stringify(proof, (_k, v) => (typeof v === "bigint" ? v.toString() : v));
-      const res = await fetch("/api/names/v1", { method: "POST", headers: { "content-type": "application/json" }, body });
+      const proofJson = JSON.parse(JSON.stringify(proof, (_k, v) => (typeof v === "bigint" ? v.toString() : v)));
+      const qRes = await fetch("/api/names/v1", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "quote", proof: proofJson }) });
+      const q = await qRes.json().catch(() => ({}));
+      if (!qRes.ok || !q.quote) throw new Error(q.error || "The name didn't save. Try again.");
+      if (!q.free) throw new Error(q.note || "That name is premium. Paid names are not priced yet in beta, and no payment was taken.");
+      const res = await fetch("/api/names/v1", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "claim", quote: q.quote, signature: q.signature, proof: proofJson }) });
       const data = await res.json().catch(() => ({}));
       if (data.code === "Already" && typeof data.name === "string" && w.address) {
         rememberListed(w.address, data.name);
@@ -187,18 +191,18 @@ export function Receive({ back, go, initialTab = "deposit" }: { back: () => void
               </div>
               <ShareCopy value={`@${shown}`} label="Share name" shareTitle={`Pay @${shown} on Batin`} toast={say} tone="vault" />
             </div>
-            <p className="tiny">People pay you by typing @{shown}.{listed?.hash ? <> <a href={txUrl(listed.hash)}>See the record</a></> : null}</p>
+            <p className="tiny">People pay you by typing @{shown}.{listed?.hash ? <> <a href={baseTxUrl(listed.hash)}>See the Base record</a></> : null}</p>
           </>
         ) : (
           <>
-            <p className="intro">Pick a short name people can pay instead of your address.</p>
+            <p className="intro">Pick a name people can pay instead of your address. Your first basic name is free, claimed on Base by the names desk — no SEI or gas needed, whichever chain your balance is on.</p>
             <div className="field">
               <label htmlFor="tag-name" className="visually-hidden">Name</label>
               <div className="input-at">
                 <span aria-hidden="true">@</span>
-                <input id="tag-name" className="input" maxLength={16} placeholder="ada" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={tagName} onChange={(e) => setTagName(e.target.value)} />
+                <input id="tag-name" className="input" maxLength={16} placeholder="yourname" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={tagName} onChange={(e) => setTagName(e.target.value)} />
               </div>
-              <p className="help">3 to 16 letters or numbers, starting with a letter. The name is public.</p>
+              <p className="help">3 to 16 letters or numbers, starting with a letter. Basic names (6+ characters) are free first; short/premium names are paid later. The name is public.</p>
             </div>
             {tagErr ? <p className="field err" role="alert">{tagErr}</p> : null}
             <button className="btn block" type="button" onClick={listName} disabled={!w.address || !tagName.trim() || tagBusy}>{tagBusy ? "Saving your name…" : "Take this name"}</button>

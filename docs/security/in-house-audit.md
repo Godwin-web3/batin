@@ -245,6 +245,43 @@ arithmetic. Legacy V1 escrow pin untouched. `NAMES_BYTECODE` pin
 regenerated. No circuit change, no production deploy; production still
 points at the old registry until Godwin approves merging the stack.
 
+### Base canonical names registry + names desk (2026-12-24, branch `feat/names-desk-base`)
+
+Godwin approved Base canonical registry, first basic name free, claim
+with whatever supported private balance/chain the user holds, no SEI
+needed. Current-generation `BatinNames` deployed Base Sepolia
+`0xb0b9a375564402ee8e231d87c8c5b0ccec65a96e` (tx
+`0x1085123efb9349c4d21ec562e85713e9133af9279b135d08d28653eee7eda89f`,
+block 75730474, 1,230,816 gas, runtime 5,257 B); reserved official
+names verified unseeded, unclaimable, resolving empty. Config,
+resolution, signing domain and send-review fingerprint now read Base
+only; legacy Sei registry is recorded but not canonical. Names desk
+quote/claim/status API: reserved + confusable-lookalike blocking
+(skeleton + trust-word containment/edit distance), signed quotes binding
+name/owner/view/auth keys, registry, chain, nonce, price, expiry and
+refund address, quote/proof mismatch refusal, first basic name free per
+identity (existing-name check on-chain), identity + IP rate limits,
+dedicated `BATIN_NAMES_DESK_KEY` role in key-separation health that
+fails closed if it duplicates any other role, in-process fencing plus
+durable state doc when solver state is configured, idempotent retry via
+on-chain record. Live proof: `basedesk1224` claimed via desk key
+(tx `0x58d35eb770bc0f813fa28918e5af1d49763a68ae5915d0201ae5069c8cb7b0b9`,
+1,190,724 gas) and resolves to the claiming address.
+
+Not proven / residual: premium/short/extra/business names are a paid
+class with final pricing deliberately unset (`beta_unpriced`, price
+null) and private-payment watching across chains is NOT wired, so paid
+claims fail closed (402 awaiting_payment) and no payment is taken;
+any-chain paid claiming is therefore not complete. Refund transitions
+(taken/expired/failed after payment -> refund_required -> refunded) are
+implemented in the tested state machine but cannot trigger until a paid
+payment path exists. Free-claim anti-squat is one name per identity plus
+rate limits, not proof of personhood; beta invites remain the real gate.
+Preview solver state is blocked by design, so preview desk idempotency
+is in-process plus on-chain record checks. No circuit change, no
+production deploy; production still uses the old Sei registry until
+Godwin approves merging the stack.
+
 ## Residual risk, honestly
 
 1. **Not independently audited.** Dave's review and this record are

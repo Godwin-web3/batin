@@ -1,9 +1,11 @@
-// Names live in BatinNames on Sei. This file only reads that contract.
+// Names live in the canonical BatinNames registry on Base. This file only
+// reads that contract, whichever chain the user is paying from.
 // Claim/move authority is the auth key (never the view key); reserved
 // official names are constructor-seeded and cannot be claimed.
-import type { PublicClient } from "viem";
+import { createPublicClient, http, type PublicClient } from "viem";
+import { baseSepolia } from "viem/chains";
 import { addressFromName, decodeAddress, normalizeTag, parseTag } from "@batin/sdk";
-import { CONTRACTS } from "@/lib/config";
+import { NAMES_REGISTRY } from "@/lib/config";
 import { findTag, lookupPayee, rememberTag, type Payee } from "@/lib/wallet/tags";
 
 export const NAMES_ABI = [
@@ -68,27 +70,37 @@ export const NAMES_ABI = [
 
 const NAME_EVENTS = [NAMES_ABI[2], NAMES_ABI[3]] as const;
 
-export async function readName(client: PublicClient, raw: string): Promise<string | null> {
+let _base: PublicClient | null = null;
+/** Canonical registry client (Base). The legacy Sei client argument kept
+ *  in signatures below is ignored for names: one registry everywhere. */
+export function namesClient(): PublicClient {
+  return (_base ??= createPublicClient({
+    chain: baseSepolia, transport: http(NAMES_REGISTRY.rpc, { retryCount: 2, timeout: 15_000 }),
+  }) as PublicClient);
+}
+
+export async function readName(_client: PublicClient, raw: string): Promise<string | null> {
   const name = normalizeTag(raw);
-  const out = await client.readContract({
-    address: CONTRACTS.names, abi: NAMES_ABI, functionName: "resolve", args: [name],
+  const out = await namesClient().readContract({
+    address: NAMES_REGISTRY.address, abi: NAMES_ABI, functionName: "resolve", args: [name],
   }) as readonly [bigint, bigint, bigint];
   if (out[1] === 0n && out[2] === 0n) return null;
   return addressFromName(out[0], out[1], out[2]);
 }
 
-const CHUNK = 2000n;
+const CHUNK = 9000n;
 
 /** The name this Batin address currently holds, or null. One address, one name. */
-export async function ownName(client: PublicClient, address: string): Promise<string | null> {
+export async function ownName(_client: PublicClient, address: string): Promise<string | null> {
+  const client = namesClient();
   const want = decodeAddress(address);
-  const from = BigInt(CONTRACTS.namesFromBlock);
+  const from = BigInt(NAMES_REGISTRY.fromBlock);
   const latest = await client.getBlockNumber();
   const held = new Map<string, { owner: bigint; x: bigint; y: bigint }>();
   for (let a = from; a <= latest; a += CHUNK) {
     const b = a + CHUNK - 1n > latest ? latest : a + CHUNK - 1n;
     const logs = await client.getLogs({
-      address: CONTRACTS.names, events: NAME_EVENTS, fromBlock: a, toBlock: b,
+      address: NAMES_REGISTRY.address, events: NAME_EVENTS, fromBlock: a, toBlock: b,
     });
     for (const log of logs) {
       if (log.eventName !== "NameClaimed" && log.eventName !== "NameMoved") continue;
@@ -103,7 +115,7 @@ export async function ownName(client: PublicClient, address: string): Promise<st
   return null;
 }
 
-/** A batin1 address, a tag link, or a name. A name on Sei wins over a tag link this phone remembers. */
+/** A batin1 address, a tag link, or a name. A name in the Base registry wins over a tag link this phone remembers. */
 export async function resolvePayee(client: PublicClient, input: string): Promise<Payee> {
   const raw = input.trim();
   if (raw.startsWith("batin1") || parseTag(raw)) {
@@ -127,6 +139,6 @@ export async function resolvePayee(client: PublicClient, input: string): Promise
     return { address: saved.address, name, tag: null, source: rpcFailed ? "tag-fallback" : "tag" };
   }
   throw new Error(rpcFailed
-    ? "Couldn't check that name on Sei just now, and this device has no saved tag for it. Try again."
-    : "That name is not on Sei.");
+    ? "Couldn't check that name in the Base registry just now, and this device has no saved tag for it. Try again."
+    : "That name is not claimed yet.");
 }
