@@ -52,3 +52,7 @@ The same wallet covers private payroll with payslips, a point-of-sale till on yo
 ## If you lose the phone
 
 Open the app on the new device and restore with your passkey backup, or from your backup file with your passphrase. The app rescans the pools and rebuilds your balances and Activity. Once you are in, set up a passkey on the new phone so unlock is one tap.
+
+## Start fresh on a device with a locked wallet
+
+If the locked wallet on this device is not the one you want — a throwaway test wallet, for example — tap **Create new wallet / Erase this device wallet** on the locked screen, read the warning, type **ERASE**, and confirm. You return to onboarding and can create a new wallet. Back up first if the locked wallet matters: without a passkey backup or a backup file and its passphrase, erasing makes its money unrecoverable. Erasing clears only Batin's data in this browser; your passkey, passkey cloud backup and saved backup file are not deleted, and no money moves on-chain.

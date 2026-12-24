@@ -47,6 +47,10 @@ A sponsor run by Batin. If you paid gas from your own account, that account woul
 
 Restore with your passkey backup on another device, or from your encrypted backup file with your passphrase. Keep both. Without either, nobody can recover the wallet, including us.
 
+## A wallet is locked on this device and I want to start fresh. How do I reset?
+
+On the locked screen, tap **Create new wallet / Erase this device wallet**, read the warning, type **ERASE**, and confirm. Back up first: if that wallet has money and you have no passkey backup and no backup file with its passphrase, erasing makes the money unrecoverable. Erasing clears only Batin's data in this browser and returns to onboarding; it does not delete your passkey, any passkey cloud backup, or a saved backup file, and it does not move or delete money on-chain. With a backup, you can still restore the old wallet later instead of keeping the new one.
+
 ## Does WalletConnect work?
 
 Not yet. WalletConnect is deferred to late in the roadmap. Request pages connect injected browser wallets (for example MetaMask) today, and anyone can pay the backup address shown in the app by plain transfer without connecting anything. Do not plain-send to an old EVM shield address; those are paused because they can be drained.

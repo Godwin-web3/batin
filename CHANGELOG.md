@@ -2,6 +2,19 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-24 (branch fix/locked-wallet-fresh-start) — locked-wallet fresh start
+
+Throwaway testing found a locked wallet had no way to start over on the
+same device: unlock or restore-different only. The locked screen now
+offers "Create new wallet / Erase this device wallet" behind a strong
+confirm (backup-first warning, type ERASE). Erasing clears only Batin's
+own `batin.*`/`batin-` local and session storage keys — never a blanket
+storage clear — and returns to onboarding; the passkey, passkey cloud
+backup and saved backup files are untouched and no money moves on-chain.
+Restore passkey and backup-file errors are now separate states, so a
+passkey error no longer renders twice. FAQ and quickstart document the
+reset path. Testnet only, no circuit or contract change.
+
 ## 2026-12-24 (branch fix/docs-depth27-cleanup) — stale depth-20 wording cleanup
 
 Landing, status, docs, README and architecture no longer claim only
