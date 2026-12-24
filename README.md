@@ -9,7 +9,7 @@ Receive private. Claim anywhere.
 Live app: **https://batin.online**
 
 Shielded pools are live on seven testnets: Sei, Base, Stellar, Elysium, BNB,
-Celo and Robinhood. EVM shield addresses are paused: old escrow addresses can be
+Celo and Robinhood. Shield addresses are live on Base, Stellar and Robinhood (successor factories); on Sei, Elysium, BNB and Celo they stay paused because those pools predate instant shield() and assetToken(), so a successor factory cannot sweep into them — old escrow addresses can be
 drained before a payment becomes private, so they are no longer published
 or shared and must not be reused. Payment requests and claim links can be
 paid by a non-user from a public wallet, and the receiver chooses the chain
@@ -55,7 +55,7 @@ Each pool is a separate anonymity set. Deployment records with proof txs:
 
 Production web app: https://batin.online — six pools today (Robinhood is on
 this branch, preview pending), payment requests,
-claim links, QR cash, passkey backup. EVM shield addresses paused (see
+claim links, QR cash, passkey backup. Shield addresses live on Base/Stellar/Robinhood, paused on Sei/Elysium/BNB/Celo pending new pools (see
 below). Testnet only.
 
 ## What works today (proven live on testnet)

@@ -2,6 +2,24 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-24 (branch fix/archive-sync-cron) — Sync fix + QA pass
+
+Sei/Stellar "Couldn't sync" on device: the Sei event archive had fallen
+463k blocks behind (no EVM archive cron existed), so every phone paid a
+17s+ extend-on-read, and the archive rate limit (6/hour) was exhausted by
+one app open across six EVM chains. Archive extend now writes progress
+incrementally with a time budget, a daily CRON_SECRET-gated
+`/api/events/v1/extend` tick extends all six EVM archives, and the limit
+is 60/hour. Fresh-origin Stellar sync verified against the Blob archive.
+QA fixes: toast CSS (copy feedback was unstyled), Home Scan opens the
+scanner tab, Send disables Review/Pay at zero/insufficient balance with
+an inline reason, shield/backup QR codes on Receive/Add, payroll unicode
+escapes, Robinhood in chrome/merchant copy, passkey escape sooner,
+Stellar shield-address error detail, docs shield status corrected
+(successor factories live Base asset 2/3 + Robinhood asset 3; Sei/
+Elysium/BNB/Celo paused because their pools predate instant shield()
+and assetToken() — verified absent on-chain, gas is not the blocker).
+
 ## 2026-12-24 (branch fix/stellar-archive-blob-prefix) — Stellar archive on Blob
 
 Stellar archive store selection now reads

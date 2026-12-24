@@ -138,6 +138,7 @@ export function AppShell({ intent, onExit, initialView = "home" }: { intent: Int
       : view === "settings" ? <Settings back={back} go={goView} />
       : view === "payroll" ? <Payroll back={biz ? undefined : back} />
       : view === "cash" ? <QrCash back={back} />
+      : view === "scan" ? <QrCash back={back} initialMode="receive" />
       : <Home go={goView} goChain={goChain} />;
   }
   if (ready) return <WalletFrame view={view} go={goView} reset={reset} mode={mode} onPersonal={() => wear("personal")} onBusiness={() => wear("business")}><div key={view} className="view-in">{body}</div><UpdateBanner /></WalletFrame>;

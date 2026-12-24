@@ -138,7 +138,7 @@ export function MerchantRequestCard({ initial, linkFirst = false }: { initial?: 
       {!url ? (<>
         <AmountField asset={assetId} value={amount} onChange={setAmount} label={`Amount (${symbol})`}
           help={assetId === 2
-            ? "Leave it empty and they choose. They can pay from Batin or from any wallet on Sei, Base, Stellar, Elysium, BNB or Celo. It turns private by itself."
+            ? "Leave it empty and they choose. They can pay from Batin or from any wallet on Sei, Base, Stellar, Elysium, BNB, Celo or Robinhood. It turns private by itself."
             : `Leave it empty and they choose. They pay ${symbol} from their Sei private balance in Batin.`} />
         {linkFirst ? null : optional}
         {linkFirst ? (

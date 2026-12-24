@@ -14,8 +14,8 @@ has been verified, so private claiming into Celo is solver-carried.
 |---|---|---|---|---|---|---|
 | Asset | USDC (+SEI) | USDC | USDC (+XLM) | MockUSDC | MockUSDC | USDC (real testnet) |
 | Private balance in unified total | yes | yes | yes | no (test) | no (test) | yes |
-| Add: shield address (public in, private out, receiver offline) | **paused — old escrow vulnerable, not published** | **paused** | yes (auto account+trustline) | **paused** | **paused** | **paused** |
-| Add: optional rotating/fresh shield addresses | **paused — old slots equally vulnerable, not published** | **paused** | yes | **paused** | **paused** | **paused** |
+| Add: shield address (public in, private out, receiver offline) | **paused — old pool has no instant shield(); successor factory needs a new depth-27 multi-asset pool** | yes (successor factories asset 2/3) | yes (auto account+trustline) | **paused — same old-pool blocker** | **paused — same** | **paused — same** |
+| Add: optional rotating/fresh shield addresses | **paused** | **paused (standing successor address only)** | yes | **paused** | **paused** | **paused** |
 | Add: fallback deposit address + auto-shield (app open) | yes | yes | yes | yes | yes | yes |
 | Address validation (format/checksum/cross-format block) | yes | yes | yes | yes | yes | yes |
 | Send private to batin1/@name | yes | yes | yes (within Stellar) | yes | yes | yes |

@@ -20,7 +20,7 @@ import { classifyPayUrl } from "@/lib/wallet/redirection";
  * the existing claim screen. Sender can take it back from Activity until
  * claimed — that reclaim is the recourse, and what voids an expired note.
  */
-export function QrCash({ back }: { back: () => void }) {
+export function QrCash({ back, initialMode = "give" }: { back: () => void; initialMode?: "give" | "receive" }) {
   const w = useWallet();
   const op = useOp();
   const [toast, say] = useToast();
@@ -28,7 +28,7 @@ export function QrCash({ back }: { back: () => void }) {
   const [chain, setChain] = useState<ChainChoice>("sei");
   const [days, setDays] = useState<number>(30);
   const [err, setErr] = useState<string | null>(null);
-  const [mode, setMode] = useState<"give" | "receive">("give");
+  const [mode, setMode] = useState<"give" | "receive">(initialMode);
   const [paste, setPaste] = useState("");
   const [scanErr, setScanErr] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);

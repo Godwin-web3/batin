@@ -53,7 +53,7 @@ export function Settings({ back, go }: { back: () => void; go?: Go }) {
         </section>
         <section className="field">
           <div className="h-sec"><h3>Shield addresses</h3></div>
-          <p className="help">Your public door into Batin, one per network. <strong>EVM shield addresses are paused:</strong> the old ones can be drained before a payment becomes private, so they are not shown or shared here, and rotating to another old address would not fix it. Use the backup address on each EVM chain, a payment request, or your Batin address until fixed shield addresses are deployed, then share the new address. Stellar&apos;s shield address is not an escrow and is unaffected.</p>
+          <p className="help">Your public door into Batin, one per network. <strong>Shield addresses are live on Base, Stellar and Robinhood.</strong> On Sei, Elysium, BNB and Celo the old ones can be drained before a payment becomes private, so they are not shown or shared here; use the backup address on those chains, a payment request, or your Batin address until fixed shield addresses are deployed there.</p>
           <label className="check"><input type="checkbox" checked={auto.enabled} onChange={(e) => auto.setEnabled(e.target.checked)} /> Move money that arrives on any chain into my private balance automatically</label>
           <FundingCard compact say={say} />
           {SOLVER_URL ? <DepositCard chain="base" say={say} compact /> : null}

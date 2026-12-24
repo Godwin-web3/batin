@@ -309,7 +309,7 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode, 
             </div>
           </div>
         ) : null}
-        {blocked ? <p className="field err" role="alert">Tap Get it ready first. A large amount may need it twice.</p> : err ? <p className="field err" role="alert">{err}</p> : null}
+        {blocked ? <p className="field err" role="alert">Tap Get it ready first. A large amount may need it twice.</p> : err ? <p className="field err" role="alert">{err}</p> : typed !== null && typed > max ? <p className="field err" role="alert">{max === 0n ? `You have no ${evmSymbol} in your private ${evmName} balance yet. Add some first.` : `You can send up to ${fmt(max, effAsset)} ${evmSymbol} in one payment.`}</p> : null}
         <Seen compact chain={<>That a private payment happened, and when.{evm ? <> The {evmName} pool is small, so fewer payments hide yours.</> : null}</>} you={mode === "link" ? "The amount, and when it's claimed." : "The amount, and who you paid."} />
         {mode === "link" && linkKey && preparedLine(bg.stateFor(linkKey)) ? <p className="tiny" role="status">{preparedLine(bg.stateFor(linkKey))}</p> : null}
         {blocked
@@ -324,7 +324,7 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode, 
               {sendKey && preparedLine(bg.stateFor(sendKey)) ? <p className="tiny" role="status">{preparedLine(bg.stateFor(sendKey))}</p> : null}
               <div className="row2">
                 <button className="btn ghost" type="button" onClick={() => { setReview(false); setReviewed(null); bg.invalidate(); }}>Change</button>
-                <button className="btn" type="button" onClick={() => { setReview(false); void start(); }}>Pay now</button>
+                <button className="btn" type="button" disabled={typed === null || typed > max} onClick={() => { setReview(false); void start(); }}>Pay now</button>
               </div>
             </div>
           )
@@ -340,7 +340,7 @@ export function Send({ back, initialChain = "sei", initialTo = "", initialMode, 
               try { setReviewed(await resolvePayee(w.client, to)); setReview(true); }
               catch (e) { setErr(explain(e).message); }
               finally { setResolving(false); }
-            }} disabled={resolving || (evm ? !evmState : !w.state)}>{resolving ? "Checking that name…" : mode === "link" ? "Make the link" : "Review payment"}</button>}
+            }} disabled={resolving || (evm ? !evmState : !w.state) || typed === null || typed <= 0n || typed > max}>{resolving ? "Checking that name…" : mode === "link" ? "Make the link" : "Review payment"}</button>}
       </div></div>
       {toast}
     </>
