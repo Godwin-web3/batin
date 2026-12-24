@@ -6,7 +6,7 @@ import {
 } from "viem";
 import {
   BatinWallet, ATLANTIC_2, BASE_SEPOLIA, ELYSIUM_TESTNET, BNB_TESTNET, ROBINHOOD_TESTNET, BATIN_POOL_ABI, callArgs, scanEvents, scanEventsAsync, leavesOfEvents, deriveKeys, encodeAddress, decodeAddress,
-  relayerSubmitter, provedTxToJSON, formatLink, parseLink, ZERO_ADDRESS, claimLinkToSolver, poolAbiFor, poolFunctionName,
+  relayerSubmitter, provedTxToJSON, formatLink, parseLink, ZERO_ADDRESS, claimLinkToSolver, poolAbiFor, poolFunctionName, isSpent,
   fetchEscrowSweeps, escrowShieldAddressV2, escrowShieldAddressV2Legacy,
   type ScanResult, type ProvedTx, type Link, type OwnedNote, type SolverQuote, type AccountKeys,
 } from "@batin/sdk";
@@ -36,6 +36,32 @@ export function makeClient(): PublicClient {
 export type StepState = "todo" | "active" | "done" | "error" | "skipped";
 export interface Step { id: string; label: string; state: StepState; detail?: string }
 export type Reporter = (id: string, state: StepState, detail?: string) => void;
+
+/**
+ * A proof made ahead of the confirm tap (background proving while the user
+ * reviews). It is bound to exact recipient/amount/fee/relayer/root/
+ * nullifiers by the circuit; the screen additionally keys it by every bound
+ * field (lib/wallet/prepared-proof) so a changed field can never take it.
+ * `url` is set for claim links: the link exists only inside this prepared
+ * proof until it is submitted, and is discarded with it if never confirmed.
+ */
+export interface PreparedTx { tx: ProvedTx; url?: string; fee?: bigint; proveMs: number }
+
+/**
+ * Last check before submitting a proof that waited: its notes must still be
+ * unspent on-chain (another device, a take-back, or a repeat tap may have
+ * spent them while the user reviewed). Roots never expire on-chain, so a
+ * stale root still lands; a spent nullifier never does. Refusing here is
+ * what makes "never submit a stale proof" true even if the screen's key
+ * check were bypassed.
+ */
+export async function assertPreparedFresh(w: AppWallet, tx: ProvedTx): Promise<void> {
+  for (const nf of tx.nullifiers) {
+    if (await isSpent(w.client, nf, w.pool)) {
+      throw new OpError("This balance changed while you were reviewing, so the prepared payment was thrown away.", "Nothing was sent. Sync and review it again.");
+    }
+  }
+}
 
 export class OpError extends Error {
   hint?: string;
@@ -289,7 +315,8 @@ function makeEvmChainOps(c: EvmChainSpec) {
    * the private balance. "deducted" takes the fee out of `amount`
    * instead, for balances that only just cover the amount.
    */
-  async function withdraw(w: AppWallet, amount: bigint, recipient: Hex, report: Reporter, asset: AssetId = 2, feeMode: "exact" | "deducted" = "exact") {
+  /** Sync + prove a withdrawal WITHOUT submitting (background proving). */
+  async function prepareWithdraw(w: AppWallet, amount: bigint, recipient: Hex, report: Reporter, asset: AssetId = 2, feeMode: "exact" | "deducted" = "exact"): Promise<PreparedTx> {
     needAsset(asset);
     const problem = evmAddressProblem(recipient, id);
     if (problem) throw new OpError(problem);
@@ -304,7 +331,18 @@ function makeEvmChainOps(c: EvmChainSpec) {
     const recipientAmount = feeMode === "deducted" ? amount - fee : amount;
     const tx = await w.unshield(BigInt(asset), recipientAmount, recipient, fee, info.relayer);
     report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
-    return { hash: await submitAndSync(w, tx, report), fee, proveMs: tx.proveMs };
+    return { tx, fee, proveMs: tx.proveMs };
+  }
+
+  async function withdraw(w: AppWallet, amount: bigint, recipient: Hex, report: Reporter, asset: AssetId = 2, feeMode: "exact" | "deducted" = "exact") {
+    const p = await prepareWithdraw(w, amount, recipient, report, asset, feeMode);
+    return { hash: await submitAndSync(w, p.tx, report), fee: p.fee!, proveMs: p.proveMs };
+  }
+
+  /** Submit a proof prepared during review, after the freshness check. */
+  async function submitPrepared(w: AppWallet, p: PreparedTx, report: Reporter) {
+    await assertPreparedFresh(w, p.tx);
+    return { hash: await submitAndSync(w, p.tx, report), url: p.url, fee: p.fee, proveMs: p.proveMs };
   }
 
   /**
@@ -323,7 +361,8 @@ function makeEvmChainOps(c: EvmChainSpec) {
    * lives on Sei and is not wired here: the recipient's batin1 address itself is required. The same
    * address receives on every pool, but the money lands in their private balance on this chain.
    */
-  async function send(w: AppWallet, amount: bigint, to: string, report: Reporter, asset: AssetId = 2) {
+  /** Sync + prove a private send WITHOUT submitting (background proving). */
+  async function prepareSend(w: AppWallet, amount: bigint, to: string, report: Reporter, asset: AssetId = 2): Promise<PreparedTx> {
     needAsset(asset);
     const t = to.trim();
     if (t.startsWith("@")) {
@@ -337,7 +376,12 @@ function makeEvmChainOps(c: EvmChainSpec) {
     report("prove", "active");
     const tx = await w.payAddress(BigInt(asset), amount, dest, info.relayer);
     report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
-    return { hash: await submitAndSync(w, tx, report), proveMs: tx.proveMs };
+    return { tx, proveMs: tx.proveMs };
+  }
+
+  async function send(w: AppWallet, amount: bigint, to: string, report: Reporter, asset: AssetId = 2) {
+    const p = await prepareSend(w, amount, to, report, asset);
+    return { hash: await submitAndSync(w, p.tx, report), proveMs: p.proveMs };
   }
 
   /**
@@ -345,7 +389,10 @@ function makeEvmChainOps(c: EvmChainSpec) {
    * pool, so it is a link for this chain only: claimable into a private balance here or out to a
    * public address here, not onto Sei.
    */
-  async function createLink(w: AppWallet, amount: bigint, report: Reporter, asset: AssetId = 2) {
+  /** Sync + prove a claim link WITHOUT submitting. The link URL is only
+   *  revealed to the user after submission; discarding the prepared proof
+   *  discards the link with it (nothing was funded). */
+  async function prepareCreateLink(w: AppWallet, amount: bigint, report: Reporter, asset: AssetId = 2): Promise<PreparedTx> {
     needAsset(asset);
     report("sync", "active");
     const [info] = await Promise.all([relayInfo(), w.sync()]);
@@ -353,8 +400,13 @@ function makeEvmChainOps(c: EvmChainSpec) {
     report("prove", "active");
     const { url, tx } = await w.createPaymentLink(BigInt(asset), amount, info.relayer, location.origin);
     report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
-    const hash = await submitAndSync(w, tx, report);
-    return { url, hash, proveMs: tx.proveMs };
+    return { tx, url, proveMs: tx.proveMs };
+  }
+
+  async function createLink(w: AppWallet, amount: bigint, report: Reporter, asset: AssetId = 2) {
+    const p = await prepareCreateLink(w, amount, report, asset);
+    const hash = await submitAndSync(w, p.tx, report);
+    return { url: p.url!, hash, proveMs: p.proveMs };
   }
 
   /** True for a link this app can claim here: this chain, this pool, and an
@@ -395,7 +447,7 @@ function makeEvmChainOps(c: EvmChainSpec) {
     return { hash: await submitAndSync(w, tx, report) };
   }
 
-  return { openWallet, relayInfo, withdraw, exitSelf, send, createLink, isLink, claimLink, combine };
+  return { openWallet, relayInfo, withdraw, prepareWithdraw, exitSelf, send, prepareSend, createLink, prepareCreateLink, submitPrepared, isLink, claimLink, combine };
 }
 
 // Base reads logs in 10,000-block chunks via PublicNode (the official RPC caps at 200) plus the archive.
@@ -430,6 +482,10 @@ export const openBaseWallet = baseOps.openWallet;
 export const baseRelayInfo = baseOps.relayInfo;
 export const withdrawBase = baseOps.withdraw;
 export const sendBase = baseOps.send;
+export const prepareSendBase = baseOps.prepareSend;
+export const prepareCreateLinkBase = baseOps.prepareCreateLink;
+export const prepareWithdrawBase = baseOps.prepareWithdraw;
+export const submitPreparedBase = baseOps.submitPrepared;
 export const createLinkBase = baseOps.createLink;
 export const isBaseLink = baseOps.isLink;
 export const claimBaseLink = baseOps.claimLink;
@@ -440,6 +496,10 @@ export const openElysiumWallet = elysiumOps.openWallet;
 export const elysiumRelayInfo = elysiumOps.relayInfo;
 export const withdrawElysium = elysiumOps.withdraw;
 export const sendElysium = elysiumOps.send;
+export const prepareSendElysium = elysiumOps.prepareSend;
+export const prepareCreateLinkElysium = elysiumOps.prepareCreateLink;
+export const prepareWithdrawElysium = elysiumOps.prepareWithdraw;
+export const submitPreparedElysium = elysiumOps.submitPrepared;
 export const createLinkElysium = elysiumOps.createLink;
 export const isElysiumLink = elysiumOps.isLink;
 export const claimElysiumLink = elysiumOps.claimLink;
@@ -450,6 +510,10 @@ export const openBnbWallet = bnbOps.openWallet;
 export const bnbRelayInfo = bnbOps.relayInfo;
 export const withdrawBnb = bnbOps.withdraw;
 export const sendBnb = bnbOps.send;
+export const prepareSendBnb = bnbOps.prepareSend;
+export const prepareCreateLinkBnb = bnbOps.prepareCreateLink;
+export const prepareWithdrawBnb = bnbOps.prepareWithdraw;
+export const submitPreparedBnb = bnbOps.submitPrepared;
 export const createLinkBnb = bnbOps.createLink;
 export const isBnbLink = bnbOps.isLink;
 export const claimBnbLink = bnbOps.claimLink;
@@ -460,6 +524,10 @@ export const openCeloWallet = celoOps.openWallet;
 export const celoRelayInfo = celoOps.relayInfo;
 export const withdrawCelo = celoOps.withdraw;
 export const sendCelo = celoOps.send;
+export const prepareSendCelo = celoOps.prepareSend;
+export const prepareCreateLinkCelo = celoOps.prepareCreateLink;
+export const prepareWithdrawCelo = celoOps.prepareWithdraw;
+export const submitPreparedCelo = celoOps.submitPrepared;
 export const createLinkCelo = celoOps.createLink;
 export const isCeloLink = celoOps.isLink;
 export const claimCeloLink = celoOps.claimLink;
@@ -470,6 +538,10 @@ export const openRobinhoodWallet = robinhoodOps.openWallet;
 export const robinhoodRelayInfo = robinhoodOps.relayInfo;
 export const withdrawRobinhood = robinhoodOps.withdraw;
 export const sendRobinhood = robinhoodOps.send;
+export const prepareSendRobinhood = robinhoodOps.prepareSend;
+export const prepareCreateLinkRobinhood = robinhoodOps.prepareCreateLink;
+export const prepareWithdrawRobinhood = robinhoodOps.prepareWithdraw;
+export const submitPreparedRobinhood = robinhoodOps.submitPrepared;
 export const createLinkRobinhood = robinhoodOps.createLink;
 export const isRobinhoodLink = robinhoodOps.isLink;
 export const claimRobinhoodLink = robinhoodOps.claimLink;
@@ -1346,7 +1418,9 @@ async function submitAndSync(w: AppWallet, tx: ProvedTx, report: Reporter): Prom
   return hash;
 }
 
-export async function payAddress(w: AppWallet, relayer: Hex, asset: AssetId, amount: bigint, to: string, report: Reporter) {
+/** Sync + prove a Sei private send WITHOUT submitting (background proving).
+ *  `to` must be the resolved batin1 address the review screen showed. */
+export async function preparePayAddress(w: AppWallet, relayer: Hex, asset: AssetId, amount: bigint, to: string, report: Reporter): Promise<PreparedTx> {
   let dest;
   try { dest = decodeAddress(to.trim()); } catch (e: any) { throw new OpError("That isn't a valid batin1 address.", String(e?.message ?? "")); }
   report("sync", "active");
@@ -1355,18 +1429,36 @@ export async function payAddress(w: AppWallet, relayer: Hex, asset: AssetId, amo
   report("prove", "active");
   const tx = await w.payAddress(BigInt(asset), amount, dest, relayer);
   report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
-  return { hash: await submitAndSync(w, tx, report), proveMs: tx.proveMs };
+  return { tx, proveMs: tx.proveMs };
 }
 
-export async function createLink(w: AppWallet, relayer: Hex, asset: AssetId, amount: bigint, report: Reporter) {
+export async function payAddress(w: AppWallet, relayer: Hex, asset: AssetId, amount: bigint, to: string, report: Reporter) {
+  const p = await preparePayAddress(w, relayer, asset, amount, to, report);
+  return { hash: await submitAndSync(w, p.tx, report), proveMs: p.proveMs };
+}
+
+/** Submit a Sei proof prepared during review, after the freshness check. */
+export async function submitPreparedSei(w: AppWallet, p: PreparedTx, report: Reporter) {
+  await assertPreparedFresh(w, p.tx);
+  return { hash: await submitAndSync(w, p.tx, report), url: p.url, fee: p.fee, proveMs: p.proveMs };
+}
+
+/** Sync + prove a Sei claim link WITHOUT submitting; discarding the
+ *  prepared proof discards the unfunded link with it. */
+export async function prepareCreateLink(w: AppWallet, relayer: Hex, asset: AssetId, amount: bigint, report: Reporter): Promise<PreparedTx> {
   report("sync", "active");
   await Promise.all([assertSponsorFunded(), w.sync()]);
   report("sync", "done");
   report("prove", "active");
   const { url, tx } = await w.createPaymentLink(BigInt(asset), amount, relayer, location.origin);
   report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
-  const hash = await submitAndSync(w, tx, report);
-  return { url, hash, proveMs: tx.proveMs };
+  return { tx, url, proveMs: tx.proveMs };
+}
+
+export async function createLink(w: AppWallet, relayer: Hex, asset: AssetId, amount: bigint, report: Reporter) {
+  const p = await prepareCreateLink(w, relayer, asset, amount, report);
+  const hash = await submitAndSync(w, p.tx, report);
+  return { url: p.url!, hash, proveMs: p.proveMs };
 }
 
 export function linkUrlFor(n: OwnedNote): string | null { return linkUrlForChain(n, "sei"); }
@@ -1449,7 +1541,9 @@ export async function claimLinkToBatinAddress(
   return { status: res.status };
 }
 
-export async function withdraw(w: AppWallet, relayer: Hex, asset: AssetId, amount: bigint, recipient: Hex, report: Reporter) {
+/** Sync + prove a Sei withdrawal WITHOUT submitting (background proving).
+ *  `amount` is what the recipient receives; the fee rides on top. */
+export async function prepareWithdraw(w: AppWallet, relayer: Hex, asset: AssetId, amount: bigint, recipient: Hex, report: Reporter): Promise<PreparedTx> {
   const problem = evmAddressProblem(recipient, "sei");
   if (problem) throw new OpError(problem);
   const fee = ASSETS[asset].minUnshieldFee;
@@ -1459,7 +1553,12 @@ export async function withdraw(w: AppWallet, relayer: Hex, asset: AssetId, amoun
   report("prove", "active");
   const tx = await w.unshield(BigInt(asset), amount, recipient, fee, relayer);
   report("prove", "done", `${(tx.proveMs / 1000).toFixed(1)} s`);
-  return { hash: await submitAndSync(w, tx, report), fee, proveMs: tx.proveMs };
+  return { tx, fee, proveMs: tx.proveMs };
+}
+
+export async function withdraw(w: AppWallet, relayer: Hex, asset: AssetId, amount: bigint, recipient: Hex, report: Reporter) {
+  const p = await prepareWithdraw(w, relayer, asset, amount, recipient, report);
+  return { hash: await submitAndSync(w, p.tx, report), fee: p.fee!, proveMs: p.proveMs };
 }
 
 /**

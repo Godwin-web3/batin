@@ -72,3 +72,32 @@ isolation line. Investigation:
   prover, circuit trimming before ceremony freeze, or UX (prove in
   background during review). Thread-count caps are the only remaining
   web knob worth measuring on the phone (8 vs 6 vs 4).
+
+## Background proving UX (2026-12-24)
+
+Phone bench v3 settled the thread question: 8 threads warmed median
+12.56s, 6 threads 13.83s — no cap. Circuit-trim analysis: 81.3% of the
+16,006 constraints are Merkle paths; small trims save ~0.28s; only
+shape-split circuits (~6.8s phone) transform prove time, as a successor
+generation after beta. Until then the wait is hidden, not removed:
+
+- Send (address): proving starts when the review screen opens, with the
+  resolved recipient bound. Send (link): starts after the amount sits
+  stable for 900ms. Withdraw: starts on the review screen; fee-mode
+  toggle restarts it. Stellar withdraw (quoted) and claim (explicit-tap
+  rule) are excluded.
+- A prepared proof is keyed by kind/chain/asset/amount/recipient/fee
+  mode/fee (lib/wallet/prepared-proof.ts). Changing any bound field,
+  tapping Change/Back, switching chain/mode/asset, or leaving the screen
+  invalidates it; a late worker result is discarded. Confirm consumes it
+  exactly once and waits only for proving time left; on any mismatch,
+  expiry (10 min), or background failure it proves in the foreground.
+- Before submitting a waited proof, its nullifiers are re-checked
+  on-chain (assertPreparedFresh): notes spent from another device refuse
+  the submit. Roots never expire on-chain, so root age alone is safe.
+- The worker proof cannot be cancelled mid-flight: an invalidated proof
+  finishes in the worker and is thrown away, and a restarted proof queues
+  behind it. Correctness first; the common path (review, then confirm)
+  never pays this.
+- Preparing never submits, never reveals a link URL, and holds no state
+  across screens or lock (unmount invalidates; lock kills the worker).

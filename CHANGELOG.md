@@ -2,6 +2,21 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-24 (branch perf/slice1-benchmark-wins) — Background proving UX
+
+Phone bench v3: 8 threads warmed median 12.56s (6 threads 13.83s, worse);
+circuit-trim analysis (workspace report) verdict: keep single circuit,
+shape-split as successor generation. This slice hides the proof wait
+instead: Send seals in the background on the review screen (address) or
+once a link amount sits stable; Withdraw seals on its review screen
+(Stellar quoted path excluded; claim stays explicit-tap only). Prepared
+proofs are keyed by every bound field (kind/chain/asset/amount/recipient/
+fee mode/fee), consumed once, invalidated on change/back/unmount, expire
+after 10 minutes, and re-check nullifiers on-chain before submit; any
+mismatch or background failure falls back to foreground proving. Preparing
+never submits. Web tests 148/148 (8 new prepared-proof), typecheck clean,
+no circuit change, preview only.
+
 ## 2026-12-24 (branch perf/slice1-benchmark-wins) — Performance slice 3 diagnostic
 
 Phone slice 2 bench: depth-27 prove median 12.14s, 8 cores, no isolation
