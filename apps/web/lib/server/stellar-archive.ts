@@ -17,6 +17,7 @@ import {
   STELLAR_ARCHIVE_BLOB_PATH,
   fileStellarArchiveStore,
   stellarArchiveFilePath,
+  stellarArchiveBlobToken,
   stellarArchiveStoreKind,
 } from "./stellar-archive-core";
 
@@ -120,7 +121,7 @@ let cachedStore: StellarArchiveStore | null | undefined;
 export function stellarArchiveStore(): StellarArchiveStore | null {
   if (cachedStore !== undefined) return cachedStore;
   const kind = stellarArchiveStoreKind();
-  if (kind === "blob") cachedStore = blobStore(process.env.BATIN_STELLAR_ARCHIVE_BLOB_TOKEN!);
+  if (kind === "blob") cachedStore = blobStore(stellarArchiveBlobToken()!);
   else if (kind === "supabase") cachedStore = supabaseStore();
   else if (kind === "file") cachedStore = fileStellarArchiveStore(stellarArchiveFilePath());
   else cachedStore = null;

@@ -4,7 +4,10 @@
 // app keeps its copy and whether the feature is switched on.
 //
 // Storage, mirroring passkey cloud backup:
-//  - BATIN_STELLAR_ARCHIVE_BLOB_TOKEN set: a PRIVATE Vercel Blob store (its
+//  - BATIN_STELLAR_ARCHIVE_READ_WRITE_TOKEN (the name Vercel creates when a
+//    Blob store is connected with the BATIN_STELLAR_ARCHIVE prefix) or the
+//    legacy BATIN_STELLAR_ARCHIVE_BLOB_TOKEN set: a PRIVATE Vercel Blob
+//    store (its
 //    own store/token — the public EVM archive store cannot hold private
 //    blobs, and the passkey-backup store should not be shared either). The
 //    events themselves are public chain data; private storage just means the
@@ -43,10 +46,20 @@ export function stellarArchiveServingEnabled(env: Record<string, string | undefi
 
 export type StellarArchiveStoreKind = "blob" | "supabase" | "file" | null;
 
+/** Blob token under either supported env name. The Vercel-created
+ *  BATIN_STELLAR_ARCHIVE_READ_WRITE_TOKEN wins when both are set, so a
+ *  prefixed store connection is the live store; the older
+ *  BATIN_STELLAR_ARCHIVE_BLOB_TOKEN remains a manual alias. */
+export function stellarArchiveBlobToken(
+  env: Record<string, string | undefined> = process.env,
+): string | undefined {
+  return env.BATIN_STELLAR_ARCHIVE_READ_WRITE_TOKEN || env.BATIN_STELLAR_ARCHIVE_BLOB_TOKEN;
+}
+
 export function stellarArchiveStoreKind(
   env: Record<string, string | undefined> = process.env,
 ): StellarArchiveStoreKind {
-  if (env.BATIN_STELLAR_ARCHIVE_BLOB_TOKEN) return "blob";
+  if (stellarArchiveBlobToken(env)) return "blob";
   if ((env.BATIN_SUPABASE_URL || env.SUPABASE_URL) &&
       (env.BATIN_SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SERVICE_ROLE_KEY)) return "supabase";
   if (env.BATIN_STELLAR_ARCHIVE_STORE === "file" || env.NODE_ENV !== "production") return "file";
@@ -104,7 +117,7 @@ export function fileStellarArchiveStore(
         if (!allowTmpFallback)
           throw new Error(
             `Stellar archive file store is read-only on this deployment (${String((e as NodeJS.ErrnoException)?.code ?? e)}); ` +
-              "nothing was saved. Set BATIN_STELLAR_ARCHIVE_BLOB_TOKEN or the Supabase env for a durable store.",
+              "nothing was saved. Set BATIN_STELLAR_ARCHIVE_READ_WRITE_TOKEN (or BATIN_STELLAR_ARCHIVE_BLOB_TOKEN) or the Supabase env for a durable store.",
           );
         await writeJson(tmpCopy, archive);
       }

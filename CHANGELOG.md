@@ -2,6 +2,18 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-24 (branch fix/stellar-archive-blob-prefix) — Stellar archive on Blob
+
+Stellar archive store selection now reads
+`BATIN_STELLAR_ARCHIVE_READ_WRITE_TOKEN` — the env name Vercel creates
+when the private `batin-stellar-archive-prod` Blob store is connected
+with the `BATIN_STELLAR_ARCHIVE` prefix — with the legacy
+`BATIN_STELLAR_ARCHIVE_BLOB_TOKEN` as a manual alias (prefixed name
+wins). Blob keeps precedence over the Supabase `stellar-archive-v1`
+fallback, which stays in place when no Blob token is set. Connecting
+the store in Vercel is what flips production to Blob; an empty blob
+starts from the bundled seed, so no history is refetched or lost.
+
 ## 2026-12-24 (branch docs/security-audits-page) — Security & audits page
 
 Duke's 2026-12-23 external review (base `86ee0b1`: no pool drain, no
