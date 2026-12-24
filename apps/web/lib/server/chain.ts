@@ -6,7 +6,7 @@ import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 import { ATLANTIC_2, BATIN_POOL_ABI, BATIN_POOL_ABI_V2, callArgs, isKnownRoot, isSpent, poolAbiFor, poolFunctionName, type ProvedTx } from "@batin/sdk";
 import { CONTRACTS, NETWORK } from "@/lib/config";
 import { readLeafFeeWei, transactValue } from "@/lib/wallet/leaf-fee";
-import { isProductionEnv, keyRolesHealth, seedSeparationHealth } from "./key-separation-core";
+import { isProductionEnv, keyRolesHealth, resolveRoleKey, seedSeparationHealth, WEB_ROLE_ENV } from "./key-separation-core";
 
 export const POOL = CONTRACTS.pool as Hex;
 let _client: PublicClient | null = null;
@@ -36,6 +36,27 @@ export const relayerAccount = (): PrivateKeyAccount | null =>
   isProductionEnv(process.env) && !seiKeysSeparated() ? null : rawRelayer();
 export const aspAccount = (): PrivateKeyAccount | null =>
   isProductionEnv(process.env) && !seiKeysSeparated() ? null : rawAsp();
+
+/** Names-desk key: submits BatinNames claims on Base only. Dedicated
+ *  role (BATIN_NAMES_DESK_KEY); fail closed if it duplicates any other
+ *  configured role address, in every environment. Small gas float only:
+ *  the claim signature binds name/owner keys, so this key cannot
+ *  redirect a name, spend notes, or move registry records. */
+let _namesDesk: PrivateKeyAccount | null | undefined;
+export function namesDeskAccount(): PrivateKeyAccount | null {
+  if (_namesDesk !== undefined) return _namesDesk;
+  const acct = account("BATIN_NAMES_DESK_KEY");
+  if (!acct) return (_namesDesk = null);
+  for (const [role, names] of Object.entries(WEB_ROLE_ENV)) {
+    if (role === "namesDesk") continue;
+    const other = resolveRoleKey(process.env, names.role, []);
+    if (other.address && other.address.toLowerCase() === acct.address.toLowerCase()) {
+      console.warn(`WARNING key-separation: BATIN_NAMES_DESK_KEY duplicates role ${role}; names desk disabled.`);
+      return (_namesDesk = null);
+    }
+  }
+  return (_namesDesk = acct);
+}
 
 /** Key separation (web roles): Sei relay/sponsor and ASP poster must be
  *  different keys, and every serverless role address is published here

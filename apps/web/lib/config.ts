@@ -14,10 +14,10 @@ export const CONTRACTS = {
   poseidon: "0x7E2364aF14A317EdCc107ECbC64C6BeD10A62614",
   usdc: "0x4fCF1784B31630811181f670Aea7A7bEF803eaED",
   aspPoster: "0x0D95C73Fb35C8a42b4A812F7E9cc142cB9436D6c",
-  /** BatinNames on Atlantic-2. The name and the receive address are public. The sender is not stored. */
-  names: "0x77d98db7E14250E6E753B40DD2e0614725269687",
-  /** First block that can contain a BatinNames log. */
-  namesFromBlock: 284915289,
+  /** Legacy BatinNames on Atlantic-2. NOT canonical: names moved to Base
+   *  (NAMES_REGISTRY below) so claiming never needs SEI. Kept for records. */
+  names: "0x31d63959a43a2F9d823DCA1DA1B52457a4b1AECF",
+  namesFromBlock: 291606657,
   deployBlock: 286080094,
 } as const;
 
@@ -95,6 +95,23 @@ export const BASE_CONTRACTS = {
   generation: 3,
 } as const;
 export const baseTxUrl = (h: string) => `${BASE_NETWORK.explorer}/tx/${h}`;
+
+/**
+ * Canonical BatinNames registry: Base (Base Sepolia testnet; Base mainnet
+ * for beta). One registry for every chain — a name resolves to the same
+ * Batin identity everywhere, and the names desk submits claims on Base so
+ * users claim with whatever supported private balance they hold, with no
+ * SEI and no registry-chain gas. First basic name free in beta.
+ * Legacy Sei registry (CONTRACTS.names) is not read for resolution.
+ */
+export const NAMES_REGISTRY = {
+  chainId: BASE_NETWORK.chainId,
+  rpc: BASE_NETWORK.rpc,
+  explorer: BASE_NETWORK.explorer,
+  address: "0xb0b9a375564402ee8e231d87c8c5b0ccec65a96e",
+  fromBlock: 75730474,
+  deployTx: "0x1085123efb9349c4d21ec562e85713e9133af9279b135d08d28653eee7eda89f",
+} as const;
 
 /**
  * Private Stellar balance (testnet prototype): a third Batin pool, a Soroban
@@ -260,6 +277,9 @@ export interface ChainAsset {
   autoShieldMin?: bigint;
   /** Per-asset escrow factory, once deployed. See rules above. */
   escrow?: { factory: string; poseidon5: string; maxFeeAbs: bigint };
+  /** Previous-generation factory (pre-2026-12-24 rotation): sweep-event
+   *  recovery only, never publish addresses from it. */
+  legacyEscrowFactory?: string;
 }
 
 export const CHAIN_ASSETS: Record<ChainKey, readonly ChainAsset[]> = {
@@ -275,9 +295,9 @@ export const CHAIN_ASSETS: Record<ChainKey, readonly ChainAsset[]> = {
   // escrow/UI route yet, so it is not listed as a holdable asset here.
   base: [
     { asset: 2, symbol: "USDC", token: BASE_CONTRACTS.usdc, usdTotal: true, autoShieldMin: 500_000n,
-      escrow: { factory: "0x188F5828d11f6c9b3E093F6dd9e3CFf81E7Bc3A1", poseidon5: "0xc479ABfb05501EBAdC2B11973Da8360641e98cd2", maxFeeAbs: 1_000_000n } },
+      escrow: { factory: "0xe631891AFb78EB35d3a3261c07D944B69aA5CBa5", poseidon5: "0xc479ABfb05501EBAdC2B11973Da8360641e98cd2", maxFeeAbs: 1_000_000n }, legacyEscrowFactory: "0x188F5828d11f6c9b3E093F6dd9e3CFf81E7Bc3A1" },
     { asset: 3, symbol: "USDG", token: BASE_CONTRACTS.mockUsdg, mock: true, autoShieldMin: 500_000n,
-      escrow: { factory: "0xbE26214FF631b5D8BaBaaD3E80A0f5d96286f605", poseidon5: "0xc479ABfb05501EBAdC2B11973Da8360641e98cd2", maxFeeAbs: 1_000_000n } },
+      escrow: { factory: "0x2627bA4E8CeFcC2DDBA44d18aFeB177f500345ee", poseidon5: "0xc479ABfb05501EBAdC2B11973Da8360641e98cd2", maxFeeAbs: 1_000_000n }, legacyEscrowFactory: "0xbE26214FF631b5D8BaBaaD3E80A0f5d96286f605" },
   ],
   // Stellar testnet pool: USDC + XLM, 7 decimals. XLM is never
   // auto-shielded (the deposit account needs its reserve).
@@ -298,7 +318,7 @@ export const CHAIN_ASSETS: Record<ChainKey, readonly ChainAsset[]> = {
   // ETH is gas only, like SEI). Mock, never in totals.
   robinhood: [
     { asset: 3, symbol: "MockUSDG", token: ROBINHOOD_CONTRACTS.mockUsdg, mock: true, autoShieldMin: 500_000n,
-      escrow: { factory: "0x6c90875714f92934a0134b725d639ef83548897e", poseidon5: "0x51e3bca940aebf614b994fcfac9ab2db6e0e792d", maxFeeAbs: 1_000_000n } },
+      escrow: { factory: "0x43c8FDADf76688C46234EF4f70f0aebb07612b77", poseidon5: "0x51e3bca940aebf614b994fcfac9ab2db6e0e792d", maxFeeAbs: 1_000_000n }, legacyEscrowFactory: "0x6c90875714f92934a0134b725d639ef83548897e" },
   ],
 };
 

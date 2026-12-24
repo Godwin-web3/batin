@@ -136,8 +136,8 @@ export function collectStellarPoolEvents(
     nullifiers: [], roots: [], unshields: [], fromLedger,
     latestLedger, oldestLedger: fromLedger,
   };
-  if (rawEvents.length > MAX_ARCHIVE_EVENTS)
-    throw new Error(`event set too large (${rawEvents.length} > ${MAX_ARCHIVE_EVENTS}): refusing (archive bound)`);
+  // B-04: RPC cursor pages accumulate above one archive page; archive
+  // payload parsing keeps its single-payload cap.
   const seen = new Set<string>();
   for (const raw of rawEvents) {
     if (raw.id && seen.has(raw.id)) continue;

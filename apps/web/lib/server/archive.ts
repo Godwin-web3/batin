@@ -140,7 +140,7 @@ export async function contribute(body: unknown, k: ArchivePool = "sei"): Promise
   if (!archiveConfigured()) return { ok: false, reason: "archive not configured" };
   const b = body as Archive;
   if (!b || b.v !== 1 || String(b.pool).toLowerCase() !== ARCHIVE_POOLS[k].pool.toLowerCase() || !Number.isInteger(b.to)) return { ok: false, reason: "not an event copy for this pool" };
-  const contributed = validateLogs(b.logs, { minBlock: ARCHIVE_POOLS[k].deployBlock, maxBlock: b.to });
+  const contributed = validateLogs(b.logs, { minBlock: ARCHIVE_POOLS[k].deployBlock, maxBlock: b.to, untrustedPage: true });
   if (!contributed) return { ok: false, reason: "bad, oversized or conflicting logs" };
   const head = Number(await poolClient(k).getBlockNumber().catch(() => -1n));
   if (head < 0 || b.to > head + 10_000) return { ok: false, reason: "contributed copy claims blocks beyond the chain head" };

@@ -366,5 +366,51 @@
       "oldAspApprove": "0x73eee7698a599f850323640be75dcac2e8e33b994b406e744462dac73c787133",
       "oldUnshieldUsdc": "0x8f58895ab39cd02dc9dbc29560b0de3cb74b98c30a8fc491c577bbe1a014a6dd"
     }
+  },
+  "batinNamesCanonical": {
+    "address": "0xb0b9a375564402ee8e231d87c8c5b0ccec65a96e",
+    "chainId": 84532,
+    "deployTx": "0x1085123efb9349c4d21ec562e85713e9133af9279b135d08d28653eee7eda89f",
+    "deployBlock": 75730474,
+    "gasUsed": 1230816,
+    "runtimeBytes": 5257,
+    "namesDesk": "0x35D19F6C6Ff3D3133be94d2417a65dc7A4b53F5a",
+    "reservedSeeded": false,
+    "note": "Canonical BatinNames registry for every chain (2026-12-24). Reserved official names unseeded: cannot be claimed, resolve empty. First basic name free in beta via names desk; premium/short/extra/business paid class, pricing not set, payment watching not wired, paid claims fail closed. Legacy Sei registry 0x31d63959a43a2F9d823DCA1DA1B52457a4b1AECF is not canonical and not read for resolution.",
+    "liveClaimProof": {
+      "name": "basedesk1224",
+      "tx": "0x58d35eb770bc0f813fa28918e5af1d49763a68ae5915d0201ae5069c8cb7b0b9",
+      "block": 75730868,
+      "gasUsed": 1190724,
+      "resolves": true
+    }
+  },
+  "successorEscrowFactories20261224": {
+    "note": "BabyJubJub extended-coordinate rotation (BatinNames claim-gas fix) changed EscrowShield creation code, so V2 shield addresses rotate. Successor factories deployed 2026-12-24 and published atomically with the merge; SDK derivation verified against factory escrowAddress. Previous factories remain sweepable via legacy creation-code pin (watcher + wallet recovery). Addresses derived 2026-12-23..24 under the Slice-D pin against the old factories do not match any factory deploy address; testnet only, do not send to them.",
+    "deployedAt": "2026-12-24",
+    "escrowFactories": {
+      "2": "0xe631891AFb78EB35d3a3261c07D944B69aA5CBa5",
+      "3": "0x2627bA4E8CeFcC2DDBA44d18aFeB177f500345ee"
+    },
+    "legacyEscrowFactories": {
+      "2": "0x188F5828d11f6c9b3E093F6dd9e3CFf81E7Bc3A1",
+      "3": "0xbE26214FF631b5D8BaBaaD3E80A0f5d96286f605"
+    },
+    "txs": [
+      {
+        "contract": "EscrowShieldFactory asset2 successor",
+        "address": "0xe631891AFb78EB35d3a3261c07D944B69aA5CBa5",
+        "tx": "0x29d53c1ce7bd66e8d0306925d8af990e73a36d893f768ede4310dafedd2bd35f",
+        "block": 75833221,
+        "gasUsed": 2353334
+      },
+      {
+        "contract": "EscrowShieldFactory asset3 successor",
+        "address": "0x2627bA4E8CeFcC2DDBA44d18aFeB177f500345ee",
+        "tx": "0x47c23c42cbbb978970a01d538882a78205236cec986516189f3c567f5157c2b1",
+        "block": 75833221,
+        "gasUsed": 2353334
+      }
+    ]
   }
 }

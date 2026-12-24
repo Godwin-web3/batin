@@ -10,7 +10,7 @@
     "BatinPool": "0xc0a0d2E64cB30aFD4128748A34C767fd5CF1598D",
     "Groth16Verifier": "0x47a494a1D490c719A310c5371E2edd199f49eEB0",
     "PoseidonT3": "0x7E2364aF14A317EdCc107ECbC64C6BeD10A62614",
-    "BatinNames": "0x77d98db7E14250E6E753B40DD2e0614725269687",
+    "BatinNames": "0x31d63959a43a2F9d823DCA1DA1B52457a4b1AECF",
     "levels": 20,
     "publicInputs": 11,
     "caps": {
@@ -34,6 +34,14 @@
         "tx": "0x8d3732f3bc9a5c0f9f5563aa230de1a761c8bd6654bb7f733ca32f38d8bc0f96",
         "gasUsed": 2658677,
         "block": 286080094
+      },
+      {
+        "contract": "BatinNames",
+        "address": "0x31d63959a43a2f9d823dca1da1b52457a4b1aecf",
+        "tx": "0x434213dc779d32c297a60966dbba1f099a50d1506d9df5f6c09ffdfa39ae3bf6",
+        "gasUsed": 1230816,
+        "block": 291606657,
+        "note": "Extended-coordinate BabyJubJub generation: claim verification no longer exceeds the Sei block gas limit. Reserved official names unseeded on testnet; they cannot be claimed and do not resolve. Live test claim gastest1224 tx 0xcacc236ed51b443efdf7ae19dd0df3ec6732f19662bc686dfab05c9ec0b130a5 gasUsed 1439532 block 291606778. Supersedes 0x30ffc3e98934ba31ce386aa9c0dc7af4158661e6 (claims unlandable, 13-14m gas)."
       }
     ]
   },
@@ -102,5 +110,6 @@
         "block": 284163103
       }
     ]
-  }
+  },
+  "namesRegistryNote": "Legacy only from 2026-12-24: canonical BatinNames registry moved to Base Sepolia 0xb0b9a375564402ee8e231d87c8c5b0ccec65a96e. This Sei registry is not read for resolution; claiming a name never needs SEI."
 }

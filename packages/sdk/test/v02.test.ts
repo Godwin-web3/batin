@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { deriveKeys, generateSeed, encodeAddress } from "../src/keys.ts";
 import { invoiceLabel, parseInvoiceLabel, invoiceKeys, daysOverdue } from "../src/invoice.ts";
 import { requestFor, formatRequest, parseRequest } from "../src/request.ts";
-import { buildDisclosure, encodeDisclosure, decodeDisclosure, openingMatches, inRange } from "../src/disclosure.ts";
+import { buildDisclosure, encodeDisclosure, decodeDisclosure, openingMatches, inRange, verifyDisclosure } from "../src/disclosure.ts";
 import { noteCommitment } from "../src/poseidon.ts";
 import { paymentRequired, pickRequirements, encodePayment, decodePayment, checkPayment } from "../src/x402.ts";
 import { newLink, formatLink } from "../src/link.ts";
@@ -53,6 +53,40 @@ test("a disclosure verifies its openings and keeps only the date range", async (
   assert.equal(JSON.stringify(d).includes(k.viewKey.toString()), false);
   assert.ok(inRange(Date.parse("2026-11-30T23:59:59Z"), "2026-11-01", "2026-11-30"));
   assert.ok(!inRange(Date.parse("2026-12-01T00:00:00Z"), "2026-11-01", "2026-11-30"));
+});
+
+test("a disclosure rejects repeated notes instead of multiplying the verified total", async () => {
+  const k = deriveKeys(generateSeed());
+  const note = { tokenId: 2n, amount: 100_000_000n, ownerPub: k.ownerPub, blinding: 1000n };
+  const genuine = {
+    leafIndex: 7, commitment: noteCommitment(note).toString(), tokenId: "2",
+    amount: note.amount.toString(), blinding: note.blinding.toString(),
+    nullifier: "9007", block: "10",
+  };
+  const base = {
+    v: 1 as const, type: "batin-disclosure" as const, chainId: String(DEPLOYMENT.chainId),
+    pool: DEPLOYMENT.pool, address: encodeAddress({ ownerPub: k.ownerPub, viewPub: k.viewPub }),
+    from: "2026-11-01", to: "2026-11-30", createdAt: "2026-12-01T00:00:00.000Z",
+  };
+  const duplicates = [
+    [genuine, genuine],
+    [genuine, { ...genuine, amount: "900000000000" }],
+    [genuine, { ...genuine, leafIndex: 8, commitment: "123", nullifier: "09007" }],
+    [genuine, { ...genuine, leafIndex: 8, nullifier: "9008", commitment: `0${genuine.commitment}` }],
+    [genuine, { ...genuine, commitment: "123", nullifier: "9008" }],
+  ];
+  let chainReads = 0;
+  const client: any = {
+    getLogs: async () => { chainReads++; return []; },
+    getBlock: async () => { chainReads++; return { timestamp: 0n }; },
+    readContract: async () => { chainReads++; return false; },
+  };
+  for (const notes of duplicates) {
+    const d = { ...base, notes };
+    assert.throws(() => decodeDisclosure(JSON.stringify(d)), /duplicate disclosure/);
+    await assert.rejects(() => verifyDisclosure(d, client), /duplicate disclosure/);
+  }
+  assert.equal(chainReads, 0);
 });
 
 test("x402: requirements, header and seller checks", () => {

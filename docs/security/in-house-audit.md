@@ -139,6 +139,168 @@ set by contract. Ceremony impact: none.
 | M3 | Silent USDC coercion in client/request/checkout/relayer gates | Medium | **Fixed** | `16ab795` — widened gates, relayer fees per asset, no silent coercion, CCTP wrapper pool-asset check; `956d8e2` asset registry + V3 ABIs + per-asset escrow derivation, `packages/sdk/test/assets.test.ts` | Per-asset UI/app wiring was still in flight in sibling worktrees at writing; verify every surface shows the right asset before beta |
 | M4 | Junk `tokenId` (999, huge field elements) gaining backing | Medium | **Designed out** | Dummy-only ban + conservation + boundary allowlist (see multi-asset doc) | `tokenId < 256` range check deliberately not added (would force new circuit for id 5); add pre-freeze only if circuit auditor asks |
 
+### Names registry refresh (2026-12-23, branch `fix/names-registry-refresh`)
+
+Current-generation `BatinNames` deployed on Sei Atlantic-2 at
+`0x30fFC3e98934ba31Ce386AA9C0DC7aF4158661e6`, tx
+`0x48ccb646600141947e4eb40bc9f206992286efe90bcbb85e6cde27bbc69a174e`,
+block 291596970. Web config, deployment record, and contracts doc in
+this branch point at the refreshed registry and its deploy block.
+Reserved official names are unseeded on testnet, cannot be claimed, and
+resolve empty; `resolveAuth` also returns empty for them. Residual:
+current-format claim verification simulates successfully only between
+13m and 14m gas, above the Sei testnet block gas limit, so new claims
+need a gas-optimization follow-up before names are promoted. No circuit
+change and no production deploy in this branch.
+
+### Disclosure duplicates and solver polling (2026-12-23, branch `fix/duke-disclosure-solver`)
+
+Duke review B-02/B-03 fixed in this stacked branch. Disclosure
+decode/encode/verify reject duplicate leaf index, commitment, or nullifier,
+canonicalizing numeric identities so leading zeroes cannot evade the check;
+verification rejects before chain reads. Viewer totals/list/CSV match checks
+by row position, not leaf index. Solver `pollQuote` validates binding/id
+before saving or `onUpdate`, rethrows `quote_binding_mismatch` immediately,
+and mismatch errors carry no quote for a caller to display; `SolverClaim`
+also guards that error code. Regression tests: SDK disclosure duplicate
+variants and solver mismatched-paid/different-id polling, web disclosure
+row-position totals/CSV. SDK 166/166, web 135/135, typechecks clean. No
+circuit change and no production deploy.
+
+### Duke B-04 + smaller notes (2026-12-23, branch `fix/duke-b04-smaller`)
+
+B-04 fixed by paging, not by raising the cap blindly: the 100k bound now
+applies to ONE untrusted archive/cache/RPC page or payload. Validated
+totals may exceed it — SDK scan/leaves, `PoolEventCache` block-page merge,
+dense RPC range subdivision, web log validation, paged archive serving
+(`offset`/`limit`, limit hard-capped) with per-page client validation, and
+paged archive contribution. Archive-poisoning protections preserved:
+per-page bounds/shape/conflict checks, root + nullifier/deposit on-chain
+verification before adopting a hint, RPC authoritative on overlap,
+conflicts drop/resync, hint-sourced caches never re-contributed. Sparse
+leaf indexes prove contiguity from distinct count before allocation.
+Regression tests: >100k synthetic scan/leaves/pages, 180k cache merge,
+>100k web logs, sparse-leaf refusal. Leaf-fee decision unchanged here:
+testnet pools keep leafFeeWei 0; mainnet beta leaf fee remains a deploy
+parameter to set before mainnet (spam cost), not a sync fix.
+
+Smaller notes: `PoolEventCache.loadArchive` takes the pool depth (wallet
+passes its depth; depth-27 archive root now validates, depth-20 check
+against a depth-27 root fails). `claimLinkToSolver` builds with
+`wallet.depth`. Solver payout evidence: `verifySolverPayoutEvidence`
+checks public-mode ERC-20 Transfer (token/destination/exact amount) or
+private-EVM pool `Shielded` log (pool/exact amount) in the payout receipt;
+`pollQuote({verifyPayout})` fails closed (`payout_evidence_unverified`,
+paid quote never reaches `onUpdate`) and marks
+`payoutEvidenceVerified` only after on-chain verification. Web claim
+screen verifies on known chains and labels anything else solver-reported.
+Stellar payout evidence remains unverified by this EVM check.
+
+Escrow factory identification (read-only): Base Sepolia factories
+`0x188F...c3A1` / `0xbE26...f605` and Robinhood `0x6c90...897e` were
+deployed 2026-12-21 (deployment records), i.e. the freeze/multi-asset
+generation: instant shield, no pending/refund loop, per-24h sweeper-fee
+cap — the escrow-drain-fix generation. They predate the 2026-12-22 audit
+slice, so they lack `escapeOpen()` headroom/dust escape and in-constructor
+tag derivation (explains Duke's 9,710 vs 9,870 byte runtime difference).
+Shield addresses from these factories keep working; successor factories
+are needed for the headroom/dust escape, published atomically.
+
+Stellar ciphertext: Soroban source is absent from this repo, so whether
+the pool enforces ciphertext length on-chain is unconfirmed. Client scan
+now skips an oversized (>512B) ciphertext candidate instead of failing
+every wallet's sync; a legit note is 113 bytes, so an oversized candidate
+can only hide that one note, never move funds. Confirm in Soroban source
+before Stellar mainnet scope.
+
+Residual at that point: BatinNames claim-gas optimization (13-14m gas vs
+Sei 12.5m block limit), fixed in the next slice below. No circuit change,
+no production deploy in this branch.
+
+### BatinNames claim gas (2026-12-24, branch `fix/batinnames-claim-gas`)
+
+Root cause: affine BabyJubJub addition paid two modexp inversions, and a
+claim runs five scalar multiplications (view subgroup, auth subgroup
+twice, Schnorr s and e). Fix: extended twisted-Edwards coordinates with
+unified addition/doubling in Yul over in-place arrays, one inversion per
+scalar multiplication, subgroup check without inversion. No check was
+removed or weakened: on-curve, non-identity, prime-subgroup, reserved,
+domain-separated replay (label/chainId/contract/node/nonce) and
+dedicated-auth-key authority are unchanged. Differential fuzz
+(`BabyJubJub.t.sol`, 512 runs each) matches the old affine formulas for
+add/mul, full-scalar negation/identity, small-order (0,-1) subgroup
+rejection and off-curve/out-of-field rejection. Claim gas: 1,190,547 in
+forge; live Sei Atlantic-2 claim `gastest1224` used 1,439,532 gas
+(tx `0xcacc236ed51b443efdf7ae19dd0df3ec6732f19662bc686dfab05c9ec0b130a5`,
+block 291606778), far under the 12.5m block limit. New registry
+`0x31d63959a43a2F9d823DCA1DA1B52457a4b1AECF` (deploy tx
+`0x434213dc779d32c297a60966dbba1f099a50d1506d9df5f6c09ffdfa39ae3bf6`,
+block 291606657, runtime 5,257 B); reserved names verified unseeded,
+unclaimable and resolving empty on-chain. Shared-library impact:
+EscrowShield creation code changed, SDK `ESCROW_CREATION_CODE_V2` pin
+regenerated (8,264 -> 8,519 B), so V2 shield addresses rotate;
+successor factories must deploy atomically before publishing new
+addresses, old factories/escrows remain sweepable with the old
+arithmetic. Legacy V1 escrow pin untouched. `NAMES_BYTECODE` pin
+regenerated. No circuit change, no production deploy; production still
+points at the old registry until Godwin approves merging the stack.
+
+### Base canonical names registry + names desk (2026-12-24, branch `feat/names-desk-base`)
+
+Godwin approved Base canonical registry, first basic name free, claim
+with whatever supported private balance/chain the user holds, no SEI
+needed. Current-generation `BatinNames` deployed Base Sepolia
+`0xb0b9a375564402ee8e231d87c8c5b0ccec65a96e` (tx
+`0x1085123efb9349c4d21ec562e85713e9133af9279b135d08d28653eee7eda89f`,
+block 75730474, 1,230,816 gas, runtime 5,257 B); reserved official
+names verified unseeded, unclaimable, resolving empty. Config,
+resolution, signing domain and send-review fingerprint now read Base
+only; legacy Sei registry is recorded but not canonical. Names desk
+quote/claim/status API: reserved + confusable-lookalike blocking
+(skeleton + trust-word containment/edit distance), signed quotes binding
+name/owner/view/auth keys, registry, chain, nonce, price, expiry and
+refund address, quote/proof mismatch refusal, first basic name free per
+identity (existing-name check on-chain), identity + IP rate limits,
+dedicated `BATIN_NAMES_DESK_KEY` role in key-separation health that
+fails closed if it duplicates any other role, in-process fencing plus
+durable state doc when solver state is configured, idempotent retry via
+on-chain record. Live proof: `basedesk1224` claimed via desk key
+(tx `0x58d35eb770bc0f813fa28918e5af1d49763a68ae5915d0201ae5069c8cb7b0b9`,
+1,190,724 gas) and resolves to the claiming address.
+
+Not proven / residual: premium/short/extra/business names are a paid
+class with final pricing deliberately unset (`beta_unpriced`, price
+null) and private-payment watching across chains is NOT wired, so paid
+claims fail closed (402 awaiting_payment) and no payment is taken;
+any-chain paid claiming is therefore not complete. Refund transitions
+(taken/expired/failed after payment -> refund_required -> refunded) are
+implemented in the tested state machine but cannot trigger until a paid
+payment path exists. Free-claim anti-squat is one name per identity plus
+rate limits, not proof of personhood; beta invites remain the real gate.
+Preview solver state is blocked by design, so preview desk idempotency
+is in-process plus on-chain record checks. No circuit change, no
+production deploy; production still uses the old Sei registry until
+Godwin approves merging the stack.
+
+### Successor escrow factories (2026-12-24, merge of Duke + names stack)
+
+Successor factories deployed before publishing rotated V2 shield
+addresses: Base Sepolia asset 2
+`0xe631891AFb78EB35d3a3261c07D944B69aA5CBa5`, asset 3
+`0x2627bA4E8CeFcC2DDBA44d18aFeB177f500345ee` (block 75833221);
+Robinhood testnet asset 3 `0x43c8FDADf76688C46234EF4f70f0aebb07612b77`
+(block 168484515). SDK derivation verified against each factory's
+on-chain `escrowAddress`. Previous factories remain sweepable: watcher
+and wallet derive legacy addresses with
+`ESCROW_CREATION_CODE_V2_LEGACY`, the creation code matching the
+2026-12-21 factories (verified against factory `escrowAddress`).
+Finding during merge preflight: the Slice-D pin (8,264 B) never matched
+the deployed 2026-12-21 factories, so shield addresses derived
+2026-12-23 to 2026-12-24 under that pin against the old factories match
+no factory deploy address; anything sent to such an address is stranded
+(testnet only). Do not publish or send to them. New addresses derive
+from successor factories only.
+
 ## Residual risk, honestly
 
 1. **Not independently audited.** Dave's review and this record are

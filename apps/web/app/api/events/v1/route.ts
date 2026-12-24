@@ -23,14 +23,22 @@ export async function GET(req: Request) {
     // when the caller is over the archive budget instead.
     if (!limits.archive.take(clientKey(req))) {
       if (!a) return j(429, { code: "RateLimited", error: "try later" });
-      return j(200, a, "public, max-age=30");
+      const offset = Math.max(0, Math.floor(Number(params.get("offset") ?? 0)) || 0);
+      const logs = a.logs.slice(offset, offset + 100_000);
+      return j(200, { ...a, logs, total: a.logs.length, offset, nextOffset: offset + logs.length < a.logs.length ? offset + logs.length : null }, "public, max-age=30");
     }
     const r = await extendFromRpc(2000, k).catch((e) => ({ ok: false, reason: String(e?.shortMessage ?? e?.message ?? e).slice(0, 200) }));
     if (!r.ok) extendReason = r.reason;
     a = await readArchive(k);
   }
   if (!a) return j(404, { code: "Empty", error: "no archive yet", reason: extendReason, ...meta(a) });
-  return j(200, a, "public, max-age=30");
+  // Bounded pages (Duke B-04): offset/limit slice the log list; limit is
+  // hard-capped at one page so no response is an unbounded payload.
+  const offset = Math.max(0, Math.floor(Number(params.get("offset") ?? 0)) || 0);
+  const limit = Math.min(100_000, Math.max(1, Math.floor(Number(params.get("limit") ?? 100_000)) || 100_000));
+  const logs = a.logs.slice(offset, offset + limit);
+  const nextOffset = offset + logs.length < a.logs.length ? offset + logs.length : null;
+  return j(200, { ...a, logs, total: a.logs.length, offset, nextOffset }, "public, max-age=30");
 }
 
 export async function POST(req: Request) {

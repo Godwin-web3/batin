@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { encodeAbiParameters, getCreate2Address, keccak256, toFunctionSelector } from "viem";
 import {
   ASSET_CNGN, ASSET_NONE, ASSET_SEI, ASSET_USDG, ASSET_USDC, BATIN_POOL_ABI, BATIN_POOL_ABI_V2, BATIN_POOL_ABI_V3,
-  ESCROW_CREATION_CODE, ESCROW_CREATION_CODE_V2, ESCROW_SHIELD_ABI, ESCROW_SHIELD_ABI_V2,
-  TAG_COMMITMENT, escrowCommitment, escrowCommitmentForAsset, escrowShieldAddress, escrowShieldAddressV2,
+  ESCROW_CREATION_CODE, ESCROW_CREATION_CODE_V2, ESCROW_CREATION_CODE_V2_LEGACY, ESCROW_SHIELD_ABI, ESCROW_SHIELD_ABI_V2,
+  TAG_COMMITMENT, escrowCommitment, escrowCommitmentForAsset, escrowShieldAddress, escrowShieldAddressV2, escrowShieldAddressV2Legacy,
   maxSweepFee, shieldValue,
 } from "../src/index.ts";
 import { deriveKeys } from "../src/keys.ts";
@@ -169,4 +169,18 @@ test("Dave #11: scanner recovers swept note from Swept data despite garbage ciph
   // A forged sweep record (wrong blinding/amount) recovers nothing.
   const forged = { ...base, escrowSweeps: [{ leafIndex: 0, assetId: 2n, amount: 9_900_000n, blinding: 1000n }] };
   assert.equal(scanEvents(forged, keys, 84532n, cfg.pool).notes.length, 0);
+});
+
+test("legacy V2 derivation differs from current and keeps sweep selectors", () => {
+  const cfg2 = {
+    factory: "0x" + "11".repeat(20), pool: "0x" + "22".repeat(20), assetId: 2n,
+    token: "0x" + "33".repeat(20), maxFeeAbs: 1_000_000n, poseidon5: "0x" + "44".repeat(20),
+  };
+  assert.notEqual(
+    escrowShieldAddressV2Legacy(cfg2, ownerPub, viewPub, 0n),
+    escrowShieldAddressV2(cfg2, ownerPub, viewPub, 0n),
+  );
+  for (const sig of ["assetId()", "availableBalance()"]) {
+    assert.ok(ESCROW_CREATION_CODE_V2_LEGACY.includes(toFunctionSelector(sig).slice(2)), `legacy code missing ${sig}`);
+  }
 });

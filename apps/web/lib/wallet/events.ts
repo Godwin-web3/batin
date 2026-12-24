@@ -13,7 +13,7 @@
 // contributed back to the server archive.
 import { encodeAbiParameters, keccak256, parseAbiItem, type PublicClient, type Hex } from "viem";
 import { BATIN_POOL_ABI, fullTreeRoot, TREE_DEPTH, type PoolEvents } from "@batin/sdk";
-import { applyRpcWindow, leavesOfLogs, mergeHintLogs, validateLogs, MAX_ARCHIVE_BODY_BYTES, type RawLog } from "./event-logs";
+import { applyRpcWindow, leavesOfLogs, mergeHintLogs, validateLogs, MAX_ARCHIVE_BODY_BYTES, MAX_EVENT_LOGS, type RawLog } from "./event-logs";
 
 const EV = [
   parseAbiItem("event DepositPending(uint256 indexed id, address indexed depositor, uint256 assetId, uint256 amount, bytes32 commitment0, bytes32 commitment1, bytes encryptedOutput0, bytes encryptedOutput1)"),
@@ -152,14 +152,27 @@ async function verifyHintState(client: PublicClient, address: Hex, logs: RawLog[
  *  and leaves the cache untouched; RPC sync decides from there. */
 async function adoptArchive(client: PublicClient, address: Hex, cache: Cache, latest: bigint, depth = TREE_DEPTH): Promise<boolean> {
   try {
-    const r = await fetch(archiveUrl(cache.pool, cache.chainId) + "&extend=1", { cache: "no-store" });
-    if (!r.ok) return false;
-    const body = await r.text();
-    if (body.length > MAX_ARCHIVE_BODY_BYTES) return false;
-    const a = JSON.parse(body) as Cache;
-    if (a.v !== 1 || a.pool !== cache.pool || !Number.isInteger(a.to)
-      || a.to <= cache.to || BigInt(a.to) > latest + 10_000n) return false;
-    const allHintLogs = validateLogs(a.logs, { maxBlock: a.to });
+    // Paged archive hint (Duke B-04): each response is one bounded
+    // untrusted page; pages accumulate only after per-page validation.
+    let a: Cache | null = null;
+    const hintPages: RawLog[] = [];
+    for (let offset = 0; ; offset += MAX_EVENT_LOGS) {
+      const r = await fetch(`${archiveUrl(cache.pool, cache.chainId)}&extend=1&offset=${offset}&limit=${MAX_EVENT_LOGS}`, { cache: "no-store" });
+      if (!r.ok) return false;
+      const body = await r.text();
+      if (body.length > MAX_ARCHIVE_BODY_BYTES) return false;
+      const page = JSON.parse(body) as Cache & { total?: number; nextOffset?: number | null };
+      if (page.v !== 1 || page.pool !== cache.pool || !Number.isInteger(page.to)
+        || page.to <= cache.to || BigInt(page.to) > latest + 10_000n) return false;
+      const logs = validateLogs(page.logs, { maxBlock: page.to, untrustedPage: true });
+      if (!logs) return false;
+      a = page;
+      hintPages.push(...logs);
+      if (page.nextOffset === null || page.nextOffset === undefined) break;
+      if (page.nextOffset !== offset + MAX_EVENT_LOGS) return false;
+    }
+    if (!a) return false;
+    const allHintLogs = validateLogs(hintPages, { maxBlock: a.to });
     if (!allHintLogs) return false;
     // Server archive may be a few blocks ahead of this phone's RPC node:
     // adopt only up to our head (root check below is against our chain).
@@ -189,7 +202,14 @@ function maybeContribute(cache: Cache, leaves: number) {
   const url = archiveUrl(cache.pool, cache.chainId);
   fetch(url + "&meta=1", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((m) => {
     if (!m || (m.leaves >= leaves && (m.to ?? 0) >= cache.to - 100_000)) return;
-    return fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(cache) });
+    // Contribute in bounded pages; server merges/verifies each page.
+    return (async () => {
+      for (let offset = 0; offset < cache.logs.length; offset += MAX_EVENT_LOGS) {
+        const page = { ...cache, logs: cache.logs.slice(offset, offset + MAX_EVENT_LOGS) };
+        const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(page) });
+        if (!r.ok) return;
+      }
+    })();
   }).catch(() => {});
 }
 

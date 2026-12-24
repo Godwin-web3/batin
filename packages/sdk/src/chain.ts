@@ -6,7 +6,7 @@ import { createPublicClient, http, defineChain, parseAbiItem, type Chain, type P
 import { BATIN_POOL_ABI, BATIN_POOL_ABI_V2, BATIN_POOL_ABI_V3 } from "./abi.ts";
 import { from0x } from "./bytes.ts";
 import type { PoolEvents } from "./scan.ts";
-import { MAX_POOL_LEAVES } from "./constants.ts";
+import { MAX_ARCHIVE_EVENTS, MAX_POOL_LEAVES } from "./constants.ts";
 import type { ProvedTx } from "./tx.ts";
 
 export const ATLANTIC_2: Chain = defineChain({
@@ -52,8 +52,8 @@ export const BASE_SEPOLIA_DEPLOYMENT = {
   verifier: "0x5248725894242467dE2e81acff983C37D0fE5C8E" as Hex,
   cctpWrapper: "0x3aeA3E8a51e4A8724c7aC6dbAEaB12Be4e8Bdf28" as Hex,
   poseidon5: "0xc479ABfb05501EBAdC2B11973Da8360641e98cd2" as Hex,
-  escrowFactoryUsdc: "0x188F5828d11f6c9b3E093F6dd9e3CFf81E7Bc3A1" as Hex,
-  escrowFactoryUsdg: "0xbE26214FF631b5D8BaBaaD3E80A0f5d96286f605" as Hex,
+  escrowFactoryUsdc: "0xe631891AFb78EB35d3a3261c07D944B69aA5CBa5" as Hex,
+  escrowFactoryUsdg: "0x2627bA4E8CeFcC2DDBA44d18aFeB177f500345ee" as Hex,
   treeDepth: 27,
 } as const;
 
@@ -145,9 +145,20 @@ export async function fetchPoolEvents(
     latest = await client.getBlockNumber();
   }
   const ev: PoolEvents = { deposits: [], approved: [], refunded: [], commitments: [], nullifiers: [], nullifierBlocks: new Map(), depositOutputCounts: new Map() };
+  // Bounded RPC pages (Duke B-04): a dense range returning more than one
+  // page of logs is subdivided by block range instead of refused; the
+  // accumulated validated total may exceed the page cap.
+  const getPage = async (a: bigint, b: bigint): Promise<any[]> => {
+    const logs = await client.getLogs({ address: pool, events: Object.values(EV), fromBlock: a, toBlock: b, strict: true });
+    if (logs.length > MAX_ARCHIVE_EVENTS && a < b) {
+      const mid = a + (b - a) / 2n;
+      return [...await getPage(a, mid), ...await getPage(mid + 1n, b)];
+    }
+    return logs as any[];
+  };
   for (let a = fromBlock; a <= latest; a += chunk) {
     const b = a + chunk - 1n > latest ? latest : a + chunk - 1n;
-    const logs = await client.getLogs({ address: pool, events: Object.values(EV), fromBlock: a, toBlock: b, strict: true });
+    const logs = await getPage(a, b);
     for (const l of logs as any[]) {
       const x = l.args;
       switch (l.eventName) {

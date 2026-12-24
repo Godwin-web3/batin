@@ -2,6 +2,109 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-24 — Successor escrow factories for shield-address rotation
+
+The claim-gas BabyJubJub change rotated V2 shield addresses, so successor
+`EscrowShieldFactory` contracts were deployed before publishing the new
+addresses: Base Sepolia asset 2 `0xe631891AFb78EB35d3a3261c07D944B69aA5CBa5`
+and asset 3 `0x2627bA4E8CeFcC2DDBA44d18aFeB177f500345ee` (block 75833221),
+Robinhood testnet asset 3 `0x43c8FDADf76688C46234EF4f70f0aebb07612b77`
+(block 168484515). SDK derivation was verified against each factory's
+on-chain `escrowAddress`. Previous factories stay sweepable: the watcher
+and wallet derive legacy addresses with the creation-code pin that matches
+the 2026-12-21 factories. Honest residual: shield addresses derived
+2026-12-23 to 2026-12-24 under the Slice-D pin against the old factories
+match no factory deploy address and must not be sent to (testnet only).
+
+## 2026-12-24 (branch feat/names-desk-base) — Base canonical names registry + names desk
+
+Canonical `BatinNames` registry moved to Base: deployed on Base Sepolia
+at `0xb0b9a375564402ee8e231d87c8c5b0ccec65a96e` (tx
+`0x1085123efb9349c4d21ec562e85713e9133af9279b135d08d28653eee7eda89f`,
+block 75730474, 1,230,816 gas, runtime 5,257 B). Reserved official names
+unseeded, unclaimable, resolve empty. Legacy Sei registry is no longer
+read for resolution; claiming a name never needs SEI. Names desk
+(`/api/names/v1` quote/claim/status): availability, reserved and
+lookalike checks, signed quotes binding name/owner keys/registry/nonce/
+price/expiry/refund address, first basic name free in beta, dedicated
+`BATIN_NAMES_DESK_KEY` role that fails closed on duplicate role address,
+idempotent/fenced claim submission, resolution everywhere from Base with
+fingerprint confirmation in send review. Live proof: `basedesk1224`
+claimed through the desk key on Base Sepolia (tx
+`0x58d35eb770bc0f813fa28918e5af1d49763a68ae5915d0201ae5069c8cb7b0b9`,
+1,190,724 gas) and resolves correctly. Honest limit: premium/short/
+extra/business names are a paid class with pricing deliberately unset
+(`beta_unpriced`) and private-payment watching not wired, so paid
+claims fail closed with no payment taken; refund state machine is
+implemented and tested but no paid payment can strand yet. No circuit
+change, no production deploy.
+
+## 2026-12-24 (branch fix/batinnames-claim-gas) — BatinNames claim gas fix
+
+BabyJubJub arithmetic moved from affine coordinates (two modexp inversions
+per addition) to extended twisted-Edwards coordinates (one inversion per
+scalar multiplication). A current-format BatinNames claim drops from
+13-14m gas (unlandable on Sei Atlantic-2, 12.5m block limit) to ~1.19m
+gas in forge and 1,439,532 gas for a live testnet claim. Auth, replay,
+reserved-name, subgroup and dedicated-auth-key checks unchanged;
+differential fuzz tests compare against the old affine formulas.
+New registry deployed on Sei Atlantic-2 at
+`0x31d63959a43a2F9d823DCA1DA1B52457a4b1AECF` (tx
+`0x434213dc779d32c297a60966dbba1f099a50d1506d9df5f6c09ffdfa39ae3bf6`,
+block 291606657); reserved names unseeded, cannot be claimed, resolve
+empty; live test claim `gastest1224` landed (tx
+`0xcacc236ed51b443efdf7ae19dd0df3ec6732f19662bc686dfab05c9ec0b130a5`).
+Shared-library change rotates EscrowShield creation code: SDK
+`ESCROW_CREATION_CODE_V2` pin regenerated, so V2 shield addresses rotate
+and successor factories must deploy before publishing new addresses; old
+factories/escrows keep working. NAMES_BYTECODE pin regenerated. No
+circuit change, no production deploy.
+
+## 2026-12-23 (branch fix/duke-b04-smaller) — Paged sync above 100k events + payout evidence
+
+Duke B-04: the 100k event bound now caps one untrusted archive/cache/RPC
+page, not a validated pool history. SDK scan/leaves, cache block-page
+merge, dense RPC subdivision, web log validation, paged archive serving
+and contribution all accumulate above 100k with the same archive-poisoning
+protections (per-page bounds/conflicts, root + state verification, RPC
+overlap authority). Smaller: archive load uses actual pool depth,
+`claimLinkToSolver` passes wallet depth, solver payout evidence verifies
+on-chain (ERC-20 transfer / pool Shielded log) with fail-closed polling
+and solver-reported labelling otherwise. Escrow factories identified as
+2026-12-21 freeze generation (drain-fix generation, pre-headroom-escape);
+Stellar oversized ciphertext now skips that candidate, Soroban enforcement
+unconfirmed. No circuit change, no production deploy.
+
+## 2026-12-23 (branch fix/duke-disclosure-solver) — Disclosure and solver-polling hardening
+
+Stacked on the names-registry refresh. Disclosure decode/encode/verify now
+reject repeated leaf indexes, commitments, or nullifiers (including
+non-canonical numeric spellings) before any chain read, so one genuine note
+cannot be counted repeatedly or paired with a changed-amount copy. The
+read-only viewer matches verification results to notes by row position for
+totals, list, and CSV instead of by leaf index. Solver polling validates a
+polled quote before saving it or calling `onUpdate`, rethrows
+`quote_binding_mismatch` immediately, and no longer attaches the mismatched
+quote to that error; the claim screen also refuses to display a quote from a
+binding-mismatch error. Regression tests cover exact/changed duplicates and
+mismatched paid quotes. Tests: SDK 166/166, web 135/135, SDK and web
+typechecks clean. No circuit change, no production deploy.
+
+## 2026-12-23 (branch fix/names-registry-refresh, preview https://batin-preview-6y82c1b4f-godwin-web3s-projects.vercel.app/app) — Names registry refresh
+
+Deployed the current-generation `BatinNames` registry on Sei Atlantic-2
+at `0x30fFC3e98934ba31Ce386AA9C0DC7aF4158661e6` (tx
+`0x48ccb646600141947e4eb40bc9f206992286efe90bcbb85e6cde27bbc69a174e`,
+block 291596970) and pointed web config, deployment record, and contracts
+doc at it. Reserved official names are unseeded on this testnet
+deployment: they cannot be claimed and do not resolve. Read-only checks
+confirmed runtime size, reserved-name behaviour, and empty resolve/auth
+records. A current-format own-name claim simulation succeeds only above
+the Sei testnet block gas limit (between 13m and 14m gas), so new name
+claims remain unavailable until a gas-optimization follow-up; resolution
+no longer uses the previous registry in this branch. No circuit change,
+no production deploy.
+
 ## 2026-12-22 (branch fix/audit-integration-2026-12-22) — Legacy-custody seed migration exception
 
 Operator key/seed rotation found a contradiction: pre-split custody

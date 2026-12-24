@@ -28,7 +28,7 @@
 // adopting the hint; any mismatch drops the hint (RPC fallback).
 import { encodeAbiParameters, keccak256, type PublicClient, type Hex } from "viem";
 import { fetchPoolEvents, DEPLOYMENT, isSpent } from "./chain.ts";
-import { assertPoolEventsBounded, type PoolEvents } from "./scan.ts";
+import { assertPoolEventsBounded, poolEventPages, type PoolEvents } from "./scan.ts";
 import { b64url, fromB64url, from0x } from "./bytes.ts";
 import { fullTreeRoot } from "./merkle.ts";
 import { MAX_ARCHIVE_BYTES, MAX_ARCHIVE_EVENTS, MAX_CIPHERTEXT_BYTES, MAX_POOL_LEAVES, TREE_DEPTH } from "./constants.ts";
@@ -115,8 +115,16 @@ export class PoolEventCache {
     if (from > head + 1n - overlap) from = head + 1n - overlap;
     if (from < this.fromBlock) from = this.fromBlock;
     if (head < from) return this.events;
+    const fetchMerge = async (start: bigint) => {
+      // Bounded block pages (Duke B-04): merge each RPC page before reading
+      // the next, so a >100k-event history syncs page by page.
+      for (let a = start; a <= head; a += chunk) {
+        const b = a + chunk - 1n > head ? head : a + chunk - 1n;
+        this.merge(await fetchPoolEvents(client, this.pool, a, chunk, 0n, b), a);
+      }
+    };
     try {
-      this.merge(await fetchPoolEvents(client, this.pool, from, chunk, 0n, head), from);
+      await fetchMerge(from);
     } catch (e) {
       if (!isConflict(e)) throw e;
       // Conflict = one source lied about history. Drop the whole cache
@@ -124,7 +132,7 @@ export class PoolEventCache {
       // cover the history (pruned), that error surfaces and the cache
       // stays empty — fail closed, never serve the conflicted copy (H7).
       this.clear();
-      this.merge(await fetchPoolEvents(client, this.pool, this.fromBlock, chunk, 0n, head), this.fromBlock);
+      await fetchMerge(this.fromBlock);
     }
     this.to = head;
     return this.events;
@@ -144,8 +152,8 @@ export class PoolEventCache {
   }
 
   private merge(f: PoolEvents, windowFrom?: bigint) {
-    assertNoConflicts(this.events);
-    assertPoolEventsBounded(f);
+    assertNoConflicts(f);
+    for (const page of poolEventPages(f)) assertPoolEventsBounded(page, { untrustedPage: true });
     const e = this.events;
     // RPC is authoritative on the overlap window [windowFrom, head]:
     // a cached entry whose block lies in the window but which RPC does
@@ -225,8 +233,10 @@ export class PoolEventCache {
     const j = JSON.parse(s);
     if (j?.v !== 1) throw new Error("unknown cache version");
     for (const k of ["deposits", "approved", "refunded", "commitments", "nullifiers"])
-      if (!Array.isArray(j[k]) || j[k].length > MAX_ARCHIVE_EVENTS)
+      if (!Array.isArray(j[k]))
         throw new Error(`bad cache ${k}: refusing (archive bound)`);
+    // Total may exceed one page (B-04); the 48MiB body cap bounds this
+    // payload and validation below runs page by page.
     const blk = (v: unknown) => (v === null || v === undefined ? undefined : boundedBigInt(v, "block"));
     const enc = (v: unknown) => {
       if (typeof v !== "string" || v.length > 2 * MAX_CIPHERTEXT_BYTES)
@@ -245,11 +255,11 @@ export class PoolEventCache {
       commitments: j.commitments.map((c: any[]) => ({ cm: boundedBigInt(c[0], "commitment"), leafIndex: boundedLeafIndex(String(c[1])), enc: enc(c[2]), block: blk(c[3]) })),
       nullifiers: j.nullifiers.map((n: string) => boundedBigInt(n, "nullifier")),
       nullifierBlocks: new Map(
-        (Array.isArray(j.nullifierBlocks) ? j.nullifierBlocks.slice(0, MAX_ARCHIVE_EVENTS) : [])
+        (Array.isArray(j.nullifierBlocks) ? j.nullifierBlocks : [])
           .map((x: any[]) => [boundedBigInt(x[0], "nullifier"), boundedBigInt(x[1], "block")] as [bigint, bigint])),
     };
     assertNoConflicts(ev);
-    assertPoolEventsBounded(ev);
+    for (const page of poolEventPages(ev)) assertPoolEventsBounded(page, { untrustedPage: true });
     return new PoolEventCache(j.pool, boundedBigInt(j.fromBlock, "fromBlock"), ev, boundedBigInt(j.to, "to"));
   }
 
@@ -309,7 +319,7 @@ export class PoolEventCache {
    *  NOTE: ciphertexts stay unauthenticated (docs/archive-trust.md) — a
    *  poisoned ciphertext can hide a note until an RPC overlap/full resync
    *  replaces it; it cannot fake a spendable note or move funds. */
-  static async loadArchive(client: PublicClient, url = ARCHIVE_URL, pool: Hex = DEPLOYMENT.pool): Promise<PoolEventCache | null> {
+  static async loadArchive(client: PublicClient, url = ARCHIVE_URL, pool: Hex = DEPLOYMENT.pool, depth: number = TREE_DEPTH): Promise<PoolEventCache | null> {
     try {
       const r = await fetch(url, { cache: "no-store" } as RequestInit);
       if (!r.ok) return null;
@@ -317,10 +327,14 @@ export class PoolEventCache {
       if (body.length > MAX_ARCHIVE_BYTES) return null;
       const c = PoolEventCache.fromArchive(JSON.parse(body));
       if (c.pool.toLowerCase() !== pool.toLowerCase()) return null;
+      const byIndex = new Map(c.events.commitments.map((x) => [x.leafIndex, x.cm]));
       const leaves: bigint[] = [];
-      for (const x of c.events.commitments) leaves[x.leafIndex] = x.cm;
-      for (let i = 0; i < leaves.length; i++) if (leaves[i] === undefined) return null;
-      if (!leaves.length || !(await isKnownRoot(client, fullTreeRoot(leaves, TREE_DEPTH), pool))) return null;
+      for (let i = 0; i < byIndex.size; i++) {
+        const cm = byIndex.get(i);
+        if (cm === undefined) return null;
+        leaves.push(cm);
+      }
+      if (!leaves.length || !(await isKnownRoot(client, fullTreeRoot(leaves, depth), pool))) return null;
       if (!(await verifyArchiveState(client, c.events, pool))) return null;
       c.pool = pool;
       return c;

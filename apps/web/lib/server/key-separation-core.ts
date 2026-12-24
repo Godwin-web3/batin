@@ -109,6 +109,7 @@ export const WEB_ROLE_ENV: Record<string, { role: string[]; legacy: string[] }> 
   sweeper: { role: ["BATIN_SOLVER_SWEEPER_KEY", "SOLVER_SWEEPER_PRIVATE_KEY"], legacy: ["SOLVER_EVM_PRIVATE_KEY"] },
   seiRelayer: { role: ["BATIN_RELAYER_KEY"], legacy: [] },
   seiAsp: { role: ["BATIN_ASP_KEY"], legacy: [] },
+  namesDesk: { role: ["BATIN_NAMES_DESK_KEY"], legacy: [] },
 };
 
 export interface KeyRolesHealth {

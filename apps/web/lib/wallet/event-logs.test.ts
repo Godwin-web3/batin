@@ -16,7 +16,7 @@ test("H7 bounds: huge leafIndex, oversized ciphertext, key mismatch, unknown eve
   assert.equal(validateLogs([cm(10, 0, "0", "0x" + "ab".repeat(600))]), null);
   assert.equal(validateLogs([{ ...cm(10, 0, "0"), k: "11:0" }]), null);
   assert.equal(validateLogs([{ ...cm(10, 0, "0"), e: "SomethingElse" }]), null);
-  assert.equal(validateLogs(Array(100_001).fill(cm(10, 0, "0"))), null);
+  assert.equal(validateLogs(Array(100_001).fill(cm(10, 0, "0")), { untrustedPage: true }), null, "one untrusted page capped (B-04)");
   assert.equal(leavesOfLogs([cm(10, 0, "999999999")]), null, "no allocation from unvalidated hint");
 });
 
@@ -58,4 +58,11 @@ test("H7: semantic conflict between pre-window cache and RPC window flagged", ()
   const rpc = [cm(95, 0, "0", "0x0102")]; // RPC reports same leaf differently
   const applied = applyRpcWindow(cached, rpc, 71, 100);
   assert.equal(applied.conflict, true, "caller drops cache and resyncs");
+});
+
+test("B-04: validated total above 100k logs/leaves; sparse leaf refused", () => {
+  const logs = Array.from({ length: 100_001 }, (_, i) => cm(10 + i, 0, String(i), "0x0102", String(i + 1)));
+  assert.equal(validateLogs(logs)?.length, 100_001);
+  assert.equal(leavesOfLogs(logs)?.length, 100_001);
+  assert.equal(leavesOfLogs([cm(10, 0, "50000000")]), null);
 });
