@@ -17,7 +17,24 @@ test("serving is flag-gated (public flag or server override)", () => {
   assert.equal(stellarArchiveServingEnabled({ BATIN_STELLAR_ENABLED: "1" }), true);
 });
 
-test("store selection: blob token wins, file in dev, unconfigured in prod", () => {
+test("store selection: blob token wins, then supabase, file in dev, unconfigured in prod", () => {
+  assert.equal(
+    stellarArchiveStoreKind({
+      BATIN_SUPABASE_URL: "https://x.supabase.co",
+      BATIN_SUPABASE_SERVICE_ROLE_KEY: "k",
+      NODE_ENV: "production",
+    }),
+    "supabase",
+  );
+  assert.equal(
+    stellarArchiveStoreKind({
+      BATIN_STELLAR_ARCHIVE_BLOB_TOKEN: "x",
+      BATIN_SUPABASE_URL: "https://x.supabase.co",
+      BATIN_SUPABASE_SERVICE_ROLE_KEY: "k",
+      NODE_ENV: "production",
+    }),
+    "blob",
+  );
   assert.equal(
     stellarArchiveStoreKind({ BATIN_STELLAR_ARCHIVE_BLOB_TOKEN: "x", NODE_ENV: "production" }),
     "blob",
