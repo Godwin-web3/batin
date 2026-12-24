@@ -89,8 +89,8 @@ chains (see below). Testnet only.
   hosted checkout + SDK embed, payment requests.
 - **Shield / private transfer / claim link / unshield** across the seven
   testnet pools in the table above, each a separate anonymity set. Deposits
-  shield instantly on Base and Robinhood (depth 27, no ASP); the other five
-  pools are depth 20 and ASP-approved.
+  shield instantly on every EVM testnet (depth 27, no ASP); Stellar
+  remains depth 20 and ASP-approved.
 - **Cross-chain public payout** (solver): claim a Sei note into a one-time solver
   address, get public USDC on Base Sepolia. Fee max(0.5%, 0.10 USDC).
   First live: 5 USDC → 4.90 USDC, payout tx

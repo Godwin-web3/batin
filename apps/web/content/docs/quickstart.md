@@ -20,7 +20,7 @@ Behind the tap, the app makes a random seed on the phone and seals it with your 
 Open **Add** or **Receive**, pick a chain, and copy the address shown there. On EVM chains that is your **backup address** for now: anyone can send normal USDC to it from a public wallet or faucet, and it shields into your private balance while the app is open. On Stellar, the shield address still shields automatically, even while your app is closed. A payment request link or QR also works on every chain and needs no address copying.
 
 - Send only the named token on the named network. A wrong token or network will not shield and may be stuck.
-- The arrival amount is public. After shielding (and approval, on the depth-20 pools — Base and Robinhood shield instantly with no approval service), your balance and payments are private.
+- The arrival amount is public. After shielding (and approval on Stellar — every EVM testnet shields instantly with no approval service), your balance and payments are private.
 - Never paste an old EVM shield address into an exchange withdrawal or faucet, even if you saved it before the pause.
 
 You see the deposit move through **received**, **moving to your private balance**, then **private**, in the app and in **Activity**. Deposits that finish while you are away are backfilled into Activity on your next sync.

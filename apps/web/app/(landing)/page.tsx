@@ -27,7 +27,7 @@ const proof = [
 
 const live = [
   "Seven testnet pools: Sei, Base, Stellar, Elysium, BNB, Celo and Robinhood",
-  "Depth-27 instant-shield pools on Base and Robinhood: deposits join at once, with no approval service (ASP). The other five pools are depth 20 and still ASP-approved",
+  "Depth-27 instant-shield pools on all six EVM testnets: deposits join at once, with no approval service (ASP). Stellar remains depth 20 and ASP-approved",
   "Fixed shield addresses live on all seven testnets; old escrow addresses stay paused",
   "Payment links and QR cash, with take-back until claimed",
   "Payment requests anyone can pay, wallet or no wallet first",
@@ -36,8 +36,8 @@ const live = [
 ];
 
 const notReady = [
-  "Old shield addresses on Sei, Elysium, BNB and Celo: they can be drained before a payment becomes private, so do not send to a saved or shared old address. Fixed shield addresses are live on Base and Robinhood; rotating to another old address does not help",
-  "Mainnet, and depth-27 pools on Sei, Stellar, Elysium, BNB and Celo: only Base and Robinhood run the deeper depth-27 pool today",
+  "Old shield addresses on Sei, Elysium, BNB and Celo: they can be drained before a payment becomes private, so do not send to a saved or shared old address. Fixed shield addresses are live on all seven chains; rotating to another old address does not help",
+  "Mainnet, and a depth-27 Stellar pool: every EVM testnet runs depth 27 today, Stellar remains depth 20",
   "An audit, and a public setup ceremony. Neither has happened",
   "Real value on Elysium, BNB and Robinhood: Elysium and BNB use USDC and Robinhood uses USDG, all test tokens with no value",
   "Stellar shielding without an operator: today it is operator-swept",
@@ -47,7 +47,7 @@ const notReady = [
 
 const trust = [
   ["The test setup", "One operator ran it, and could forge proofs and drain the pool. Mainnet needs a public ceremony."],
-  ["The approval service", "On the depth-20 pools (Sei, Stellar, Elysium, BNB and Celo) it can refuse or delay a deposit. Base and Robinhood have none: deposits shield instantly. It can't move your money or block a refund."],
+  ["The approval service", "On Stellar (depth 20) and the old exit-only EVM pools it can refuse or delay a deposit. The live EVM pools have none: deposits shield instantly. It can't move your money or block a refund."],
   ["The relayer and solver", "They see timing. When money changes chain, they see the amount and where it goes. They can delay or refuse."],
   ["The shield address service", "We run the watcher that moves arrivals into your private balance. Old shield addresses are paused because they can be drained; do not reuse one. Fixed per-asset shield addresses work on every chain."],
   ["Circle", "It can freeze the USDC a pool holds."],

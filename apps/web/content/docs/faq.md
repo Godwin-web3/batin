@@ -37,7 +37,7 @@ The first claim to land wins. The second sees "already claimed" and nothing is l
 
 ## Why do I need to wait for approval after depositing?
 
-On Base and Robinhood, you don't: their depth-27 pools shield deposits instantly, with no approval service. On the depth-20 pools (Sei, Stellar, Elysium, BNB, Celo) deposits join only after an approval service (ASP) admits them; on testnet it approves within seconds, and if it never does, the depositor can refund. See [Deposits and approval](/docs/deposits-and-approval).
+On every EVM testnet, you don't: the depth-27 pools shield deposits instantly, with no approval service. On Stellar (depth 20) deposits join only after an approval service (ASP) admits them; on testnet it approves within seconds, and if it never does, the depositor can refund. See [Deposits and approval](/docs/deposits-and-approval).
 
 ## Who pays gas for private payments?
 
@@ -61,7 +61,7 @@ Yes, on testnet: private payroll with payslips, a point-of-sale till on a phone,
 
 ## Who do I have to trust?
 
-More than the marketing version of privacy usually admits. The single operator who ran the testnet trusted setup could forge proofs. A Batin-operated watcher sweeps shield-address arrivals, an approval service admits deposits on the depth-20 pools (Base and Robinhood have none), and a solver carries cross-chain legs — each can delay or refuse its step. Circle can freeze USDC held by a pool. The [threat model](/docs/threat-model) lists this in full.
+More than the marketing version of privacy usually admits. The single operator who ran the testnet trusted setup could forge proofs. A Batin-operated watcher sweeps shield-address arrivals, an approval service admits deposits on Stellar and the old exit-only pools (the live EVM pools have none), and a solver carries cross-chain legs — each can delay or refuse its step. Circle can freeze USDC held by a pool. The [threat model](/docs/threat-model) lists this in full.
 
 ## Is there a mainnet version?
 
