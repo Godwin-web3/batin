@@ -18,7 +18,7 @@ All values are elements of the BN254 scalar field. The domain tags are derived c
 
 ## The tree
 
-Commitments are appended to an incremental Merkle tree: depth 27 on the Base Sepolia and Robinhood Chain testnet pools (about 134 million leaves, deposits shield instantly with no approval service), depth 20 on the other five testnet pools (about one million leaves, ASP-approved deposits), hashed with Poseidon. Every root the tree has ever had stays valid forever, so a proof made against an older root still verifies ([Spec §7.1](/docs/spec#s7-1)). That costs a storage slot per insertion and reveals an upper bound on when a note was inserted.
+Commitments are appended to an incremental Merkle tree: depth 27 on all six EVM testnet pools (about 134 million leaves, deposits shield instantly with no approval service), depth 20 on Stellar and the old exit-only EVM pools (about one million leaves, ASP-approved deposits), hashed with Poseidon. Every root the tree has ever had stays valid forever, so a proof made against an older root still verifies ([Spec §7.1](/docs/spec#s7-1)). That costs a storage slot per insertion and reveals an upper bound on when a note was inserted.
 
 ## Spending
 
