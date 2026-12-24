@@ -2,6 +2,20 @@
 
 Testnet only throughout. Dates are when work was proven live, not when started.
 
+## 2026-12-24 (branch docs/security-audits-page) — Security & audits page
+
+Duke's 2026-12-23 external review (base `86ee0b1`: no pool drain, no
+circuit break, B-01 Medium names misdirection, B-02/B-03/B-04 Lows, all
+fixed and merged PR #20 main `6ff8eac`) added to the in-house audit
+listing (`docs/security/in-house-audit.md`) alongside Dave's review and
+in-house findings, with honest status: independent security reviews by
+Dave and Duke plus in-house audit, no formal firm audit yet, Dave
+re-test and ceremony still gated. New public `/security` page lists the
+reviews, verdicts, fixes and remaining gates, linking the full audit
+record rendered at `/docs/security-reviews`; nav, footer, landing and
+`/status` link to it (`/status` no longer says audit not started).
+Preview only, no main merge.
+
 ## 2026-12-24 (branch perf/slice1-benchmark-wins) — Preview sync fix
 
 Preview phone check showed Base/Stellar/Elysium/BNB/Celo "Unavailable
